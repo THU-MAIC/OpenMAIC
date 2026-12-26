@@ -719,19 +719,25 @@ export async function recordStoredAsset(
 
 /**
  * The job is done: every output part of an export is stored; the course of an
- * import is written in the same transaction (`queryable`).
+ * import is written in the same transaction (`queryable`). `name` renames the
+ * file of an export.
  */
 export async function succeedRenderJob(
   lease: RenderJobLease,
-  { queryable, notices }: { queryable?: Queryable; notices?: ExportNotices } = {},
+  {
+    queryable,
+    notices,
+    name,
+  }: { queryable?: Queryable; notices?: ExportNotices; name?: string } = {},
 ): Promise<boolean> {
   const db = queryable ?? (await renderQueuePersistence()).pool;
   const result = await db.query(
     `UPDATE render_jobs
         SET status = 'succeeded', progress = 1, finished_at = now(), notices = $5::jsonb,
+            options = options || jsonb_strip_nulls(jsonb_build_object('name', $6::text)),
             lease_worker_id = NULL, lease_heartbeat_at = NULL, updated_at = now()
       WHERE ${HELD} AND status = ANY($4::text[]) RETURNING id`,
-    [...leaseParams(lease), AT_RENDER, notices ? JSON.stringify(notices) : null],
+    [...leaseParams(lease), AT_RENDER, notices ? JSON.stringify(notices) : null, name ?? null],
   );
   return result.rows.length > 0;
 }

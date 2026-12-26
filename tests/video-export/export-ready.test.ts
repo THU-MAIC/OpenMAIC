@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isScriptExportReady } from '@/lib/export/use-export-script';
+import { isExportReady } from '@/lib/export/export-ready';
 import { isVideoExportReady } from '@/lib/video-export-app/export-ready';
 
 const course = { scenes: [{}], generatingOutlines: [], failedOutlines: [] };
@@ -7,7 +7,7 @@ const generatingVideo = { v: { type: 'video', status: 'generating' } } as const;
 
 describe('isVideoExportReady', () => {
   it('does not wait for a generating video, unlike the other exports', () => {
-    expect(isScriptExportReady(course, generatingVideo)).toBe(false);
+    expect(isExportReady(course, generatingVideo)).toBe(false);
     expect(isVideoExportReady(course, generatingVideo)).toBe(true);
   });
 

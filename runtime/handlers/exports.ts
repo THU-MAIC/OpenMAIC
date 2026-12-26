@@ -15,6 +15,15 @@ import { readRenderJob, renderQueuePersistence } from '@/lib/server/render-queue
 
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
+/** By the extension of the file. */
+const CONTENT_TYPES: Record<string, string> = {
+  zip: 'application/zip',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  html: 'text/html; charset=utf-8',
+  md: 'text/markdown; charset=utf-8',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
 /** The others are a 404. */
 const REFUSALS: Partial<Record<RenderRefusal, readonly [number, ErrorCode, string]>> = {
   STORAGE_UNSUPPORTED: [
@@ -91,10 +100,12 @@ export const getExportContent: OperationHandler<'getExportContent'> = async ({
   const { start, end } = partial
     ? { start: range.start, end: range.end + 1 }
     : { start: 0, end: size };
+  const { name } = job.options!;
+  const extension = name.slice(name.lastIndexOf('.') + 1);
   const headers = new Headers({
-    'Content-Type': 'application/zip',
+    'Content-Type': CONTENT_TYPES[extension] ?? 'application/octet-stream',
     'Content-Length': String(end - start),
-    'Content-Disposition': contentDisposition('attachment', job.options!.name, `${job.id}.zip`),
+    'Content-Disposition': contentDisposition('attachment', name, `${job.id}.${extension}`),
     'Accept-Ranges': 'bytes',
     ETag: etag,
     'X-Content-Type-Options': 'nosniff',

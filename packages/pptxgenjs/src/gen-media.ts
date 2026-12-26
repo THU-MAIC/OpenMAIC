@@ -8,9 +8,13 @@ import { PresSlide, SlideLayout, ISlideRelMedia } from './core-interfaces'
 /**
  * Encode Image/Audio/Video into base64
  * @param {PresSlide | SlideLayout} layout - slide layout
+ * @param {Function} rasterizeSvg - draws the PNG preview of an SVG data URI, for hosts without a canvas
  * @return {Promise} promise
  */
-export function encodeSlideMediaRels(layout: PresSlide | SlideLayout): Array<Promise<string>> {
+export function encodeSlideMediaRels(
+	layout: PresSlide | SlideLayout,
+	rasterizeSvg?: (svg: string) => Promise<string | undefined>
+): Array<Promise<string>> {
 	// STEP 1: Detect real Node runtime once
 	const isNode = typeof process !== 'undefined' && !!process.versions?.node && process.release?.name === 'node'
 	// These will be filled only when we’re in Node
@@ -142,7 +146,16 @@ export function encodeSlideMediaRels(layout: PresSlide | SlideLayout): Array<Pro
 			// Node has no canvas to rasterize this preview. Preserve the SVG in
 			// its separate relationship and write a valid PNG fallback now,
 			// before the caller waits on the promises and reads the media.
-			if (isNode) rel.data = IMG_BROKEN
+			if (rasterizeSvg) {
+				const svg = String(rel.data)
+				rel.data = IMG_BROKEN
+				imageProms.push(
+					rasterizeSvg(svg).then(png => {
+						if (png) rel.data = png
+						return 'done'
+					})
+				)
+			} else if (isNode) rel.data = IMG_BROKEN
 			else imageProms.push(createSvgPngPreview(rel))
 		})
 

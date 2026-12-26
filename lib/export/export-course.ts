@@ -12,7 +12,7 @@ import {
   createRuntimeClient,
   operationUrl,
   RuntimeApiError,
-  type ExportNotices,
+  type ExportFormat,
   type ExportSnapshot,
   type StartExportBody,
 } from '@/runtime/contract/generated/sdk';
@@ -34,23 +34,45 @@ const SENTENCES: Record<string, string> = {
   EXPORT_QUEUE_FULL: 'export.error.busy',
   EXPORT_TOO_LARGE: 'export.error.tooLarge',
   EXPORT_PROJECT_UNAVAILABLE: 'export.error.projectUnavailable',
+  EXPORT_EMPTY: 'export.nothingToExport',
 };
 
-const failureText = (t: Translate, code: string | undefined) =>
-  errorText(t, code, (code && SENTENCES[code]) || 'export.exportFailed');
+/** Where one of them is another for a format. */
+const FORMAT_SENTENCES: Partial<Record<ExportFormat, Record<string, string>>> = {
+  pptx: { EXPORT_TOO_LARGE: 'export.error.slidesTooLarge', EXPORT_EMPTY: 'export.noSlides' },
+  'resource-pack': { EXPORT_TOO_LARGE: 'export.error.slidesTooLarge' },
+  html: { EXPORT_TOO_LARGE: 'export.error.htmlTooLarge' },
+};
+
+function failureText(t: Translate, code: string | undefined, format: ExportFormat): string {
+  const sentence = code && (FORMAT_SENTENCES[format]?.[code] ?? SENTENCES[code]);
+  return errorText(t, code, sentence || 'export.exportFailed');
+}
 
 const runtime = () => createRuntimeClient({ baseUrl: '/api' });
 const untold = untoldJobs('openmaic.exports');
 
+/** A file that was ready before its cancellation arrived is not wanted any more either. */
+const cancelled = new Set<string>();
+
 function cancel(id: string): void {
+  cancelled.add(id);
   sendCommand('cancel-export', (idempotencyKey) =>
     runtime().cancelExport({ id, idempotencyKey }),
   ).catch((error) => log.warn('Cancelling the export failed:', error));
 }
 
-/** What the file lacks, in sentences. */
-function lacking(t: Translate, { missingMedia, unavailableHosts }: ExportNotices): string[] {
+/** From here on an offline page opens slowly. */
+const LARGE_PAGE_BYTES = 100 * 1024 * 1024;
+
+/** What there is to know about the file, in sentences. */
+function noticesOf({ format, name, bytes = 0, notices }: ExportSnapshot, t: Translate): string[] {
+  const { missingMedia = 0, unavailableHosts = [] } = notices ?? {};
+  const zipped = format === 'html' && name.endsWith('.zip');
+  const slow = format === 'html' && !zipped && bytes > LARGE_PAGE_BYTES;
   return [
+    ...(zipped ? [t('export.htmlZipFallback'), t('export.htmlZipFallbackDesc')] : []),
+    ...(slow ? [t('export.htmlLarge', { size: Math.round(bytes / 1024 / 1024) })] : []),
     ...(missingMedia ? [t('export.mediaMissing', { count: missingMedia })] : []),
     ...(unavailableHosts.length
       ? [t('export.needsNetwork', { hosts: unavailableHosts.join(', ') })]
@@ -67,7 +89,7 @@ function deliver(job: ExportSnapshot, t: Translate, toastId: string | number, as
   // Native downloads have no completion callback. Allow retries while the toast is visible.
   const forget = () => untold.remove(id);
   const save = () => saveAs(operationUrl('/api', 'getExportContent', { id }), name);
-  const notices = job.notices ? lacking(t, job.notices) : [];
+  const notices = noticesOf(job, t);
   const show = notices.length ? toast.warning : toast.success;
   if (asked) save();
   show(asked ? t('export.exportSuccess') : t('export.ready', { name }), {
@@ -94,7 +116,7 @@ async function follow(id: string, t: Translate, toastId: string | number, asked:
   if (following.has(id)) return;
   following.add(id);
   const show = () => {
-    setExportBusy('classroomZip', true);
+    setExportBusy(true);
     toast.loading(t('export.exporting'), {
       id: toastId,
       description: t('export.keepsExporting'),
@@ -103,13 +125,14 @@ async function follow(id: string, t: Translate, toastId: string | number, asked:
   };
   try {
     const job = await followJob(() => runtime().getExportSnapshot({ id }), show);
-    if (job.status === 'succeeded') return deliver(job, t, toastId, asked);
+    const dropped = cancelled.has(id) || job.status === 'cancelled';
+    if (job.status === 'succeeded' && !dropped) return deliver(job, t, toastId, asked);
     untold.remove(id);
-    if (job.status === 'cancelled') toast.dismiss(toastId);
+    if (dropped) toast.dismiss(toastId);
     else {
       // The toast keeps what it had unless it is taken away.
       const ended = { id: toastId, action: undefined, description: undefined };
-      toast.error(failureText(t, job.errorCode), ended);
+      toast.error(failureText(t, job.errorCode, job.format), ended);
     }
   } catch (error) {
     log.warn('Following the export failed:', error);
@@ -118,7 +141,7 @@ async function follow(id: string, t: Translate, toastId: string | number, asked:
     toast.dismiss(toastId);
   } finally {
     following.delete(id);
-    setExportBusy('classroomZip', false);
+    setExportBusy(false);
   }
 }
 
@@ -144,10 +167,10 @@ export async function exportCourse(
   body: StartExportBody,
   t: Translate,
 ): Promise<void> {
-  setExportBusy('classroomZip', true);
+  setExportBusy(true);
   const toastId = toast.loading(t('export.exporting'));
   const fail = (text: string) => {
-    setExportBusy('classroomZip', false);
+    setExportBusy(false);
     toast.error(text, { id: toastId });
   };
   if (!(await saved(courseId))) return fail(t('export.error.unsaved'));
@@ -159,7 +182,9 @@ export async function exportCourse(
     id = resource.id;
   } catch (error) {
     log.error('Starting the export failed:', error);
-    return fail(failureText(t, error instanceof RuntimeApiError ? error.code : undefined));
+    return fail(
+      failureText(t, error instanceof RuntimeApiError ? error.code : undefined, body.format),
+    );
   }
   untold.add(id);
   await follow(id, t, toastId, true);

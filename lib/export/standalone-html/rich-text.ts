@@ -9,11 +9,9 @@
  *   `url(...)` / `image-set(...)` / `@import` references cannot be shown
  *   offline once removed; they are inventoried over the whole authored tree
  *   first, formula subtrees included, and reported as unresolved media.
- *
- * The inventory runs where a DOM is available (the browser export; jsdom in
- * tests).
  */
 import parseSrcset from 'parse-srcset';
+import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
 import postcss from 'postcss';
 import valueParser from 'postcss-value-parser';
 import { sanitizeSceneContent } from '@/lib/sanitize/scene-content';
@@ -109,36 +107,39 @@ function resourceLabel(url: string): string {
   return `${url.slice(0, comma >= 0 ? comma + 1 : 48)}…`;
 }
 
-/**
- * The fragment and the contents of every `<template>` inside it, nested ones
- * included: template contents live in their own fragments, which
- * `querySelectorAll` does not descend into, yet serialize back into the HTML.
- */
-function fragmentsOf(root: DocumentFragment): DocumentFragment[] {
-  const fragments = [root];
-  for (let index = 0; index < fragments.length; index += 1) {
-    for (const element of fragments[index].querySelectorAll('template')) {
-      fragments.push((element as HTMLTemplateElement).content);
-    }
+type Element = DefaultTreeAdapterTypes.Element;
+
+/** Every element below `parent`, the contents of a `<template>` included. */
+function* elementsBelow(parent: DefaultTreeAdapterTypes.ParentNode): Generator<Element> {
+  for (const node of parent.childNodes) {
+    if (!('tagName' in node)) continue;
+    yield node;
+    yield* elementsBelow('content' in node ? node.content : node);
   }
-  return fragments;
 }
+
+/** The text directly in an element, which is all a `<style>` has. */
+const textOf = (element: Element) =>
+  element.childNodes.map((node) => ('value' in node ? node.value : '')).join('');
 
 /** The resources one element references. */
 function elementResources(element: Element): string[] {
   const found: string[] = [];
-  const tag = element.localName;
+  const tag = element.tagName;
+  const attributes = new Map(
+    element.attrs.map(({ prefix, name, value }) => [prefix ? `${prefix}:${name}` : name, value]),
+  );
   for (const name of RESOURCE_ATTRIBUTES[tag] ?? []) {
-    const value = element.getAttribute(name)?.trim();
+    const value = attributes.get(name)?.trim();
     if (value) found.push(value);
   }
   if (SRCSET_TAGS.has(tag)) {
-    const srcset = element.getAttribute('srcset');
+    const srcset = attributes.get('srcset');
     if (srcset) found.push(...parseSrcset(srcset).map((candidate) => candidate.url));
   }
-  const style = element.getAttribute('style');
+  const style = attributes.get('style');
   if (style) found.push(...cssValueResources(style));
-  if (tag === 'style') found.push(...styleSheetResources(element.textContent ?? ''));
+  if (tag === 'style') found.push(...styleSheetResources(textOf(element)));
   return found;
 }
 
@@ -153,16 +154,14 @@ function elementResources(element: Element): string[] {
  * fail-safe: an element that cannot be scanned is skipped, and nothing here
  * can abort or change the export.
  */
-function inventoryResources(root: DocumentFragment): string[] {
+function inventoryResources(root: DefaultTreeAdapterTypes.DocumentFragment): string[] {
   const found: string[] = [];
   try {
-    for (const fragment of fragmentsOf(root)) {
-      for (const element of fragment.querySelectorAll('*')) {
-        try {
-          found.push(...elementResources(element));
-        } catch {
-          // Skip what cannot be scanned; reporting only.
-        }
+    for (const element of elementsBelow(root)) {
+      try {
+        found.push(...elementResources(element));
+      } catch {
+        // Skip what cannot be scanned; reporting only.
       }
     }
   } catch {
@@ -172,13 +171,9 @@ function inventoryResources(root: DocumentFragment): string[] {
 }
 
 /** The resources one prose string references, before sanitizing. */
-function proseResources(doc: Document, html: string): string[] {
+function proseResources(html: string): string[] {
   // Without markup there is no element to inventory.
-  if (!html.includes('<')) return [];
-  // A template parses in place: leading <style>/<meta> stay in the fragment.
-  const template = doc.createElement('template');
-  template.innerHTML = html;
-  return inventoryResources(template.content);
+  return html.includes('<') ? inventoryResources(parseFragment(html)) : [];
 }
 
 /** Every prose field the sanitizer treats as HTML. */
@@ -203,10 +198,10 @@ function proseFields(content: SlideContent): string[] {
  * Sanitize a slide's rich text for the player document. Returns the
  * sanitized content and the resources that cannot be shown offline.
  */
-export function sanitizeSlideRichText(
-  content: SlideContent,
-  doc: Document = globalThis.document,
-): { content: SlideContent; discarded: string[] } {
-  const discarded = proseFields(content).flatMap((html) => proseResources(doc, html));
+export function sanitizeSlideRichText(content: SlideContent): {
+  content: SlideContent;
+  discarded: string[];
+} {
+  const discarded = proseFields(content).flatMap(proseResources);
   return { content: sanitizeSceneContent(content), discarded };
 }

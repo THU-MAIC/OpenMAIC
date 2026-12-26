@@ -93,8 +93,23 @@ const HELP = `Usage: openmaic <command> [options]
       --yes                    Do it. Without it, only show what would be deleted
 
   export <course-id>           Make a file of a course and save it
-      --format <format>        course-package (default): the whole course with its
-                               media (.maic.zip), to import it again
+      --format <format>        What to make:
+                                 course-package  The whole course with its media
+                                                 (.maic.zip), to import it again.
+                                                 The default
+                                 pptx            The slides as a PowerPoint file
+                                 resource-pack   The slides and the interactive
+                                                 pages, as a ZIP
+                                 html            The course as one page that
+                                                 opens without a network
+                                 script-md       What the teacher says, as
+                                                 Markdown
+                                 script-docx     The same as a Word document
+      --slides-only            pptx, resource-pack: leave out the pages that stand
+                               for quizzes, projects and interactive pages
+      --narration              html: with the recorded narration and the videos
+      --language <language>    Language of the words around the course, such as
+                               en-US. Default: the language of this terminal
       -o, --output <file>      Save it as this new file. Default: the name of the
                                course, in the current directory
 

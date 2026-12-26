@@ -82,8 +82,6 @@ export interface StandaloneMediaReference {
 export interface StandaloneMediaResolution {
   /** ref → data URI for every image/background/pattern/poster ref that resolved. */
   readonly dataUris: ReadonlyMap<string, string>;
-  /** Video ref (`src` or `mediaRef`) → data URI of the poster captured for that video. */
-  readonly videoPosters?: ReadonlyMap<string, string>;
   /**
    * Chart point image ref → data URI, when chart images must stay inline
    * while `dataUris` names files (the ZIP variant): the chart renderer
@@ -103,11 +101,6 @@ export interface StandalonePlaybackMedia {
   readonly audio: ReadonlySet<string>;
   /** Video ref (`src` or `mediaRef`) → archive path of its bytes. */
   readonly videos: ReadonlyMap<string, string>;
-  /**
-   * Bytes fetched at export time for paths the snapshot does not carry
-   * (direct video URLs), by path.
-   */
-  readonly files?: ReadonlyMap<string, Blob>;
 }
 
 export interface PreparedStandaloneManifest {
@@ -236,12 +229,7 @@ function prepareElement(
     }
     case 'video': {
       const { mediaRef, poster: rawPoster, src, ...rest } = element;
-      // The element's own poster first, then the frame captured for the
-      // video; a poster ref counts as unresolved only when neither exists.
-      const poster =
-        lookup(rawPoster) ??
-        (src ? media.videoPosters?.get(src) : undefined) ??
-        (mediaRef ? media.videoPosters?.get(mediaRef) : undefined);
+      const poster = lookup(rawPoster);
       if (!poster && rawPoster) resolver.markUnresolved(rawPoster);
       // The bytes, when they ship, are named by their archive path; the
       // player resolves it through its media table.

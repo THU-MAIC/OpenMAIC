@@ -18,7 +18,7 @@ vi.mock('@/lib/server/ssrf-guard', async (importOriginal) => ({
 }));
 
 import { PUBLIC_FILE_LIMITS, publicFiles } from '@/lib/server/course-export/public-files';
-import { ArchiveTooLargeError, StoredZipWriter } from '@/lib/server/course-export/stored-zip';
+import { StoredZipWriter } from '@/lib/server/course-export/stored-zip';
 
 import { coursePackage } from '@/lib/server/course-export/course-package';
 import type { ExportContext } from '@/lib/server/course-export/runner';
@@ -48,7 +48,20 @@ describe('the archive writer', () => {
     };
     const exact = size(10_000);
     expect(size(exact)).toBe(exact);
-    expect(() => size(exact - 1)).toThrow(ArchiveTooLargeError);
+    expect(() => size(exact - 1)).toThrow(expect.objectContaining({ code: 'EXPORT_TOO_LARGE' }));
+  });
+
+  it('rejects a streamed entry that exceeds the limit or changes between reads', async () => {
+    let reads = 0;
+    async function* open() {
+      yield Buffer.alloc(100, ++reads);
+    }
+    async function write(limit: number) {
+      const file = new StoredZipWriter(limit).stream('clip.mp4', open);
+      while (!(await file.next()).done) continue;
+    }
+    await expect(write(99)).rejects.toMatchObject({ code: 'EXPORT_TOO_LARGE' });
+    await expect(write(1000)).rejects.toThrow('changed');
   });
 
   it.each(['../a', '/a', 'a\\b', ''])('refuses the path %j', (path) => {
@@ -104,7 +117,7 @@ describe('the public files of an export', () => {
     } as unknown as ExportContext);
     let result = await file.next();
     while (!result.done) result = await file.next();
-    expect(result.value).toMatchObject({ missingMedia: 1 });
+    expect(result.value.notices).toMatchObject({ missingMedia: 1 });
   });
 
   it('loads a file with its type', async () => {

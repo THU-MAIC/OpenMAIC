@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { classroomPageUrl } from '@/lib/classroom/scene-deep-link';
+import { configuredAppOrigin } from '@/lib/server/app-origin';
 
 export const DELETED_COURSE_MESSAGE =
   'The user deleted this course. Stop working on it. Do not recreate or replace it unless the user explicitly asks.';
@@ -29,20 +30,7 @@ export function folderIdForCall(sessionId: string, callId: string): string {
   return `folder-${digest.slice(0, 10)}`;
 }
 
-// A background run has no browser request. Only use the operator's public origin.
-function classroomOrigin(): string {
-  const configured = process.env.OPENMAIC_APP_ORIGIN?.trim();
-  if (!configured) return '';
-  try {
-    const url = new URL(configured);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
-    return url.origin;
-  } catch {
-    return '';
-  }
-}
-
 /** The address of a course, for the agent to link to it with: every tool that names a course gives it. */
 export function courseUrl(stageId: string): string {
-  return classroomPageUrl(classroomOrigin(), stageId);
+  return classroomPageUrl(configuredAppOrigin() ?? '', stageId);
 }

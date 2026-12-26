@@ -8,20 +8,9 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
 vi.mock('@/lib/hooks/use-theme', () => ({
   useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }));
-vi.mock('@/lib/export/use-export-pptx', () => ({
-  useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
-}));
 vi.mock('@/lib/export/export-course', () => ({
   exportCourse: vi.fn(),
   resumeExports: vi.fn(),
-}));
-vi.mock('@/lib/export/use-export-html', () => ({
-  classroomHasPlaybackMedia: () => false,
-  useExportHtml: () => ({ exporting: false, exportStandaloneHtml: vi.fn() }),
-}));
-vi.mock('@/lib/export/use-export-script', () => ({
-  isScriptExportReady: () => false,
-  useExportScript: () => ({ exporting: false, exportScriptDocx: vi.fn(), exportScriptMd: vi.fn() }),
 }));
 vi.mock('@/components/language-switcher', () => ({ LanguageSwitcher: () => null }));
 vi.mock('@/components/settings', () => ({ SettingsDialog: () => null }));

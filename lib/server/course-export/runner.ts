@@ -13,26 +13,47 @@ import {
   type JobWorkerConfig,
   type JobWorkerHandle,
 } from '@/lib/server/render-queue/worker';
-import type { ExportFormat, ExportNotices } from '@/runtime/contract/schema/exports';
+import type {
+  ExportFormat,
+  ExportNotices,
+  StartExportBody,
+} from '@/runtime/contract/schema/exports';
 
 import type { ExportSource } from './commands';
 import { coursePackage } from './course-package';
+import { offlinePage } from './offline-page';
+import { scriptMarkdown, scriptWord } from './script';
+import { powerPoint, resourcePack } from './slides';
 
 export interface ExportContext {
   /** Whose export it is: what this owner may not read is missing in the file. */
   readonly ownerId: string;
   readonly courseId: string;
   readonly source: ExportSource;
+  readonly options: StartExportBody;
+  /** The name the file is to have. */
+  readonly name: string;
   readonly signal: AbortSignal;
   /** Say how much of the work is done, from 0 to 1. */
   progress(done: number): Promise<void>;
 }
 
-/** Yields the file piece by piece; returns what it lacks. */
-export type ExportFile = AsyncGenerator<Uint8Array, ExportNotices>;
+export interface ExportResult {
+  notices: ExportNotices;
+  /** When it became another kind of file than its name says. */
+  name?: string;
+}
+
+/** Yields the file piece by piece. */
+export type ExportFile = AsyncGenerator<Uint8Array, ExportResult>;
 
 const FORMATS: Record<ExportFormat, (context: ExportContext) => ExportFile> = {
   'course-package': coursePackage,
+  pptx: powerPoint,
+  'resource-pack': resourcePack,
+  html: offlinePage,
+  'script-md': scriptMarkdown,
+  'script-docx': scriptWord,
 };
 
 /**
@@ -46,11 +67,13 @@ export async function exportCourse(
   if (!(await clearRenderOutput(lease))) throw new JobLeaseLostError();
   const source = await readJobSource<ExportSource>(lease);
   if (!source) throw new JobLeaseLostError();
-  const { courseId, format } = job.options!;
-  const file = FORMATS[format]({
+  const { courseId, name, ...options } = job.options!;
+  const file = FORMATS[options.format]({
     ownerId: job.ownerId,
     courseId,
     source,
+    options,
+    name,
     signal,
     async progress(done) {
       signal.throwIfAborted();
@@ -58,15 +81,15 @@ export async function exportCourse(
       if ((await heartbeatRenderJob(lease, report)) !== 'running') throw new JobLeaseLostError();
     },
   });
-  let notices: ExportNotices | undefined;
+  let result: ExportResult | undefined;
   const pieces = (async function* () {
-    notices = yield* file;
+    result = yield* file;
   })();
   const total = await writeRenderOutput(job.id, pieces, (part, bytes, queryable) =>
     recordRenderOutputPart(lease, part, bytes, queryable),
   );
   signal.throwIfAborted();
-  if (total === null || !(await succeedRenderJob(lease, { notices }))) {
+  if (total === null || !(await succeedRenderJob(lease, result))) {
     throw new JobLeaseLostError();
   }
 }

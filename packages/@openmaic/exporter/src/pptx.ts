@@ -497,9 +497,22 @@ export async function exportPptx(
     deck = slidesOnlyDeck(slides.length),
     fetchAsset,
     resolveMedia,
+    rasterizeSvg,
     onWarning,
   } = options;
   const pptx = new PptxGen();
+  if (rasterizeSvg) {
+    pptx.rasterizeSvg = async (dataUri) => {
+      try {
+        const encoded = dataUri.slice(dataUri.indexOf(',') + 1);
+        const png = await rasterizeSvg(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+        return png && toDataUri(png, 'image/png');
+      } catch (error) {
+        onWarning?.('Failed to draw an SVG as PNG:', error);
+        return undefined;
+      }
+    };
+  }
   const sourceFor = (ref: string | undefined, kind: PptxAssetKind, video?: PPTVideoElement) =>
     resolveMedia ? resolveMedia({ ref, kind, video }) : Promise.resolve(ref);
   const readAsset = async (ref: string): Promise<string | undefined> => {

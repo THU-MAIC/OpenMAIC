@@ -1,15 +1,18 @@
 /** `export`: a course as a file. The runtime makes the file; this waits for it and saves it. */
 import { open, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { ExportNotices, ExportSnapshot } from '../runtime/contract/generated/sdk';
+import type { ExportSnapshot, StartExportBody } from '../runtime/contract/generated/sdk';
 
 import { send, usage, type Command, type Context, type Values } from './command';
 import { CliError, EXIT } from './errors';
 import { counted, plain } from './output';
 import { exportProblem } from './refusals';
 
-const FORMATS = ['course-package'] as const;
+const FORMATS = [
+  ...(['course-package', 'pptx', 'resource-pack', 'html', 'script-md', 'script-docx'] as const),
+];
 
 const POLL_INTERVAL_MS = 1000;
 /** A connection that breaks in the middle of the file starts it again. */
@@ -20,6 +23,39 @@ function formatOf({ format }: Values) {
   const known = FORMATS.find((name) => name === format);
   if (!known) throw usage(`--format is one of ${FORMATS.join(', ')}`);
   return known;
+}
+
+function bodyOf(values: Values): StartExportBody {
+  const format = formatOf(values);
+  const slides = format === 'pptx' || format === 'resource-pack';
+  if (values['slides-only'] && !slides) {
+    throw usage('--slides-only goes with --format pptx or resource-pack');
+  }
+  if (values.narration && format !== 'html') throw usage('--narration goes with --format html');
+  if (values.language === '') throw usage('--language takes a language, such as en-US');
+  return {
+    format,
+    // The course package says nothing besides the course.
+    ...(format === 'course-package'
+      ? {}
+      : {
+          language:
+            (values.language as string | undefined) ??
+            Intl.DateTimeFormat().resolvedOptions().locale,
+        }),
+    ...(values['slides-only'] ? { placeholders: false } : {}),
+    ...(values.narration ? { narration: true } : {}),
+  };
+}
+
+/** Whether an offline page was too large for one file and is a ZIP. */
+const isZippedPage = ({ format, name }: ExportSnapshot) =>
+  format === 'html' && path.extname(name) === '.zip';
+
+/** Where the file goes: a page that became a ZIP is not called `.html`. */
+function targetOf(job: ExportSnapshot, output = job.name): string {
+  const { dir, name, ext } = path.parse(output);
+  return isZippedPage(job) && /^\.html?$/i.test(ext) ? path.join(dir, `${name}.zip`) : output;
 }
 
 const fileProblem = (error: unknown) => new CliError(EXIT.usage, plain((error as Error).message));
@@ -92,8 +128,14 @@ async function save({ connection, signal }: Context, { id, bytes }: ExportSnapsh
   }
 }
 
-function noticeText({ missingMedia, unavailableHosts }: ExportNotices): string[] {
+function noticeText(job: ExportSnapshot): string[] {
+  const { missingMedia = 0, unavailableHosts = [] } = job.notices ?? {};
   return [
+    ...(isZippedPage(job)
+      ? [
+          'The page is too large for one file, so it is a ZIP. Extract it, then open classroom.html.',
+        ]
+      : []),
     ...(missingMedia
       ? [`${counted(missingMedia, 'image, audio or video file')} could not be included.`]
       : []),
@@ -107,10 +149,16 @@ export const EXPORT_COMMANDS: Record<string, Command> = {
   export: {
     resource: 'export',
     arguments: ['<course-id>'],
-    options: { format: { type: 'string' }, output: { type: 'string', short: 'o' } },
+    options: {
+      format: { type: 'string' },
+      language: { type: 'string' },
+      narration: { type: 'boolean' },
+      output: { type: 'string', short: 'o' },
+      'slides-only': { type: 'boolean' },
+    },
     async run(context, [courseId = ''], values) {
       const { connection, out } = context;
-      const body = { format: formatOf(values) };
+      const body = bodyOf(values);
       const output = values.output as string | undefined;
       if (output === '') throw usage('--output takes the name of a file');
       if (output) await checkFree(output);
@@ -119,11 +167,11 @@ export const EXPORT_COMMANDS: Record<string, Command> = {
       );
       out.notice('Exporting the course...');
       const job = await finished(context, receipt.resource.id);
-      const file = output ?? job.name;
+      const file = targetOf(job, output);
       await save(context, job, file);
       const { id, bytes, notices } = job;
       out.result({ id, file, bytes, notices }, `Saved the course as ${plain(file)}`);
-      if (notices && !out.json) noticeText(notices).forEach((text) => out.notice(text));
+      if (!out.json) noticeText(job).forEach((text) => out.notice(text));
       return EXIT.ok;
     },
   },

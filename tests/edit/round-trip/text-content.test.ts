@@ -1,19 +1,13 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { collectSpeechText, exportPptx } from '@openmaic/exporter/pptx';
 import { applySlideEditOperation } from '@/lib/edit/slide-ops';
 import type { Scene, SlideContent } from '@/lib/types/stage';
-import {
-  makeSlideFixture,
-  RATIO_PX2_INCH,
-  RATIO_PX2_PT,
-  VIEWPORT_RATIO,
-  VIEWPORT_SIZE,
-} from './fixtures';
+import { makeSlideFixture } from './fixtures';
 
 /**
  * Round-trip harness — apply ops to a fixture SlideContent, run the
- * existing export pipeline (`buildPptxBlob`), and inspect the resulting
+ * existing export pipeline (`exportPptx`), and inspect the resulting
  * PPTX bytes via JSZip to verify the ops survived serialization.
  *
  * Caveat (documented for future PRs): the OpenMAIC codebase has no
@@ -25,14 +19,7 @@ import {
  * contract slide-surface PRs extend with per-op cases.
  */
 async function exportSlideContent(content: SlideContent, scene: Scene): Promise<Blob> {
-  return buildPptxBlob(
-    [content.canvas],
-    [scene],
-    VIEWPORT_RATIO,
-    VIEWPORT_SIZE,
-    RATIO_PX2_INCH,
-    RATIO_PX2_PT,
-  );
+  return exportPptx([content.canvas], { speakerNotes: [collectSpeechText(scene)] });
 }
 
 async function readPptxEntry(blob: Blob, path: string): Promise<string> {

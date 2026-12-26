@@ -1,18 +1,8 @@
 import JSZip from 'jszip';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Slide } from '@openmaic/dsl';
-import type { Scene } from '@/lib/types/stage';
 
-vi.mock('@/lib/device-storage/database', () => ({
-  mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
-  db: { mediaFiles: { get: vi.fn().mockResolvedValue(undefined) } },
-}));
-
-vi.mock('@/lib/media/asset-pool', () => ({
-  getAssetPool: () => ({ resolve: vi.fn().mockResolvedValue(null), release: vi.fn() }),
-}));
-
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { exportPptx } from '@openmaic/exporter/pptx';
 
 function tableSlide(table: Record<string, unknown>): Slide {
   return {
@@ -52,17 +42,6 @@ function tableSlide(table: Record<string, unknown>): Slide {
   } as unknown as Slide;
 }
 
-function sceneFor(slide: Slide): Scene {
-  return {
-    id: 'scene-1',
-    stageId: 'stage-1',
-    type: 'slide',
-    title: 'Scene',
-    order: 1,
-    content: { type: 'slide', canvas: slide },
-  } as Scene;
-}
-
 async function slideXml(blob: Blob): Promise<string> {
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   return zip.file('ppt/slides/slide1.xml')!.async('string');
@@ -72,7 +51,7 @@ describe('PPTX table export', () => {
   it('exports a table that has no outline instead of failing the whole deck', async () => {
     const slide = tableSlide({});
 
-    const blob = await buildPptxBlob([slide], [sceneFor(slide)], 0.5625, 1000, 100, 1, 'stage-1');
+    const blob = await exportPptx([slide]);
     const xml = await slideXml(blob);
 
     expect(xml).toContain('Topic sentence');
@@ -82,7 +61,7 @@ describe('PPTX table export', () => {
   it('still applies the border when the table has an outline', async () => {
     const slide = tableSlide({ outline: { width: 2, color: '#ff0000', style: 'solid' } });
 
-    const blob = await buildPptxBlob([slide], [sceneFor(slide)], 0.5625, 1000, 100, 1, 'stage-1');
+    const blob = await exportPptx([slide]);
     const xml = await slideXml(blob);
 
     expect(xml).toContain('FF0000');

@@ -25,20 +25,9 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock('@/lib/export/use-export-pptx', () => ({
-  useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
-}));
 vi.mock('@/lib/export/export-course', () => ({
   exportCourse: vi.fn(),
   resumeExports: vi.fn(),
-}));
-vi.mock('@/lib/export/use-export-html', () => ({
-  classroomHasPlaybackMedia: () => false,
-  useExportHtml: () => ({ exporting: false, exportStandaloneHtml: vi.fn() }),
-}));
-vi.mock('@/lib/export/use-export-script', () => ({
-  isScriptExportReady: () => false,
-  useExportScript: () => ({ exporting: false, exportScriptDocx: vi.fn(), exportScriptMd: vi.fn() }),
 }));
 vi.mock('@/components/language-switcher', () => ({
   LanguageSwitcher: () => createElement('span', { 'data-testid': 'language-switcher' }),

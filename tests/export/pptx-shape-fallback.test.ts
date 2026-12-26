@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import type { PPTShapeElement, Slide } from '@openmaic/dsl';
 import { shapeToTextFallback } from '@openmaic/geometry';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { exportPptx } from '@openmaic/exporter/pptx';
 
 const shape: PPTShapeElement = {
   id: 'shape',
@@ -24,7 +24,7 @@ const shape: PPTShapeElement = {
     align: 'bottom',
   },
 };
-async function exported(element: Slide['elements'][number] | null, useSdk = false) {
+async function exported(element: Slide['elements'][number] | null) {
   const slide: Slide = {
     id: 'slide',
     viewportSize: 1000,
@@ -32,7 +32,7 @@ async function exported(element: Slide['elements'][number] | null, useSdk = fals
     theme: { fontName: 'Arial', fontColor: '#000', backgroundColor: '#fff', themeColors: ['#000'] },
     elements: element ? [element] : [],
   };
-  const blob = await buildPptxBlob([slide], [], 0.5625, 1000, 100, 1, undefined, undefined, useSdk);
+  const blob = await exportPptx([slide]);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   const relationships = (await zip.file('ppt/slides/_rels/slide1.xml.rels')?.async('string')) ?? '';
@@ -61,12 +61,13 @@ describe('PPTX shared bad-shape recovery', () => {
     expect(historical.xml).not.toMatch(/NaN|Infinity/);
     expect(bad).toEqual(before);
   });
-  it.each([false, true])('exports a page link within a text (SDK: %s)', async (useSdk) => {
+  it('exports a page link within a text', async () => {
     const content = '<p><a href="#slide-slide">First</a> <a href="#slide-gone">Gone</a></p>';
-    const { relationships } = await exported(
-      { ...shape, path: 'M0 0 L100 100 Z', text: { ...shape.text!, content } },
-      useSdk,
-    );
+    const { relationships } = await exported({
+      ...shape,
+      path: 'M0 0 L100 100 Z',
+      text: { ...shape.text!, content },
+    });
     expect(relationships).toContain('Target="slide1.xml"');
     expect(relationships).not.toContain('#slide-');
   });
@@ -91,20 +92,14 @@ describe('PPTX shared bad-shape recovery', () => {
   });
 });
 
-describe.each([
-  { exporter: 'legacy', useSdk: false },
-  { exporter: 'SDK', useSdk: true },
-])('PPTX closed subpaths ($exporter exporter)', ({ useSdk }) => {
+describe('PPTX closed subpaths', () => {
   it.each([
     { segment: 'a20 20 0 0 1 40 0', drawingCommand: 'cubicBezTo' },
     { segment: 'l40 0', drawingCommand: 'lnTo' },
   ])('preserves $segment after closing a subpath', async ({ segment, drawingCommand }) => {
     const closedSubpaths = 'M0 0 L5 5 Z M20 50 L30 60 Z';
-    const implicitMove = await exported({ ...shape, path: `${closedSubpaths} ${segment}` }, useSdk);
-    const explicitMove = await exported(
-      { ...shape, path: `${closedSubpaths} M20 50 ${segment}` },
-      useSdk,
-    );
+    const implicitMove = await exported({ ...shape, path: `${closedSubpaths} ${segment}` });
+    const explicitMove = await exported({ ...shape, path: `${closedSubpaths} M20 50 ${segment}` });
 
     expect(implicitMove.xml).toMatch(
       new RegExp(`<a:close\\s*/><a:moveTo>.*?</a:moveTo><a:${drawingCommand}>`),

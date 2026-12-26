@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.32.0",
+    "version": "0.33.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -14298,6 +14298,27 @@
             "type": "string",
             "const": "course-package",
             "description": "The whole course with its media (`.maic.zip`), to import it again."
+          },
+          {
+            "type": "string",
+            "const": "pptx",
+            "description": "The slides, as an editable PowerPoint file."
+          },
+          {
+            "type": "string",
+            "const": "resource-pack",
+            "description": "A ZIP of the PowerPoint file and the interactive pages, each an HTML file."
+          },
+          {
+            "type": "string",
+            "const": "html",
+            "description": "The course as one page that plays without a network. One that would be too large to open is a ZIP of the page and its media, and is named so."
+          },
+          { "type": "string", "const": "script-md", "description": "The narration, as Markdown." },
+          {
+            "type": "string",
+            "const": "script-docx",
+            "description": "The narration, as a Word document."
           }
         ]
       },
@@ -14374,7 +14395,29 @@
       "StartExportBody": {
         "type": "object",
         "required": ["format"],
-        "properties": { "format": { "$ref": "#/components/schemas/ExportFormat" } }
+        "properties": {
+          "format": { "$ref": "#/components/schemas/ExportFormat" },
+          "language": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 35,
+            "description": "The language of what the file says besides the course, such as `en-US`, which is also what one OpenMAIC lacks becomes."
+          },
+          "classroomUrl": {
+            "type": "string",
+            "pattern": "^https?://",
+            "maxLength": 2000,
+            "description": "Where the course is on the web. A `pptx`, `resource-pack` or `html` links there for what only works online. Without it the installation’s own address is used, where it has one."
+          },
+          "placeholders": {
+            "type": "boolean",
+            "description": "Whether a `pptx` or `resource-pack` has a slide for each quiz, project and interactive page. True unless said otherwise."
+          },
+          "narration": {
+            "type": "boolean",
+            "description": "Whether an `html` has the narration and videos in it. False unless said otherwise."
+          }
+        }
       },
       "ResourceChanged": {
         "type": "object",

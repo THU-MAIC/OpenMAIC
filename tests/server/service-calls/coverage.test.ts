@@ -34,7 +34,8 @@ const SERVICE_DIRECTORIES =
   /^(app\/api|runtime|lib\/(ai|audio|media|media-parse|pdf|server|web-fetch|web-search))\//;
 /** Packages that send nothing to a paid service by themselves. An SDK that does belongs above. */
 const OTHER_PACKAGES = new Set([
-  ...['@joplin/turndown-plugin-gfm', '@mozilla/readability', '@napi-rs/canvas', 'diff', 'esbuild'],
+  ...['@joplin/turndown-plugin-gfm', '@mozilla/readability', '@napi-rs/canvas', 'diff', 'docx'],
+  ...['esbuild', 'i18next'],
   ...['ipaddr.js', 'js-yaml', 'jsonrepair', 'jszip', 'linkedom', 'lodash', 'nanoid', 'next'],
   ...['mdast-util-from-markdown', 'parse5', 'pdf-lib', 'prettier', 'react', 'server-only', 'sharp'],
   ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'yauzl', 'zod'],
@@ -71,9 +72,7 @@ const SENDERS: Record<string, string> = {
   'lib/course-saving/course-saver.ts': IN_BROWSER,
   'lib/document/extractors/local-media.ts': 'a model run in this process loads its files',
   'lib/export/inline-assets.ts': IN_BROWSER,
-  'lib/export/legacy-pptx.ts': IN_BROWSER,
   'lib/export/proxied-fetch.ts': IN_BROWSER,
-  'lib/export/sdk-pptx.ts': IN_BROWSER,
   'lib/generation-run-client/api.ts': IN_BROWSER,
   'lib/legacy-browser-import/agents-import.ts': IN_BROWSER,
   'lib/legacy-browser-import/model-settings-import.ts': IN_BROWSER,
@@ -97,6 +96,9 @@ const SENDERS: Record<string, string> = {
   'lib/quiz/attempts.ts': IN_BROWSER,
   'lib/server/audio-provider-fetch.ts': 'the provider transport: sends inside `serviceFetch`',
   'lib/server/chatgpt-plan/model.ts': 'the SDK sends through `inferenceFetch`',
+  'lib/server/course-export/assets.ts': "streams signed reads from the deployment's object storage",
+  'lib/server/course-export/files.ts': 'decodes a data URL',
+  'lib/server/course-export/offline-page.ts': 'decodes a data URL',
   'lib/server/fetch-with-redirect-validation.ts':
     'follows redirects for the transports, which pass the hook before it',
   'lib/server/fetch-with-timeout.ts': 'used by no service',

@@ -4,23 +4,23 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Slide } from '@openmaic/dsl';
 import type { Scene } from '@/lib/types/stage';
 
-vi.mock('@/lib/device-storage/database', () => ({
-  mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
-  db: { mediaFiles: { get: vi.fn().mockResolvedValue(undefined) } },
-}));
+vi.mock(
+  '@/lib/server/course-export/assets',
+  async () => (await import('../helpers/course-file')).assets,
+);
+vi.mock('@/lib/server/course-export/public-files', async (original) =>
+  (await import('../helpers/course-file')).publicFilesModule(await original()),
+);
 
-vi.mock('@/lib/media/asset-pool', () => ({
-  getAssetPool: () => ({ resolve: vi.fn().mockResolvedValue(null), release: vi.fn() }),
-}));
-
-import { buildPptxBlob, buildResourcePackZip } from '@/lib/export/use-export-pptx';
+import { exportPptx, truncateToWidth } from '@openmaic/exporter/pptx';
+import { powerPoint, resourcePack } from '@/lib/server/course-export/slides';
+import { courseFile } from '../helpers/course-file';
 import {
   interactivePagePath,
   listInteractivePages,
   planPptxDeck,
   pptxDeckScenes,
   relativeHyperlinkTarget,
-  truncateToWidth,
 } from '@/lib/export/pptx-scene-placeholders';
 import { qrMatrix } from '@/lib/export/qr-png';
 import { legacyPBLSceneFixture } from '../fixtures/pbl-v1-scene';
@@ -203,41 +203,20 @@ const lesson: Scene[] = [
   sceneB,
 ];
 
-const ratioPx2Pt = (96 / 72) * (1000 / 960);
-
 const CLASSROOM_URL = 'https://example.org/classroom/stage-1';
 const sceneUrl = (sceneId: string) => `https://example.org/classroom/stage-1?scene=${sceneId}`;
 
-/** Plan and build a PPTX the way the Resource Pack hook does. */
-function buildLessonPptx(scenes: Scene[]) {
-  const slideScenes = scenes.filter((s) => s.content.type === 'slide');
-  const slides = slideScenes.map((s) => (s.content as { canvas: Slide }).canvas);
-  return buildPptxBlob(
-    slides,
-    slideScenes,
-    0.5625,
-    1000,
-    100,
-    ratioPx2Pt,
-    'stage-1',
-    planPptxDeck(scenes, t, { linkInteractivePages: true, classroomUrl: CLASSROOM_URL }),
-  );
-}
+const buildLessonPptx = (scenes: Scene[], classroomUrl: string | null = CLASSROOM_URL) =>
+  courseFile(powerPoint, { scenes, options: { classroomUrl: classroomUrl ?? undefined } });
 
-function buildPack(scenes: Scene[], getPptxBlob = () => buildLessonPptx(scenes)) {
-  return buildResourcePackZip(scenes, {
-    viewportRatio: 0.5625,
-    viewportSize: 1000,
-    ratioPx2Inch: 100,
-    ratioPx2Pt,
-    fileName: 'deck',
-    getPptxBlob,
+const buildPack = (scenes: Scene[], options: { placeholders?: boolean } = {}) =>
+  courseFile(resourcePack, {
+    scenes,
+    name: 'deck.zip',
+    options: { classroomUrl: CLASSROOM_URL, ...options },
   });
-}
 
-async function loadZip(blob: Blob) {
-  return JSZip.loadAsync(await blob.arrayBuffer());
-}
+const loadZip = ({ bytes }: { bytes: Uint8Array }) => JSZip.loadAsync(bytes);
 
 async function readText(zip: JSZip, name: string): Promise<string> {
   const file = zip.file(name);
@@ -245,20 +224,17 @@ async function readText(zip: JSZip, name: string): Promise<string> {
   return file.async('string');
 }
 
-function buildDeck(linkInteractivePages: boolean, classroomUrl: string | null = CLASSROOM_URL) {
-  return buildPptxBlob(
-    [slideA, slideB],
-    [sceneA, sceneB],
-    0.5625,
-    1000,
-    1000 / 10,
-    (96 / 72) * (1000 / 960),
-    'stage-1',
-    planPptxDeck(lesson, t, {
-      linkInteractivePages,
-      classroomUrl: classroomUrl ?? undefined,
-    }),
-  );
+/** The lesson as PowerPoint, planned as in the Resource Pack or as the file alone. */
+async function buildDeck(
+  linkInteractivePages: boolean,
+  classroomUrl: string | null = CLASSROOM_URL,
+) {
+  const deck = planPptxDeck(lesson, t, {
+    linkInteractivePages,
+    classroomUrl: classroomUrl ?? undefined,
+  });
+  const blob = await exportPptx([slideA, slideB], { deck });
+  return { bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
 /** Module matrix read back from a 1-bit grayscale PNG (true = dark). */
@@ -334,8 +310,8 @@ describe('planPptxDeck', () => {
   it('keeps lesson order with PBL in place and skips interactive scenes with neither html nor url', () => {
     const deck = planPptxDeck(lesson, t, { linkInteractivePages: true });
     expect(
-      deck.map((e) => (e.kind === 'slide' ? `slide:${e.slideIndex}` : e.placeholder.scene.id)),
-    ).toEqual(['slide:0', 'i1', 'q', 'p', 'slide:1']);
+      deck.map((e) => (e.kind === 'slide' ? `slide:${e.slideIndex}` : e.placeholder.sceneType)),
+    ).toEqual(['slide:0', 'interactive', 'quiz', 'pbl', 'slide:1']);
   });
 
   it('links interactive placeholders to the offline page only when a pack ships', () => {
@@ -371,7 +347,7 @@ describe('planPptxDeck', () => {
   });
 });
 
-describe('buildPptxBlob with scene placeholders', () => {
+describe('a PowerPoint file with scene placeholders', () => {
   it('emits slides in lesson order with placeholders in place', async () => {
     const zip = await loadZip(await buildDeck(true));
     const slideFiles = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
@@ -414,28 +390,11 @@ describe('buildPptxBlob with scene placeholders', () => {
       'export.placeholder.openOffline',
     );
   });
-
-  it('keeps the slide-only layout when no deck plan is passed', async () => {
-    const blob = await buildPptxBlob(
-      [slideA, slideB],
-      [sceneA, sceneB],
-      0.5625,
-      1000,
-      100,
-      (96 / 72) * (1000 / 960),
-      'stage-1',
-    );
-    const zip = await loadZip(blob);
-    const rels = await readText(zip, 'ppt/slides/_rels/slide1.xml.rels');
-    expect(rels).toMatch(/relationships\/slide" Target="slide2\.xml"/);
-    expect(zip.file('ppt/slides/slide3.xml')).toBeNull();
-  });
 });
 
 describe('Resource Pack with scene placeholders', () => {
   it('ships the HTML page at the path the PPTX placeholder links to', async () => {
-    const result = await buildPack(lesson, () => buildDeck(true));
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack(lesson));
     const pptx = await JSZip.loadAsync(await pack.file('deck.pptx')!.async('uint8array'));
     const rels = await readText(pptx, 'ppt/slides/_rels/slide2.xml.rels');
     const target = rels.match(/Target="(interactive\/[^"]+)" TargetMode="External"/)?.[1];
@@ -473,9 +432,7 @@ describe('placeholder-only lessons', () => {
 
   it('ships a pack with the HTML page and the PPTX for interactive + quiz', async () => {
     const scenes = [interactiveScene('i', 'Widget'), quizScene('q', 'Check')];
-    const result = await buildPack(scenes);
-    expect(result.empty).toBe(false);
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack(scenes));
     expect(pack.file('interactive/01_Widget.html')).not.toBeNull();
     const pptx = await JSZip.loadAsync(await pack.file('deck.pptx')!.async('uint8array'));
     expect(pptx.file('ppt/slides/slide2.xml')).not.toBeNull();
@@ -485,20 +442,17 @@ describe('placeholder-only lessons', () => {
   });
 
   it('exports a PBL-only lesson as a PPTX, with no HTML page in the pack', async () => {
-    const result = await buildPack([pblScene('p')]);
-    expect(result.empty).toBe(false);
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack([pblScene('p')]));
     expect(Object.keys(pack.files).filter((n) => !pack.files[n].dir)).toEqual(['deck.pptx']);
     const pptx = await JSZip.loadAsync(await pack.file('deck.pptx')!.async('uint8array'));
     expect(await readText(pptx, 'ppt/slides/slide1.xml')).toContain('Project week');
     expect(pptx.file('ppt/slides/slide2.xml')).toBeNull();
   });
 
-  it('reports a lesson without any exportable scene as empty', async () => {
-    const getPptxBlob = vi.fn(async () => new Blob([new Uint8Array([1])]));
-    const result = await buildPack([interactiveScene('i', 'No html', '')], getPptxBlob);
-    expect(result.empty).toBe(true);
-    expect(getPptxBlob).not.toHaveBeenCalled();
+  it('refuses a lesson without any exportable scene', async () => {
+    const scenes = [interactiveScene('i', 'No html', '')];
+    await expect(buildPack(scenes)).rejects.toMatchObject({ code: 'EXPORT_EMPTY' });
+    await expect(buildLessonPptx(scenes)).rejects.toMatchObject({ code: 'EXPORT_EMPTY' });
   });
 });
 
@@ -511,8 +465,7 @@ describe('untitled interactive scenes', () => {
     expect(first.placeholder.title).toBe('export.placeholder.interactiveLabel');
     expect(first.placeholder.offline?.path).toBe('interactive/01.html');
 
-    const result = await buildPack(scenes);
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack(scenes));
     expect(pack.file('interactive/01.html')).not.toBeNull();
     const pptx = await JSZip.loadAsync(await pack.file('deck.pptx')!.async('uint8array'));
     expect(await readText(pptx, 'ppt/slides/_rels/slide1.xml.rels')).toContain(
@@ -832,31 +785,7 @@ describe('placeholder slides turned off', () => {
   });
 
   it('builds a slides-only PPTX in the Resource Pack, which still ships the HTML pages', async () => {
-    const result = await buildResourcePackZip(lesson, {
-      viewportRatio: 0.5625,
-      viewportSize: 1000,
-      ratioPx2Inch: 100,
-      ratioPx2Pt,
-      fileName: 'deck',
-      includePlaceholders: false,
-      getPptxBlob: () =>
-        buildPptxBlob(
-          [slideA, slideB],
-          [sceneA, sceneB],
-          0.5625,
-          1000,
-          100,
-          ratioPx2Pt,
-          'stage-1',
-          planPptxDeck(lesson, t, {
-            linkInteractivePages: true,
-            classroomUrl: CLASSROOM_URL,
-            includePlaceholders: false,
-          }),
-        ),
-    });
-    expect(result.skippedPptx).toBe(false);
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack(lesson, { placeholders: false }));
     expect(pack.file('interactive/01_Demo #1_ 50% done_.html')).not.toBeNull();
     const pptx = await JSZip.loadAsync(await pack.file('deck.pptx')!.async('uint8array'));
     expect(pptx.file('ppt/slides/slide2.xml')).not.toBeNull();
@@ -868,37 +797,18 @@ describe('placeholder slides turned off', () => {
   });
 
   it('ships the HTML pages without a PPTX when the lesson has no slide scene', async () => {
-    const getPptxBlob = vi.fn(async () => new Blob([new Uint8Array([1])]));
     const scenes = [interactiveScene('i', 'Widget'), quizScene('q', 'Check'), pblScene('p')];
-    const result = await buildResourcePackZip(scenes, {
-      viewportRatio: 0.5625,
-      viewportSize: 1000,
-      ratioPx2Inch: 100,
-      ratioPx2Pt,
-      fileName: 'deck',
-      includePlaceholders: false,
-      getPptxBlob,
-    });
-    expect(result.empty).toBe(false);
-    expect(result.skippedPptx).toBe(true);
-    expect(getPptxBlob).not.toHaveBeenCalled();
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack(scenes, { placeholders: false }));
     expect(Object.keys(pack.files).filter((n) => !pack.files[n].dir)).toEqual([
       'interactive/01_Widget.html',
     ]);
   });
 
-  it('reports nothing to ship when there is neither a slide nor an HTML page', async () => {
-    const result = await buildResourcePackZip([quizScene('q', 'Check'), pblScene('p')], {
-      viewportRatio: 0.5625,
-      viewportSize: 1000,
-      ratioPx2Inch: 100,
-      ratioPx2Pt,
-      fileName: 'deck',
-      includePlaceholders: false,
-      getPptxBlob: vi.fn(),
+  it('refuses when there is neither a slide nor an HTML page', async () => {
+    const scenes = [quizScene('q', 'Check'), pblScene('p')];
+    await expect(buildPack(scenes, { placeholders: false })).rejects.toMatchObject({
+      code: 'EXPORT_EMPTY',
     });
-    expect(result.empty).toBe(true);
   });
 });
 
@@ -970,17 +880,14 @@ describe('interactive scenes that only have a url', () => {
     // Past the ~2.3 KB capacity of `uqr` at ECC M: no code fits, the link does.
     const url = `https://viewer.example/page?data=${'x'.repeat(3000)}`;
     const zip = await loadZip(await buildLessonPptx([urlOnly('u', url)]));
-    expect(await readText(zip, 'ppt/slides/slide1.xml')).toContain('export.placeholder.openOnline');
+    expect(await readText(zip, 'ppt/slides/slide1.xml')).toContain('Open online');
     expect(await readText(zip, 'ppt/slides/_rels/slide1.xml.rels')).toContain(`Target="${url}"`);
     expect(await slideImage(zip, 1)).toBeNull();
   });
 
   it('ships the deck without an HTML page, since the page lives elsewhere', async () => {
     const scenes = [urlOnly('u', '/embed/page.html')];
-    const result = await buildPack(scenes);
-    expect(result.empty).toBe(false);
-    expect(result.skippedPptx).toBe(false);
-    const pack = await loadZip(result.blob!);
+    const pack = await loadZip(await buildPack(scenes));
     expect(Object.keys(pack.files).filter((n) => !pack.files[n].dir)).toEqual(['deck.pptx']);
   });
 });

@@ -14,10 +14,50 @@ export const ExportFormat = Type.Union([
   Type.Literal('course-package', {
     description: 'The whole course with its media (`.maic.zip`), to import it again.',
   }),
+  Type.Literal('pptx', { description: 'The slides, as an editable PowerPoint file.' }),
+  Type.Literal('resource-pack', {
+    description: 'A ZIP of the PowerPoint file and the interactive pages, each an HTML file.',
+  }),
+  Type.Literal('html', {
+    description:
+      'The course as one page that plays without a network. One that would be too large to open is a ZIP of the page and its media, and is named so.',
+  }),
+  Type.Literal('script-md', { description: 'The narration, as Markdown.' }),
+  Type.Literal('script-docx', { description: 'The narration, as a Word document.' }),
 ]);
 export type ExportFormat = Static<typeof ExportFormat>;
 
-export const StartExportBody = Type.Object({ format: ExportFormat });
+export const StartExportBody = Type.Object({
+  format: ExportFormat,
+  language: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 35,
+      description:
+        'The language of what the file says besides the course, such as `en-US`, which is also what one OpenMAIC lacks becomes.',
+    }),
+  ),
+  classroomUrl: Type.Optional(
+    Type.String({
+      pattern: '^https?://',
+      maxLength: 2000,
+      description:
+        'Where the course is on the web. A `pptx`, `resource-pack` or `html` links there for what only works online. Without it the installation’s own address is used, where it has one.',
+    }),
+  ),
+  placeholders: Type.Optional(
+    Type.Boolean({
+      description:
+        'Whether a `pptx` or `resource-pack` has a slide for each quiz, project and interactive page. True unless said otherwise.',
+    }),
+  ),
+  narration: Type.Optional(
+    Type.Boolean({
+      description:
+        'Whether an `html` has the narration and videos in it. False unless said otherwise.',
+    }),
+  ),
+});
 export type StartExportBody = Static<typeof StartExportBody>;
 
 export const ExportStatus = Type.Union([

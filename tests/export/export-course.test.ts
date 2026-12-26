@@ -71,7 +71,7 @@ describe('exporting a course in the browser', () => {
       return { resource: { id: 'export-1' } };
     });
     const exporting = start();
-    expect(isExportBusy('classroomZip')).toBe(true);
+    expect(isExportBusy()).toBe(true);
     await exporting;
     expect(runtime.startExport.mock.calls[0]![0]).toMatchObject({
       id: 'course-1',
@@ -85,7 +85,7 @@ describe('exporting a course in the browser', () => {
     expect(untold()).toEqual(['export-1']);
     toast.success.mock.calls[0]![1].onDismiss();
     expect(untold()).toEqual([]);
-    expect(isExportBusy('classroomZip')).toBe(false);
+    expect(isExportBusy()).toBe(false);
   });
 
   it.each([
@@ -96,7 +96,7 @@ describe('exporting a course in the browser', () => {
     await start();
     expect(runtime.startExport).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('export.error.unsaved', { id: 'toast' });
-    expect(isExportBusy('classroomZip')).toBe(false);
+    expect(isExportBusy()).toBe(false);
   });
 
   it('allows another download until the automatic confirmation times out', async () => {
@@ -144,6 +144,28 @@ describe('exporting a course in the browser', () => {
     expect(untold()).toEqual([]);
   });
 
+  it.each([
+    ['pptx', 'EXPORT_TOO_LARGE', 'export.error.slidesTooLarge'],
+    ['pptx', 'EXPORT_EMPTY', 'export.noSlides'],
+    ['html', 'EXPORT_TOO_LARGE', 'export.error.htmlTooLarge'],
+    ['script-md', 'EXPORT_EMPTY', 'export.nothingToExport'],
+  ] as const)('says it for the format: %s, %s', async (format, errorCode, text) => {
+    answers({ ...DONE, format, status: 'failed', errorCode });
+    await exportCourse('course-1', { format, language: 'en-US' }, t);
+    expect(toast.error.mock.calls[0]![0]).toBe(text);
+  });
+
+  it.each([
+    ['Tides.html', 3, undefined],
+    ['Tides.html', 200 * 1024 * 1024, 'export.htmlLarge'],
+    ['Tides.zip', 200 * 1024 * 1024, 'export.htmlZipFallback export.htmlZipFallbackDesc'],
+  ])('says what an offline page has become: %s, %i bytes', async (name, bytes, description) => {
+    answers({ ...DONE, format: 'html', name, bytes });
+    await exportCourse('course-1', { format: 'html', language: 'en-US' }, t);
+    const [shown] = [...toast.success.mock.calls, ...toast.warning.mock.calls];
+    expect(shown![1].description).toBe(description);
+  });
+
   it('says why an export cannot start', async () => {
     runtime.startExport.mockRejectedValue(
       new RuntimeApiError(429, 'ACTIVE_EXPORT_LIMIT', 'internal words'),
@@ -153,15 +175,32 @@ describe('exporting a course in the browser', () => {
   });
 
   it('cancels from the message, and then says nothing', async () => {
+    runtime.startExport.mockResolvedValue({ resource: { id: 'export-cancelled' } });
     runtime.getExportSnapshot.mockReset().mockResolvedValueOnce({ ...DONE, status: 'exporting' });
     runtime.getExportSnapshot.mockImplementation(async () => {
       toast.loading.mock.calls.at(-1)![1].action.onClick();
       return { ...DONE, status: 'cancelled' };
     });
     await start();
-    expect(runtime.cancelExport.mock.calls[0]![0]).toMatchObject({ id: 'export-1' });
+    expect(runtime.cancelExport.mock.calls[0]![0]).toMatchObject({ id: 'export-cancelled' });
     expect(toast.dismiss).toHaveBeenCalledWith('toast');
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('downloads nothing when the file was ready before the cancellation arrived', async () => {
+    runtime.startExport.mockResolvedValue({ resource: { id: 'export-late' } });
+    runtime.getExportSnapshot.mockReset().mockImplementation(async () => {
+      if (runtime.getExportSnapshot.mock.calls.length === 1)
+        return { ...DONE, status: 'exporting' };
+      toast.loading.mock.calls.at(-1)![1].action.onClick();
+      return { ...DONE, id: 'export-late' };
+    });
+    await start();
+    expect(runtime.cancelExport).toHaveBeenCalledOnce();
+    expect(saveAs).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.dismiss).toHaveBeenCalledWith('toast');
+    expect(untold()).toEqual([]);
   });
 
   it('offers the file of an export an earlier page asked for, until dismissed', async () => {

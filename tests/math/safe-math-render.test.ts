@@ -10,7 +10,7 @@ import { TextBlock } from '@/components/workbench/chat/text-block';
 import { freshMacrosOptions } from '@/lib/markdown/safe-math-plugin';
 import { renderLatexToHtml } from '@/lib/quiz/math-text';
 import { renderLatexElementHtml } from '@/lib/edit/slide-edit-elements';
-import { latexToOmml } from '@/lib/export/latex-to-omml';
+import { latexToOmml } from '@openmaic/exporter/pptx';
 import { sanitizeSlideRichText } from '@/lib/export/standalone-html/rich-text';
 import type { SlideContent } from '@/lib/types/stage';
 import { createTextDocument } from '../../packages/@openmaic/editor/src/react/text/prosemirror/document';

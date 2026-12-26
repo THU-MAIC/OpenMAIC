@@ -1,15 +1,9 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { collectSpeechText, exportPptx } from '@openmaic/exporter/pptx';
 import { applySlideEditOperation } from '@/lib/edit/slide-ops';
 import type { Scene, SlideContent } from '@/lib/types/stage';
-import {
-  makeSlideFixture,
-  RATIO_PX2_INCH,
-  RATIO_PX2_PT,
-  VIEWPORT_RATIO,
-  VIEWPORT_SIZE,
-} from './fixtures';
+import { makeSlideFixture, RATIO_PX2_INCH } from './fixtures';
 
 /**
  * Per-op round-trip for the `element.update` geometry op (PR1's only
@@ -20,14 +14,7 @@ import {
  * boilerplate. See the harness note in `text-content.test.ts`.
  */
 async function exportSlideContent(content: SlideContent, scene: Scene): Promise<Blob> {
-  return buildPptxBlob(
-    [content.canvas],
-    [scene],
-    VIEWPORT_RATIO,
-    VIEWPORT_SIZE,
-    RATIO_PX2_INCH,
-    RATIO_PX2_PT,
-  );
+  return exportPptx([content.canvas], { speakerNotes: [collectSpeechText(scene)] });
 }
 
 async function readPptxEntry(blob: Blob, path: string): Promise<string> {

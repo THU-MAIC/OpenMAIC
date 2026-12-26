@@ -410,9 +410,6 @@ importers:
       streamdown:
         specifier: ^2.5.0
         version: 2.5.0(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
-      svg-arc-to-cubic-bezier:
-        specifier: ^3.2.0
-        version: 3.2.0
       svg-pathdata:
         specifier: ^8.0.0
         version: 8.0.0

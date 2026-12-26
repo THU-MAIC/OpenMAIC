@@ -454,4 +454,54 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
     ).toBe(true);
     expect((await get({ range: `bytes=${bytes}-` })).status).toBe(416);
   });
+
+  it.each([
+    ['pptx', 'Tides.pptx', 'presentationml.presentation', /^ppt\/slides\/slide\d+\.xml$/, 2],
+    ['resource-pack', 'Tides.zip', 'application/zip', /\.pptx$/, 1],
+    ['script-docx', 'Tides-script.docx', 'wordprocessingml.document', /^word\/document\.xml$/, 1],
+  ] as const)('makes %s, with its name and type', async (format, name, type, path, count) => {
+    const courseId = await courseOf(await packageOf());
+    start();
+    const body = { format, language: 'en-US' };
+    const { id } = (await client.startExport({ id: courseId, idempotencyKey: newKey(), body }))
+      .resource;
+    const job = await ended(() => poll(id));
+    expect(job).toMatchObject({ format, name, notices: { missingMedia: 0 } });
+    const response = await client.getExportContent({ id });
+    expect(response.headers.get('content-type')).toContain(type);
+    const archive = await openBytes(new Uint8Array(await response.arrayBuffer()));
+    expect([...archive.files.keys()].filter((file) => path.test(file))).toHaveLength(count);
+    if (format !== 'script-docx') {
+      const deck = format === 'pptx' ? archive : await openBytes(await archive.read('Tides.pptx'));
+      const clip = [...deck.files.keys()].find((file) => file.endsWith('.mp4'));
+      expect(Buffer.from(await deck.read(clip!)).equals(VIDEO)).toBe(true);
+    }
+  });
+
+  it.each([
+    ['script-md', 'Tides-script.md', 'text/markdown', '# Tides\n\n## Moon\n\nHello'],
+    ['html', 'Tides.html', 'text/html', '<!DOCTYPE html>'],
+  ] as const)('makes %s, with its name and type', async (format, name, type, begins) => {
+    const courseId = await courseOf(await packageOf());
+    start();
+    const body = { format, language: 'en-US' };
+    const { id } = (await client.startExport({ id: courseId, idempotencyKey: newKey(), body }))
+      .resource;
+    expect(await ended(() => poll(id))).toMatchObject({ format, name });
+    const response = await client.getExportContent({ id });
+    expect(response.headers.get('content-type')).toContain(type);
+    expect(response.headers.get('content-disposition')).toContain('attachment');
+    expect((await response.text()).slice(0, begins.length).toLowerCase()).toBe(
+      begins.toLowerCase(),
+    );
+  });
+
+  it('says that a course without pages has nothing for a file', async () => {
+    const empty = await courseOf(await packageOf(manifest({ scenes: [], mediaIndex: {} }), {}));
+    start();
+    const body = { format: 'pptx', language: 'en-US' } as const;
+    const { id } = (await client.startExport({ id: empty, idempotencyKey: newKey(), body }))
+      .resource;
+    expect(await ended(() => poll(id), 'failed')).toMatchObject({ errorCode: 'EXPORT_EMPTY' });
+  });
 });

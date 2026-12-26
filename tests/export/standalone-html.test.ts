@@ -1,90 +1,74 @@
 // @vitest-environment jsdom
+/** The course as one page that plays offline, and as a ZIP when that is too large. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  accessDocument: vi.fn(),
-  prepareScenes: vi.fn(),
-  buildAssetManifest: vi.fn(),
-  collectAudioFiles: vi.fn(),
-  collectMediaFiles: vi.fn(),
-  collectLegacyAudioForExport: vi.fn(),
-  collectVideoPosters: vi.fn(),
-  proxiedFetch: vi.fn(async (_url: string): Promise<Response> => {
-    throw new Error('offline');
-  }),
-}));
+const PLAYER_SCRIPT = 'window.__player = true;';
+const PLAYER_STYLE = 'body{margin:0}';
+const MATH_FONTS = '@font-face{font-family:KaTeX_Main}';
+const CHARTS_SCRIPT = 'window.__charts = true;';
 
-vi.mock('@/lib/export/proxied-fetch', () => ({
-  createProxiedFetch: () => (input: RequestInfo | URL) =>
-    mocks.proxiedFetch(typeof input === 'string' ? input : String(input)),
-}));
+const page = vi.hoisted(() => ({ maxBytes: Infinity, assets: [] as string[] }));
 
-vi.mock('@/lib/document-store', () => ({ accessDocument: mocks.accessDocument }));
-vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
-  preparePBLScenesForDocumentPersistence: mocks.prepareScenes,
+vi.mock(
+  '@/lib/server/course-export/assets',
+  async () => (await import('../helpers/course-file')).assets,
+);
+vi.mock('@/lib/server/course-export/public-files', async (original) =>
+  (await import('../helpers/course-file')).publicFilesModule(await original()),
+);
+vi.mock('@openmaic/exporter/html', async (original) => ({
+  ...(await original<typeof import('@openmaic/exporter/html')>()),
+  get STANDALONE_HTML_MAX_BYTES() {
+    return page.maxBytes;
+  },
 }));
-vi.mock('@/lib/media/asset-manifest', () => ({
-  buildStageAssetManifest: mocks.buildAssetManifest,
-}));
-vi.mock('@/lib/export/archive-media-files', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/export/archive-media-files')>()),
-  collectLegacyAudioForExport: mocks.collectLegacyAudioForExport,
-}));
-vi.mock('@/lib/export/classroom-zip-utils', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/export/classroom-zip-utils')>();
-  return {
-    ...actual,
-    collectAudioFiles: mocks.collectAudioFiles,
-    collectMediaFiles: mocks.collectMediaFiles,
-    collectVideoPosters: mocks.collectVideoPosters,
+// The player is a build product.
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>();
+  const built: Record<string, () => string> = {
+    'player.min.js': () => PLAYER_SCRIPT,
+    'player.min.css': () => PLAYER_STYLE,
+    'katex-fonts.min.css': () => MATH_FONTS,
+    'player-charts.min.js': () => CHARTS_SCRIPT,
   };
+  const readFile = async (file: string, encoding: BufferEncoding) => {
+    const name = path.basename(file);
+    if (!built[name]) return actual.readFile(file, encoding);
+    page.assets.push(name);
+    return built[name]();
+  };
+  return { ...actual, default: { ...actual, readFile }, readFile };
 });
 
-import JSZip from 'jszip';
 import {
-  buildStandaloneHtmlExport,
+  assembleStandaloneHtml,
   buildStandaloneZip,
-  classroomUrlFor,
-  collectStandaloneMediaBytes,
-  decodeImageDataUri,
-  encodeStandaloneImages,
-  linkStandaloneImages,
-  estimateStandaloneHtmlBytes,
   linkedMediaSrc,
-  STANDALONE_ZIP_README_EN,
-  standaloneZipReadme,
-  type StandaloneHtmlExportOptions,
-} from '@/lib/export/standalone-html/build-standalone-html';
-import {
+  serializeJsonForHtmlScript,
+  STANDALONE_CONFIG_ELEMENT_ID,
   STANDALONE_HTML_CSP,
   STANDALONE_HTML_LINKED_FILES_CSP,
-  assembleStandaloneHtml,
-  serializeJsonForHtmlScript,
-} from '@/lib/export/standalone-html/assemble';
-import {
-  STANDALONE_CONFIG_ELEMENT_ID,
   STANDALONE_INTERACTIVE_SANDBOX,
   STANDALONE_MANIFEST_ELEMENT_ID,
   STANDALONE_MEDIA_TABLE_ELEMENT_ID,
-  type StandaloneMediaTable,
-  STANDALONE_PLAYER_ASSETS,
   STANDALONE_PLAYER_STRING_KEYS,
+  STANDALONE_ZIP_README_EN,
+  standaloneZipReadme,
+  type StandaloneMediaTable,
   type StandalonePlayerConfig,
   type StandalonePlayerStrings,
-} from '@/lib/export/standalone-html/contract';
+} from '@openmaic/exporter/html';
 import {
   prepareStandaloneActions,
   prepareStandaloneManifest,
   stripMediaPayloads,
 } from '@/lib/export/standalone-html/prepare-manifest';
-import {
-  STANDALONE_HTML_MAX_BYTES,
-  StandaloneHtmlTooLargeError,
-} from '@/lib/export/standalone-html/limits';
 import type { ClassroomManifest, ManifestAction } from '@/lib/export/classroom-zip-types';
-import type { Scene } from '@/lib/types/stage';
+import { offlinePage } from '@/lib/server/course-export/offline-page';
+import type { Scene, Stage } from '@/lib/types/stage';
 import type { PPTElement } from '@openmaic/dsl';
 import { legacyPBLSceneFixture } from '../fixtures/pbl-v1-scene';
 import {
@@ -93,88 +77,34 @@ import {
   standaloneFixtureScenes,
   standaloneFixtureStage,
 } from '../fixtures/standalone-html-classroom';
+import { courseFile, fetched, online, stored } from '../helpers/course-file';
 
 const STAGE_ID = 'stage-standalone';
 const PNG_BYTES = Uint8Array.from(Buffer.from(FIXTURE_PNG_BASE64, 'base64'));
-const PLAYER_SCRIPT = 'window.__player = true;';
-const PLAYER_STYLE = 'body{margin:0}';
-const MATH_FONTS = '@font-face{font-family:KaTeX_Main}';
-const CHARTS_SCRIPT = 'window.__charts = true;';
+const PNG = { mime: 'image/png', bytes: PNG_BYTES };
 
 const strings = Object.fromEntries(
   STANDALONE_PLAYER_STRING_KEYS.map((key) => [key, `[${key}]`]),
 ) as StandalonePlayerStrings;
 
-const fetchAsset = vi.fn(async (assetPath: string) => {
-  switch (assetPath) {
-    case STANDALONE_PLAYER_ASSETS.script:
-      return PLAYER_SCRIPT;
-    case STANDALONE_PLAYER_ASSETS.style:
-      return PLAYER_STYLE;
-    case STANDALONE_PLAYER_ASSETS.mathFonts:
-      return MATH_FONTS;
-    case STANDALONE_PLAYER_ASSETS.charts:
-      return CHARTS_SCRIPT;
-    default:
-      throw new Error(`unexpected asset ${assetPath}`);
-  }
-});
-const fetchImage = vi.fn(async (url: string) =>
-  url === DEFAULT_FIXTURE_MEDIA.remoteImageUrl
-    ? new Blob([PNG_BYTES], { type: 'image/png' })
-    : null,
-);
-
-function setupSnapshot(scenes: Scene[]) {
-  const stage = standaloneFixtureStage(STAGE_ID);
-  mocks.accessDocument.mockResolvedValue({ document: { stage } });
-  mocks.prepareScenes.mockResolvedValue(scenes);
-  mocks.buildAssetManifest.mockResolvedValue({
-    entries: [{ kind: 'image', ref: DEFAULT_FIXTURE_MEDIA.archivedImageRef }],
-  });
-  mocks.collectAudioFiles.mockResolvedValue([]);
-  mocks.collectMediaFiles.mockResolvedValue([
-    {
-      zipPath: 'media/asset-1.png',
-      posterZipPath: 'media/asset-1.poster.jpg',
-      sourceRef: DEFAULT_FIXTURE_MEDIA.archivedImageRef,
-      elementId: DEFAULT_FIXTURE_MEDIA.archivedImageRef,
-      record: {
-        type: 'image',
-        blob: new Blob([PNG_BYTES], { type: 'image/png' }),
-        mimeType: 'image/png',
-        size: PNG_BYTES.length,
-        prompt: '',
-      },
-    },
-  ]);
-  mocks.collectVideoPosters.mockResolvedValue([]);
-  mocks.collectLegacyAudioForExport.mockResolvedValue({
-    audioUrlToPath: new Map(),
-    blobs: [],
-    fullyRescuedAudioIds: new Set(),
-  });
-  return stage;
-}
-
-/** The export, with the document read back as text. */
-async function buildExport(...args: Parameters<typeof buildStandaloneHtmlExport>) {
-  const result = await buildStandaloneHtmlExport(...args);
-  return { ...result, html: await result.blob.text() };
+interface Options {
+  narration?: boolean;
+  classroomUrl?: string;
 }
 
 async function exportFixture(
-  options: Partial<StandaloneHtmlExportOptions> = {},
+  options: Options = {},
   scenes = standaloneFixtureScenes(STAGE_ID),
+  stage: Stage = standaloneFixtureStage(STAGE_ID),
 ) {
-  const stage = setupSnapshot(scenes);
-  return buildExport(stage, scenes, {
-    strings,
-    lang: 'en-US',
-    fetchAsset,
-    fetchImage,
-    ...options,
+  const file = await courseFile(offlinePage, {
+    stage,
+    scenes,
+    name: 'course.html',
+    options: { format: 'html', ...options },
   });
+  const zipped = file.name === 'course.zip';
+  return { ...file, zipped, html: zipped ? '' : file.bytes.toString() };
 }
 
 function embeddedJson<T>(html: string, id: string): T {
@@ -210,12 +140,9 @@ function imageSources(manifest: ClassroomManifest): string[] {
   );
 }
 
-/**
- * A classroom with stored and legacy narration and a generated video, the
- * snapshot collectors mocked to return their bytes (one narration is lost).
- */
+/** A classroom with stored and legacy narration and a generated video; one narration is lost. */
 function setupNarratedClassroom() {
-  const AUDIO_BYTES = Uint8Array.from([0x49, 0x44, 0x33, 1, 2, 3, 4, 5]);
+  const AUDIO_BYTES = Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
   const LEGACY_BYTES = Uint8Array.from([0xff, 0xfb, 9, 8, 7]);
   const VIDEO_BYTES = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 1, 2]);
   const legacyUrl = 'https://cdn.example/narration/legacy.mp3';
@@ -237,6 +164,7 @@ function setupNarratedClassroom() {
                   rotate: 0,
                   src: 'gen_vid_1',
                   mediaRef: 'gen_vid_1',
+                  poster: 'poster-1',
                   autoplay: false,
                 },
               ] as PPTElement[],
@@ -252,85 +180,21 @@ function setupNarratedClassroom() {
         } as Scene)
       : scene,
   );
-  const stage = setupSnapshot(scenes);
-  mocks.buildAssetManifest.mockResolvedValue({
-    entries: [
-      { kind: 'audio', ref: 'aud-1' },
-      { kind: 'audio', ref: 'aud-missing' },
-      { kind: 'image', ref: DEFAULT_FIXTURE_MEDIA.archivedImageRef },
-      { kind: 'video', ref: 'gen_vid_1' },
-    ],
-  });
-  mocks.collectAudioFiles.mockResolvedValue([
-    {
-      zipPath: 'audio/audio-1.mp3',
-      sourceRef: 'aud-1',
-      mimeType: 'audio/mpeg',
-      record: {
-        id: 'aud-1',
-        blob: new Blob([AUDIO_BYTES], { type: 'audio/mpeg' }),
-        format: 'mp3',
-      },
-    },
-  ]);
-  mocks.collectLegacyAudioForExport.mockResolvedValue({
-    audioUrlToPath: new Map([[legacyUrl, 'audio/legacy-1.mp3']]),
-    blobs: [
-      {
-        zipPath: 'audio/legacy-1.mp3',
-        blob: new Blob([LEGACY_BYTES], { type: 'audio/mpeg' }),
-        format: 'mp3',
-        mimeType: 'audio/mpeg',
-        sourceRef: legacyUrl,
-      },
-    ],
-    fullyRescuedAudioIds: new Set(),
-  });
-  mocks.collectMediaFiles.mockImplementation(async (_stageId, entries) =>
-    (entries as Array<{ kind: string; ref: string }>).flatMap((entry, index) => {
-      if (entry.kind === 'image') {
-        return [
-          {
-            zipPath: `media/asset-${index + 1}.png`,
-            posterZipPath: `media/asset-${index + 1}.poster.jpg`,
-            sourceRef: entry.ref,
-            elementId: entry.ref,
-            record: {
-              type: 'image',
-              blob: new Blob([PNG_BYTES], { type: 'image/png' }),
-              mimeType: 'image/png',
-              size: PNG_BYTES.length,
-              prompt: '',
-            },
-          },
-        ];
-      }
-      if (entry.kind === 'video') {
-        return [
-          {
-            zipPath: `media/asset-${index + 1}.mp4`,
-            posterZipPath: `media/asset-${index + 1}.poster.jpg`,
-            sourceRef: entry.ref,
-            elementId: entry.ref,
-            record: {
-              type: 'video',
-              blob: new Blob([VIDEO_BYTES], { type: 'video/mp4' }),
-              mimeType: 'video/mp4',
-              size: VIDEO_BYTES.length,
-              prompt: 'Secret video prompt',
-              poster: new Blob([PNG_BYTES], { type: 'image/png' }),
-            },
-          },
-        ];
-      }
-      return [];
-    }),
-  );
-  return { stage, scenes, AUDIO_BYTES, LEGACY_BYTES, VIDEO_BYTES };
+  stored.set('aud-1', { mime: 'audio/mpeg', bytes: AUDIO_BYTES });
+  stored.set('gen_vid_1', { mime: 'video/mp4', bytes: VIDEO_BYTES });
+  online.set(legacyUrl, { mime: 'audio/mpeg', bytes: LEGACY_BYTES });
+  return { scenes, AUDIO_BYTES, LEGACY_BYTES, VIDEO_BYTES };
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  page.maxBytes = 400 * 1024 * 1024;
+  page.assets.length = 0;
+  fetched.length = 0;
+  stored.clear();
+  online.clear();
+  stored.set(DEFAULT_FIXTURE_MEDIA.archivedImageRef, PNG);
+  stored.set('poster-1', PNG);
+  online.set(DEFAULT_FIXTURE_MEDIA.remoteImageUrl, PNG);
 });
 
 describe('standalone HTML export', () => {
@@ -375,22 +239,23 @@ describe('standalone HTML export', () => {
   });
 
   it('embeds slide images as data URIs and leaves no external image URL', async () => {
-    const { html, unresolvedMedia } = await exportFixture();
+    const { html, notices } = await exportFixture();
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
     const sources = imageSources(manifest);
     expect(sources).toHaveLength(2);
     for (const src of sources) expect(src).toBe(`data:image/png;base64,${FIXTURE_PNG_BASE64}`);
     expect(html).not.toContain(DEFAULT_FIXTURE_MEDIA.remoteImageUrl);
     expect(html).not.toContain(DEFAULT_FIXTURE_MEDIA.archivedImageRef);
-    expect(unresolvedMedia).toEqual([]);
+    expect(notices.missingMedia).toBe(0);
     // The media index only describes archive payloads, which the file does not carry.
     expect(manifest.mediaIndex).toEqual({});
   });
 
   it('drops and reports images whose bytes resolve nowhere', async () => {
-    const { html, unresolvedMedia } = await exportFixture({ fetchImage: async () => null });
+    online.clear();
+    const { html, notices } = await exportFixture();
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
-    expect(unresolvedMedia).toEqual([DEFAULT_FIXTURE_MEDIA.remoteImageUrl]);
+    expect(notices.missingMedia).toBe(1);
     expect(imageSources(manifest)).toEqual([`data:image/png;base64,${FIXTURE_PNG_BASE64}`, '']);
     expect(html).not.toContain(DEFAULT_FIXTURE_MEDIA.remoteImageUrl);
   });
@@ -424,7 +289,7 @@ describe('standalone HTML export', () => {
     const without = await exportFixture();
     const config = embeddedJson<StandalonePlayerConfig>(without.html, STANDALONE_CONFIG_ELEMENT_ID);
     expect(config).not.toHaveProperty('classroomUrl');
-    expect(config.strings.pblContinueOnline).toBe('[pblContinueOnline]');
+    expect(config.strings.pblContinueOnline).toBe('Continue this project online');
   });
 
   it('ships the charts runtime only when a slide has a chart', async () => {
@@ -436,10 +301,10 @@ describe('standalone HTML export', () => {
       .map((scene) =>
         withSlideElements(scene, (elements) => elements.filter((e) => e.type !== 'chart')),
       );
-    fetchAsset.mockClear();
+    page.assets.length = 0;
     const lean = await exportFixture({}, slideOnly);
     expect(lean.html).not.toContain(CHARTS_SCRIPT);
-    expect(fetchAsset).toHaveBeenCalledTimes(2);
+    expect(page.assets).toHaveLength(2);
   });
 
   it('ships the math fonts only when quiz text or slides contain math', async () => {
@@ -470,11 +335,6 @@ describe('standalone HTML export', () => {
         : scene,
     );
     expect((await exportFixture({}, withMath)).html).toContain(MATH_FONTS);
-  });
-
-  it('names the file after the course', async () => {
-    const { fileName } = await exportFixture();
-    expect(fileName).toBe('Photosynthesis_ _Light_ & _Life_.html');
   });
 });
 
@@ -611,13 +471,8 @@ describe('standalone HTML export content safety', () => {
           ] as PPTElement[],
       ),
     );
-    const fetchImageWithPoint = vi.fn(async (url: string) =>
-      url === deadPoint ? null : new Blob([PNG_BYTES], { type: 'image/png' }),
-    );
-    const { html, unresolvedMedia } = await exportFixture(
-      { fetchImage: fetchImageWithPoint },
-      scenes,
-    );
+    online.set(remotePoint, PNG);
+    const { html, notices } = await exportFixture({}, scenes);
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
     expect(JSON.stringify(manifest)).not.toMatch(/https?:\/\/images\.example\.com/);
     const chart = slideOf(manifest).elements.find((e) => e.type === 'chart');
@@ -626,14 +481,8 @@ describe('standalone HTML export content safety', () => {
         series: [{ pointImages: { '0': `data:image/png;base64,${FIXTURE_PNG_BASE64}` } }],
       },
     });
-    // Resources the sanitizer drops are reported, not lost silently.
-    expect(unresolvedMedia.sort()).toEqual(
-      [
-        'https://images.example.com/bg.png',
-        'https://images.example.com/inline.png',
-        deadPoint,
-      ].sort(),
-    );
+    // The point that is gone, and what the sanitizer drops: reported, not lost silently.
+    expect(notices.missingMedia).toBe(3);
     const rich = slideOf(manifest).elements.find((e) => e.id === 'rich');
     expect(rich).toMatchObject({ content: '<p style="color:red">Hi </p>' });
   });
@@ -655,7 +504,7 @@ describe('standalone HTML export content safety', () => {
         : scene,
     );
     await exportFixture({}, scenes);
-    expect(fetchImage.mock.calls.filter(([url]) => url === shared)).toHaveLength(1);
+    expect(fetched.filter((url) => url === shared)).toHaveLength(1);
   });
 
   it('leaves out data the player does not use', async () => {
@@ -683,7 +532,7 @@ describe('standalone HTML export content safety', () => {
           } as unknown as Scene)
         : scene,
     );
-    const stage = setupSnapshot(scenes);
+    const stage = standaloneFixtureStage(STAGE_ID);
     Object.assign(stage, {
       generatedAgentConfigs: [
         {
@@ -698,12 +547,7 @@ describe('standalone HTML export content safety', () => {
       ],
       videoManifest: { gen_vid_1: { prompt: 'Secret video prompt' } },
     });
-    const { html } = await buildExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-    });
+    const { html } = await exportFixture({}, scenes, stage);
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
     expect(manifest.agents).toEqual([]);
     expect(manifest.stage).not.toHaveProperty('videoManifest');
@@ -736,7 +580,7 @@ describe('standalone HTML export content safety', () => {
     expect(html).not.toContain('system_prompt');
   });
 
-  it('skips narration and video bytes but keeps captured video posters', async () => {
+  it('leaves narration and videos out but keeps the pictures of the videos', async () => {
     const scenes = standaloneFixtureScenes(STAGE_ID).map((scene) =>
       withSlideElements(
         scene,
@@ -759,61 +603,23 @@ describe('standalone HTML export content safety', () => {
           ] as PPTElement[],
       ),
     );
-    const stage = setupSnapshot(scenes);
-    mocks.buildAssetManifest.mockResolvedValue({
-      entries: [
-        { kind: 'audio', ref: 'aud-1' },
-        { kind: 'image', ref: DEFAULT_FIXTURE_MEDIA.archivedImageRef },
-        { kind: 'video', ref: 'gen_vid_1' },
-        { kind: 'poster', ref: 'gen_vid_1_poster' },
-      ],
-    });
-    mocks.collectVideoPosters.mockResolvedValue([
-      { sourceRef: 'gen_vid_1', poster: new Blob([PNG_BYTES], { type: 'image/png' }) },
-    ]);
-    const { html, unresolvedMedia } = await buildExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-    });
-
-    expect(mocks.collectAudioFiles).not.toHaveBeenCalled();
-    expect(mocks.collectLegacyAudioForExport).not.toHaveBeenCalled();
-    const mediaKinds = mocks.collectMediaFiles.mock.calls[0][1].map(
-      (e: { kind: string }) => e.kind,
-    );
-    expect(mediaKinds).not.toContain('video');
-    expect(mocks.collectVideoPosters.mock.calls[0][1]).toEqual([
-      { kind: 'video', ref: 'gen_vid_1' },
-    ]);
+    stored.set('gen_vid_1', { mime: 'video/mp4', bytes: Uint8Array.of(1, 2, 3) });
+    stored.set('gen_vid_1_poster', PNG);
+    const { html, notices } = await exportFixture({}, scenes);
 
     const clip = slideOf(
       embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID),
     ).elements.find((e) => e.id === 'clip');
     expect(clip).toMatchObject({ src: '', poster: `data:image/png;base64,${FIXTURE_PNG_BASE64}` });
     expect(clip).not.toHaveProperty('mediaRef');
-    // The element's own poster ref resolved nowhere, but the captured frame covered it.
-    expect(unresolvedMedia).toEqual([]);
+    expect(notices.missingMedia).toBe(0);
     expect(html).not.toContain(STANDALONE_MEDIA_TABLE_ELEMENT_ID);
   });
 
   it('embeds narration (stored and legacy) and video bytes when narration is included', async () => {
-    const { stage, scenes, AUDIO_BYTES, LEGACY_BYTES, VIDEO_BYTES } = setupNarratedClassroom();
-    const result = await buildExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-      includeNarration: true,
-    });
-    const { html } = result;
-
-    expect(mocks.collectAudioFiles).toHaveBeenCalled();
-    expect(mocks.collectLegacyAudioForExport).toHaveBeenCalled();
-    expect(result.missingAudioCount).toBe(1);
-    expect(result.byteSize).toBe(Buffer.byteLength(html, 'utf8'));
-    expect(result.blob.type).toBe('text/html;charset=utf-8');
+    const { scenes, AUDIO_BYTES, LEGACY_BYTES, VIDEO_BYTES } = setupNarratedClassroom();
+    const { html, notices } = await exportFixture({ narration: true }, scenes);
+    expect(notices.missingMedia).toBe(1);
 
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
     const slideScene = manifest.scenes.find((scene) => scene.type === 'slide')!;
@@ -879,17 +685,15 @@ describe('standalone HTML export media policy', () => {
   }
 
   function serveAssets() {
-    mocks.proxiedFetch.mockImplementation(async (url: string) => {
-      const type = url.endsWith('.mp4')
-        ? 'video/mp4'
-        : url.endsWith('.webm')
-          ? 'video/webm'
-          : url.endsWith('.webp')
-            ? 'image/webp'
-            : 'image/png';
-      const body = type.startsWith('video/') ? VIDEO_BYTES : PNG_BYTES;
-      return new Response(body, { status: 200, headers: { 'content-type': type } });
-    });
+    const host = 'https://assets.example';
+    for (const name of ['clip.mp4', 'other.webm', 'a.webp', 'b.png', 'diagram.png', 'poster.png']) {
+      const type = name.split('.')[1]!;
+      const video = type === 'mp4' || type === 'webm';
+      online.set(`${host}/${name}`, {
+        mime: `${video ? 'video' : 'image'}/${type}`,
+        bytes: video ? VIDEO_BYTES : PNG_BYTES,
+      });
+    }
   }
 
   function interactiveHtml(html: string): string {
@@ -901,8 +705,7 @@ describe('standalone HTML export media policy', () => {
 
   it('without narration ships no audio or video payload, interactive pages included', async () => {
     serveAssets();
-    const { html } = await exportFixture({ includeNarration: false }, withInteractiveMedia());
-    const fetched = mocks.proxiedFetch.mock.calls.map(([url]) => url);
+    const { html } = await exportFixture({}, withInteractiveMedia());
     expect(fetched).not.toContain('https://assets.example/clip.mp4');
     expect(fetched).not.toContain('https://assets.example/other.webm');
     const page = interactiveHtml(html);
@@ -919,7 +722,7 @@ describe('standalone HTML export media policy', () => {
 
   it('with narration interactive pages keep their clips, inlined', async () => {
     serveAssets();
-    const { html } = await exportFixture({ includeNarration: true }, withInteractiveMedia());
+    const { html } = await exportFixture({ narration: true }, withInteractiveMedia());
     const page = interactiveHtml(html);
     expect(page).toContain('data:video/mp4;base64,');
     expect(page).toContain('data:video/webm;base64,');
@@ -994,13 +797,9 @@ describe('standalone HTML export media policy', () => {
 
   it('fetches and embeds a direct slide video URL no stored asset backs', async () => {
     const url = 'https://videos.example/lesson/clip.mp4';
-    const fetchVideo = vi.fn(async () => new Blob([VIDEO_BYTES], { type: 'video/mp4' }));
-    const { html, unresolvedMedia } = await exportFixture(
-      { includeNarration: true, fetchVideo },
-      withDirectVideo(url),
-    );
-    expect(fetchVideo).toHaveBeenCalledWith(url);
-    expect(unresolvedMedia).toEqual([]);
+    online.set(url, { mime: 'video/mp4', bytes: VIDEO_BYTES });
+    const { html, notices } = await exportFixture({ narration: true }, withDirectVideo(url));
+    expect(notices.missingMedia).toBe(0);
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
     expect(slideOf(manifest).elements.find((e) => e.id === 'direct')).toMatchObject({
       src: '',
@@ -1013,21 +812,15 @@ describe('standalone HTML export media policy', () => {
 
   it('reports a slide video whose bytes could not be fetched', async () => {
     const url = 'https://videos.example/lesson/gone.mp4';
-    const { unresolvedMedia } = await exportFixture(
-      { includeNarration: true, fetchVideo: async () => null },
-      withDirectVideo(url),
-    );
-    expect(unresolvedMedia).toContain(url);
+    const { notices } = await exportFixture({ narration: true }, withDirectVideo(url));
+    expect(notices.missingMedia).toBe(1);
   });
 
   it('does not fetch or report slide videos without narration (poster only)', async () => {
-    const fetchVideo = vi.fn(async () => null);
-    const { unresolvedMedia } = await exportFixture(
-      { includeNarration: false, fetchVideo },
-      withDirectVideo('https://videos.example/clip.mp4'),
-    );
-    expect(fetchVideo).not.toHaveBeenCalled();
-    expect(unresolvedMedia).toEqual([]);
+    const url = 'https://videos.example/clip.mp4';
+    const { notices } = await exportFixture({}, withDirectVideo(url));
+    expect(fetched).not.toContain(url);
+    expect(notices.missingMedia).toBe(0);
   });
 
   it('collects and counts only narration, not slide audio elements', async () => {
@@ -1059,112 +852,9 @@ describe('standalone HTML export media policy', () => {
           } as Scene)
         : scene,
     );
-    const stage = setupSnapshot(scenes);
-    mocks.buildAssetManifest.mockResolvedValue({
-      entries: [
-        { kind: 'audio', ref: 'aud-element' },
-        { kind: 'audio', ref: 'aud-speech' },
-      ],
-    });
-    const result = await buildExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-      includeNarration: true,
-    });
-    expect(mocks.collectAudioFiles.mock.calls[0][0]).toEqual([
-      { kind: 'audio', ref: 'aud-speech' },
-    ]);
-    // Only the narration is missing (the mock collects nothing).
-    expect(result.missingAudioCount).toBe(1);
-  });
-
-  it('estimates the manifest as the escaped UTF-8 bytes the document carries', () => {
-    const manifest = {
-      formatVersion: 1,
-      exportedAt: '',
-      appVersion: '',
-      stage: { name: '<中文>', createdAt: 0, updatedAt: 0 },
-      agents: [],
-      scenes: [],
-      mediaIndex: {},
-    } as ClassroomManifest;
-    const escapedBytes = Buffer.byteLength(serializeJsonForHtmlScript(manifest), 'utf8');
-    expect(escapedBytes).toBeGreaterThan(JSON.stringify(manifest).length);
-    const payload = { blob: new Blob([new Uint8Array(3000)]) };
-    expect(estimateStandaloneHtmlBytes(manifest, [payload])).toBe(
-      4000 + escapedBytes + 1024 * 1024,
-    );
-  });
-
-  it('refuses a file whose assembled size passes the ceiling though the estimate did not', async () => {
-    // A player asset far larger than the estimate allows for: only the exact
-    // check after assembly can catch it.
-    const oversizedPlayer = 'x'.repeat(2 * 1024 * 1024);
-    const attempt = exportFixture({
-      maxBytes: 1.5 * 1024 * 1024,
-      fetchAsset: async (assetPath: string) =>
-        assetPath === STANDALONE_PLAYER_ASSETS.script ? oversizedPlayer : fetchAsset(assetPath),
-    });
-    await expect(attempt).rejects.toBeInstanceOf(StandaloneHtmlTooLargeError);
-    await expect(attempt).rejects.toMatchObject({
-      estimatedBytes: expect.any(Number),
-    });
-    // The same export within the ceiling succeeds.
-    await expect(exportFixture({ maxBytes: 3 * 1024 * 1024 })).resolves.toBeTruthy();
-  });
-
-  it('refuses, before encoding any media, a file above the size ceiling', async () => {
-    const scenes = standaloneFixtureScenes(STAGE_ID).map((scene) =>
-      withSlideElements(
-        scene,
-        (elements) =>
-          [
-            ...elements,
-            {
-              type: 'video',
-              id: 'huge',
-              left: 0,
-              top: 0,
-              width: 160,
-              height: 90,
-              rotate: 0,
-              src: 'gen_vid_huge',
-              mediaRef: 'gen_vid_huge',
-              autoplay: false,
-            },
-          ] as PPTElement[],
-      ),
-    );
-    const stage = setupSnapshot(scenes);
-    const huge = new Blob([VIDEO_BYTES], { type: 'video/mp4' });
-    Object.defineProperty(huge, 'size', { value: STANDALONE_HTML_MAX_BYTES });
-    const arrayBuffer = vi.spyOn(huge, 'arrayBuffer');
-    mocks.buildAssetManifest.mockResolvedValue({
-      entries: [{ kind: 'video', ref: 'gen_vid_huge' }],
-    });
-    mocks.collectMediaFiles.mockResolvedValue([
-      {
-        zipPath: 'media/asset-1.mp4',
-        posterZipPath: 'media/asset-1.poster.jpg',
-        sourceRef: 'gen_vid_huge',
-        elementId: 'gen_vid_huge',
-        record: { type: 'video', blob: huge, mimeType: 'video/mp4', size: huge.size, prompt: '' },
-      },
-    ]);
-    const attempt = buildStandaloneHtmlExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-      includeNarration: true,
-    });
-    await expect(attempt).rejects.toBeInstanceOf(StandaloneHtmlTooLargeError);
-    await expect(attempt).rejects.toMatchObject({
-      estimatedBytes: expect.any(Number),
-    });
-    expect(arrayBuffer).not.toHaveBeenCalled();
+    // Neither is there: only the narration counts as missing.
+    const { notices } = await exportFixture({ narration: true }, scenes);
+    expect(notices.missingMedia).toBe(1);
   });
 });
 
@@ -1204,6 +894,7 @@ describe('prepareStandaloneManifest', () => {
                   rotate: 0,
                   src: 'https://cdn.example/v.mp4',
                   mediaRef: 'gen_vid_1',
+                  poster: 'poster-1',
                   autoplay: false,
                 },
                 {
@@ -1227,8 +918,7 @@ describe('prepareStandaloneManifest', () => {
       ],
     } as unknown as ClassroomManifest;
     const { manifest: prepared, unresolved } = prepareStandaloneManifest(manifest, {
-      dataUris: new Map(),
-      videoPosters: new Map([['gen_vid_1', 'data:image/jpeg;base64,AAAA']]),
+      dataUris: new Map([['poster-1', 'data:image/jpeg;base64,AAAA']]),
     });
     const scene = prepared.scenes[0];
     if (scene.content.type !== 'slide') throw new Error('expected slide');
@@ -1497,67 +1187,27 @@ describe('assembleStandaloneHtml', () => {
   });
 });
 
-describe('classroomUrlFor', () => {
-  it('addresses the classroom page on the exporting origin', () => {
-    expect(classroomUrlFor('https://maic.example', 'stage-1')).toBe(
-      'https://maic.example/classroom/stage-1',
-    );
-  });
-
-  it('encodes the stage id and tolerates a trailing slash on the origin', () => {
-    expect(classroomUrlFor('https://maic.example/', 'stage 1/#?')).toBe(
-      'https://maic.example/classroom/stage%201%2F%23%3F',
-    );
-    expect(classroomUrlFor('https://maic.example//', 'a')).toBe('https://maic.example/classroom/a');
-  });
-});
-
 describe('standalone HTML ZIP variant', () => {
-  const ZIP_DATE = new Date(2026, 0, 2, 3, 4, 6);
-
-  async function narratedExport(options: Partial<StandaloneHtmlExportOptions>) {
-    const { stage, scenes, ...bytes } = setupNarratedClassroom();
-    const result = await buildStandaloneHtmlExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-      includeNarration: true,
-      zipDate: ZIP_DATE,
-      ...options,
-    });
-    return { result, ...bytes };
-  }
-
-  const withoutExportTime = (html: string) => html.replace(/"exportedAt":"[^"]*"/g, '');
-
-  async function readZip(blob: Blob) {
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
+  async function readZip(bytes: Uint8Array) {
+    const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
     const files = Object.keys(zip.files).sort();
-    const bytes = async (path: string) => new Uint8Array(await zip.file(path)!.async('uint8array'));
-    const text = async (path: string) => zip.file(path)!.async('string');
-    return { zip, files, bytes, text };
+    const read = async (file: string) => new Uint8Array(await zip.file(file)!.async('uint8array'));
+    const text = async (file: string) => zip.file(file)!.async('string');
+    return { zip, files, bytes: read, text };
   }
 
-  /** Size of the ZIP's classroom.html for the narrated classroom (no ceiling). */
-  async function zipPageBytes(options: Partial<StandaloneHtmlExportOptions> = {}) {
-    const { result } = await narratedExport({ ...options, format: 'zip' });
-    return (await readZip(result.blob)).bytes('classroom.html').then((page) => page.length);
+  /** The course as the ZIP it becomes when the single file would be too large. */
+  async function zipOf(options: Options, scenes?: Scene[]) {
+    page.maxBytes = 1024 * 1024;
+    const file = await exportFixture(options, scenes);
+    expect(file).toMatchObject({ zipped: true, name: 'course.zip' });
+    return { notices: file.notices, ...(await readZip(file.bytes)) };
   }
 
   it('ships classroom.html, a README, the images and each clip as files, stored uncompressed', async () => {
-    const { result, AUDIO_BYTES, LEGACY_BYTES, VIDEO_BYTES } = await narratedExport({
-      format: 'zip',
-      zipReadme: 'Localized readme',
-    });
-    expect(result.format).toBe('zip');
-    expect(result.fileName).toBe('Photosynthesis_ _Light_ & _Life_.zip');
-    expect(result.blob.type).toBe('application/zip');
-    expect(result.byteSize).toBe(result.blob.size);
-    expect(result.missingAudioCount).toBe(1);
-    expect(result.singleFileBytes).toBeUndefined();
-
-    const { zip, files, bytes, text } = await readZip(result.blob);
+    const { scenes, AUDIO_BYTES, LEGACY_BYTES, VIDEO_BYTES } = setupNarratedClassroom();
+    const { zip, files, bytes, text, notices } = await zipOf({ narration: true }, scenes);
+    expect(notices.missingMedia).toBe(1);
     expect(files).toEqual([
       'README.txt',
       'audio/audio-1.mp3',
@@ -1574,7 +1224,6 @@ describe('standalone HTML ZIP variant', () => {
       expect(
         (entry as unknown as { _data: { compression: { magic: string } } })._data.compression.magic,
       ).toBe('\x00\x00');
-      expect(entry.date.getFullYear()).toBe(2026);
     }
     expect(await bytes('audio/audio-1.mp3')).toEqual(AUDIO_BYTES);
     expect(await bytes('audio/legacy-1.mp3')).toEqual(LEGACY_BYTES);
@@ -1582,10 +1231,7 @@ describe('standalone HTML ZIP variant', () => {
     for (const image of ['images/image-1.png', 'images/image-2.png', 'images/image-3.png']) {
       expect(await bytes(image)).toEqual(PNG_BYTES);
     }
-
-    const readme = await text('README.txt');
-    expect(readme.startsWith('﻿Localized readme\r\n\r\n')).toBe(true);
-    expect(readme).toContain(STANDALONE_ZIP_README_EN);
+    expect(await text('README.txt')).toContain(STANDALONE_ZIP_README_EN);
 
     const html = await text('classroom.html');
     expect(embeddedJson<StandaloneMediaTable>(html, STANDALONE_MEDIA_TABLE_ELEMENT_ID)).toEqual({
@@ -1599,134 +1245,36 @@ describe('standalone HTML ZIP variant', () => {
     expect(html).toContain("connect-src 'none'");
     // Every image slot and the poster name a shipped file by relative path.
     const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
-    const sources = [...imageSources(manifest)];
     const clip = slideOf(manifest).elements.find((e) => e.id === 'clip') as { poster?: string };
-    expect(sources.length).toBeGreaterThan(0);
-    for (const src of [...sources, clip.poster!]) expect(files).toContain(src);
+    for (const src of [...imageSources(manifest), clip.poster!]) expect(files).toContain(src);
+    expect(html).not.toContain('cdn.example');
 
     // Apart from the image sources, the manifest is the one the single file carries.
-    const single = await narratedExport({ format: 'html' });
-    const singleHtml = await single.result.blob.text();
-    const singleManifest = embeddedJson<ClassroomManifest>(
-      singleHtml,
-      STANDALONE_MANIFEST_ELEMENT_ID,
-    );
-    const pathToUri = new Map<string, string>();
-    imageSources(manifest).forEach((src, index) =>
-      pathToUri.set(src, imageSources(singleManifest)[index]),
-    );
+    page.maxBytes = 400 * 1024 * 1024;
+    const single = await exportFixture({ narration: true }, scenes);
     const inlined = JSON.parse(
-      JSON.stringify(manifest).replace(/"images\/image-\d+\.png"/g, (match) =>
-        JSON.stringify(
-          pathToUri.get(JSON.parse(match)) ?? `data:image/png;base64,${FIXTURE_PNG_BASE64}`,
-        ),
+      JSON.stringify(manifest).replace(
+        /"images\/image-\d+\.png"/g,
+        JSON.stringify(`data:image/png;base64,${FIXTURE_PNG_BASE64}`),
       ),
     );
-    expect({ ...inlined, exportedAt: '' }).toEqual({ ...singleManifest, exportedAt: '' });
-    expect(html).not.toContain('cdn.example');
-  });
-
-  it('estimates the single file from the linked manifest exactly as from the inlined one', async () => {
-    const zip = await readZip((await narratedExport({ format: 'zip' })).result.blob);
-    const linkedManifest = embeddedJson<ClassroomManifest>(
-      await zip.text('classroom.html'),
-      STANDALONE_MANIFEST_ELEMENT_ID,
-    );
-    const single = await (await narratedExport({ format: 'html' })).result.blob.text();
-    const inlinedManifest = embeddedJson<ClassroomManifest>(single, STANDALONE_MANIFEST_ELEMENT_ID);
-    const files = await Promise.all(
-      zip.files
-        .filter((path) => path.startsWith('images/'))
-        .map(async (path) => ({
-          path,
-          blob: new Blob([await zip.bytes(path)], { type: 'image/png' }),
-        })),
-    );
-    const payloads = [{ blob: new Blob([new Uint8Array(10)]) }];
-    expect(estimateStandaloneHtmlBytes(linkedManifest, payloads, files)).toBe(
-      estimateStandaloneHtmlBytes(inlinedManifest, payloads),
-    );
-  });
-
-  it('auto keeps the single file, byte for byte, while it fits the ceiling', async () => {
-    const auto = await narratedExport({ format: 'auto' });
-    const html = await narratedExport({});
-    expect(auto.result.format).toBe('html');
-    expect(auto.result.fileName).toBe('Photosynthesis_ _Light_ & _Life_.html');
-    expect(withoutExportTime(await auto.result.blob.text())).toBe(
-      withoutExportTime(await html.result.blob.text()),
-    );
-    expect(auto.result.singleFileBytes).toBeUndefined();
-  });
-
-  it('auto builds the ZIP, without encoding any media, when the estimate passes the ceiling', async () => {
-    // The estimate allows 1 MB for the player assets (here a few bytes), so a
-    // ceiling just above the page puts the estimate over it.
-    const maxBytes = (await zipPageBytes()) + 1000;
-    const read = vi.spyOn(Blob.prototype, 'arrayBuffer');
-    // Media payloads and images are typed; the CRC pass reads untyped slices.
-    const typedReads = () =>
-      read.mock.contexts.filter((blob) => /^(audio|video|image)\//.test((blob as Blob).type))
-        .length;
-    try {
-      await narratedExport({ format: 'html' });
-      expect(typedReads()).toBe(6); // 3 clips and 3 images base64-encoded for the single file
-      read.mockClear();
-
-      await expect(narratedExport({ format: 'html', maxBytes })).rejects.toMatchObject({
-        name: 'StandaloneHtmlTooLargeError',
-        kind: 'single-file',
-      });
-      read.mockClear();
-      const { result } = await narratedExport({ format: 'auto', maxBytes });
-      expect(result.format).toBe('zip');
-      expect(result.singleFileBytes).toBeGreaterThan(maxBytes);
-      expect(typedReads()).toBe(0);
-      const { files } = await readZip(result.blob);
-      expect(files).toContain('classroom.html');
-    } finally {
-      read.mockRestore();
-    }
-  });
-
-  it('auto builds the ZIP when only the assembled document passes the ceiling', async () => {
-    // A player larger than the estimate allows for: the estimate passes, the
-    // assembled single file does not, and the ZIP's page (no inlined media) fits.
-    const oversizedPlayer = 'x'.repeat(1.5 * 1024 * 1024);
-    const withPlayer: Partial<StandaloneHtmlExportOptions> = {
-      fetchAsset: async (assetPath: string) =>
-        assetPath === STANDALONE_PLAYER_ASSETS.script ? oversizedPlayer : fetchAsset(assetPath),
-    };
-    const page = await zipPageBytes(withPlayer);
-    const single = (await narratedExport({ ...withPlayer, format: 'html' })).result.byteSize;
-    expect(single).toBeGreaterThan(page);
-    const maxBytes = Math.floor((page + single) / 2);
-    const { result } = await narratedExport({ ...withPlayer, format: 'auto', maxBytes });
-    expect(result.format).toBe('zip');
-    expect(result.singleFileBytes).toBe(single);
-  });
-
-  it('refuses, as a page too large, a ZIP whose classroom.html alone passes the ceiling', async () => {
-    const page = await zipPageBytes();
-    const attempt = narratedExport({ format: 'auto', maxBytes: page - 1 });
-    await expect(attempt).rejects.toBeInstanceOf(StandaloneHtmlTooLargeError);
-    await expect(attempt).rejects.toMatchObject({ kind: 'page', estimatedBytes: page });
-    await expect(narratedExport({ format: 'auto', maxBytes: page })).resolves.toMatchObject({
-      result: { format: 'zip' },
+    expect({ ...inlined, exportedAt: '' }).toEqual({
+      ...embeddedJson<ClassroomManifest>(single.html, STANDALONE_MANIFEST_ELEMENT_ID),
+      exportedAt: '',
     });
   });
 
-  it('ships the images of a classroom without playback media, with no media table', async () => {
-    const scenes = standaloneFixtureScenes(STAGE_ID);
-    const stage = setupSnapshot(scenes);
-    const result = await buildStandaloneHtmlExport(stage, scenes, {
-      strings,
-      lang: 'en-US',
-      fetchAsset,
-      fetchImage,
-      format: 'zip',
-    });
-    const { files, text } = await readZip(result.blob);
+  it('refuses a course whose page alone is too large', async () => {
+    page.maxBytes = 1000;
+    await expect(exportFixture()).rejects.toMatchObject({ code: 'EXPORT_TOO_LARGE' });
+  });
+
+  it('refuses a course without pages', async () => {
+    await expect(exportFixture({}, [])).rejects.toMatchObject({ code: 'EXPORT_EMPTY' });
+  });
+
+  it('has no media table without playback media', async () => {
+    const { files, text } = await zipOf({});
     expect(files).toEqual([
       'README.txt',
       'classroom.html',
@@ -1803,46 +1351,6 @@ describe('standalone HTML ZIP variant', () => {
     const OTHER_URI = 'data:application/x-unknown;base64,AAAA';
     const STORED = Uint8Array.from([1, 2, 3, 4, 5, 6]);
 
-    function manifestWith(elements: unknown[], background?: unknown): ClassroomManifest {
-      return {
-        formatVersion: 1,
-        exportedAt: '2026-01-01T00:00:00.000Z',
-        appVersion: '',
-        stage: { name: 'x', createdAt: 0, updatedAt: 0 },
-        agents: [],
-        mediaIndex: {
-          'media/asset-1.png': {
-            type: 'generated',
-            sourceRef: 'img_stored',
-            mimeType: 'image/png',
-          },
-          'media/asset-2.png': { type: 'generated', sourceRef: 'img_chart', mimeType: 'image/png' },
-        },
-        scenes: [
-          {
-            type: 'slide',
-            title: 's',
-            order: 0,
-            content: {
-              type: 'slide',
-              canvas: {
-                id: 's',
-                viewportSize: 1000,
-                viewportRatio: 0.5625,
-                theme: {
-                  backgroundColor: '#fff',
-                  themeColors: ['#000'],
-                  fontColor: '#000',
-                  fontName: 'Arial',
-                },
-                elements,
-                ...(background ? { background } : {}),
-              },
-            },
-          },
-        ],
-      } as unknown as ClassroomManifest;
-    }
     const box = { left: 0, top: 0, width: 10, height: 10, rotate: 0 };
     const elements = [
       { ...box, type: 'image', id: 'a', src: PNG_URI, fixedRatio: true },
@@ -1874,22 +1382,23 @@ describe('standalone HTML ZIP variant', () => {
     ];
     const background = { type: 'image', image: { src: SVG_URI, size: 'cover' } };
 
-    async function prepareBoth() {
-      const manifest = manifestWith(elements, background);
-      const snapshot = {
-        manifest,
-        files: new Map([
-          ['media/asset-1.png', new Blob([STORED], { type: 'image/png' })],
-          ['media/asset-2.png', new Blob([PNG_BYTES], { type: 'image/png' })],
-        ]),
-        videoPosters: new Map<string, Blob>(),
-      };
-      const bytes = await collectStandaloneMediaBytes(snapshot, { fetchImage: async () => null });
-      const linked = await linkStandaloneImages(bytes, manifest);
+    /** Both files of a course whose only slide has these elements. */
+    async function both() {
+      stored.set('img_stored', { mime: 'image/png', bytes: STORED });
+      stored.set('img_chart', PNG);
+      const slideScene = standaloneFixtureScenes(STAGE_ID).find(({ type }) => type === 'slide')!;
+      const scene = withSlideElements(slideScene, () => elements as unknown as PPTElement[]);
+      if (scene.content.type !== 'slide') throw new Error('expected slide');
+      Object.assign(scene.content.canvas, { background });
+      const single = await exportFixture({}, [scene]);
+      const zip = await zipOf({}, [scene]);
+      const manifestOf = (html: string) =>
+        embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
       return {
-        linked,
-        zip: prepareStandaloneManifest(manifest, linked.resolution),
-        single: prepareStandaloneManifest(manifest, await encodeStandaloneImages(bytes)),
+        single: manifestOf(single.html),
+        zip: manifestOf(await zip.text('classroom.html')),
+        files: zip.files.filter((file) => file.startsWith('images/')),
+        bytes: zip.bytes,
       };
     }
     const elementOf = (manifest: ClassroomManifest, id: string) =>
@@ -1899,114 +1408,46 @@ describe('standalone HTML ZIP variant', () => {
       >;
 
     it('keeps chart point images inline in the ZIP: the chart wraps them in a data: SVG', async () => {
-      const { linked, zip, single } = await prepareBoth();
+      const { zip, single, files } = await both();
       const points = (manifest: ClassroomManifest) =>
         (elementOf(manifest, 'g').importedStyle as { series: Array<{ pointImages: object }> })
           .series[0].pointImages;
-      expect(points(zip.manifest)).toEqual({
+      expect(points(zip)).toEqual({
         '0': PNG_URI,
         '1': PNG_URI,
         '2': `data:image/png;base64,${Buffer.from(STORED).toString('base64')}`,
       });
-      expect(points(zip.manifest)).toEqual(points(single.manifest));
+      expect(points(zip)).toEqual(points(single));
       // A ref named only by a chart (img_chart) ships no file; one also shown
       // as an image (img_stored) does: the stored image, the SVG and the PNG URI.
-      expect(linked.files).toHaveLength(3);
-      expect(elementOf(zip.manifest, 'd').src).toMatch(/^images\/image-\d+\.png$/);
+      expect(files).toHaveLength(3);
+      expect(elementOf(zip, 'd').src).toMatch(/^images\/image-\d+\.png$/);
     });
 
     it('ships inline data: images, backgrounds, patterns and posters as files in the ZIP, once per URI', async () => {
-      const { linked, zip, single } = await prepareBoth();
-      const pathOf = (id: string, key = 'src') => elementOf(zip.manifest, id)[key] as string;
+      const { zip, single, files, bytes } = await both();
+      const pathOf = (id: string, key = 'src') => elementOf(zip, id)[key] as string;
       expect(pathOf('a')).toMatch(/^images\/image-\d+\.png$/);
       expect(pathOf('b')).toBe(pathOf('a'));
       expect(pathOf('f', 'poster')).toBe(pathOf('a'));
       expect(pathOf('e', 'pattern')).toMatch(/^images\/image-\d+\.svg$/);
-      const zipBackground = slideOf(zip.manifest).background as { image: { src: string } };
+      const zipBackground = slideOf(zip).background as { image: { src: string } };
       expect(zipBackground.image.src).toBe(pathOf('e', 'pattern'));
       // A MIME type no file extension conveys stays inline.
       expect(pathOf('c')).toBe(OTHER_URI);
-      expect(linked.files.map((file) => file.path).sort()).toEqual([
-        'images/image-1.png',
-        'images/image-2.svg',
-        'images/image-3.png',
-      ]);
-      const fileAt = (path: string) => linked.files.find((file) => file.path === path)!.blob;
-      expect(new Uint8Array(await fileAt(pathOf('a')).arrayBuffer())).toEqual(PNG_BYTES);
-      expect(await fileAt(pathOf('e', 'pattern')).text()).toContain('<rect width="4"');
-      expect(fileAt(pathOf('e', 'pattern')).type).toBe('image/svg+xml');
-      expect(JSON.stringify(zip.manifest)).not.toContain(SVG_URI);
+      expect(files).toHaveLength(3);
+      expect(await bytes(pathOf('a'))).toEqual(PNG_BYTES);
+      expect(await bytes(pathOf('d'))).toEqual(STORED);
+      expect(new TextDecoder().decode(await bytes(pathOf('e', 'pattern')))).toContain(
+        '<rect width="4"',
+      );
+      expect(JSON.stringify(zip)).not.toContain(SVG_URI);
 
       // The single file keeps every inline source exactly as it was.
-      expect(elementOf(single.manifest, 'a').src).toBe(PNG_URI);
-      expect(elementOf(single.manifest, 'e').pattern).toBe(SVG_URI);
-      expect((slideOf(single.manifest).background as { image: { src: string } }).image.src).toBe(
-        SVG_URI,
-      );
-      expect(elementOf(single.manifest, 'f').poster).toBe(PNG_URI);
-      expect(zip.unresolved).toEqual(single.unresolved);
-
-      // The single file's size is still estimated exactly from the ZIP's manifest.
-      expect(estimateStandaloneHtmlBytes(zip.manifest, [], linked.files)).toBe(
-        estimateStandaloneHtmlBytes(single.manifest, []),
-      );
-    });
-
-    it('leaves inline data: images undecoded when the ZIP is not being built, with the same estimate', async () => {
-      const manifest = manifestWith(elements, background);
-      const snapshot = {
-        manifest,
-        files: new Map([
-          ['media/asset-1.png', new Blob([STORED], { type: 'image/png' })],
-          ['media/asset-2.png', new Blob([PNG_BYTES], { type: 'image/png' })],
-        ]),
-        videoPosters: new Map<string, Blob>(),
-      };
-      const bytes = await collectStandaloneMediaBytes(snapshot, { fetchImage: async () => null });
-      const full = await linkStandaloneImages(bytes, manifest);
-      const lazy = await linkStandaloneImages(bytes, manifest, { decodeInline: false });
-      // Only the stored (non-inline) images become files; inline sources stay as they are.
-      expect(lazy.files.length).toBeLessThan(full.files.length);
-      const lazyManifest = prepareStandaloneManifest(manifest, lazy.resolution).manifest;
-      expect(elementOf(lazyManifest, 'a').src).toBe(PNG_URI);
-      const fullManifest = prepareStandaloneManifest(manifest, full.resolution).manifest;
-      expect(estimateStandaloneHtmlBytes(lazyManifest, [], lazy.files)).toBe(
-        estimateStandaloneHtmlBytes(fullManifest, [], full.files),
-      );
-    });
-
-    it('decodes only well-formed image data: URIs', () => {
-      expect(decodeImageDataUri(PNG_URI)?.type).toBe('image/png');
-      expect(decodeImageDataUri('data:image/png;base64,@@@')).toBeUndefined();
-      expect(decodeImageDataUri(OTHER_URI)).toBeUndefined();
-      expect(decodeImageDataUri('data:image/svg+xml,%E0%A4%A')).toBeUndefined();
-      expect(decodeImageDataUri('not a data uri')).toBeUndefined();
-    });
-
-    it('a classroom whose image is already a data: URI ships it as a file in the ZIP', async () => {
-      const scenes = standaloneFixtureScenes(STAGE_ID).map((scene) =>
-        withSlideElements(
-          scene,
-          (existing) =>
-            [
-              ...existing,
-              { ...box, type: 'image', id: 'inline', src: PNG_URI, fixedRatio: true },
-            ] as PPTElement[],
-        ),
-      );
-      const stage = setupSnapshot(scenes);
-      const options = { strings, lang: 'en-US', fetchAsset, fetchImage } as const;
-      const result = await buildStandaloneHtmlExport(stage, scenes, { ...options, format: 'zip' });
-      const { files, text, bytes } = await readZip(result.blob);
-      const html = await text('classroom.html');
-      expect(html).not.toContain(FIXTURE_PNG_BASE64);
-      const inline = slideOf(
-        embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID),
-      ).elements.find((element) => element.id === 'inline') as { src: string };
-      expect(files).toContain(inline.src);
-      expect(await bytes(inline.src)).toEqual(PNG_BYTES);
-      const single = await buildStandaloneHtmlExport(setupSnapshot(scenes), scenes, options);
-      expect(await single.blob.text()).toContain(`"src":"${PNG_URI}"`);
+      expect(elementOf(single, 'a').src).toBe(PNG_URI);
+      expect(elementOf(single, 'e').pattern).toBe(SVG_URI);
+      expect((slideOf(single).background as { image: { src: string } }).image.src).toBe(SVG_URI);
+      expect(elementOf(single, 'f').poster).toBe(PNG_URI);
     });
   });
 

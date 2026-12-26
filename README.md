@@ -975,7 +975,7 @@ Optional config in `~/.openclaw/openclaw.json`:
 
 See [Exporting a classroom](packages/docs/content/docs/getting-started.mdx#export-a-classroom) for the options, the ZIP that classrooms over 400 MB are saved as, and opening an exported file on a phone.
 
-A classroom ZIP is made and imported by the server, in the background: you can close the page meanwhile (when importing, once the file is uploaded). It may have up to 1 GB, and each audio, image or video file in it up to 200 MB. A ZIP is also a way to move a course between deployments: export it from one and import it on the other. `openmaic export <course-id>` makes the same file on the command line.
+A classroom ZIP is made and imported by the server, in the background: you can close the page meanwhile (when importing, once the file is uploaded). It may have up to 1 GB, and each audio, image or video file in it up to 200 MB. A ZIP is also a way to move a course between deployments: export it from one and import it on the other. `openmaic export <course-id>` makes the same file on the command line, and with `--format` the other exports.
 
 **Offline / intranet classrooms:** When you export a classroom (`.maic.zip`) or a Resource Pack, OpenMAIC inlines the external assets referenced by interactive scenes (KaTeX, Three.js incl. `three/addons`, Tailwind CDN, Google Fonts, images) into the exported HTML as `data:` URIs. The exported course then plays fully offline after import into an air-gapped/intranet instance — no public CDN is contacted at playback time. Assets that can't be fetched at export time (e.g. CORS-restricted image hosts) are reported and left as URLs. Classrooms exported *before* this feature still reference CDNs and must be re-exported to gain offline support.
 

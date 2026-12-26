@@ -13,9 +13,9 @@ import {
 /**
  * Round-trip gate for the quiz surface (issue #657, design principle #1).
  *
- * A quiz scene is NOT a PPTX citizen (`use-export-pptx` filters to slide
+ * A quiz scene is NOT a PPTX citizen (the PowerPoint export holds slide
  * scenes). Its export target is the classroom ZIP manifest, which serializes
- * the full `scene.content` to JSON on export (`use-export-classroom`) and
+ * the full `scene.content` to JSON on export (`course-export/course-package.ts`) and
  * reads it back verbatim on import (`lib/import/classroom-archive.ts`). The gate: an
  * edited `QuizContent` survives that JSON round-trip with every field intact
  * and no non-serializable values leaking in.

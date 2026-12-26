@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/exporter",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Export OpenMAIC slides and classroom snapshots to PowerPoint, HTML, and ZIP.",
   "type": "module",
   "main": "./dist/index.js",
