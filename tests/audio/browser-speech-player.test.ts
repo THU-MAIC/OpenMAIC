@@ -42,6 +42,35 @@ describe('BrowserSpeechPlayer', () => {
     expect(player.isPlaying()).toBe(false);
   });
 
+  it('reports the sentence and word being spoken as offsets in the text', async () => {
+    const { synth, player } = setup();
+    const text = 'Go on.  Go on.\nThen stop here.';
+    const seen: string[] = [];
+    player.onPosition(({ start, end, at }) =>
+      seen.push(`${start}:${text.slice(start, end)}|${text.slice(at, end)}`),
+    );
+    await player.play(text);
+    expect(seen).toEqual([]);
+    synth.finish();
+    synth.finish();
+    synth.last.onstart?.();
+    synth.boundary(synth.last, 5);
+    // A boundary without a place in the text only counts as progress.
+    synth.boundary();
+    // A repeated sentence is found where it is spoken, not where it first stands.
+    expect(seen).toEqual([
+      '0:Go on.|Go on.',
+      '8:Go on.|Go on.',
+      '15:Then stop here.|Then stop here.',
+      '15:Then stop here.|stop here.',
+    ]);
+
+    const stale = synth.last;
+    player.stop();
+    synth.boundary(stale, 10);
+    expect(seen).toHaveLength(4);
+  });
+
   it('resolves false without speaking for blank text or an unsupported browser', async () => {
     const { synth, player, ended } = setup();
     await expect(player.play('   \n ')).resolves.toBe(false);

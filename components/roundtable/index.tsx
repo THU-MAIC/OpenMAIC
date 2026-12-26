@@ -55,6 +55,7 @@ import { HoverCard, HoverCardTrigger, HoverCardContent } from '@/components/ui/h
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { DEFAULT_TEACHER_AVATAR, DEFAULT_USER_AVATAR } from '@/components/roundtable/constants';
 import type { DiscussionAction } from '@/lib/types/action';
+import { SpokenText } from '@/components/roundtable/spoken-text';
 import type { EngineMode, PlaybackView } from '@/lib/playback';
 import type { Participant } from '@/lib/types/roundtable';
 
@@ -2029,7 +2030,7 @@ export function Roundtable({
                             </div>
                           ) : (
                             <p className="whitespace-pre-wrap break-words" suppressHydrationWarning>
-                              {sourceText}
+                              <SpokenText text={sourceText} scrollRef={bubbleScrollRef} />
                               {isTopicPending && (
                                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 ml-1 align-middle" />
                               )}
