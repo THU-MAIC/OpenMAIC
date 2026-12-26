@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5635,6 +5635,79 @@
             "description": "Accepted",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/edit": {
+      "post": {
+        "operationId": "editCourse",
+        "tags": ["courses"],
+        "summary": "Change the pages, the outline or the settings of a course at once",
+        "description": "Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. There is no `Idempotency-Key`: after a lost answer send the edit again. Each page named here is written once and gets the next `seq`, so a page more than one past the `seq` the client knew was changed by someone else too: read it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 33554432 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/EditCourseBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EditedCourse" } }
             }
           },
           "400": {
@@ -12821,6 +12894,71 @@
             "maxLength": 120,
             "pattern": "\\S",
             "description": "Surrounding space is dropped."
+          }
+        }
+      },
+      "EditCourseBody": {
+        "type": "object",
+        "properties": {
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "content"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "content": {
+                  "type": "object",
+                  "patternProperties": { "^.*$": {} },
+                  "description": "The whole page, as `CourseScene.content`."
+                },
+                "changed": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "The fields of `content` to set on the page as it is stored now; one that `content` lacks is dropped, and `type` and `content` are set together. The other fields stay as they are, whoever wrote them. Left out for a new page: all of them."
+                }
+              }
+            },
+            "description": "Pages to change or to add. One the course does not have, also when it was removed meanwhile, is added whole at its `order`."
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "order"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "order": { "type": "number" }
+              }
+            },
+            "description": "Pages that get another position and keep the content they have, whoever wrote it last. One the course no longer has is left out."
+          },
+          "removed": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Pages to remove. One the course no longer has counts as removed."
+          },
+          "stage": {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "Fields of the course itself to set, or to drop with null; the others stay as they are. Not `id`, `name` (rename the course instead), `createdAt` and `updatedAt`."
+          },
+          "outline": {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "Fields of the outline to set, or to drop with null; the others stay."
+          }
+        },
+        "description": "A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page."
+      },
+      "EditedCourse": {
+        "type": "object",
+        "required": ["seq"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The `seq` of the course right after the edit, as its snapshot names it."
           }
         }
       },

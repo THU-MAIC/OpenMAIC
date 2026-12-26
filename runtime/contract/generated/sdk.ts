@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.24.0';
+export const CONTRACT_VERSION = '0.25.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -733,6 +733,34 @@ export type CreateCourseBody = {
 export type RenameCourseBody = {
   /** Surrounding space is dropped. */
   name: string;
+};
+
+/** A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page. */
+export type EditCourseBody = {
+  /** Pages to change or to add. One the course does not have, also when it was removed meanwhile, is added whole at its `order`. */
+  scenes?: Array<{
+    id: string;
+    /** The whole page, as `CourseScene.content`. */
+    content: Record<string, unknown>;
+    /** The fields of `content` to set on the page as it is stored now; one that `content` lacks is dropped, and `type` and `content` are set together. The other fields stay as they are, whoever wrote them. Left out for a new page: all of them. */
+    changed?: string[];
+  }>;
+  /** Pages that get another position and keep the content they have, whoever wrote it last. One the course no longer has is left out. */
+  moved?: Array<{
+    id: string;
+    order: number;
+  }>;
+  /** Pages to remove. One the course no longer has counts as removed. */
+  removed?: string[];
+  /** Fields of the course itself to set, or to drop with null; the others stay as they are. Not `id`, `name` (rename the course instead), `createdAt` and `updatedAt`. */
+  stage?: Record<string, unknown>;
+  /** Fields of the outline to set, or to drop with null; the others stay. */
+  outline?: Record<string, unknown>;
+};
+
+export type EditedCourse = {
+  /** The `seq` of the course right after the edit, as its snapshot names it. */
+  seq: number;
 };
 
 export type MoveCourseBody = {
@@ -2931,6 +2959,13 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
+  editCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/edit',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
   moveCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/move',
@@ -4027,6 +4062,11 @@ export type RenameCourseInput = {
   body: RenameCourseBody;
 };
 
+export type EditCourseInput = {
+  id: string;
+  body: EditCourseBody;
+};
+
 export type MoveCourseInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
@@ -4882,6 +4922,8 @@ export interface RuntimeClient {
   putQuizGrading(input: PutQuizGradingInput, options?: RequestOptions): Promise<QuizAttempt>;
   /** POST /v1/courses/{id}/rename: Rename a course. */
   renameCourse(input: RenameCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/edit: Change the pages, the outline or the settings of a course at once. */
+  editCourse(input: EditCourseInput, options?: RequestOptions): Promise<EditedCourse>;
   /** POST /v1/courses/{id}/move: File a course in a folder, or in none. */
   moveCourse(input: MoveCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/courses/{id}/delete: Delete a course for good. */

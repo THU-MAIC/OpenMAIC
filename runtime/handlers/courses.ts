@@ -14,6 +14,7 @@ import {
 } from '@/lib/persistence/owner-bound-document-store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { listReadableCourses, type CourseListPosition } from '@/lib/server/courses/access';
+import { editCourse as applyCourseEdit, InvalidCourseEditError } from '@/lib/server/courses/edit';
 import {
   createCourseOnce,
   deleteCourseOnce,
@@ -168,6 +169,17 @@ export const renameCourse: OperationHandler<'renameCourse'> = async ({
       renameCourseOnce(caller.principal, idempotencyKey, params.id!, name),
     )
   );
+};
+
+export const editCourse: OperationHandler<'editCourse'> = async ({ caller, params, body }) => {
+  try {
+    return json(200, await applyCourseEdit(caller.principal, params.id!, body));
+  } catch (error) {
+    if (error instanceof InvalidCourseEditError) return invalid(error.message);
+    const refusal = commonRefusal(error);
+    if (!refusal) throw error;
+    return refusal;
+  }
 };
 
 export const moveCourse: OperationHandler<'moveCourse'> = ({

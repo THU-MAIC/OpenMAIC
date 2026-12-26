@@ -206,7 +206,7 @@ Each business area is a resource: `generations`, `courses`, `folders`,
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
-| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
+| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. An edit of a course is the exception (see below). All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
 | `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders, the video exports with whether another one can be made |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
@@ -229,8 +229,8 @@ into an account. Used for another resource, action or content it answers
 is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
-**Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
-for every other one; the limit applies while the body is read (`413`). The part
+**Bodies.** At most 32 MiB for an edit of a course, 1 MiB for a command on a
+generation and for a message, 64 KiB for every other one; the limit applies while the body is read (`413`). The part
 of a file is sent as raw bytes, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
@@ -348,6 +348,17 @@ deleted course, answer `404 NOT_FOUND` without saying why.
   `remaining` names the pages to ask for next, and a single larger page comes
   alone. Loading more than 64 MiB at once is refused (`413 COURSE_TOO_LARGE`):
   one page of that size, or a course in an older format, which is migrated whole.
+- **`POST /v1/courses/{id}/edit`** changes pages, the outline and the course's own
+  fields together or not at all. For each page it names the fields it changes, and
+  they are set on the page as it is stored at that moment: edits of different
+  pages, or of different fields of a page, both stay, and of the same field the
+  last edit to arrive stands. A page an edit does not name is never removed. An
+  edit of a page that was removed meanwhile adds it again, whole, so what its
+  author wrote is not lost; a removal of a page changed meanwhile removes it.
+- **An edit takes no `Idempotency-Key`.** Sent again after a lost answer it sets
+  the same again: a page added twice has the same id, so there is one, and a page
+  removed twice is gone. When someone else changed the same thing between the two
+  sendings, the second one stands, as with any later edit.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
 - **`GET` and `PUT /v1/courses/{id}/progress`** hold where the caller left the
