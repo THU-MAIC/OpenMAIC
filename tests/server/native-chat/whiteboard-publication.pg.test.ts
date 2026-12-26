@@ -303,6 +303,47 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     });
   });
 
+  it('rejects a passive page even with the current turn and control versions', async () => {
+    const { id } = await start();
+    const [edit] = await rehearse(id, added('A'));
+    const input = await request(edit, { controllerId: 'passive' });
+    await expect(send(input)).rejects.toThrow(TurnConflict);
+    expect(await tally(id, input.commandId)).toEqual(NOTHING);
+  });
+
+  it('rejects a stale control version even when the same page takes control', async () => {
+    const { id } = await start();
+    const [edit] = await rehearse(id, added('A'));
+    const stale = await request(edit);
+    await controlClassroomTurn(provider, principal, id, {
+      type: 'continue',
+      commandId: randomUUID(),
+      controllerId: stale.controllerId,
+      turnSeq: stale.turnSeq,
+      controlSeq: stale.controlSeq,
+    });
+    await expect(send(stale)).rejects.toThrow(TurnConflict);
+    expect(await tally(id, stale.commandId)).toEqual(NOTHING);
+  });
+
+  it('rejects a different board recreated with the same ID and sequence before preparation', async () => {
+    const original = await externalEdit(null);
+    const { id } = await start();
+    const [edit] = await rehearse(id, added('A'));
+    await provider.runtimeStore.deleteSession(original.state.sessionId!);
+    const recreated = await board().append({
+      stageId,
+      expectedLastSeq: null,
+      payload: added('RECREATED'),
+    });
+    expect(recreated.state).toMatchObject({
+      sessionId: original.state.sessionId,
+      lastSeq: original.state.lastSeq,
+    });
+    await expect(publish(edit)).rejects.toThrow(TurnConflict);
+    expect(await board().read(stageId)).toEqual(recreated.state);
+  });
+
   it('detects a different board recreated with the same ID and sequence after preparation', async () => {
     const original = await externalEdit(null);
     const { id } = await start();

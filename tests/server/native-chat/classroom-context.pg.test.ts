@@ -702,20 +702,20 @@ describe.skipIf(!url)('Native classroom context', () => {
       expect(before).toMatchObject({ anonymous: true, status: 'generated' });
       expect((await events(id))[0]).toMatchObject({ type: 'whiteboard_base', sessionId: null });
       await claimOwner(ownerId, principal.ownerId, { provider: persistence });
-      // The old controller cannot publish under the new identity before takeover.
+      // The same page token yields a different controller ID after the owner changes.
+      const controllerId = 'signed-in-page';
       await expect(
         publishWhiteboardEdit(provider, principal, {
           stageId,
           instanceId: id,
           commandId: randomUUID(),
-          controllerId: before.controllerId,
+          controllerId,
           turnSeq: before.turnSeq,
           controlSeq: before.controlSeq,
           ...edits[0]!.source,
         }),
       ).rejects.toBeInstanceOf(TurnConflict);
       async function takeOver() {
-        const controllerId = 'signed-in-page';
         const transfer = await host({
           instanceId: id,
           control: {

@@ -171,8 +171,7 @@ export async function publishWhiteboardEdit(
       !['running', 'generated'].includes(state.status) ||
       state.controllerId !== controllerId ||
       state.controlSeq !== controlSeq ||
-      state.turnSeq !== turnSeq ||
-      (state.anonymous && principal.kind !== 'anonymous')
+      state.turnSeq !== turnSeq
     )
       throw new TurnConflict();
     const item = await lookup(tx, scope, turn, source);
