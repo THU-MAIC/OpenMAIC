@@ -120,8 +120,9 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
-import { useIsHidden } from '@/lib/workbench/shell-extensions';
+import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { ErrorAction } from '@/components/error-action';
+import { useBrand } from '@/lib/brand/brand-context';
 
 const log = createLogger('Home');
 
@@ -199,6 +200,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
   const settingsHidden = useIsHidden('settings');
+  const { classicHome: slots } = useWorkbenchShellExtensions();
+  const brand = useBrand();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
@@ -815,6 +818,12 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
+        {slots?.tools ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            {slots.tools}
+          </>
+        ) : null}
         {!settingsHidden ? (
           <>
             <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
@@ -830,6 +839,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           </>
         ) : null}
       </div>
+      {slots?.corner && !mobile ? (
+        <div className="fixed top-4 left-4 z-50">{slots.corner}</div>
+      ) : null}
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {
@@ -860,14 +872,37 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       >
         {/* ── Logo ── */}
         <div className="home-brand relative">
-          <img
-            src="/logo-horizontal.png"
-            alt="OpenMAIC"
-            className={cn(
-              'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
-              heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
-            )}
-          />
+          {brand.logoHasWordmark ? (
+            <img
+              src={brand.logoSrc}
+              alt={brand.productName}
+              className={cn(
+                'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
+                heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
+              )}
+            />
+          ) : (
+            // A mark without a wordmark gets the product name beside it, as on the workspace home.
+            <div
+              className={cn(
+                'home-brand-lockup mb-2 flex items-center gap-3',
+                heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
+              )}
+            >
+              <img src={brand.markSrc} alt="" className="size-12 md:size-16" />
+              <span
+                className="text-2xl font-semibold tracking-tight md:text-3xl"
+                style={{ color: brand.themeColor }}
+              >
+                {brand.productName}
+              </span>
+            </div>
+          )}
+          {slots?.badge ? (
+            <div className="absolute start-full top-0 ms-1.5 mt-2.5 md:ms-2 md:mt-3.5">
+              {slots.badge}
+            </div>
+          ) : null}
         </div>
 
         {mobile && <h1 className="home-mobile-heading">{t('home.mobileTitle')}</h1>}
@@ -1630,7 +1665,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           libraryUnavailable ? 'pt-5' : 'pt-12',
         )}
       >
-        OpenMAIC Open Source Project
+        {slots?.footer ?? 'OpenMAIC Open Source Project'}
       </div>
     </div>
   );
