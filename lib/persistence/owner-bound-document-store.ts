@@ -736,25 +736,34 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         /** The pages this edit gives a position, and those positions. */
         const placed = new Set(orders.keys());
         const taken = new Set(orders.values());
+        /** Pages it only meant to change, which were removed meanwhile. */
+        const restored: [string, number][] = [];
         for (const { scene, changed } of edit.scenes) {
           const latest = changed && (await pinned.getScene(stageId, scene.id));
           const page = sanitizeSceneContent(latest ? changedPage(latest, scene, changed) : scene);
           written.set(page.id, page);
-          if (latest && !changed.includes('order')) continue;
-          placed.add(page.id);
-          taken.add(page.order);
+          if (!changed || changed.includes('order')) {
+            placed.add(page.id);
+            taken.add(page.order);
+          } else if (!latest) {
+            restored.push([page.id, page.order]);
+          }
         }
         const others = [...stored]
           .filter(([id]) => !placed.has(id) && !removed.has(id))
           .sort(([, a], [, b]) => a - b);
-        let last = Math.max(0, ...taken, ...others.map(([, order]) => order));
-        for (const [id, order] of others) {
-          if (!taken.has(order)) continue;
+        let last = Math.max(0, ...taken, ...[...restored, ...others].map(([, order]) => order));
+        const goLast = (id: string) => {
           last += 1;
           const page = written.get(id);
           if (page) written.set(id, { ...page, order: last });
           else orders.set(id, last);
+        };
+        for (const [id, order] of restored) {
+          if (taken.has(order)) goLast(id);
+          else taken.add(order);
         }
+        for (const [id, order] of others) if (taken.has(order)) goLast(id);
 
         const now = Date.now();
         for (const id of removed) await pinned.deleteScene(stageId, id);

@@ -203,6 +203,33 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
     expect((await document()).scenes.at(-1)).toMatchObject({ title: 'Mine', order: 5 });
   });
 
+  it.each([
+    ['adds', () => ({ scenes: [change('b', { title: 'Mine' }, 2), write('new', 2)] }), 'new@2:1'],
+    [
+      'moves',
+      () => ({ scenes: [change('b', { title: 'Mine' }, 2)], moved: [{ id: 'c', order: 2 }] }),
+      'c@2:2',
+    ],
+  ])(
+    'gives no position twice when a page it changes was removed meanwhile and it %s another there',
+    async (_what, body, atTwo) => {
+      await edit({ removed: ['b'] });
+      await edit(body());
+      const now = await pages();
+      expect(now).toContain(atTwo);
+      expect(now.at(-1)).toMatch(/^b@/);
+      const { scenes } = await document();
+      expect(new Set(scenes.map(({ order }) => order)).size).toBe(scenes.length);
+      expect(scenes.at(-1)).toMatchObject({ id: 'b', title: 'Mine' });
+    },
+  );
+
+  it('gives two pages it brings back a position each', async () => {
+    await edit({ removed: ['b', 'c'] });
+    await edit({ scenes: [change('b', { title: 'B' }, 2), change('c', { title: 'C' }, 2)] });
+    expect((await pages()).map((entry) => entry.split(':')[0])).toEqual(['a@1', 'b@2', 'c@3']);
+  });
+
   it('moves a page without touching what another writer put in it', async () => {
     await edit({ scenes: [write('a', 1, { title: 'Theirs' })] });
     await edit({
