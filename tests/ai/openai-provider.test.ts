@@ -838,6 +838,52 @@ describe('OpenAI provider defaults', () => {
     });
   });
 
+  describe('Kimi Coding reasoning_effort on the OpenAI-compatible transport', () => {
+    const kimiCodingUrl = 'https://api.kimi.com/coding/v1';
+
+    it('sends reasoning_effort=low by default for k3.2-flash', async () => {
+      const body = await captureInjectedRequestBody(
+        'openai',
+        'k3.2-flash',
+        undefined,
+        kimiCodingUrl,
+        { providerType: 'openai' },
+      );
+      expect(body).toMatchObject({ reasoning_effort: 'low' });
+      expect(body).not.toHaveProperty('chat_template_kwargs');
+      expect(body).not.toHaveProperty('thinking');
+    });
+
+    it('forwards slot thinking.effort for Kimi Coding K3 models', async () => {
+      for (const [providerId, modelId, effort] of [
+        ['openai', 'k3.2-flash', 'medium'],
+        ['openai', 'k3.1-pro', 'high'],
+        ['kimi', 'k3.2-flash', 'medium'],
+      ] as const) {
+        const body = await captureInjectedRequestBody(
+          providerId,
+          modelId,
+          { effort },
+          kimiCodingUrl,
+          { providerType: 'openai' },
+        );
+        expect(body).toMatchObject({ reasoning_effort: effort });
+        expect(body).not.toHaveProperty('chat_template_kwargs');
+      }
+    });
+
+    it('does not inject a default effort off the Kimi Coding endpoint', async () => {
+      const body = await captureInjectedRequestBody(
+        'openai',
+        'k3.2-flash',
+        undefined,
+        'https://gateway.example/v1',
+        { providerType: 'openai' },
+      );
+      expect(body).not.toHaveProperty('reasoning_effort');
+    });
+  });
+
   it('recovers reasoning_content from a custom OpenAI gateway stream', async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => {

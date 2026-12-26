@@ -2127,6 +2127,16 @@ function usesCustomOpenAIBaseUrl(baseUrl?: string): boolean {
   return key === undefined || key !== 'https://api.openai.com/v1';
 }
 
+function isKimiCodingBaseUrl(baseUrl?: string): boolean {
+  if (!baseUrl) return false;
+  try {
+    const url = new URL(baseUrl.trim());
+    return url.hostname === 'api.kimi.com' && /^\/coding(?:\/|$)/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether `baseUrl` addresses a provider's own service rather than a relay.
  *
@@ -2549,12 +2559,23 @@ export function getModel(config: ModelConfig): ModelWithInfo {
             | { getStore?: () => unknown }
             | undefined;
           const thinkingFromContext = thinkingCtx?.getStore?.() as ThinkingConfig | undefined;
+          // Kimi Coding forces thinking with a high server-side default effort
+          // that can consume the entire output budget before any slide JSON is
+          // emitted. State the catalog's lowest effort explicitly when no slot
+          // config was supplied; other endpoints stay unchanged.
+          const kimiCodingDefault =
+            !thinkingFromContext &&
+            catalogThinking?.control === 'effort' &&
+            isKimiCodingBaseUrl(effectiveBaseUrl)
+              ? getDefaultThinkingConfig(catalogThinking)
+              : undefined;
           // Preserved-reasoning providers get the catalog default injected when
           // no caller supplied one, so the wire always states the thinking mode
           // explicitly instead of relying on the provider's server-side default
           // (which decides whether reasoning_content must round-trip at all).
           const thinking =
             thinkingFromContext ??
+            kimiCodingDefault ??
             (providerId === 'lemonade' || roundTripProvider
               ? getDefaultThinkingConfig(getCatalogThinkingCapability(providerId, config.modelId))
               : undefined);

@@ -160,6 +160,11 @@ const anthropicFable5Effort: ThinkingCapability = {
 };
 
 const kimiK3Effort = effortCapability('openai', ['low', 'high', 'max'], 'max');
+// Kimi Coding (api.kimi.com/coding/v1) forces thinking on and defaults to a
+// high effort that can exhaust the output budget on slide prompts. Its
+// OpenAI-compatible endpoint controls depth through `reasoning_effort` only.
+const kimiCodingK32FlashEffort = effortCapability('openai', ['low', 'medium', 'high', 'max'], 'low');
+const kimiCodingK3Effort = effortCapability('openai', ['low', 'high', 'max'], 'low');
 
 // TokenDance 网关统一 reasoning_effort（见 THINKING_CAPABILITIES 末尾的注释）
 const tokendanceEffort = effortCapability('openai', ['low', 'medium', 'high'], 'medium');
@@ -403,11 +408,24 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   // 官方目录条目同款思考能力，token plan 播种目录后行内思考控件可用。
   [getModelMetadataKey('kimi', 'k3')]: kimiK3Effort,
   [getModelMetadataKey('kimi', 'k3-256k')]: kimiK3Effort,
+  [getModelMetadataKey('kimi', 'k3.2-flash')]: kimiCodingK32FlashEffort,
+  [getModelMetadataKey('kimi', 'k3.1-pro')]: kimiCodingK3Effort,
+  [getModelMetadataKey('kimi', 'k3.1-pro-highspeed')]: kimiCodingK3Effort,
   [getModelMetadataKey('kimi', 'kimi-for-coding')]: fixedThinkingCapability,
   [getModelMetadataKey('kimi', 'kimi-for-coding-highspeed')]: fixedThinkingCapability,
   [getModelMetadataKey('kimi', 'kimi-k2.7-code')]: fixedThinkingCapability,
   [getModelMetadataKey('kimi', 'kimi-k2.7-code-highspeed')]: fixedThinkingCapability,
   [getModelMetadataKey('kimi', 'kimi-k2.6')]: toggleCapability('kimi'),
+
+  // Custom `openai-compatible` providers resolve to the `openai` registry id,
+  // so Kimi Coding ids need the same reasoning_effort capability there.
+  [getModelMetadataKey('openai', 'k3')]: kimiCodingK3Effort,
+  [getModelMetadataKey('openai', 'k3-256k')]: kimiCodingK3Effort,
+  [getModelMetadataKey('openai', 'k3.2-flash')]: kimiCodingK32FlashEffort,
+  [getModelMetadataKey('openai', 'k3.1-pro')]: kimiCodingK3Effort,
+  [getModelMetadataKey('openai', 'k3.1-pro-highspeed')]: kimiCodingK3Effort,
+  [getModelMetadataKey('openai', 'kimi-for-coding')]: fixedThinkingCapability,
+  [getModelMetadataKey('openai', 'kimi-for-coding-highspeed')]: fixedThinkingCapability,
 
   [getModelMetadataKey('siliconflow', 'deepseek-ai/DeepSeek-V3.2')]: siliconflowToggleBudget,
   [getModelMetadataKey('siliconflow', 'deepseek-ai/DeepSeek-R1')]: siliconflowBudget,
