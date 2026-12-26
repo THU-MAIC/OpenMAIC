@@ -1,3 +1,4 @@
+import { nanoid } from 'nanoid';
 import mermaid from 'mermaid';
 
 mermaid.initialize({
@@ -18,7 +19,7 @@ export async function renderLessonDiagram(code: string) {
     'position:fixed;left:-10000px;top:0;width:640px;visibility:hidden;pointer-events:none';
   document.body.append(host);
   try {
-    const { svg } = await mermaid.render('pbl-diagram-' + crypto.randomUUID(), code, host);
+    const { svg } = await mermaid.render('pbl-diagram-' + nanoid(), code, host);
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   } finally {
     host.remove();

@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import type { LearningView } from '@/lib/pbl/v3/types';
@@ -271,7 +272,7 @@ export function useApplicationPreview(
         environmentId: frontendEnvironment,
         epoch: frontendEpoch,
         revision: 0,
-        id: crypto.randomUUID(),
+        id: newRequestId(),
         action: 'frontend',
       },
       abort.signal,
@@ -485,7 +486,7 @@ export function useApplicationPreview(
             environmentId: frontendEnvironment,
             epoch: frontendEpoch,
             revision: 0,
-            id: crypto.randomUUID(),
+            id: newRequestId(),
             ...(renewalRun ? { action: 'renew', runId: renewalRun } : { action: 'frontend' }),
           },
           AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
@@ -651,7 +652,7 @@ export function useApplicationPreview(
             revision: view.revision,
             sourceSequence: runtime?.sourceSequence,
             epoch: workbench.epoch,
-            id: crypto.randomUUID(),
+            id: newRequestId(),
             action,
           };
       const assertCurrent = () => {
@@ -785,10 +786,7 @@ export function useApplicationPreview(
             setRefreshNeeded('check');
             return;
           }
-          result = await dispatch(
-            { binding, request: { ...request, id: crypto.randomUUID() } },
-            true,
-          );
+          result = await dispatch({ binding, request: { ...request, id: newRequestId() } }, true);
         }
         const recordedAtProbe = lastRecordedRun.current.id;
         if (
@@ -826,7 +824,7 @@ export function useApplicationPreview(
             // confirmed replacement without replaying a restart or the obsolete receipt.
             result = await dispatch({
               binding,
-              request: { ...request, id: crypto.randomUUID(), action: 'open' },
+              request: { ...request, id: newRequestId(), action: 'open' },
             });
             const latest = lastRecordedRun.current.id;
             const expected = latest && latest !== recordedAfterProbe ? latest : currentRun;
@@ -1093,7 +1091,7 @@ export function useApplicationPreview(
           revision: view.revision,
           sourceSequence: runtime?.sourceSequence,
           epoch: workbench.epoch,
-          id: crypto.randomUUID(),
+          id: newRequestId(),
           action: standaloneFrontend ? 'frontend' : 'open',
         },
         abort.signal,
