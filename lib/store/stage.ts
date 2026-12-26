@@ -1766,13 +1766,11 @@ function kickPendingSave(): void {
   });
 }
 
-// Reloading need not blur the active editor. Finish its draft synchronously
-// before the unload write reads the course, leaving unrelated fields alone.
+// Fields hand over their draft when they lose the focus, which leaving the page
+// need not do. Let the focused one finish before the unload write reads the course.
 function commitFocusedEdit(): void {
   const field = typeof document !== 'undefined' && document.activeElement;
-  if (field && field instanceof HTMLElement && field.hasAttribute('data-commit-on-unload')) {
-    field.blur();
-  }
+  if (field && field instanceof HTMLElement) field.blur();
 }
 
 /**

@@ -708,7 +708,6 @@ function SpeechClip({
       </div>
       <QuietTextarea
         ref={ref}
-        data-commit-on-unload=""
         lineHeightPx={SPEECH_LINE_PX}
         wrapperClassName="mt-1"
         value={val}
