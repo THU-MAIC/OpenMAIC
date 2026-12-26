@@ -10,6 +10,7 @@ import {
 import { renderToString } from 'react-dom/server';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import i18n from '@/lib/i18n/config';
 import { I18nOverridesProvider, I18nProvider, useI18n } from '@/lib/hooks/use-i18n';
@@ -221,6 +222,31 @@ describe('I18nProvider setLocale', () => {
     expect(document.documentElement.lang).toBe('de-DE');
     expect(document.cookie).toContain('locale=de-DE');
   });
+});
+
+it('mentions Settings only when the host shows the entry', () => {
+  function Notice() {
+    const { t } = useI18n();
+    return createElement(
+      'span',
+      null,
+      errorText(t, 'PROVIDER_AUTH_FAILED', 'upload.generateFailed'),
+      t('imageErrors.PROVIDER_UNREACHABLE'),
+      errorText(t, 'RATE_LIMITED', 'upload.generateFailed'),
+    );
+  }
+  const hidden = createElement(
+    WorkbenchShellExtensionsProvider,
+    { value: { hidden: ['settings'] } },
+    createElement(Notice),
+  );
+  const html = renderToString(app({ initialLocale: 'en-US', initialResources: enUS }, hidden));
+  expect(html).not.toContain('Settings');
+  expect(html).toContain('administrator');
+  expect(html).toContain(enUS.errors.RATE_LIMITED);
+  expect(
+    renderToString(app({ initialLocale: 'en-US', initialResources: enUS }, createElement(Notice))),
+  ).toContain(enUS.errors.PROVIDER_AUTH_FAILED);
 });
 
 describe('the sentences of a host', () => {

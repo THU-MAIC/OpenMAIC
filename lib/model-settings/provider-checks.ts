@@ -4,7 +4,6 @@
  */
 import {
   createRuntimeClient,
-  RuntimeApiError,
   type CheckProviderBody,
   type ProviderModels,
 } from '@/runtime/contract/generated/sdk';
@@ -17,19 +16,8 @@ const runtime = createRuntimeClient({
   fetch: (input, init) => fetch(input, init),
 });
 
-/** Test a provider. `error` is the server's own text, for next to the test; a lost connection throws. */
-export async function testProvider(
-  id: string,
-  body: CheckProviderBody,
-): Promise<{ success: true } | { success: false; error: string }> {
-  try {
-    await runtime.checkProvider({ id, body });
-    return { success: true };
-  } catch (error) {
-    if (!(error instanceof RuntimeApiError)) throw error;
-    return { success: false, error: error.message };
-  }
-}
+export const testProvider = (id: string, body: CheckProviderBody) =>
+  runtime.checkProvider({ id, body });
 
 /** The language models a provider of the workspace has; a refusal is the SDK's `RuntimeApiError`. */
 export const listProviderModels = (id: string): Promise<ProviderModels> =>

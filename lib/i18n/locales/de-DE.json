@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Bitte die Administration, die Dienstkonfiguration zu prüfen.",
     "back": "Zurück",
     "you": "Du",
     "confirm": "Bestätigen",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "Wird verwendet, sobald dieser Dienst in der Kursmodell-Konfiguration ausgewählt ist.",
       "planServer": "Vom Server konfiguriert",
       "providerIdHint": "Gespeichert als „{{id}}“",
-      "providerNameNeedsLatin": "Der Name braucht mindestens einen Buchstaben a–z oder eine Ziffer, um als ID gespeichert zu werden.",
       "openaiCompatible": "OpenAI-kompatibel",
       "notNarration": "Dieser Dienst ist nicht die Sprachausgabe des Arbeitsbereichs.",
       "useForNarration": "Für die Sprachausgabe verwenden",

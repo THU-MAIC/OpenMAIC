@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "管理者にサービスの設定の確認を依頼してください。",
     "back": "戻る",
     "you": "あなた",
     "confirm": "確認",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "コースモデル設定でこのサービスを選ぶと使われます。",
       "planServer": "サーバーで設定済み",
       "providerIdHint": "「{{id}}」として保存",
-      "providerNameNeedsLatin": "名前に英字（a–z）か数字を含めてください。含まないと ID として保存できません。",
       "openaiCompatible": "OpenAI 互換",
       "notNarration": "このサービスはワークスペースのナレーションではありません。",
       "useForNarration": "ナレーションに使う",

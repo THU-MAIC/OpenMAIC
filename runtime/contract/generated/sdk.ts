@@ -1835,6 +1835,7 @@ export type ProviderPresetView = {
 };
 
 export type ConfiguredProvider = {
+  name?: string;
   id: string;
   preset: string;
   presetName: string;
@@ -1977,6 +1978,7 @@ export type ModelSettingsChange =
     }
   | {
       kind: 'provider';
+      name?: string;
       id: string;
       preset: string;
       /** Left out: the stored key stays. Empty: it is removed. */

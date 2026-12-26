@@ -10,6 +10,9 @@ import { useState, type ReactNode } from 'react';
 import { AlertCircle, Eye, EyeOff, Loader2, LockKeyhole, RefreshCw, Server } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { TechnicalDetails } from '@/components/technical-details';
+import { errorText, hostErrorText } from '@/lib/i18n/error-text';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -36,6 +39,33 @@ import { canAddService } from '@/lib/model-settings/shape';
 import { cn } from '@/lib/utils';
 
 export type T = (key: string, options?: Record<string, unknown>) => string;
+
+export function ProviderFailure({
+  error,
+  fallback = 'settings.connectionFailed',
+}: {
+  error: unknown;
+  fallback?: string;
+}) {
+  const { t } = useI18n();
+  if (!(error instanceof RuntimeApiError)) return t(fallback);
+  const { code, message, messageKey } = error;
+  let key =
+    code === 'PROVIDER_ACTION_REQUIRED' || code === 'PROVIDER_DISABLED' ? messageKey : undefined;
+  if (fallback === 'settings.fetchModelsFailed') {
+    if (code === 'PROVIDER_AUTH_FAILED') key = 'settings.fetchModelsAuthError';
+    if (code === 'PROVIDER_NOT_FOUND') key = 'settings.fetchModelsNoEndpoint';
+  }
+  const sentence = key
+    ? (hostErrorText(t, code) ?? t(key, { defaultValue: t(fallback), fallbackLng: false }))
+    : errorText(t, code, fallback);
+  return (
+    <>
+      {sentence}
+      <TechnicalDetails code={code} message={message} />
+    </>
+  );
+}
 
 export const SC = 'settings.serverConfig';
 

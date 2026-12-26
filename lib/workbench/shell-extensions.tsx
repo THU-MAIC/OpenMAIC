@@ -32,6 +32,7 @@
  */
 
 import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from 'react';
+import { I18nOverridesProvider } from '@/lib/hooks/use-i18n';
 import type { MaterialSeed } from '@/components/workbench/compose-extras';
 import { classroomHref } from './course-read-only';
 import {
@@ -291,6 +292,28 @@ export function mergeWorkbenchShellExtensions(
   };
 }
 
+// Only replace guidance that sends the reader to the hidden settings page.
+const hiddenSettingsCopy = {
+  'errors.MISSING_API_KEY': 'common.askAdmin',
+  'errors.MODEL_CONFIG_INVALID': 'common.askAdmin',
+  'errors.INVALID_URL': 'common.askAdmin',
+  'errors.PROVIDER_DISABLED': 'common.askAdmin',
+  'errors.PLAN_CONNECTION_EXPIRED': 'common.askAdmin',
+  'errors.PROVIDER_AUTH_FAILED': 'common.askAdmin',
+  'errors.PROVIDER_NOT_FOUND': 'common.askAdmin',
+  'errors.PROVIDER_UNREACHABLE': 'common.askAdmin',
+  'imageErrors.PROVIDER_AUTH_FAILED': 'common.askAdmin',
+  'imageErrors.PROVIDER_NOT_FOUND': 'common.askAdmin',
+  'imageErrors.PROVIDER_UNREACHABLE': 'common.askAdmin',
+  'chat.error.toolCallingRequired': 'common.askAdmin',
+  'chat.error.geminiNativeRequired': 'common.askAdmin',
+  'generation.qwenCloneNewGenerationHint': 'common.askAdmin',
+  'voice.error.notConfigured': 'common.askAdmin',
+  'settings.chatgptPlan.connectInSettings': 'common.askAdmin',
+  'settings.chatgptPlan.accountUnconfirmed': 'common.askAdmin',
+  'settings.chatgptPlan.modelUnavailable': 'common.askAdmin',
+} as const;
+
 export function WorkbenchShellExtensionsProvider({
   value = EMPTY,
   children,
@@ -305,7 +328,11 @@ export function WorkbenchShellExtensionsProvider({
   );
   return (
     <WorkbenchShellExtensionsContext.Provider value={merged}>
-      {children}
+      {value.hidden?.includes('settings') ? (
+        <I18nOverridesProvider aliases={hiddenSettingsCopy}>{children}</I18nOverridesProvider>
+      ) : (
+        children
+      )}
     </WorkbenchShellExtensionsContext.Provider>
   );
 }

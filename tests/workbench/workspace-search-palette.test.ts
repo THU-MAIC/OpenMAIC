@@ -20,6 +20,7 @@ import {
 const setLocale = vi.fn();
 const setTheme = vi.fn();
 vi.mock('@/lib/hooks/use-i18n', () => ({
+  I18nOverridesProvider: ({ children }: { children: React.ReactNode }) => children,
   useI18n: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key}:${JSON.stringify(options)}` : key,

@@ -22,15 +22,6 @@ const API_MODE_PRESETS = {
 
 type ApiMode = keyof typeof API_MODE_PRESETS;
 
-/** A provider id from a name: lowercase letters, digits and dashes. */
-export function providerIdFromName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 59);
-}
-
 interface AddProviderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -44,8 +35,8 @@ interface AddProviderDialogProps {
 
 /**
  * Add a language model or custom OpenAI-compatible image service at an
- * endpoint of the workspace's own. Its name becomes the provider's id; its
- * key and additional models can be edited in its panel afterwards.
+ * endpoint of the workspace's own. Its key and additional models can be
+ * edited in its panel afterwards.
  */
 export function AddProviderDialog({
   open,
@@ -78,21 +69,19 @@ export function AddProviderDialog({
 
   const preset = isImage ? OPENAI_COMPATIBLE_IMAGE_PRESET_ID : API_MODE_PRESETS[type];
   const available = view.presets.some((entry) => entry.id === preset);
-  const slug = providerIdFromName(name);
-  // A name with no Latin letter or digit (all Chinese, say) yields no id.
-  const nameWithoutId = name.trim() !== '' && !slug;
+  const id = name.trim() && newProviderId(view, name);
   const trimmedModelId = modelId.trim();
-  const canSubmit = Boolean(slug && baseUrl.trim() && (!isImage || trimmedModelId) && available);
+  const canSubmit = Boolean(id && baseUrl.trim() && (!isImage || trimmedModelId) && available);
 
   const handleAdd = async () => {
     if (!canSubmit) return;
-    const id = newProviderId(view, slug);
     setSaving(true);
     try {
       const result = await apply(
         {
           kind: 'provider',
           id,
+          name: name.trim(),
           preset,
           baseUrl: baseUrl.trim(),
           ...(isImage && trimmedModelId ? { models: [trimmedModelId] } : {}),
@@ -124,16 +113,10 @@ export function AddProviderDialog({
               placeholder={t('settings.providerNamePlaceholder')}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              aria-invalid={nameWithoutId || undefined}
             />
-            {slug && (
+            {id && (
               <p className="text-xs text-muted-foreground">
-                {t('settings.serverConfig.providerIdHint', { id: slug })}
-              </p>
-            )}
-            {nameWithoutId && (
-              <p className="text-xs text-destructive">
-                {t('settings.serverConfig.providerNameNeedsLatin')}
+                {t('settings.serverConfig.providerIdHint', { id })}
               </p>
             )}
           </div>

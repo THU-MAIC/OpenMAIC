@@ -15240,6 +15240,7 @@
         "type": "object",
         "required": ["id", "preset", "presetName", "presetKind", "source", "capabilities"],
         "properties": {
+          "name": { "type": "string" },
           "id": { "type": "string" },
           "preset": { "type": "string" },
           "presetName": { "type": "string" },
@@ -15566,6 +15567,7 @@
             "required": ["kind", "id", "preset"],
             "properties": {
               "kind": { "type": "string", "const": "provider" },
+              "name": { "type": "string", "minLength": 1 },
               "id": { "type": "string", "minLength": 1, "maxLength": 128 },
               "preset": { "type": "string", "minLength": 1, "maxLength": 128 },
               "apiKey": {

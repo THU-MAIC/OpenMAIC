@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "請聯絡管理員檢查服務設定。",
     "back": "返回",
     "you": "你",
     "confirm": "確定",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "在「課程模型設定」中選用此服務後生效。",
       "planServer": "由伺服器設定",
       "providerIdHint": "儲存為「{{id}}」",
-      "providerNameNeedsLatin": "名稱需包含英文字母或數字，否則無法轉換為 id 儲存。",
       "openaiCompatible": "OpenAI 相容",
       "notNarration": "此服務不是目前工作區的旁白語音。",
       "useForNarration": "用作旁白語音",

@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Peça ao administrador para verificar a configuração do serviço.",
     "back": "Voltar",
     "you": "Você",
     "confirm": "Confirmar",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "Usado quando este serviço é selecionado na configuração de modelos do curso.",
       "planServer": "Configurado pelo servidor",
       "providerIdHint": "Salvo como \"{{id}}\"",
-      "providerNameNeedsLatin": "O nome precisa de pelo menos uma letra a–z ou um dígito para ser salvo como identificador.",
       "openaiCompatible": "Compatível com OpenAI",
       "notNarration": "Este serviço não é a narração do espaço de trabalho.",
       "useForNarration": "Usar para a narração",

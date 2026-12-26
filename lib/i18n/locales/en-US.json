@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Ask your administrator to check the service configuration.",
     "back": "Back",
     "you": "You",
     "confirm": "Confirm",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "Used once this service is selected in Course Model Config.",
       "planServer": "Configured by the server",
       "providerIdHint": "Saved as \"{{id}}\"",
-      "providerNameNeedsLatin": "The name needs at least one letter a–z or digit to be saved as an id.",
       "openaiCompatible": "OpenAI-compatible",
       "notNarration": "This service is not the workspace's narration.",
       "useForNarration": "Use for narration",

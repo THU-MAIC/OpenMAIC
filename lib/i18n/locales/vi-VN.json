@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Hãy nhờ quản trị viên kiểm tra cấu hình dịch vụ.",
     "back": "Quay lại",
     "you": "Bạn",
     "confirm": "Xác nhận",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "Được dùng khi dịch vụ này được chọn trong cấu hình mô hình khóa học.",
       "planServer": "Do máy chủ cấu hình",
       "providerIdHint": "Lưu với tên \"{{id}}\"",
-      "providerNameNeedsLatin": "Tên cần có ít nhất một chữ cái a–z hoặc chữ số để được lưu làm ID.",
       "openaiCompatible": "Tương thích OpenAI",
       "notNarration": "Dịch vụ này không phải giọng thuyết minh của không gian làm việc.",
       "useForNarration": "Dùng cho thuyết minh",

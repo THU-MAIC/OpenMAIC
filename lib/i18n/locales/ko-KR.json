@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "관리자에게 서비스 구성 확인을 요청하세요.",
     "back": "뒤로",
     "you": "나",
     "confirm": "확인",
@@ -2336,7 +2337,6 @@
       "modelWhenInUse": "코스 모델 설정에서 이 서비스를 선택하면 사용됩니다.",
       "planServer": "서버에서 구성됨",
       "providerIdHint": "\"{{id}}\"(으)로 저장",
-      "providerNameNeedsLatin": "이름에 영문자(a–z) 또는 숫자를 포함해야 ID로 저장할 수 있습니다.",
       "openaiCompatible": "OpenAI 호환",
       "notNarration": "이 서비스는 워크스페이스의 내레이션이 아닙니다.",
       "useForNarration": "내레이션에 사용",
