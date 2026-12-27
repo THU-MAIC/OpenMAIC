@@ -18,19 +18,22 @@ export const runtime = 'nodejs';
 export async function GET(request: NextRequest, context: { params: Promise<{ plan: string }> }) {
   const plan = accountPlan((await context.params).plan);
   if (!plan || !isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
-  const { outcome, returnTo, locale: startedIn } = await finishPlanSignIn(plan.id, request);
+  const result = await finishPlanSignIn(plan.id, request);
+  const { outcome, returnTo, locale: startedIn } = result;
   const locale = supportedLocaleOf(startedIn) ?? requestLocale(request);
-  const { chatgptPlan: common, planAccount: copy } = (
-    (await loadLocaleResource(locale)) as typeof en
-  ).settings;
+  const resource = (await loadLocaleResource(locale)) as typeof en;
+  const { chatgptPlan: common, planAccount: copy } = resource.settings;
   const connected = outcome === 'connected';
-  const message = connected
-    ? common.callbackComplete
-    : outcome === 'expired'
-      ? common.errorExpired
-      : outcome === 'denied' || outcome === 'cancelled'
-        ? copy.cancelled
-        : copy.failed;
+  const message =
+    result.outcome === undefined && result.code === 'RUNTIME_UNAVAILABLE'
+      ? resource.errors.RUNTIME_UNAVAILABLE
+      : connected
+        ? common.callbackComplete
+        : outcome === 'expired'
+          ? common.errorExpired
+          : outcome === 'denied' || outcome === 'cancelled'
+            ? copy.cancelled
+            : copy.failed;
   return signInPage({
     locale,
     ok: connected,

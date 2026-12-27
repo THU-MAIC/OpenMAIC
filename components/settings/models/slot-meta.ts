@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/i18n/error-text';
 import { createElement } from 'react';
 import {
   Bot,
@@ -67,13 +68,13 @@ export function SlotIcon({
 
 /** Why a change did not go through, in the user's language where it is ours to say. */
 export function applyErrorText(
-  result: { reason: string; message: string },
+  result: { reason: string; code?: string },
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string {
   if (result.reason === 'conflict') return t(`${MS}.picker.conflict`);
   if (result.reason === 'locked') return t(`${MS}.picker.lockedNow`);
   if (result.reason === 'unconfirmed') return t(`${MS}.picker.unconfirmed`);
-  return result.message;
+  return errorText(t, result.code, 'sandbox.requestFailed');
 }
 
 /** A slot's name, or its id for a slot this build has no name for. */

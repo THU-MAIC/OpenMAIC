@@ -89,6 +89,9 @@ vi.mock('@/components/ui/select', async () => {
 
 import { GenerationToolbar } from '@/components/generation/generation-toolbar';
 import { ChatGPTPlanAccount } from '@/components/settings/chatgpt-plan-account';
+import { ServerSettingsGate, applyErrorText } from '@/components/settings/server-settings';
+import { applyErrorText as slotErrorText } from '@/components/settings/models/slot-meta';
+import { lineText } from '@/components/settings/models/station-text';
 import { ModelServicesPanel } from '@/components/settings/model-services';
 import { ModelMap } from '@/components/settings/models/model-map';
 import { SlotPicker } from '@/components/settings/models/slot-picker';
@@ -213,6 +216,39 @@ function pickInPopover(text: string) {
 }
 
 describe('Model Services → provider changes', () => {
+  it('translates a failed settings read and keeps the server message out of the sentence', async () => {
+    const client = createModelSettingsClient(async () =>
+      Response.json(
+        { error: { code: 'RUNTIME_UNAVAILABLE', message: 'Server diagnostic' } },
+        { status: 503 },
+      ),
+    );
+    const props = { client, children: vi.fn(() => null) };
+    mount(createElement(ServerSettingsGate, props));
+    await flush();
+    expect(props.children).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(zhCN.errors.RUNTIME_UNAVAILABLE);
+    expect(document.body.textContent).not.toContain('Server diagnostic');
+  });
+
+  it('keeps the server diagnostic off an invalid model card', () => {
+    const view = makeView();
+    const slot = {
+      ...view.slots[0]!,
+      effective: { status: 'invalid' as const, message: 'Server diagnostic' },
+    };
+    expect(lineText(view, slot, (key) => key)).toMatchObject({
+      value: 'settings.modelSettings.card.invalid',
+      source: '',
+    });
+  });
+
+  it.each([applyErrorText, slotErrorText])('translates a refused settings change', (sentence) => {
+    const refusal = { reason: 'failed', code: 'OWNER_BUSY', message: 'Server diagnostic' };
+    const t = (key: string) => (key === 'errors.OWNER_BUSY' ? zhCN.errors.OWNER_BUSY : '');
+    expect(sentence(refusal, t)).toBe(zhCN.errors.OWNER_BUSY);
+  });
+
   it("saves a service's key as a workspace provider and fills the empty default model", async () => {
     const view = makeView();
     const added = { ...view, providers: [workspaceProvider('acme')] };

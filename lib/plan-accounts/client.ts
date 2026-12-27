@@ -5,7 +5,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { PlanApplyMode } from '@/lib/model-settings/token-plan';
-import type { PlanSignIn, PlanSignInOutcome } from '@/runtime/contract/generated/sdk';
+import {
+  RuntimeApiError,
+  type PlanSignIn,
+  type PlanSignInOutcome,
+} from '@/runtime/contract/generated/sdk';
 
 import { plansRuntime } from './api';
 
@@ -20,7 +24,9 @@ export type PendingPlanSignIn = PlanSignIn & { plan: string; startedAt: number }
 export type PlanSignInEnd = Exclude<PlanSignInOutcome['outcome'], 'pending'>;
 
 /** The sign-in a settings page waits for, one at a time. `onEnd` is told how it ended. */
-export function usePlanSignIn(onEnd: (plan: string, outcome: PlanSignInEnd) => void) {
+export function usePlanSignIn(
+  onEnd: (plan: string, outcome: PlanSignInEnd, code?: string) => void,
+) {
   const { locale } = useI18n();
   const [pending, setPending] = useState<PendingPlanSignIn | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,17 +64,22 @@ export function usePlanSignIn(onEnd: (plan: string, outcome: PlanSignInEnd) => v
     setBusy(true);
     // Opened within the click, so the browser lets it through; filled in below.
     const tab = isLoopbackPage() ? window.open('', '_blank') : null;
-    const started = await answered(
-      plansRuntime.startPlanSignIn({
+    let started: PlanSignIn;
+    try {
+      started = await plansRuntime.startPlanSignIn({
         plan,
         body: { origin: window.location.origin, locale, slots: mode },
-      }),
-    );
-    setBusy(false);
-    if (!started) {
+      });
+    } catch (error) {
       tab?.close();
-      latestOnEnd.current(plan, 'failed');
+      latestOnEnd.current(
+        plan,
+        'failed',
+        error instanceof RuntimeApiError ? error.code : undefined,
+      );
       return;
+    } finally {
+      setBusy(false);
     }
     if (tab) {
       tab.opener = null;

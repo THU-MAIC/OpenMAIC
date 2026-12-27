@@ -204,7 +204,7 @@ export function VoxCPMVoiceManager() {
       });
     } catch (error) {
       setPreviewingVoiceId(null);
-      toast.error(error instanceof Error ? error.message : t('settings.voxcpmPreviewFailed'));
+      toast.error(voiceFailureText(t, error, 'settings.voxcpmPreviewFailed'));
     }
   };
 
@@ -713,7 +713,7 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
       ) {
         setRecloneVerdict(voiceId, true);
       }
-      toast.error(error instanceof Error ? error.message : t('settings.qwenCloneSaveFailed'));
+      toast.error(failureText(error));
     }
   };
 

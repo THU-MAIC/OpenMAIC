@@ -31,11 +31,14 @@ export async function callbackPage(
     result.outcome === undefined
       ? chatGPTPlanFailureKey(result.reason)
       : chatGPTPlanOutcomeKey(result.outcome);
-  const message = connected
-    ? copy.callbackComplete
-    : sharingDisabled
-      ? copy.sharingDisabled
-      : copy[failure ?? 'errorFailed'];
+  const message =
+    result.outcome === undefined && result.code === 'RUNTIME_UNAVAILABLE'
+      ? resource.errors.RUNTIME_UNAVAILABLE
+      : connected
+        ? copy.callbackComplete
+        : sharingDisabled
+          ? copy.sharingDisabled
+          : copy[failure ?? 'errorFailed'];
   return signInPage({
     locale,
     ok,

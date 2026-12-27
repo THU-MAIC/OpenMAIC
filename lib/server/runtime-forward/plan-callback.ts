@@ -14,7 +14,13 @@ const log = createLogger('RuntimeForward');
 /** How the sign-in ended, or why the Runtime would not say. */
 export type PlanCallbackResult =
   | CompletedPlanSignIn
-  | { outcome?: undefined; locale?: undefined; returnTo?: undefined; reason?: string };
+  | {
+      outcome?: undefined;
+      locale?: undefined;
+      returnTo?: undefined;
+      reason?: string;
+      code?: string;
+    };
 
 export async function finishPlanSignIn(
   plan: string,
@@ -37,12 +43,11 @@ export async function finishPlanSignIn(
     if (answer.ok) return (await answer.json()) as CompletedPlanSignIn;
     const { error } = (await answer.json()) as ErrorBody;
     log.warn(`A plan sign-in could not be finished: HTTP ${answer.status} ${error.code}`);
-    return { reason: error.reason };
+    return { reason: error.reason, code: error.code };
   } catch (error) {
     // The forwarder has said so already.
-    if (!(error instanceof RuntimeUnavailableError)) {
-      log.error('A plan sign-in callback failed:', error);
-    }
+    if (error instanceof RuntimeUnavailableError) return { code: 'RUNTIME_UNAVAILABLE' };
+    log.error('A plan sign-in callback failed:', error);
     return {};
   }
 }

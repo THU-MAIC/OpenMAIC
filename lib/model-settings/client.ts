@@ -46,6 +46,7 @@ export interface ModelSettingsState {
   /** The last view read; kept while a reload is in flight. */
   view: ModelSettingsView | null;
   error?: string;
+  errorCode?: string;
 }
 
 export type ApplyResult =
@@ -143,7 +144,12 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
       if (error instanceof RuntimeApiError && error.status === 404) {
         return { phase: 'unavailable', view: null };
       }
-      return { phase: 'error', view: state.view, error: messageOf(error) };
+      return {
+        phase: 'error',
+        view: state.view,
+        error: messageOf(error),
+        errorCode: error instanceof RuntimeApiError ? error.code : undefined,
+      };
     }
   }
 
@@ -170,7 +176,7 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
     if (loading && !fresh) return loading;
     const owner = workspace;
     const number = (latestRead = ++sequence);
-    setState({ ...state, phase: 'loading', error: undefined });
+    setState({ ...state, phase: 'loading', error: undefined, errorCode: undefined });
     const read = fetchView()
       .then((next) => {
         if (owner !== workspace) return idle;
@@ -246,7 +252,12 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
     if (!view) {
       return state.phase === 'unavailable'
         ? { ok: false, reason: 'unavailable', message: 'Model settings are not available' }
-        : { ok: false, reason: 'failed', message: state.error ?? 'Could not load the settings' };
+        : {
+            ok: false,
+            reason: 'failed',
+            code: state.errorCode,
+            message: state.error ?? 'Could not load the settings',
+          };
     }
 
     const result = await write(view, change);

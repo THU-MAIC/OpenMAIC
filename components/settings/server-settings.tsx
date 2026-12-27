@@ -83,11 +83,11 @@ export function ProviderFailure({
 export const SC = 'settings.serverConfig';
 
 /** Why a change did not go through, in the user's language where it is ours to say. */
-export function applyErrorText(result: { reason: string; message: string }, t: T): string {
+export function applyErrorText(result: { reason: string; code?: string }, t: T): string {
   if (result.reason === 'conflict') return t(`${SC}.conflict`);
   if (result.reason === 'locked') return t(`${SC}.lockedNow`);
   if (result.reason === 'unconfirmed') return t(`${SC}.unconfirmed`);
-  return result.message;
+  return errorText(t, result.code, 'sandbox.requestFailed');
 }
 
 /** Report a change that did not go through. */
@@ -133,9 +133,12 @@ export function ServerSettingsGate({
       return (
         <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-12 text-center">
           <AlertCircle className="size-5 text-destructive" aria-hidden="true" />
-          <p className="text-xs text-muted-foreground">
-            {t(`${SC}.loadFailed`, { message: state.error ?? '' })}
-          </p>
+          <div className="text-xs text-muted-foreground">
+            <ProviderFailure
+              error={{ code: state.errorCode, message: state.error }}
+              fallback="workspace.loadFailed"
+            />
+          </div>
           <Button variant="outline" size="sm" onClick={() => void reload()}>
             <RefreshCw className="size-3.5" aria-hidden="true" />
             {t(`${SC}.retry`)}
