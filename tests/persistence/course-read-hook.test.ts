@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { PGlite } from '@electric-sql/pglite';
@@ -67,6 +68,7 @@ function courseWith(id: string, src: string) {
 describe('courses.authorizeRead', { timeout: 60_000 }, () => {
   let pool: PGlitePool;
   let asset: string;
+  let temp: string;
   let mediaDir: string;
   const asked = vi.fn();
 
@@ -139,6 +141,8 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
   beforeEach(async () => {
     vi.resetModules();
     asked.mockReset();
+    temp = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'course-read-')));
+    vi.stubEnv('OPENMAIC_CLASSROOMS_DIR', path.join(temp, 'classrooms'));
     vi.stubEnv('DATABASE_URL', `postgres://course-read-hook-${randomUUID()}`);
     vi.stubEnv('ASSET_S3_BUCKET', '');
     vi.stubEnv('PERSISTENCE_SHARED_OWNER_ID', '');
@@ -167,7 +171,7 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
   }, 60_000);
 
   afterEach(async () => {
-    if (mediaDir) await fs.rm(mediaDir, { recursive: true, force: true });
+    if (temp) await fs.rm(temp, { recursive: true, force: true });
     await resetHooks();
     await pool.end();
     vi.useRealTimers();
@@ -200,6 +204,113 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
       expect((await read(OWNER)).status).toBe(200);
     }
     expect((await media(OTHER)).headers.get('cache-control')).toBe('private, no-store');
+  });
+
+  it.each(['read', 'fetch'])(
+    'allows a %s through a linked classrooms directory',
+    async (operation) => {
+      const root = path.dirname(mediaDir);
+      const storage = path.join(temp, 'storage');
+      await fs.rename(root, storage);
+      await fs.symlink(storage, root, 'junction');
+      if (operation === 'read') {
+        expect(await (await media(OWNER)).text()).toBe('bytes');
+        return;
+      }
+      await fs.unlink(path.join(mediaDir, 'media', 'a.png'));
+      await configure({
+        async fetchMedia({ destination }) {
+          await fs.writeFile(destination, 'fetched');
+          return true;
+        },
+      });
+      expect(await (await media(OWNER)).text()).toBe('fetched');
+    },
+  );
+
+  it.each(['course', 'media'])(
+    'rejects a linked %s directory outside the course',
+    async (level) => {
+      const folder = level === 'course' ? mediaDir : path.join(mediaDir, 'media');
+      const outside = path.join(temp, 'outside');
+      await fs.rename(folder, outside);
+      await fs.symlink(outside, folder, 'junction');
+      const fetchMedia = vi.fn(async () => false);
+      await configure({ fetchMedia });
+      expect((await media(OWNER)).status).toBe(404);
+      await fs.unlink(path.join(mediaDir, 'media', 'a.png'));
+      expect((await media(OWNER)).status).toBe(404);
+      expect(fetchMedia).not.toHaveBeenCalled();
+    },
+  );
+
+  it('fetches once for concurrent ranges and serves later reads from disk', async () => {
+    const file = path.join(mediaDir, 'media', 'a.png');
+    await fs.unlink(file);
+    expect((await media(OWNER)).status).toBe(404);
+    const fetchMedia = vi.fn<NonNullable<CourseHooks['fetchMedia']>>(
+      async ({ courseId, segments, destination }) => {
+        expect(courseId).toBe(COURSE);
+        expect(segments).toEqual(['media', 'a.png']);
+        expect(path.dirname(destination)).toBe(path.dirname(file));
+        await fs.writeFile(destination, 'abcdef');
+        await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+        return true;
+      },
+    );
+    await configure({ fetchMedia });
+    const { GET } = await import('@/app/api/classroom-media/[classroomId]/[...path]/route');
+    const range = () => {
+      const req = request(OWNER);
+      req.headers.set('range', 'bytes=1-3');
+      return GET(req, {
+        params: Promise.resolve({ classroomId: COURSE, path: ['media', 'a.png'] }),
+      });
+    };
+    for (const response of await Promise.all([range(), range()])) {
+      expect(response.status).toBe(206);
+      expect(await response.text()).toBe('bcd');
+    }
+    expect(await (await media(OWNER)).text()).toBe('abcdef');
+    expect(fetchMedia).toHaveBeenCalledOnce();
+  });
+
+  it('never fetches for unsafe paths, unknown or deleted courses, or refused readers', async () => {
+    await fs.unlink(path.join(mediaDir, 'media', 'a.png'));
+    const fetchMedia = vi.fn(async () => false);
+    await configure({ fetchMedia, authorizeRead: async () => ({ allow: false }) });
+    const { findClassroomMedia } = await import('@/lib/server/classroom-media-files');
+    for (const segments of [
+      ['media', 'a/b'],
+      ['audio', 'a\\b'],
+      ['media', '..', 'a'],
+      ['other', 'a'],
+    ]) {
+      expect(await findClassroomMedia(COURSE, segments, `anon:${OWNER}`)).toBeNull();
+    }
+    expect(await findClassroomMedia(MISSING, ['media', 'a.png'], `anon:${OWNER}`)).toBeNull();
+    expect((await media(READER)).status).toBe(404);
+    await pool.query('UPDATE stage_meta SET deleted_at = now() WHERE stage_id = $1', [COURSE]);
+    expect((await media(OWNER)).status).toBe(404);
+    expect(fetchMedia).not.toHaveBeenCalled();
+  });
+
+  it('cleans up a failed fetch and distinguishes a missing file from a host error', async () => {
+    const folder = path.join(mediaDir, 'media');
+    await fs.unlink(path.join(folder, 'a.png'));
+    let missing = true;
+    await configure({
+      async fetchMedia({ destination }) {
+        await fs.writeFile(destination, 'partial');
+        if (missing) return false;
+        throw Object.assign(new Error('host failed'), { code: 'ENOENT' });
+      },
+    });
+    expect((await media(OWNER)).status).toBe(404);
+    expect(await fs.readdir(folder)).toEqual([]);
+    missing = false;
+    expect((await media(OWNER)).status).toBe(500);
+    expect(await fs.readdir(folder)).toEqual([]);
   });
 
   it('leaves out of an export the classroom files who exports may not read', async () => {

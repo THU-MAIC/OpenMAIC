@@ -141,6 +141,16 @@ export interface CourseHooks {
    * none within 5 seconds fails the read.
    */
   authorizeRead?(context: CourseReadContext): Promise<CourseReadDecision>;
+  /**
+   * Restore a missing file of an earlier course after read access is granted.
+   * Write the complete file to destination and return true, or return false
+   * when absent. Throw on failure.
+   */
+  fetchMedia?(context: {
+    readonly courseId: string;
+    readonly segments: readonly string[];
+    readonly destination: string;
+  }): Promise<boolean>;
 }
 
 /** What {@link LibraryProvider.list} is given. */

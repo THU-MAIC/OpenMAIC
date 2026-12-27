@@ -14,7 +14,7 @@
  *   and storing independent copies via `storeGeneratedAsset`). Deduplicates repeated
  *   references and rewrites them. A file the copier may not read is not copied: its
  *   reference stays as it is, as for one that is gone.
- * - Copies legacy `/api/classroom-media/<id>/...` files from disk using `CLASSROOMS_DIR`.
+ * - Copies legacy `/api/classroom-media/<id>/...` files.
  * - Leaves external media URLs and data/blob URLs unchanged.
  * - Adds a localized `(copy)` title suffix within STAGE_NAME_MAX_LENGTH.
  * - Saves as a completed classroom through `saveCompletedClassroom`.
@@ -26,7 +26,6 @@
  * - On failure, releases pending asset allocations via `provider.assetStore.releasePending`.
  */
 import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import type { NextRequest } from 'next/server';
 import { nanoid } from 'nanoid';
 
@@ -56,7 +55,7 @@ import { resolveAgentsForOwner, isUnknownAgentsError } from '@/lib/server/agents
 import { ownerApiError, ownerJson, ownerNotFound } from '@/lib/server/agent-runtime/route-response';
 import { STAGE_NAME_MAX_LENGTH } from '@/lib/server/agent-runtime/stage-limits';
 import { generateClassroomId, saveCompletedClassroom } from '@/lib/server/classroom-persistence';
-import { CLASSROOMS_DIR, classroomMediaMimeType } from '@/lib/server/classroom-storage';
+import { classroomMediaAt } from '@/lib/server/classroom-media-files';
 import { isBuiltInAgentId } from '@/lib/orchestration/registry/built-in';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { resolveStageAccess } from '@/lib/server/stage-access';
@@ -123,31 +122,6 @@ class CopyInFlightLimitError extends Error {
     super(message);
     this.name = 'CopyInFlightLimitError';
   }
-}
-
-const LEGACY_MEDIA_PATH = /^\/api\/classroom-media\/([^/]+)\/(media|audio)\/([^/]+)$/;
-
-function legacyMediaFile(value: string | undefined, legacyId: string): string | null {
-  if (!value || !value.includes('/api/classroom-media/')) return null;
-  let pathname: string;
-  try {
-    pathname = new URL(value, 'http://localhost').pathname;
-  } catch {
-    return null;
-  }
-  const match = LEGACY_MEDIA_PATH.exec(pathname);
-  if (!match) return null;
-  let classroomId: string;
-  let fileName: string;
-  try {
-    classroomId = decodeURIComponent(match[1]!);
-    fileName = decodeURIComponent(match[3]!);
-  } catch {
-    return null;
-  }
-  if (classroomId !== legacyId) return null;
-  if (fileName === '.' || fileName === '..' || /[/\\\0]/.test(fileName)) return null;
-  return path.join(match[2]!, fileName);
 }
 
 /** Number of bytes an inline `data:` URL contributes to the copy media cap. */
@@ -472,79 +446,52 @@ export async function POST(req: NextRequest, { params }: Params) {
         const cached = refToNewAssetId.get(ref);
         if (cached !== undefined) return cached;
 
-        // Check if it's a legacy classroom-media file.
-        const legacyFile = legacyMediaFile(ref, sourceStageId);
+        const legacyFile = await classroomMediaAt(ref, principal, sourceStageId);
         if (legacyFile) {
-          let classroomRoot: string | null = null;
+          const remaining = MAX_COPY_MEDIA_BYTES - totalMediaBytes;
+          if (legacyFile.size > remaining) {
+            throw new CopyPayloadTooLargeError();
+          }
+          if (legacyFile.size > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
+            throw new CopyInFlightLimitError();
+          }
+          let reservedBytes = legacyFile.size;
+          inFlightMediaBytes += reservedBytes;
           try {
-            classroomRoot = await fs.realpath(path.join(CLASSROOMS_DIR, sourceStageId));
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-            classroomRoot = null;
-          }
-
-          if (classroomRoot) {
-            try {
-              const realPath = await fs.realpath(path.join(classroomRoot, legacyFile));
-              if (realPath.startsWith(classroomRoot + path.sep)) {
-                const stat = await fs.stat(realPath);
-                const remaining = MAX_COPY_MEDIA_BYTES - totalMediaBytes;
-                if (stat.size > remaining) {
-                  throw new CopyPayloadTooLargeError();
-                }
-                if (stat.size > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
-                  throw new CopyInFlightLimitError();
-                }
-                let reservedBytes = stat.size;
-                inFlightMediaBytes += reservedBytes;
-                try {
-                  const bytes = await fs.readFile(realPath);
-                  if (bytes.byteLength > reservedBytes) {
-                    const delta = bytes.byteLength - reservedBytes;
-                    if (delta > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
-                      throw new CopyInFlightLimitError();
-                    }
-                    inFlightMediaBytes += delta;
-                    reservedBytes = bytes.byteLength;
-                  }
-                  totalMediaBytes += bytes.byteLength;
-                  if (totalMediaBytes > MAX_COPY_MEDIA_BYTES) {
-                    throw new CopyPayloadTooLargeError();
-                  }
-
-                  const mimeType =
-                    classroomMediaMimeType(path.extname(realPath)) ?? 'application/octet-stream';
-                  const stored = await storeGeneratedAsset({
-                    ownerId,
-                    stageId: newStageId,
-                    bytes,
-                    mimeType,
-                    kind: assetKindFor(mimeType, isPoster),
-                  });
-
-                  if (stored.status === 'refused') {
-                    throw new CopyStorageFullError();
-                  }
-
-                  refToNewAssetId.set(ref, stored.assetId);
-                  allocations.push(stored.assetId);
-                  return stored.assetId;
-                } finally {
-                  inFlightMediaBytes = Math.max(0, inFlightMediaBytes - reservedBytes);
-                }
+            const bytes = await fs.readFile(legacyFile.path).catch(() => null);
+            if (!bytes) return null;
+            if (bytes.byteLength > reservedBytes) {
+              const delta = bytes.byteLength - reservedBytes;
+              if (delta > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
+                throw new CopyInFlightLimitError();
               }
-            } catch (err) {
-              if (
-                err instanceof CopyPayloadTooLargeError ||
-                err instanceof CopyInFlightLimitError ||
-                err instanceof CopyStorageFullError
-              ) {
-                throw err;
-              }
-              // Missing or unreadable legacy file leaves reference unchanged.
+              inFlightMediaBytes += delta;
+              reservedBytes = bytes.byteLength;
             }
+            totalMediaBytes += bytes.byteLength;
+            if (totalMediaBytes > MAX_COPY_MEDIA_BYTES) {
+              throw new CopyPayloadTooLargeError();
+            }
+
+            const mimeType = legacyFile.contentType;
+            const stored = await storeGeneratedAsset({
+              ownerId,
+              stageId: newStageId,
+              bytes,
+              mimeType,
+              kind: assetKindFor(mimeType, isPoster),
+            });
+
+            if (stored.status === 'refused') {
+              throw new CopyStorageFullError();
+            }
+
+            refToNewAssetId.set(ref, stored.assetId);
+            allocations.push(stored.assetId);
+            return stored.assetId;
+          } finally {
+            inFlightMediaBytes = Math.max(0, inFlightMediaBytes - reservedBytes);
           }
-          return null;
         }
 
         // External URLs (http/https/data/blob) not matching legacy media remain unchanged.

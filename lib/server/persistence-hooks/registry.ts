@@ -56,7 +56,7 @@ const REMOVED_HOOKS = {
   authorizeCreate: 'courses.authorizeCreate',
   onCreate: 'courses.onCreated',
 };
-const COURSE_HOOK_KEYS = ['authorizeCreate', 'onCreated', 'authorizeRead'];
+const COURSE_HOOK_KEYS = ['authorizeCreate', 'onCreated', 'authorizeRead', 'fetchMedia'];
 const MATERIAL_STORE_METHODS = ['put', 'get', 'delete', 'deletePrefix'] as const;
 const BYTE_STORE_KEYS = ['name', 'create', 'signsReadUrls'];
 
@@ -67,6 +67,7 @@ interface HooksSnapshot {
   coursesAuthorizeCreate: unknown;
   coursesOnCreated: unknown;
   coursesAuthorizeRead: unknown;
+  coursesFetchMedia: unknown;
   beforeAssetAllocate: unknown;
   library: unknown;
   libraryName: unknown;
@@ -86,6 +87,7 @@ function snapshotHooks(hooks: PersistenceHooks): HooksSnapshot | undefined {
     coursesAuthorizeCreate: coursesObject.authorizeCreate,
     coursesOnCreated: coursesObject.onCreated,
     coursesAuthorizeRead: coursesObject.authorizeRead,
+    coursesFetchMedia: coursesObject.fetchMedia,
     beforeAssetAllocate: hooks.beforeAssetAllocate,
     library,
     libraryName: libraryObject?.name,
@@ -111,7 +113,7 @@ function describeHooksProblem(
   if (unknown !== undefined) return unknownKeyMessage(unknown, HOOK_KEYS, 'hook');
   if (snapshot.courses !== undefined) {
     if (!snapshot.courses || typeof snapshot.courses !== 'object') {
-      return 'expects courses to be { authorizeCreate?, onCreated?, authorizeRead? }';
+      return 'expects courses to be { authorizeCreate?, onCreated?, authorizeRead?, fetchMedia? }';
     }
     const unknownCourseHook = unknownKey(snapshot.courses, COURSE_HOOK_KEYS);
     if (unknownCourseHook !== undefined) {
@@ -125,6 +127,9 @@ function describeHooksProblem(
     }
     if (!isOptionalFunction(snapshot.coursesAuthorizeRead)) {
       return 'expects courses.authorizeRead to be a function';
+    }
+    if (!isOptionalFunction(snapshot.coursesFetchMedia)) {
+      return 'expects courses.fetchMedia to be a function';
     }
   }
   if (!isOptionalFunction(snapshot.beforeAssetAllocate)) {
@@ -186,6 +191,7 @@ export function configurePersistenceHooks(hooks: PersistenceHooks): void {
             courses,
             snapshot.coursesAuthorizeRead,
           ),
+          fetchMedia: boundMethod<CourseHooks['fetchMedia']>(courses, snapshot.coursesFetchMedia),
         })
       : undefined,
     beforeAssetAllocate: boundMethod(hooks, snapshot.beforeAssetAllocate),
