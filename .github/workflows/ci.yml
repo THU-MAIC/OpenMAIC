@@ -601,13 +601,13 @@ jobs:
   # runners. Each shard builds the app itself, about two minutes, so the shards
   # stay independent and no build job has to finish before any of them starts.
   playwright:
-    name: E2E Tests (${{ matrix.shard }}/8)
+    name: E2E Tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3]
     # The app stores every course in PostgreSQL and refuses to start without
     # DATABASE_URL, so the browser suite runs against a real database; specs
     # seed their courses through the app's own persistence endpoint.
