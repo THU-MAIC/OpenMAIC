@@ -1235,7 +1235,9 @@ function turnFailure(message: string, cause: unknown) {
 }
 
 /** What a host's `wrapExecution` is told of the claimed run. */
-async function agentRunContext(meta: ClaimedAgentSession): Promise<GenerationExecutionContext> {
+type AgentRunContext = Extract<GenerationExecutionContext, { kind: 'agent-session' }>;
+
+async function agentRunContext(meta: ClaimedAgentSession): Promise<AgentRunContext> {
   const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
   return {
     kind: 'agent-session',
@@ -1651,7 +1653,7 @@ async function executeSession(
     modelFailure = error;
   };
 
-  const work = async (): Promise<void> => {
+  const work = async (attributes: AgentRunContext['attributes']): Promise<void> => {
     const recovery = await loadEntryHistory();
     const historyMessages = recovery.messages;
     const plan = planResume(historyMessages);
@@ -1948,19 +1950,10 @@ async function executeSession(
       meta.ownerId,
       mutationFence,
     )) as CourseStore;
-    // The detached media jobs' document store: same owner binding and write
-    // boundary as the run's store, but fenced only by the stage-mutation
-    // discipline, NOT by the run lease. A background generate_video job
-    // legitimately patches the document minutes after its run ended, when
-    // the lease is already released; wiring the run's store there would make
-    // every post-run patch throw AgentSessionLeaseLostError.
     // The owner the run's courses belong to now. A claim can move the run's
     // owner to an account mid-run; the probe then sees the moved courses as
     // the run's own, as the forwarding stores above do.
     const currentOwner = () => canonicalizeStoredOwner(meta.ownerId);
-    const mediaJobStore = (await getBackgroundDocumentStore(meta.ownerId, async () => {
-      assertCurrentStageMutationActive();
-    })) as CourseStore;
     const resolveFollowUpElementContext = async (
       message: FollowUpMessage,
     ): Promise<FollowUpMessage> => {
@@ -2080,7 +2073,19 @@ async function executeSession(
             supportsVision,
             locale: () => runLocale,
             store: ownerScopedStore,
-            backgroundStore: mediaJobStore,
+            startVideo: async (ref, options) => {
+              const { startChatVideo } = await import('@/lib/server/generation/run/media-start');
+              await startChatVideo(
+                await currentOwner(),
+                { sessionId: id, attempt, ref, options },
+                attributes,
+              );
+            },
+            readVideos: async (stageId, refs) => {
+              if (!refs.length) return new Map();
+              const { readChatVideos } = await import('@/lib/server/generation/run/store');
+              return readChatVideos(await currentOwner(), stageId, refs);
+            },
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,
             videoOptions: capabilities.videoOptions,
@@ -3090,7 +3095,7 @@ async function executeSession(
   // before the run started fails it as a setup failure does, and the message
   // stays for the next one.
   const execution = await agentRunContext(meta).then(
-    (context) => runGenerationExecution(context, () => runToEnd(work)),
+    (context) => runGenerationExecution(context, () => runToEnd(() => work(context.attributes))),
     (error: unknown) => ({ ran: false as const, error }),
   );
   if (!execution.ran) await runToEnd(() => Promise.reject(execution.error));

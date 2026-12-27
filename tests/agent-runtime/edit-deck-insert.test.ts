@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Check, Convert } from 'typebox/value';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { PPTTextElement, PPTVideoElement } from '@openmaic/dsl';
@@ -8,11 +8,6 @@ import {
   type CourseStore,
 } from '@/lib/server/agent-runtime/course-tools';
 import { buildCourseAudioAndDeckTools } from '@/lib/server/agent-runtime/course-edit/tools';
-import {
-  clearPendingMediaTasks,
-  registerPendingMedia,
-  settlePendingMedia,
-} from '@/lib/server/agent-runtime/pending-media';
 import type { StageAccess } from '@/lib/server/agent-runtime/curriculum-tools';
 import type {
   InteractiveContent,
@@ -124,10 +119,6 @@ function textOf(result: unknown): string {
 }
 
 describe('edit_deck op="insert" with initial content and actions', () => {
-  afterEach(() => {
-    clearPendingMediaTasks();
-  });
-
   it('does not restore an earlier page when inserting the next page after a concurrent edit', async () => {
     const current = makeState(makeCourse([existingSlide('s1', 1, 'First')]));
     const originalLoad = current.loadDocument.getMockImplementation()!;
@@ -396,25 +387,14 @@ describe('edit_deck op="insert" with initial content and actions', () => {
   });
 
   it('accepts shorthand slide canvas fields and reconciles already-settled video placeholders', async () => {
-    registerPendingMedia({
-      ref: 'gen_vid_settled',
-      type: 'video',
-      stageId: 'stage-test',
-    });
-    settlePendingMedia('gen_vid_settled', {
-      status: 'done',
-      src: 'ast_video_ready',
-      mime: 'video/mp4',
-      poster: 'ast_poster_ready',
-    });
-    registerPendingMedia({
-      ref: 'gen_vid_inflight',
-      type: 'video',
-      stageId: 'stage-test',
-    });
-
     const current = makeState(makeCourse([]));
-    const { execute } = getEditDeck(current.store);
+    const { execute } = getEditDeck(current.store, {
+      readVideos: async () =>
+        new Map<string, 'generating' | { src: string; poster: string }>([
+          ['gen_vid_settled', { src: 'ast_video_ready', poster: 'ast_poster_ready' }],
+          ['gen_vid_inflight', 'generating' as const],
+        ] as const),
+    });
     const response = await execute({
       op: 'insert',
       title: 'Video Demo',

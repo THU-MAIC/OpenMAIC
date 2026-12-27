@@ -29,9 +29,9 @@ import {
 } from './course-edit/media-byte-omission';
 import { COURSE_STAGE_ID_DESCRIPTION, courseUrl } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
-import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
+import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from './generate-video';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
-import { getPendingMediaTask } from './pending-media';
+import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
 
 function invalidateStaleOverflow(
   previousCanvas: SlideContent['canvas'],
@@ -1241,6 +1241,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
           loaded.stageId,
           next.content.canvas,
+          (await deps.readVideos?.(loaded.stageId, [...sceneMediaPlaceholders(next)])) ?? new Map(),
         );
         const finalElements = invalidateStaleOverflow(
           resolved.scene.content.canvas,
@@ -1353,6 +1354,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           true,
         );
       }
+      await reconcileWrittenVideos(deps, loaded.stageId, [...sceneMediaPlaceholders(next)], signal);
       deps.onCheckpoint({
         tool: 'patch_stage',
         stageId: loaded.stageId,
@@ -1534,18 +1536,16 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         return toolResult(`Scene ${JSON.stringify(params.sceneId)} was not found.`, {}, true);
       const issues = collectServerCourseIssues(target, deps.capabilities);
       const byId = new Map(target.map((scene) => [scene.id, scene]));
+      const videos = await deps.readVideos?.(
+        loaded.stageId,
+        target.flatMap((scene) => [...sceneMediaPlaceholders(scene)]),
+      );
       const listed = issues.slice(0, MAX_LISTED_ISSUES).map((issue, _i, _arr) => {
         const scene = byId.get(issue.sceneId)!;
         // `page` is the 1-based position in the sorted scene list so the agent
         // can say "page 3" and match what the editor's list shows, independent
         // of non-contiguous `order` values after deletions.
         const page = scenes.indexOf(scene) + 1;
-        // For media-not-generated issues, check whether the generation job is
-        // still running in this process. If so, mark it 'generating' so the
-        // agent knows not to submit another generate request (which could start
-        // a duplicate job). The registry is process-local, so this only fires
-        // when list_course_issues observes the same job; the note is
-        // best-effort and may be absent, which is safe to miss.
         let note: string | undefined;
         if (issue.kind === 'media-not-generated' && issue.elementId) {
           const canvas = scene.content.type === 'slide' ? scene.content.canvas : null;
@@ -1553,7 +1553,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
             | { src?: string; mediaRef?: string }
             | undefined;
           const ref = el?.mediaRef ?? el?.src;
-          if (ref && getPendingMediaTask(ref)?.status === 'generating') {
+          if (ref && videos?.get(ref) === 'generating') {
             note = 'generating';
           }
         }

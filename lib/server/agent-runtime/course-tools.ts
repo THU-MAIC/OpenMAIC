@@ -97,6 +97,10 @@ export interface CheckpointInfo {
 }
 
 export interface CourseToolDeps {
+  readVideos?: (
+    stageId: string,
+    refs: string[],
+  ) => Promise<Map<string, 'generating' | { src: string; poster?: string }>>;
   /** The owner-bound document store of the run's session owner. */
   store: CourseStore;
   /**

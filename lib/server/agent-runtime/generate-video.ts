@@ -1,5 +1,4 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { AssetStore } from '@openmaic/storage';
 import { nanoid } from 'nanoid';
 import { Type, type Static, type TSchema } from 'typebox';
 
@@ -14,60 +13,27 @@ import {
   type VideoOptionChoices,
   type VideoOptionField,
 } from '@/lib/media/video-capabilities';
-import { mediaFailure } from '@/lib/server/generation/run/media';
-import { generateVideo, videoConfigForSlot } from '@/lib/server/media/video-registry';
-import { callMediaProvider } from '@/lib/server/media-provider-fetch';
+import { videoConfigForSlot } from '@/lib/server/media/video-registry';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import type {
   VideoAspectRatio,
   VideoGenerationConfig,
   VideoGenerationOptions,
-  VideoGenerationResult,
   VideoProviderId,
   VideoResolution,
 } from '@/lib/media/types';
 import { enabledProviderIds, isServerProviderDisabled } from '@/lib/server/provider-config';
 import { createLogger } from '@/lib/logger';
-import { recordGenerationUsage } from '@/lib/server/usage-storage';
-import { fetchProviderResultUrl } from '@/lib/server/provider-result-fetch';
-import {
-  DownloadByteBudget,
-  MAX_REMOTE_IMAGE_BATCH_BYTES,
-  MAX_REMOTE_IMAGE_BYTES,
-  readResponseBodyWithLimit,
-} from '@/lib/server/bounded-download';
 import { isGeneratedMediaPlaceholder } from '@/lib/media/media-ref';
-import {
-  AssetStorageFullError,
-  storeGeneratedAssetOrThrow,
-} from '@/lib/server/store-generated-asset';
-import {
-  HOST_AGENT_LIFECYCLE as LIFECYCLE,
-  type MediaReadyLifecycleData,
-} from '@/lib/agent-runtime/lifecycle';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore, CourseToolDeps } from './course-tools';
 import { changeScene } from './document-writes';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { errorResult, MEDIA_TOOL_ERROR_REASONS } from './media-tool-result';
 import { runStageMutation } from './mutation-fence';
-import {
-  getPendingMediaTask,
-  registerPendingMedia,
-  setPendingMediaStage,
-  settlePendingMedia,
-} from './pending-media';
-import { getAgentSessionStore } from './store';
-
 const log = createLogger('AgentGenerateVideo');
 
 export const GENERATE_VIDEO_TOOL_NAME = 'generate_video';
-// The longest provider poll budget is 15 minutes.
-export const GENERATE_VIDEO_TIMEOUT_MS = 15 * 60_000;
-/** The completion patch is a handful of document writes; a minute is ample. */
-export const GENERATE_VIDEO_PATCH_TIMEOUT_MS = 60_000;
-export const MAX_GENERATED_VIDEO_BYTES = 200 * 1024 * 1024;
-
 export const GenerateVideoParams = Type.Object({
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
   prompt: Type.String({
@@ -219,50 +185,16 @@ export function generateVideoParamsFor(
   };
 }
 
-type GenerateConfiguredVideo = (
-  config: VideoGenerationConfig,
-  options: VideoGenerationOptions,
-) => Promise<VideoGenerationResult>;
-
-interface PersistVideoInput {
-  result: VideoGenerationResult;
-  stageId: string;
-  signal: AbortSignal;
-  /** The run's owner; the bytes are allocated in its asset partition. */
-  ownerId?: string;
-}
-
-interface PersistedVideo {
-  /** The allocated asset id for the video bytes. */
-  src: string;
-  mime: string;
-  /**
-   * The allocated asset id for the provider's poster image, when it offered
-   * one and storing it succeeded. Absent otherwise: a poster is an
-   * optimization, and losing it must never cost the video.
-   */
-  poster?: string;
-}
-
-type PersistGeneratedVideo = (input: PersistVideoInput) => Promise<PersistedVideo>;
-
-/** The stored ids the completion patch writes onto the element. */
-type PersistedMedia = Pick<PersistedVideo, 'src' | 'poster'>;
+type PersistedMedia = { src: string; poster?: string };
 
 export interface GenerateVideoToolDeps extends Pick<
   CourseToolDeps,
   'sessionId' | 'abortSignal' | 'ownerId'
 > {
-  /**
-   * The document store for the detached background job's completion patch.
-   * It must be owner-bound but NOT fenced by the run lease: the job
-   * legitimately writes minutes after its run ended, when the lease is
-   * already released, so the runner wires a dedicated lease-free store here.
-   * Passing the shared run-fenced `store` would throw
-   * AgentSessionLeaseLostError on every post-run patch. Without it the job
-   * still generates and emits, but skips the patch.
-   */
-  backgroundStore?: CourseStore;
+  startVideo?: (
+    ref: string,
+    options: VideoGenerationOptions & { stageId: string },
+  ) => Promise<void>;
   /**
    * The video slot, resolved for the run's owner before the toolset is built
    * (serverMediaConnection): the default provider listing and config come from
@@ -273,145 +205,10 @@ export interface GenerateVideoToolDeps extends Pick<
   videoOptions?: VideoOptionChoices;
   getConfiguredVideoProviders?: () => Record<string, { models?: string[]; disabled?: boolean }>;
   resolveVideoProviderConfig?: (providerId: VideoProviderId) => VideoGenerationConfig;
-  generateConfiguredVideo?: GenerateConfiguredVideo;
-  persistGeneratedVideo?: PersistGeneratedVideo;
-  /**
-   * Completion channel for the background job. Defaults to appending the
-   * `media_ready` lifecycle event to the session's durable log through the
-   * session-level control channel (valid post-run, unlike the runner's
-   * lease-guarded `emit`).
-   */
-  emitMediaReady?: (sessionId: string, data: MediaReadyLifecycleData) => Promise<void> | void;
-  timeoutMs?: number;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('aborted');
-}
-
-function isTimeout(signal: AbortSignal): boolean {
-  return (
-    signal.aborted && signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
-  );
-}
-
-async function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  throwIfAborted(signal);
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason ?? new Error('aborted'));
-    signal.addEventListener('abort', abort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
-  });
-}
-
-/**
- * Download the provider's poster and store it, or give up on it.
- *
- * A poster is a convenience the provider may or may not offer, so every
- * failure here — a bad URL, a download error, a full store — costs the poster
- * and nothing else. The video is the deliverable, and it is already stored by
- * the time this runs.
- */
-async function storeGeneratedPoster(
-  posterUrl: string,
-  ownerId: string,
-  stageId: string,
-  signal: AbortSignal,
-  assetStore?: AssetStore,
-): Promise<string | undefined> {
-  try {
-    const response = await fetchProviderResultUrl(posterUrl, {
-      signal,
-      maxBytes: MAX_REMOTE_IMAGE_BYTES,
-    });
-    if (!response.ok) throw new Error(`Generated poster download failed: HTTP ${response.status}`);
-    const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg';
-    if (!mime.startsWith('image/')) {
-      throw new Error(`Generated poster download returned unexpected content type: ${mime}`);
-    }
-    // A poster is a still frame, so the image caps apply to it rather than the
-    // video's.
-    const bytes = await readResponseBodyWithLimit(response, {
-      maxBytes: MAX_REMOTE_IMAGE_BYTES,
-      aggregateBudget: new DownloadByteBudget(MAX_REMOTE_IMAGE_BATCH_BYTES),
-    });
-    throwIfAborted(signal);
-    return await storeGeneratedAssetOrThrow({
-      ownerId,
-      stageId,
-      bytes,
-      mimeType: mime,
-      kind: 'poster',
-      assetStore,
-    });
-  } catch (error) {
-    log.warn(
-      `Generated poster for stage ${stageId} was not stored: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-    return undefined;
-  }
-}
-
-/**
- * Video providers return hosted URLs that may expire. Materialize those bytes
- * into the asset pool and return the ids it allocated.
- *
- * `src` is an `ast_` id rather than a serving path. The completion patch names
- * it (and the poster's id) on the video element, and that document write is
- * what commits both allocations and records their references (#1473). A video
- * the store has no room for fails the job: there is no local-disk fallback,
- * because a fallback would restore the two-model situation this path removes.
- *
- * `assetStore` is a test seam — the historical shape of this function before
- * #1242 replaced the pool with a local file.
- */
-export async function defaultPersistGeneratedVideo(
-  { result, stageId, signal, ownerId }: PersistVideoInput,
-  assetStore?: AssetStore,
-): Promise<PersistedVideo> {
-  if (!ownerId) throw new Error('Generated media cannot be stored without the run owner');
-  throwIfAborted(signal);
-  let parsed: URL;
-  try {
-    parsed = new URL(result.url);
-  } catch {
-    throw new Error('Video provider returned an invalid URL');
-  }
-  // `data:` is decoded locally; a network URL must be HTTPS (enforced by the
-  // download helper under the strict public policy).
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'data:') {
-    throw new Error(`Video provider returned an unsupported URL protocol: ${parsed.protocol}`);
-  }
-
-  const response = await fetchProviderResultUrl(result.url, {
-    signal,
-    maxBytes: MAX_GENERATED_VIDEO_BYTES,
-  });
-  if (!response.ok) throw new Error(`Generated video download failed: HTTP ${response.status}`);
-  const mime = response.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4';
-  if (!mime.startsWith('video/')) {
-    throw new Error(`Generated video download returned unexpected content type: ${mime}`);
-  }
-  const bytes = await readResponseBodyWithLimit(response, { maxBytes: MAX_GENERATED_VIDEO_BYTES });
-  throwIfAborted(signal);
-
-  const src = await storeGeneratedAssetOrThrow({
-    ownerId,
-    stageId,
-    bytes,
-    mimeType: mime,
-    kind: 'video',
-    assetStore,
-  });
-  throwIfAborted(signal);
-
-  const poster = result.poster
-    ? await storeGeneratedPoster(result.poster, ownerId, stageId, signal, assetStore)
-    : undefined;
-  throwIfAborted(signal);
-  return { src, mime, ...(poster ? { poster } : {}) };
 }
 
 /**
@@ -488,127 +285,7 @@ export function hasConfiguredVideoGeneration(
   });
 }
 
-/**
- * Default completion channel: append `media_ready` to the session's durable
- * event log through the session-level control channel. This deliberately does
- * NOT go through the runner's `emit`: `appendRunEvent` is lease-guarded to a
- * live run, while the background job routinely settles after its run ended.
- * `appendControlEvent` writes the same log the SSE route replays and fires the
- * transactional NOTIFY that wakes attached streams.
- */
-async function defaultEmitMediaReady(
-  sessionId: string,
-  data: MediaReadyLifecycleData,
-): Promise<void> {
-  const store = await getAgentSessionStore();
-  const appended = await store.appendControlEvent(sessionId, {
-    ts: Date.now(),
-    type: LIFECYCLE.mediaReady,
-    data,
-  });
-  // appendControlEvent resolves null when the session row is gone: the frame
-  // is dropped silently by the store, so say so here.
-  if (appended === null) {
-    log.warn(`media_ready dropped for ${data.ref}: session ${sessionId} no longer exists`);
-  }
-}
-
-/**
- * Emit one `media_ready` frame through the injected or default channel. A
- * failed emit must never take the detached job down as an unhandled
- * rejection; the registry entry and the document patch still stand.
- */
-async function emitMediaReadyFrame(
-  deps: GenerateVideoToolDeps,
-  toolCallId: string,
-  data: MediaReadyLifecycleData,
-): Promise<void> {
-  const sessionId = deps.sessionId;
-  if (!sessionId) {
-    log.warn(`[${toolCallId}] media_ready skipped: the tool has no session id`);
-    return;
-  }
-  try {
-    await (deps.emitMediaReady ?? defaultEmitMediaReady)(sessionId, data);
-  } catch (error) {
-    log.error(`[${toolCallId}] media_ready emit failed for ${data.ref}`, error);
-  }
-}
-
-/**
- * Swap a video placeholder for the stored asset ids on the stored document.
- *
- * THE BINDING MOVES WITH THE BYTES. Every slot that holds the placeholder is
- * rewritten, `mediaRef` included, exactly as the classic chain's
- * `rewriteSlideMediaReference` does. This is not cosmetic: every resolver
- * reads `mediaRef` first — `getVideoMediaRefForElement`
- * (`lib/media/video-manifest.ts:23`), then `sourceRef = concreteSrc ?? mediaRef
- * ?? src` (`lib/media/media-task-resolution.ts:127`), and
- * `poolLeasableSlideRefs` leases only that `sourceRef`. An allocated id in
- * `src` is not a concrete address, so leaving `mediaRef` on `gen_vid_…` would
- * leave the pool never asked about the id, and the documented flow (the tool
- * tells the model to put the ref on `mediaRef`) would store, reference and
- * commit a video that never renders — live or after reload.
- *
- * THE INVARIANT, stated once rather than grown case by case. An element is
- * MATCHED when `src` or `mediaRef` holds `P`, this job's placeholder; `N` is
- * the video id just allocated and `NP` the poster id. For a matched element:
- *
- *   1. every REPLACEABLE slot takes the new id. Replaceable is decided by the
- *      two policies below, not by this list: `isReplaceableSrc` — `P` itself,
- *      absent, empty, or a legacy `/api/classroom-media/<this stage>/` URL —
- *      takes `N`; `isReplaceablePoster` — `P` itself, absent, empty, or any
- *      `gen_*` placeholder — takes `NP`; and a `mediaRef` holding `P` takes
- *      `N`. The two policies predate this invariant and are the reason an
- *      absent `src` is filled rather than left alone.
- *   2. once `src` holds `N`, `mediaRef` holds `N` or nothing. Anything else
- *      there is retired, generated or not: `sourceRef` prefers `mediaRef`, so
- *      whatever else sits there hides a video this element was deliberately
- *      bound to. A concrete URL is retired too — the importer round-trips one
- *      into `mediaRef` (`lib/import/classroom-archive.ts`) and
- *      `patch_stage` accepts any string there
- *      (`course-edit/element-schema.ts:406`), so "no writer produces that
- *      shape" was simply false, and the shape hid the finished job.
- *   3. a choice is preserved: a concrete `src`, an allocated `src`, and an
- *      allocated or author-chosen `poster`. Rule 2 never fires against these,
- *      because it is conditioned on `src` having taken `N`.
- *
- * The space the rules cover, and what `sourceRef` resolves to after the patch
- * (`A` = a previous allocated id, `U` = a user's URL in `src`, `MU` = a
- * concrete URL in `mediaRef`, `O` = another job's placeholder, `L` = a legacy
- * `/api/classroom-media/<this stage>/` URL):
- *
- *   src \ mediaRef │  P        A        O        MU       (absent)
- *   ───────────────┼────────────────────────────────────────────────
- *   P              │  N        N¹       N¹       N¹       N
- *   A              │  N²       –        –        –        –
- *   U              │  U³       –        –        –        –
- *   L              │  N        –        –        –        –
- *   (absent)       │  N        –        –        –        –
- *
- *   ¹ rule 2: `src` took `N`, so whatever else `mediaRef` held is removed and
- *     `N` is what `sourceRef` selects through the `src` fallback.
- *   ² rule 1 only: `src` keeps `A` (an allocated id is a choice, not a
- *     placeholder), `mediaRef` takes `N`, and `sourceRef` prefers `mediaRef`
- *     over a `src` that is not a concrete address — so `N` renders.
- *   ³ the user's pick is `concreteSrc`, which beats `mediaRef`; `mediaRef`
- *     still takes `N` so no finished job is left named on the page.
- *   – unmatched: neither slot holds `P`, so the element is not touched.
- *
- * This `putScene` is also the write that commits both allocations and records
- * their rows in `document_asset_refs` — the store does that inside the write's
- * own transaction, so there is no reference bookkeeping here. Same mutation
- * discipline as the generation tools (`runStageMutation` + putScene). When no
- * element references the placeholder anymore — the agent or the user changed
- * or removed it meanwhile — the patch is skipped silently; the completion
- * event still carries the src.
- *
- * Each candidate scene is re-read immediately before its write: the job runs
- * minutes after the tool call, exactly when the user or a resumed run may be
- * editing the same page, so the swap is always applied to the freshest scene
- * rather than the candidate-list snapshot. The residual read→write window
- * matches the stage edit API's own read-modify-write discipline.
- */
+/** Move the binding and its bytes together without replacing an author-selected source. */
 function rewriteVideoElementPlaceholder<
   T extends { type: string; src?: string; mediaRef?: string; poster?: string },
 >(
@@ -705,19 +382,20 @@ export function reconcileSettledSlideVideoPlaceholders<
   TCanvas extends {
     elements: Array<{ type: string; src?: string; mediaRef?: string; poster?: string }>;
   },
->(stageId: string, canvas: TCanvas): TCanvas {
+>(
+  stageId: string,
+  canvas: TCanvas,
+  videos: ReadonlyMap<string, PersistedMedia | 'generating'>,
+): TCanvas {
   let touched = false;
   const elements = canvas.elements.map((element) => {
     if (element.type !== 'video') return element;
     let current = element;
     for (const candidateRef of [element.mediaRef, element.src]) {
       if (typeof candidateRef !== 'string' || !isGeneratedMediaPlaceholder(candidateRef)) continue;
-      const task = getPendingMediaTask(candidateRef);
-      if (!task || task.status !== 'done' || task.stageId !== stageId || !task.src) continue;
-      const rewritten = rewriteVideoElementPlaceholder(stageId, current, candidateRef, {
-        src: task.src,
-        ...(task.poster ? { poster: task.poster } : {}),
-      });
+      const media = videos.get(candidateRef);
+      if (!media || media === 'generating') continue;
+      const rewritten = rewriteVideoElementPlaceholder(stageId, current, candidateRef, media);
       if (rewritten.changed) {
         current = rewritten.element;
         touched = true;
@@ -726,6 +404,28 @@ export function reconcileSettledSlideVideoPlaceholders<
     return current;
   });
   return touched ? { ...canvas, elements } : canvas;
+}
+
+/**
+ * A video can finish between preparing an edit and committing it. Once the
+ * page is visible, either its writer sees the stored bytes here or the media
+ * lane sees the new placeholder when it reads the course after storing them.
+ */
+export async function reconcileWrittenVideos(
+  deps: CourseToolDeps,
+  stageId: string,
+  refs: string[],
+  signal?: AbortSignal,
+) {
+  if (!refs.length || !deps.readVideos) return;
+  try {
+    for (const [ref, video] of await deps.readVideos(stageId, refs)) {
+      if (video !== 'generating')
+        await patchStageVideoPlaceholder(deps.store, stageId, ref, video, signal);
+    }
+  } catch (error) {
+    log.warn('Could not reconcile a video after the page write', error);
+  }
 }
 
 export async function patchStageVideoPlaceholder(
@@ -744,154 +444,19 @@ export async function patchStageVideoPlaceholder(
       changeScene(store, stageId, candidate.id, (scene) => {
         if (scene?.type !== 'slide' || scene.content.type !== 'slide') return null;
         const canvas = scene.content.canvas;
-        let touched = false;
-        const elements = canvas.elements.map((element) => {
-          // Every id lands in the one write: the write of the page is what
-          // commits a freshly allocated entry, so an id named by a second write
-          // would be a second chance to lose it.
-          const rewritten = rewriteVideoElementPlaceholder(stageId, element, ref, media);
-          if (rewritten.changed) touched = true;
-          return rewritten.element;
-        });
-        if (!touched) return null;
-        return {
-          ...scene,
-          content: { ...scene.content, canvas: { ...canvas, elements } },
-        } as Scene;
+        const next = reconcileSettledSlideVideoPlaceholders(
+          stageId,
+          canvas,
+          new Map([[ref, media]]),
+        );
+        return next === canvas
+          ? null
+          : ({ ...scene, content: { ...scene.content, canvas: next } } as Scene);
       }),
     );
     if (written) patched += 1;
   }
   return patched;
-}
-
-interface VideoJobInput {
-  toolCallId: string;
-  ref: string;
-  stageId: string;
-  providerId: VideoProviderId;
-  providerConfig: VideoGenerationConfig;
-  model: string | undefined;
-  options: VideoGenerationOptions;
-  timeoutMs: number;
-  deps: GenerateVideoToolDeps;
-  callProvider: GenerateConfiguredVideo;
-  persist: PersistGeneratedVideo;
-}
-
-/**
- * The detached submit → poll → download → persist → patch cycle.
- *
- * The job runs on its OWN timeout signal, deliberately NOT tied to the tool
- * call's abortSignal anymore: a cancelled chat must not silently orphan a
- * billable provider job (the classic orchestrator accepts the same caveat —
- * a provider-side submit that already happened is never recalled). The cost
- * is that a cancelled session's video still lands and patches the page.
- */
-async function runVideoGenerationJob(input: VideoJobInput): Promise<void> {
-  const { deps, ref, stageId, toolCallId } = input;
-  const signal = AbortSignal.timeout(input.timeoutMs);
-  const emit = (data: MediaReadyLifecycleData): Promise<void> =>
-    emitMediaReadyFrame(deps, toolCallId, data);
-
-  try {
-    setPendingMediaStage(ref, 'submit');
-    const result = await awaitWithSignal(
-      input.callProvider(input.providerConfig, { ...input.options, signal }),
-      signal,
-    );
-    throwIfAborted(signal);
-    setPendingMediaStage(ref, 'persist');
-    const stored = await input.persist({
-      result,
-      stageId,
-      signal,
-      ...(deps.ownerId ? { ownerId: deps.ownerId } : {}),
-    });
-    throwIfAborted(signal);
-
-    void recordGenerationUsage({
-      kind: 'video',
-      unit: 'second',
-      providerId: input.providerId,
-      modelId: input.model,
-      quantity: result.duration,
-    });
-    log.info(
-      `[${toolCallId}] Video generated: provider=${input.providerId}, model=${input.model ?? 'default'}, ${result.width}x${result.height}, ${result.duration}s`,
-    );
-
-    if (deps.backgroundStore) {
-      setPendingMediaStage(ref, 'patch');
-      try {
-        // The patch runs on its own short budget: the shared job signal may
-        // be nearly exhausted by the provider cycle, and a patch failure must
-        // not rebrand a persisted, downloadable asset as failed — the done
-        // frame's src still lets connected clients render it.
-        const patched = await patchStageVideoPlaceholder(
-          deps.backgroundStore,
-          stageId,
-          ref,
-          { src: stored.src, ...(stored.poster ? { poster: stored.poster } : {}) },
-          AbortSignal.timeout(GENERATE_VIDEO_PATCH_TIMEOUT_MS),
-        );
-        if (patched > 0) {
-          log.info(`[${toolCallId}] Patched ${ref} onto ${patched} page(s) of stage ${stageId}`);
-        }
-      } catch (error) {
-        log.error(`[${toolCallId}] Document patch failed for ${ref}`, error);
-      }
-    }
-
-    settlePendingMedia(ref, {
-      status: 'done',
-      src: stored.src,
-      mime: stored.mime,
-      ...(stored.poster ? { poster: stored.poster } : {}),
-    });
-    await emit({
-      ref,
-      stageId,
-      status: 'done',
-      src: stored.src,
-      mime: stored.mime,
-      ...(result.duration ? { durationSec: result.duration } : {}),
-    });
-  } catch (error) {
-    // A full store is its own outcome, not a provider failure: nothing was
-    // written, the document was not patched, and the condition is one an
-    // operator clears rather than one a retry outlasts. The code is the same
-    // one the browser's media-failure table already understands, so the
-    // workbench says why instead of showing a generic failure.
-    const reason =
-      error instanceof AssetStorageFullError
-        ? MEDIA_TOOL_ERROR_REASONS.storageFull
-        : isTimeout(signal)
-          ? MEDIA_TOOL_ERROR_REASONS.timeout
-          : MEDIA_TOOL_ERROR_REASONS.generationFailed;
-    const message = error instanceof Error ? error.message : String(error);
-    if (reason === MEDIA_TOOL_ERROR_REASONS.storageFull) {
-      log.warn(
-        `[${toolCallId}] Video generation refused: the asset store is full, ${ref} was not stored`,
-      );
-    } else if (reason === MEDIA_TOOL_ERROR_REASONS.timeout) {
-      log.warn(
-        `[${toolCallId}] Video generation timed out: provider=${input.providerId}, model=${input.model ?? 'default'}, timeoutMs=${input.timeoutMs}`,
-      );
-    } else {
-      log.error(
-        `[${toolCallId}] Video generation failed: provider=${input.providerId}, model=${input.model ?? 'default'}, error=${message}`,
-        error,
-      );
-    }
-    // The code the slide says why by, where the failure has one.
-    const errorCode =
-      reason === MEDIA_TOOL_ERROR_REASONS.generationFailed
-        ? (mediaFailure(error, 'video').errorCode ?? reason)
-        : reason;
-    settlePendingMedia(ref, { status: 'failed', errorCode });
-    await emit({ ref, stageId, status: 'failed', errorCode });
-  }
 }
 
 export function generateVideoPromptBlock(): string {
@@ -925,10 +490,6 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
   promptBlock: string;
 } {
   const { getConfigured, resolveConfig } = videoProviderSource(deps);
-  const callProvider: GenerateConfiguredVideo =
-    deps.generateConfiguredVideo ??
-    ((config, options) => callMediaProvider(config, (watched) => generateVideo(watched, options)));
-  const persist = deps.persistGeneratedVideo ?? defaultPersistGeneratedVideo;
   const { videoOptions } = deps;
   const { parameters, summary } = configuredVideoParams(getConfigured, resolveConfig, videoOptions);
 
@@ -1015,50 +576,18 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
           `requested={${describeVideoOptions(requested)}}, resolved={${describeVideoOptions(normalized)}}`,
       );
 
-      // All validation passed: mint the placeholder (same `gen_vid_<id>`
-      // scheme the outline flow uses), register the job, detach it, and
-      // return. The provider cycle runs in the background; `media_ready`
-      // reports the outcome and the background job patches the persisted page.
-      const ref = `gen_vid_${nanoid(8)}`;
-      registerPendingMedia({
-        ref,
-        type: 'video',
-        stageId,
-        ...(deps.sessionId ? { sessionId: deps.sessionId } : {}),
-        provider: providerId,
-      });
-      void runVideoGenerationJob({
-        toolCallId,
-        ref,
-        stageId,
-        providerId,
-        providerConfig,
-        model,
-        options: normalized,
-        timeoutMs: deps.timeoutMs ?? GENERATE_VIDEO_TIMEOUT_MS,
-        deps,
-        callProvider,
-        persist,
-      }).catch((error) => {
-        // runVideoGenerationJob handles every expected failure itself; this is
-        // the last-resort guard against an unhandled rejection from a bug.
-        // Keep the handler synchronous and only call never-rejecting helpers
-        // (emitMediaReadyFrame catches internally): a throw here would become
-        // the very unhandled rejection this guard exists to contain.
-        log.error(`[${toolCallId}] Video generation job crashed for ${ref}`, error);
-        settlePendingMedia(ref, {
-          status: 'failed',
-          errorCode: MEDIA_TOOL_ERROR_REASONS.generationFailed,
-        });
-        // A crashed job never lands in the document, so without this frame
-        // the client would keep rendering the placeholder skeleton forever.
-        void emitMediaReadyFrame(deps, toolCallId, {
-          ref,
+      // Publish the ref only once the generation runner can recover it.
+      const ref = `gen_vid_${nanoid(16)}`;
+      try {
+        if (!deps.startVideo) throw new Error('Missing video runner');
+        await deps.startVideo(ref, { ...normalized, stageId });
+      } catch (error) {
+        log.error(`[${toolCallId}] Could not start video generation`, error);
+        return errorResult('Video generation failed.', {
           stageId,
-          status: 'failed',
-          errorCode: MEDIA_TOOL_ERROR_REASONS.generationFailed,
+          reason: MEDIA_TOOL_ERROR_REASONS.generationFailed,
         });
-      });
+      }
 
       return {
         content: [

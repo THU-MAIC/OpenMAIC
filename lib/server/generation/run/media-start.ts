@@ -10,6 +10,7 @@
  * write into a course its author may be editing, Retry, restart, deletion and
  * compaction. It also never makes the course read-only or unfinished.
  */
+import { withOwnerTransaction } from '@/lib/persistence/owner-transaction';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { courseCarriesMediaReference } from '@/lib/media/generated-media-references';
 import type { MediaGenerationRequest } from '@/lib/media/types';
@@ -32,6 +33,7 @@ import {
   lockCourseRunsIn,
   lockOwnerRunsIn,
   readMediaCheckpointsIn,
+  provider,
   recordStartIn,
   replaceHostAttributesIn,
   reportStartedRun,
@@ -53,7 +55,7 @@ export interface MediaStartCommand {
   elementIds: string[];
 }
 
-function mediaRunInput({ courseId, elementIds }: MediaStartCommand): GenerationRunInput {
+function mediaRunInput(command?: MediaStartCommand): GenerationRunInput {
   return {
     requirement: '',
     materialIds: [],
@@ -61,7 +63,9 @@ function mediaRunInput({ courseId, elementIds }: MediaStartCommand): GenerationR
     taskEngine: false,
     agents: { mode: 'preset', agentIds: [] },
     outlineReview: 'auto',
-    media: { courseId, elementIds: [...new Set(elementIds)] },
+    ...(command
+      ? { media: { courseId: command.courseId, elementIds: [...new Set(command.elementIds)] } }
+      : {}),
   };
 }
 
@@ -289,4 +293,38 @@ export async function startMediaGenerationOnce(
   }
   wakeGenerationRunner();
   return result;
+}
+
+/** The session turn already admitted this call. Keep its attributes through a takeover. */
+export async function startChatVideo(
+  ownerId: string,
+  video: NonNullable<GenerationRunInput['chatVideo']>,
+  attributes: GenerationRunAttributes,
+): Promise<void> {
+  const { stageId } = video.options;
+  await provider();
+  await withOwnerTransaction({ source: 'background', ownerId }, async (tx) => {
+    await authorizeCourseWriteIn(tx, stageId);
+    await insertRunIn(
+      tx.db,
+      ownerId,
+      { ...mediaRunInput(), chatVideo: video },
+      {
+        id: video.ref,
+        attributes,
+        maxActiveRunsPerOwner: Infinity,
+        maxWaitingRunsPerOwner: Infinity,
+      },
+      {
+        // No course work or public Retry. Older workers skip ended runs,
+        // while media_pending protects the task from their compactor.
+        state: 'ended',
+        stageId,
+        outline: { outlines: [], languageDirective: '', taskEngineMode: false },
+        media: { [video.ref]: { mediaType: 'video', status: 'queued' } },
+        events: [],
+      },
+    );
+  });
+  wakeGenerationRunner();
 }

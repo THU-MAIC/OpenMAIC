@@ -34,7 +34,8 @@ import {
   isIncompleteInteractiveContent,
   validationError,
 } from '../dsl-tools';
-import { reconcileSettledSlideVideoPlaceholders } from '../generate-video';
+import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
+import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from '../generate-video';
 import { interactiveRuntimeFeedback } from '../interactive-runtime';
 import {
   describeNarrationVoice,
@@ -116,7 +117,6 @@ function withInferredInsert(args: unknown): Static<typeof DeckParams> {
 
 function buildInsertedScene(
   blank: Scene,
-  stageId: string,
   rawContent: unknown,
   rawActions: unknown,
 ):
@@ -274,11 +274,7 @@ function buildInsertedScene(
           error: `edit_deck insert rejected: ${canvasIssues.join('; ')}`,
         };
       }
-      const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
-        stageId,
-        candidateCanvas as SlideContent['canvas'],
-      );
-      candidate.content = { type: 'slide', canvas: reconciledCanvas };
+      candidate.content = { type: 'slide', canvas: candidateCanvas as SlideContent['canvas'] };
     } else {
       if (rawContent.type !== undefined && rawContent.type !== candidate.type) {
         return {
@@ -604,9 +600,19 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         let addedElements: AddedSlideElementSummary[] = [];
         let runtimeFeedback = '';
         if (params.content !== undefined || params.actions !== undefined) {
-          const built = buildInsertedScene(blank, params.stageId, params.content, params.actions);
+          const built = buildInsertedScene(blank, params.content, params.actions);
           if (!built.ok) return result(built.error, { error: 'invalid-insert-payload' }, true);
           created = built.scene;
+          if (created.content.type === 'slide' && deps.readVideos) {
+            const videos = await deps.readVideos(params.stageId, [
+              ...sceneMediaPlaceholders(created),
+            ]);
+            created.content.canvas = reconcileSettledSlideVideoPlaceholders(
+              params.stageId,
+              created.content.canvas,
+              videos,
+            );
+          }
           const gaps =
             deps.directPageAuthoring && params.content !== undefined
               ? pageContentGaps(created)
@@ -648,6 +654,12 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           };
         });
         if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+        await reconcileWrittenVideos(
+          deps,
+          params.stageId,
+          [...sceneMediaPlaceholders(created)],
+          signal,
+        );
         const pages = written.scenes;
         // The structural check of the active skill runs after every page that
         // lands with its content, whichever tool wrote it.

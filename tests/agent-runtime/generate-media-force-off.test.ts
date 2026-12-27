@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   recordGenerationUsage: vi.fn().mockResolvedValue(undefined),
   generateConfiguredImage: vi.fn(),
-  generateConfiguredVideo: vi.fn(),
+  startVideo: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
@@ -121,7 +121,7 @@ describe('agent media tool force-off defense in depth (#665)', () => {
         baseUrl: 'https://api.x.ai/v1',
         model: 'grok-imagine-video',
       }),
-      generateConfiguredVideo: mocks.generateConfiguredVideo,
+      startVideo: mocks.startVideo,
     });
 
     const result = (await tool.execute(
@@ -133,7 +133,7 @@ describe('agent media tool force-off defense in depth (#665)', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toBe('Video generation is unavailable.');
     expect(result.details).toMatchObject({ stageId: 'stage-owner', reason: 'provider-disabled' });
-    expect(mocks.generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(mocks.startVideo).not.toHaveBeenCalled();
   });
 
   it('video: the capability gate excludes a force-disabled provider from registration', async () => {

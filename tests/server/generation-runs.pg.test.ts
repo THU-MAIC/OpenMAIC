@@ -41,6 +41,8 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { stopAgentEventNotifyBus } from '@/lib/server/agent-runtime/event-notify-bus';
+import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
+import { startChatVideo } from '@/lib/server/generation/run/media-start';
 import { appendRunScene } from '@/lib/server/generation/run/document';
 import { executeGenerationRun } from '@/lib/server/generation/run/engine';
 import { runClaimedGenerationRun, startGenerationRunner } from '@/lib/server/generation/run/runner';
@@ -52,10 +54,13 @@ import {
   confirmDueGenerationRunOutlines,
   confirmGenerationRunOutline,
   discardGenerationRun,
+  finishMediaOnlyRun,
   GenerationRunLeaseLostError,
   holdGenerationRunOutline,
   keepGenerationRunAssetsAlive,
   listActiveGenerationRuns,
+  listCourseMediaRuns,
+  readChatVideos,
   readGenerationRun,
   readGenerationRunEvents,
   readGenerationRunSteps,
@@ -2642,6 +2647,183 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       );
     }
 
+    async function chatVideo(ref: string, ownerId = OWNER) {
+      const run = await start(runInput({ outlineReview: 'auto' }), ownerId);
+      expect(await drive(run.id, mediaServices().services)).toBe('completed');
+      const stageId = (await readGenerationRun(run.id, ownerId))!.stageId!;
+      const sessions = await getAgentSessionStore();
+      const session = await sessions.createSession({
+        ownerId,
+        stageId,
+        existingCourse: true,
+        prompt: 'Show sunlight',
+      });
+      const options = { stageId, prompt: 'Sunlight', duration: 5, resolution: '720p' as const };
+      await startChatVideo(ownerId, { ref, sessionId: session.id, attempt: 1, options }, {});
+      const frames = async () =>
+        (await sessions.readEventsAfter(session.id, 0)).filter((e) => e.type === 'media_ready');
+      return { stageId, frames, options };
+    }
+
+    it('only one replica resumes a chat video, committing one page change and one session event', async () => {
+      const ref = 'gen_vid_chat_resume';
+      const { stageId, frames, options } = await chatVideo(ref);
+      expect(await listCourseMediaRuns(OWNER, stageId)).toEqual([]);
+      expect((await readChatVideos(OWNER, stageId, [ref])).get(ref)).toBe('generating');
+      expect((await readChatVideos('another-owner', stageId, [ref])).size).toBe(0);
+      // Older runners skip ended runs. Their compactor skips media_pending.
+      expect(
+        (await pool.query('SELECT state,media_pending FROM generation_runs WHERE id=$1', [ref]))
+          .rows,
+      ).toEqual([{ state: 'ended', media_pending: true }]);
+      const task = { ...TASK, callId: 'accepted-video-call' };
+      const polled = gate();
+      const dying = mediaServices({
+        generateVideo: async (_owner, input, ctx) => {
+          expect(input.options).toEqual(options);
+          await input.onProviderTask(task);
+          polled.release();
+          await new Promise<void>((resolve) =>
+            ctx.signal!.addEventListener('abort', () => resolve(), { once: true }),
+          );
+          throw ctx.signal!.reason;
+        },
+      });
+      const abort = new AbortController();
+      const first = executeGenerationRun((await claim(ref))!, {
+        services: dying.services,
+        signal: abort.signal,
+      });
+      await polled.promise;
+      const scene = mediaScene(stageId, {
+        ...OUTLINES[1]!,
+        mediaGenerations: [{ type: 'video', elementId: ref, prompt: 'Sunlight' }],
+      });
+      if (scene.type !== 'slide') throw new Error('Expected a slide');
+      await documentStore(OWNER).putScene(stageId, scene);
+      abort.abort();
+      expect(await first).toBe('interrupted');
+      expect(await frames()).toEqual([]);
+      await pool.query('UPDATE generation_runs SET lease_heartbeat_at=0 WHERE id=$1', [ref]);
+      const claims = (await Promise.all(['b', 'c'].map((worker) => claim(ref, worker)))).filter(
+        (c) => c !== null,
+      );
+      expect(claims).toHaveLength(1);
+      const resumed = mediaServices();
+      const writes = vi.fn(async () => {});
+      completionHooks.beforeMutate = writes;
+      try {
+        expect(
+          await executeGenerationRun(claims[0]!, {
+            services: resumed.services,
+            signal: new AbortController().signal,
+          }),
+        ).toBe('ended');
+      } finally {
+        completionHooks.beforeMutate = undefined;
+      }
+      expect(resumed.media.video).toEqual([{ resume: task }]);
+      expect(writes).toHaveBeenCalledOnce();
+      expect(await claim(ref)).toBeNull();
+      const completed = await frames();
+      expect(completed).toHaveLength(1);
+      const src = (completed[0]!.data as { src: string }).src;
+      expect(src).toMatch(/^ast_/);
+      expect(
+        elementsOf(
+          (await documentStore(OWNER).loadDocument(stageId))!.scenes.find(
+            (s) => s.id === scene.id,
+          ) as Scene,
+        )[0],
+      ).toMatchObject({ src, mediaRef: src });
+    });
+
+    it('keeps a course slot available and retires the chat video with its course', async () => {
+      const owner = 'user:chat-video-limit';
+      const ref = 'gen_vid_deleted_course';
+      const { stageId, frames } = await chatVideo(ref, owner);
+      const ordinary = await createGenerationRun(owner, runInput({ outlineReview: 'auto' }), {
+        maxActiveRunsPerOwner: 1,
+        maxWaitingRunsPerOwner: 50,
+      });
+      await drive(ordinary.id, mediaServices().services);
+      await documentStore(owner).deleteDocument(stageId);
+      expect(await claim(ref)).toBeNull();
+      expect(await frames()).toEqual([]);
+    });
+
+    it('keeps stored chat video bytes alive until placement or the takeover limit', async () => {
+      const ref = 'gen_vid_stored_limit';
+      const { stageId, frames } = await chatVideo(ref);
+      const { lease } = (await claim(ref))!;
+      const stored = await storeGeneratedAsset({
+        ownerId: OWNER,
+        stageId,
+        bytes: VIDEO_BYTES,
+        mimeType: 'video/mp4',
+        kind: 'video',
+      });
+      if (stored.status !== 'stored') throw new Error('Expected video storage');
+      const { assetId } = stored;
+      const released = await finishMediaOnlyRun(
+        lease,
+        [
+          {
+            id: `media:${ref}`,
+            output: { mediaType: 'video', status: 'stored', assetId },
+          },
+        ],
+        [],
+      );
+      expect(released).toMatchObject({ state: 'ended', mediaPending: true });
+      await pool.query(
+        "UPDATE asset_entries SET expires_at = now() + interval '1 minute' WHERE id = $1",
+        [assetId],
+      );
+      await keepGenerationRunAssetsAlive(3600_000);
+      const expiry = await pool.query<{ expires_at: Date }>(
+        'SELECT expires_at FROM asset_entries WHERE id = $1',
+        [assetId],
+      );
+      expect(expiry.rows[0]!.expires_at.getTime()).toBeGreaterThan(Date.now() + 3500_000);
+      expect(await claim(ref)).not.toBeNull();
+      await pool.query('UPDATE generation_runs SET lease_heartbeat_at = 0 WHERE id = $1', [ref]);
+      expect(
+        await claimNextGenerationRun('last-worker', { leaseTtlMs: 1, maxTakeovers: 0, runId: ref }),
+      ).toBeNull();
+      expect(await readGenerationRun(ref, OWNER)).toMatchObject({
+        state: 'ended',
+        mediaPending: false,
+        leaseWorkerId: null,
+      });
+      expect(await frames()).toMatchObject([{ data: { status: 'failed', ref } }]);
+      expect(await claim(ref)).toBeNull();
+    });
+
+    it('retains an early result for a later insertion', async () => {
+      const ref = 'gen_vid_chat_early';
+      const { stageId, frames } = await chatVideo(ref);
+      expect(await drive(ref, mediaServices().services)).toBe('ended');
+      expect((await readChatVideos(OWNER, stageId, [ref])).get(ref)).toMatchObject({
+        src: expect.stringMatching(/^ast_/),
+        poster: expect.any(String),
+      });
+      expect(await frames()).toHaveLength(1);
+    });
+
+    it('never repeats an uncertain submission', async () => {
+      const interrupted = 'gen_vid_uncertain';
+      const failed = await chatVideo(interrupted);
+      await pool.query(
+        "UPDATE generation_run_steps SET output=jsonb_set(output,'{status}',to_jsonb('generating'::text)) WHERE run_id=$1",
+        [interrupted],
+      );
+      const next = mediaServices();
+      await drive(interrupted, next.services);
+      expect(next.media.video).toEqual([]);
+      expect(await failed.frames()).toMatchObject([{ data: { status: 'failed' } }]);
+    });
+
     it('a takeover waits on the submitted video task instead of submitting it again', async () => {
       const submitted = gate();
       const never = gate();
@@ -3372,10 +3554,14 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
               AND state NOT IN ('completed', 'ended') LIMIT 1`,
           // The deletion's.
           `SELECT id FROM generation_runs WHERE stage_id = $1
-              AND (state NOT IN ('completed', 'ended') OR (state = 'completed' AND media_pending))`,
+              AND (state NOT IN ('completed', 'ended') OR media_pending)`,
+          // Chat video claims scan only the active subset.
+          `SELECT id FROM generation_runs WHERE state = 'ended' AND media_pending AND input ? 'chatVideo'
+              AND (lease_worker_id IS NULL OR lease_heartbeat_at IS NULL OR lease_heartbeat_at < $1)
+              ORDER BY updated_at LIMIT 5`,
         ]) {
           const plan = await client.query<{ 'QUERY PLAN': string }>(`EXPLAIN ${sql}`, [
-            'stage-explain',
+            sql.includes('lease_heartbeat_at') ? Date.now() : 'stage-explain',
             ...(sql.includes('$2') ? [null] : []),
           ]);
           expect(plan.rows.map((row) => row['QUERY PLAN']).join('\n')).toContain(
