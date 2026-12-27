@@ -25,6 +25,31 @@ function mountText(text: string, streaming: boolean) {
 }
 
 describe('Workbench assistant Markdown lifecycle', () => {
+  it.each([false, true])('keeps every paragraph after a comparison (paced: %s)', (paced) => {
+    const { host, root } = mountText('', false);
+    const props = paced ? ({ variant: 'lesson', paced } as const) : {};
+    const answer = 'f<u<2f\n\nFirst.\n\nSecond.\n\nThird.';
+    function check(text: string, streaming: boolean) {
+      act(() => root.render(createElement(TextBlock, { ...props, text, streaming })));
+      const paragraphs = Array.from(host.querySelectorAll('p'), (p) => p.textContent);
+      expect(paragraphs).toEqual(text.trimEnd().split('\n\n'));
+    }
+    for (let end = 1; end <= answer.length; end++) check(answer.slice(0, end), true);
+    check(answer, false);
+  });
+
+  it.each([
+    ['$f<u<2f$', 'annotation', 'f<u<2f'],
+    ['<u>focus</u>', 'u', 'focus'],
+    ['```\nf<u<2f\n```', 'code', 'f<u<2f'],
+  ])('preserves %s during and after streaming', (text, selector, expected) => {
+    const { host, root } = mountText('', false);
+    for (const streaming of [true, false]) {
+      act(() => root.render(createElement(TextBlock, { text, streaming, variant: 'lesson' })));
+      expect(host.querySelector(selector)?.textContent).toBe(expected);
+    }
+  });
+
   it('commits paced lesson Markdown at the playhead, including incomplete emphasis', () => {
     const { host, root } = mountText('', false);
     const commits: string[] = [];
