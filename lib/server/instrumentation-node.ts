@@ -93,10 +93,12 @@ export async function registerNode(
         ['Course export runner', workers.courseExportRunner],
         ['Learning lifecycle', workers.learningLifecycle],
       ] as const;
-      await Promise.all([
+      const drainListeners = () =>
         closeRequestListeners().catch((error) =>
           console.error('[instrumentation] Closing the open requests failed', error),
-        ),
+        );
+      await Promise.all([
+        drainListeners(),
         ...draining.map(async ([name, worker]) => {
           try {
             await worker?.stop();
@@ -146,6 +148,8 @@ export async function registerNode(
       }
       await workers.checkpointSchedule?.stop();
       await workers.teachingWatchdog?.stop();
+      // A worker can queue a final host write after the first drain saw no work.
+      await drainListeners();
       const connectionString = process.env.DATABASE_URL?.trim();
       if (connectionString) {
         try {
