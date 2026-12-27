@@ -8,13 +8,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
-import { createGenerationRun, generateRunId } from '@/lib/server/generation/run/store';
 import {
   RuntimeApiError,
   type EditCourseBody,
   type RuntimeClient,
 } from '@/runtime/contract/generated/sdk';
 
+import { createGenerationRun } from '../../helpers/create-generation-run';
 import { bootKernel, type Kernel } from './_kernel';
 
 const INVALID = { status: 400, code: 'INVALID_REQUEST' };
@@ -383,7 +383,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
 
   it('waits for the generation that writes the course', async () => {
     const run = await createGenerationRun(ownerId, { requirement: 'Teach' } as never, {
-      id: generateRunId(),
       maxActiveRunsPerOwner: 5,
       maxWaitingRunsPerOwner: 5,
     });

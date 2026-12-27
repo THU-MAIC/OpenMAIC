@@ -117,7 +117,6 @@ describe('authorizeSessionTurn', () => {
       'proxy-authorization': 'Basic x',
       cookie: 'session=x',
       'x-openmaic-principal': 'x',
-      'x-openmaic-key-scope': 'resource',
       'x-client-channel': 'desktop',
     });
     await admitSessionTurn({ ...CONTEXT, headers });

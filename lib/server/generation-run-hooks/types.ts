@@ -41,11 +41,9 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
 /**
- * The route a run was started from. The Runtime's `POST /v1/generations` starts
- * the same run as `POST /api/generation-runs` and is reported as that one, and
- * so is its `POST /v1/generations/media`.
+ * The Runtime starts all runs, including headless and media-only generations.
  */
-export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
+export type GenerationStartOrigin = 'generation-runs';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
@@ -359,10 +357,10 @@ export interface GenerationRunHooks {
   readonly name: string;
   /**
    * May this start create a run? Called for a start on
-   * `POST /api/generation-runs`, `POST /api/generate-classroom` and the
+   * `POST /v1/generations`, `POST /api/generate-classroom` and the
    * media-only `POST /v1/generations/media` (when it creates a run), after
    * every built-in check (the body, the required models, the materials and
-   * agents, the owner's run limits).
+   * agents).
    *
    * It is asked before the transaction that creates the run, so it may use the
    * network or the host's own database, and the start can still be refused
@@ -372,8 +370,8 @@ export interface GenerationRunHooks {
    * was accepted does not ask.
    *
    * A refusal answers the request with the refusal's status, code and message.
-   * A throw, a malformed answer or none within 5 seconds is a `500`. In either
-   * case no run is created.
+   * A throw, a malformed answer or none within 5 seconds is a
+   * `500 START_CHECK_FAILED`. In either case no run is created.
    */
   readonly authorizeStart?: (context: GenerationStartContext) => Promise<GenerationStartDecision>;
   /**

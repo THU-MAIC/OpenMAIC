@@ -49,7 +49,7 @@ const startContext = {
   principal: { ownerId: 'owner-1' },
   ownerId: 'owner-1',
   input: {},
-  request: new Request('http://localhost/api/generation-runs'),
+  request: new Request('http://localhost/v1/generations'),
   origin: 'generation-runs',
 } as unknown as GenerationStartContext;
 
@@ -161,7 +161,7 @@ describe('authorizeGenerationStart', () => {
     });
     const error = await authorizeGenerationStart(startContext).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GenerationStartRefusedError);
-    expect(error).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+    expect(error).toMatchObject({ status: 500, code: 'START_CHECK_FAILED' });
     expect((error as Error).message).toContain('Nothing was started');
   });
 
@@ -176,7 +176,7 @@ describe('authorizeGenerationStart', () => {
       await vi.advanceTimersByTimeAsync(4_999);
       expect(settled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(await answer).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+      expect(await answer).toMatchObject({ status: 500, code: 'START_CHECK_FAILED' });
     } finally {
       vi.useRealTimers();
     }

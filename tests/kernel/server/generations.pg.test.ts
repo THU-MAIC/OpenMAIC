@@ -4,7 +4,6 @@
  * hooks are real.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import {
   RuntimeApiError,
@@ -31,20 +30,15 @@ import {
   readGenerationRunEvents,
 } from '@/lib/server/generation/run/store';
 import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
-import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
+import {
+  setDeploymentConfigForTests,
+  setWorkspaceLayerLoaderForTests,
+} from '@/lib/server/model-config/runtime';
 import { Value } from 'typebox/value';
 
 import { uploadMaterial } from '../../server/materials/_upload';
 
-import {
-  bootKernel,
-  drive,
-  framesUntil,
-  MODEL_CONFIG,
-  OUTLINES,
-  SERVICE_KEY,
-  type Kernel,
-} from './_kernel';
+import { bootKernel, drive, framesUntil, MODEL_CONFIG, OUTLINES, type Kernel } from './_kernel';
 
 const UNKNOWN = 'run-AAAAAAAAAAAAAAAA';
 const UNTIL = { timeout: 10_000, interval: 20 };
@@ -275,6 +269,23 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(await runCount(id)).toBe(1);
     });
 
+    it('starts nothing when the host could not be asked, and the key can be used again', async () => {
+      const id = owner();
+      const client = kernel.as(id);
+      const authorizeStart = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('the check is unavailable'))
+        .mockResolvedValueOnce({ allow: false, status: 302, code: 'INVALID_STATUS', message: 'm' })
+        .mockResolvedValue({ allow: true });
+      configureGenerationRunHooks({ name: 'host', authorizeStart });
+      const start = () => client.startGeneration({ idempotencyKey: 'k', body });
+      for (let asked = 0; asked < 2; asked += 1) {
+        expect(await refusal(start())).toMatchObject({ status: 500, code: 'START_CHECK_FAILED' });
+      }
+      expect(await runCount(id)).toBe(0);
+      expect((await start()).duplicate).toBe(false);
+    });
+
     it('does not refuse a start whose key was accepted while the host was asked', async () => {
       const id = owner();
       const client = kernel.as(id);
@@ -458,6 +469,31 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       });
     });
 
+    it('refuses to go on with a model the deployment does not authorize, but not a repeat', async () => {
+      const client = kernel.as(owner());
+      const [one, two] = [await waiting(client, 's1'), await waiting(client, 's2')];
+      const confirm = (id: string) =>
+        client.confirmGenerationOutline({
+          id,
+          idempotencyKey: `confirm-${id}`,
+          body: { outlineRevision: 1 },
+        });
+      const accepted = await confirm(one);
+      setWorkspaceLayerLoaderForTests(async () => ({
+        source: 'workspace',
+        config: { slots: { llm: 'main:unlisted' } },
+      }));
+      try {
+        expect(await refusal(confirm(two))).toMatchObject({
+          status: 403,
+          code: 'PROVIDER_DISABLED',
+        });
+        expect(await confirm(one)).toEqual({ ...accepted, duplicate: true });
+      } finally {
+        setWorkspaceLayerLoaderForTests();
+      }
+    });
+
     it('refuses to cancel a generation that has its course', async () => {
       const client = kernel.as(owner());
       const { resource } = await client.startGeneration({
@@ -468,34 +504,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(
         await refusal(client.cancelGeneration({ id: resource.id, idempotencyKey: 'c' })),
       ).toMatchObject({ status: 409, code: 'RUN_STATE_CONFLICT' });
-    });
-
-    it('keys the web route’s discard too when it sends an Idempotency-Key', async () => {
-      const cookie = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
-      const client = kernel.as(`anon:${cookie}`);
-      const { resource } = await client.startGeneration({ idempotencyKey: 'start', body });
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-      vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
-      const { DELETE } = await import('@/app/api/generation-runs/[id]/route');
-      const discard = (key?: string) =>
-        DELETE(
-          new NextRequest(`http://localhost/api/generation-runs/${resource.id}`, {
-            method: 'DELETE',
-            headers: {
-              cookie: `anonymous_id=${cookie}`,
-              ...(key === undefined ? {} : { 'idempotency-key': key }),
-            },
-          }),
-          { params: Promise.resolve({ id: resource.id }) },
-        );
-      expect((await discard('not a key')).status).toBe(400);
-      expect((await discard('start')).status).toBe(409);
-      expect(await (await discard('d')).json()).toMatchObject({ state: 'ended', duplicate: false });
-      expect(await (await discard('d')).json()).toMatchObject({ state: 'ended', duplicate: true });
-      expect(await (await discard()).json()).not.toHaveProperty('duplicate');
-      expect(await client.cancelGeneration({ id: resource.id, idempotencyKey: 'd' })).toMatchObject(
-        { duplicate: true },
-      );
     });
   });
 

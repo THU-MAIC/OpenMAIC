@@ -1,7 +1,6 @@
 /**
  * The `generations` resource: the generation runs of
- * `lib/server/generation/run/**`, which the web routes serve too, in the
- * contract's shapes.
+ * `lib/server/generation/run/**` in the contract's shapes.
  *
  * Every read and command is scoped to the caller's owner by the run store. A
  * generation of another owner answers the same 404 as an unknown one.
@@ -13,9 +12,7 @@ import {
   type ErrorResult,
   type OperationHandler,
   type RuntimeRequestContext,
-  type StreamItem,
 } from '@/runtime/server/handler';
-import { KEY_SCOPE_HEADER } from '@/runtime/server/service-key';
 import { confirmRunOutline, retryRun } from '@/lib/server/generation/run/commands';
 import { generationRunConfig } from '@/lib/server/generation/run/config';
 import {
@@ -39,7 +36,6 @@ import {
   readGenerationRun,
   RunCommandConflictError,
   runSnapshot,
-  type CommandKey,
   type CommandResult,
 } from '@/lib/server/generation/run/store';
 import {
@@ -102,20 +98,7 @@ function parsed<T>(result: Parsed<T>, apply: (value: T) => Promise<Accepted | Er
 }
 
 const accepted = (id: string, result: CommandResult | null): Accepted | ErrorResult =>
-  result
-    ? { id, seq: result.seq, state: result.state, duplicate: result.duplicate === true }
-    : notFound();
-
-const keyOf = ({
-  idempotencyKey,
-  caller,
-  headers,
-}: Pick<RuntimeRequestContext, 'caller' | 'headers'> & {
-  idempotencyKey: string;
-}): Required<CommandKey> => ({
-  commandId: idempotencyKey,
-  ownerWide: !(caller.channel === 'service' && headers[KEY_SCOPE_HEADER] === 'resource'),
-});
+  result ? { id, seq: result.seq, state: result.state, duplicate: result.duplicate } : notFound();
 
 /** The request the host's `authorizeStart` hook is given. */
 const hookRequest = (
@@ -177,25 +160,23 @@ export const startMediaGeneration: OperationHandler<'startMediaGeneration'> = (c
 export const confirmGenerationOutline: OperationHandler<'confirmGenerationOutline'> = (context) =>
   command(context, () => {
     const id = context.params.id!;
-    const key = keyOf(context);
-    return parsed(parseConfirmOutline({ ...context.body, ...key }), async (value) =>
-      accepted(
-        id,
-        await confirmRunOutline(
+    return parsed(
+      parseConfirmOutline({ ...context.body, commandId: context.idempotencyKey }),
+      async (value) =>
+        accepted(
           id,
-          { ...value, ...key },
-          hookRequest(context, `/${id}/confirm-outline`),
+          await confirmRunOutline(id, value, hookRequest(context, `/${id}/confirm-outline`)),
         ),
-      ),
     );
   });
 
 export const retryGeneration: OperationHandler<'retryGeneration'> = (context) =>
   command(context, () => {
     const id = context.params.id!;
-    const key = keyOf(context);
-    return parsed(parseRetry({ ...context.body, ...key }), async (value) =>
-      accepted(id, await retryRun(id, { ...value, ...key }, hookRequest(context, `/${id}/retry`))),
+    return parsed(
+      parseRetry({ ...context.body, commandId: context.idempotencyKey }),
+      async (value) =>
+        accepted(id, await retryRun(id, value, hookRequest(context, `/${id}/retry`))),
     );
   });
 
@@ -203,14 +184,20 @@ export const holdGenerationOutline: OperationHandler<'holdGenerationOutline'> = 
   command(context, async () => {
     const id = context.params.id!;
     const { ownerId } = context.caller.principal;
-    return accepted(id, await holdGenerationRunOutline(id, ownerId, keyOf(context)));
+    return accepted(
+      id,
+      await holdGenerationRunOutline(id, ownerId, { commandId: context.idempotencyKey }),
+    );
   });
 
 export const cancelGeneration: OperationHandler<'cancelGeneration'> = (context) =>
   command(context, async () => {
     const id = context.params.id!;
     const { ownerId } = context.caller.principal;
-    return accepted(id, await discardGenerationRun(id, ownerId, keyOf(context)));
+    return accepted(
+      id,
+      await discardGenerationRun(id, ownerId, { commandId: context.idempotencyKey }),
+    );
   });
 
 export const getGenerationSnapshot: OperationHandler<'getGenerationSnapshot'> = async ({

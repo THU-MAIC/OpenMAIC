@@ -20,17 +20,13 @@ import {
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 import { executeGenerationRun } from '@/lib/server/generation/run/engine';
 import type { RunStepServices } from '@/lib/server/generation/run/services';
-import {
-  assertCourseWritableIn,
-  claimNextGenerationRun,
-  createGenerationRun,
-  generateRunId,
-} from '@/lib/server/generation/run/store';
+import { assertCourseWritableIn, claimNextGenerationRun } from '@/lib/server/generation/run/store';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import * as modelConfig from '@/lib/server/model-config/runtime';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 
+import { createGenerationRun } from '../../helpers/create-generation-run';
 import { bootKernel, drive, fakeServices, MODEL_CONFIG, type Kernel } from './_kernel';
 
 const IMAGE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -387,18 +383,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
   it("uses the course's own generation, and waits for one that is still producing it", async () => {
     const user = owner();
     const id = await course(user);
-    const run = await createGenerationRun(
-      user,
-      {
-        requirement: 'Teach',
-        materialIds: [],
-        interactive: false,
-        taskEngine: false,
-        agents: { mode: 'auto' },
-        outlineReview: 'auto',
-      },
-      { id: generateRunId(), maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
-    );
+    const run = await createGenerationRun(user, {
+      requirement: 'Teach',
+      materialIds: [],
+      interactive: false,
+      taskEngine: false,
+      agents: { mode: 'auto' },
+      outlineReview: 'auto',
+    });
     const failed = { mediaType: 'image', status: 'failed', message: 'provider down' };
     await kernel.pool.query(
       `INSERT INTO generation_run_steps (run_id, step_id, output) VALUES ($1, $2, $3)`,

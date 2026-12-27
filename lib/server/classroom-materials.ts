@@ -1,6 +1,6 @@
 import { extractionFinished } from '@/lib/persistence/material-extraction-format';
 /**
- * Uploaded materials for a generation run (`POST /api/generation-runs`,
+ * Uploaded materials for a generation run (`POST /v1/generations`,
  * `POST /api/generate-classroom`).
  *
  * A caller uploads each file to the owner's knowledge base and passes the

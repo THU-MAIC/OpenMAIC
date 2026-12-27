@@ -2,8 +2,7 @@
  * The `generations` resource: a server-side course generation job.
  *
  * These shapes are the existing generation runs of
- * `lib/server/generation/run/types.ts` and `app/api/generation-runs/**`, as
- * the contract exposes them. Field names and values are kept as they are
+ * `lib/server/generation/run/types.ts`, as the contract exposes them. Field names and values are kept as they are
  * (the event's `runId` is `generationId` here), so a handler maps a stored run
  * to a snapshot without translating it.
  *

@@ -47,7 +47,7 @@ export interface GenerationAdmission {
 /**
  * Ask the host whether a start may create its run, or a command put it to work
  * again. Answers what the host attached (`undefined` without the hook); throws
- * {@link GenerationStartRefusedError} for a refusal, and with a `500` for a
+ * {@link GenerationStartRefusedError} for a refusal, and with a `500 START_CHECK_FAILED` for a
  * host that failed to answer.
  */
 export async function authorizeGenerationStart(
@@ -76,7 +76,7 @@ export async function authorizeGenerationStart(
     log.error(`${hook} failed; the ${context.action} was not carried out:`, error);
     throw new GenerationStartRefusedError(
       500,
-      'INTERNAL_ERROR',
+      'START_CHECK_FAILED',
       context.action === 'start'
         ? 'The server could not check whether this course may be started. Nothing was started. Try again.'
         : 'The server could not check whether this course may go on. Nothing was changed. Try again.',

@@ -4,6 +4,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import type {
+  confirmGenerationRunOutline,
+  retryGenerationRun,
+} from '@/lib/server/generation/run/store';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
 import { check } from '../helpers/model-settings-handlers';
@@ -115,31 +119,24 @@ vi.mock('@/lib/persistence/owner-profiles', async (original) => ({
 vi.mock('@/lib/server/generation/run/store', async (original) => ({
   ...(await original<typeof import('@/lib/server/generation/run/store')>()),
   provider: async () => ({ pool: {} }),
-  createGenerationRun: async () => {
-    mocks.admitted();
-    return { id: 'run', state: 'preparing' };
-  },
   findStartedGenerationRun: async () => null,
   createGenerationRunOnce: async () => {
     mocks.admitted();
     return { runId: 'run-AAAAAAAAAAAAAAAA', seq: 1, duplicate: false };
   },
-  runSnapshot: () => ({ id: 'run' }),
-  retryGenerationRun: async () => {
+  // As the store: refused unless the command repeats an accepted one.
+  retryGenerationRun: async (...[, , , limits]: Parameters<typeof retryGenerationRun>) => {
+    if (limits?.refusal) throw limits.refusal;
     mocks.admitted();
     return { run: { id: 'run' } };
   },
-  confirmGenerationRunOutline: async () => {
+  confirmGenerationRunOutline: async (
+    ...[, , , limits]: Parameters<typeof confirmGenerationRunOutline>
+  ) => {
+    if (limits.refusal) throw limits.refusal;
     mocks.admitted();
     return { run: { id: 'run' } };
   },
-}));
-vi.mock('@/lib/server/generation/run/snapshot', () => ({
-  readGenerationRunDetails: async (id: string) => ({ id }),
-}));
-vi.mock('@/lib/server/generate-classroom-job', async (original) => ({
-  ...(await original<typeof import('@/lib/server/generate-classroom-job')>()),
-  classroomJobView: () => ({ jobId: 'run' }),
 }));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: async () => {} }));
 vi.mock('@/lib/server/ssrf-guard', async (original) => ({
@@ -210,6 +207,8 @@ function chatBody(_model: string) {
 }
 interface RouteCase {
   path: string;
+  /** The endpoint, where one route file serves several. */
+  endpoint?: string;
   invoke: (model: string) => Promise<Response>;
   /** Asynchronous routes admit work; synchronous routes reach the provider stub. */
   admission?: boolean;
@@ -262,44 +261,22 @@ const ROUTES: RouteCase[] = [
       );
     },
   })),
-  {
-    path: 'generation-runs',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/generation-runs/route')).POST(
-        request('/api/generation-runs', { requirement: 'Teach' }),
-      ),
-  },
-  {
-    path: 'generation-runs/[id]/retry',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/generation-runs/[id]/retry/route')).POST(
-        request('/api/generation-runs/run-AAAAAAAAAAAAAAAA/retry', { commandId: 'command-1' }),
-        { params: Promise.resolve({ id: 'run-AAAAAAAAAAAAAAAA' }) },
-      ),
-  },
-  {
-    path: 'generation-runs/[id]/confirm-outline',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/generation-runs/[id]/confirm-outline/route')).POST(
-        request('/api/generation-runs/run-AAAAAAAAAAAAAAAA/confirm-outline', {
-          commandId: 'command-1',
-          outlineRevision: 1,
-        }),
-        { params: Promise.resolve({ id: 'run-AAAAAAAAAAAAAAAA' }) },
-      ),
-  },
-  {
+  ...(
+    [
+      ['', { requirement: 'Teach' }],
+      ['/run-AAAAAAAAAAAAAAAA/retry', {}],
+      ['/run-AAAAAAAAAAAAAAAA/confirm-outline', { outlineRevision: 1 }],
+    ] as const
+  ).map(([action, body]) => ({
     path: 'v1/[...path]',
+    endpoint: `generations${action.replace('/run-AAAAAAAAAAAAAAAA', '')}`,
     admission: true,
     contract: true,
     invoke: async () =>
       (await import('@/app/api/v1/[...path]/route')).POST(
-        request('/api/v1/generations', { requirement: 'Teach' }, { 'idempotency-key': 'start' }),
+        request(`/api/v1/generations${action}`, body, { 'idempotency-key': 'command-1' }),
       ),
-  },
+  })),
   {
     path: 'generate-classroom',
     admission: true,
@@ -358,8 +335,13 @@ beforeAll(async () => {
 afterAll(() => kernel.close());
 
 describe('server model authorization coverage matrix', () => {
-  it.each([...ROUTES, ...CHECKS, ...SPEECH])(
-    '$path refuses unknown and unlisted models before provider access, then allows a listed model',
+  it.each(
+    [...ROUTES, ...CHECKS, ...SPEECH].map((row) => ({
+      ...row,
+      endpoint: row.endpoint ?? row.path,
+    })),
+  )(
+    '$endpoint refuses unknown and unlisted models before provider access, then allows a listed model',
     async ({ invoke, admission, contract }) => {
       for (const model of ['unlisted', 'unknown-model']) {
         mocks.model = model;
@@ -514,8 +496,8 @@ describe('server model authorization coverage matrix', () => {
     expect(deploymentAuthorizedModels(config, 'openai')).toEqual(['backup']);
     expect(config.slots?.llm).toBeUndefined();
   });
-  it.each(ROUTES.filter((row) => row.path.startsWith('generation-runs')))(
-    '$path admits a workspace narration on the model a provider-only deployment slot sends',
+  it.each(ROUTES.filter((row) => row.contract))(
+    '$endpoint admits a workspace narration on the model a provider-only deployment slot sends',
     async ({ invoke }) => {
       // An OpenAI-compatible gateway referenced without a model: the adapter
       // sends its fallback (#2502), which the slot therefore authorizes.
@@ -545,13 +527,15 @@ describe('server model authorization coverage matrix', () => {
       deployTts('speech:kokoro');
       const refused = await invoke('allowed');
       expect(refused.status).toBe(403);
-      expect(await refused.json()).toEqual(refusal);
+      expect(await refused.json()).toEqual({
+        error: { code: refusal.errorCode, message: refusal.error },
+      });
       expect(mocks.admitted).not.toHaveBeenCalled();
     },
   );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
-      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
+      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
@@ -563,11 +547,15 @@ describe('server model authorization coverage matrix', () => {
       .filter((file) => file.endsWith('/route.ts') && pattern.test(readFileSync(file, 'utf8')))
       .map((file) => file.slice(api.length + 1, -'/route.ts'.length))
       .sort();
-    // Document services and the read of the capabilities have no
-    // request-selected model id.
+    // Capabilities and document services have no request-selected model id, and a job's poll only reads.
     expect(calls).toEqual(
-      [...ROUTES.map((row) => row.path), 'generate-classroom/capabilities', 'parse-pdf'].sort(),
+      [
+        ...new Set(ROUTES.map((row) => row.path)),
+        'generate-classroom/[jobId]',
+        'parse-pdf',
+        'generate-classroom/capabilities',
+      ].sort(),
     );
-    expect(new Set(ROUTES.map((row) => row.path)).size).toBe(ROUTES.length);
+    expect(new Set(ROUTES.map((row) => row.endpoint ?? row.path)).size).toBe(ROUTES.length);
   });
 });

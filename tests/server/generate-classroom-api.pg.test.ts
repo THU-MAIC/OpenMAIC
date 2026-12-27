@@ -222,14 +222,17 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   }
 
   async function retryStep(ownerCookie: string, runId: string, commandId: string) {
-    const retry = await import('@/app/api/generation-runs/[id]/retry/route');
-    return retry.POST(
-      new NextRequest(`http://localhost/api/generation-runs/${runId}/retry`, {
+    const { POST } = await import('@/app/api/v1/[...path]/route');
+    return POST(
+      new NextRequest(`http://localhost/api/v1/generations/${runId}/retry`, {
         method: 'POST',
-        headers: { ...cookie(ownerCookie), 'content-type': 'application/json' },
-        body: JSON.stringify({ commandId }),
+        headers: {
+          ...cookie(ownerCookie),
+          'content-type': 'application/json',
+          'idempotency-key': commandId,
+        },
+        body: '{}',
       }),
-      { params: Promise.resolve({ id: runId }) },
     );
   }
 
@@ -339,7 +342,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     expect(paused.body.error).toMatch(/^scene:1:actions: /);
 
     const retried = await retryStep(OWNER_COOKIE, job.runId, 'retry-1');
-    expect(retried.status).toBe(200);
+    expect(retried.status).toBe(202);
     expect((await poll(OWNER_COOKIE, job.jobId)).body).toMatchObject({
       status: 'running',
       step: 'generating_scenes',
@@ -393,7 +396,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     // Retrying the paused run would make two in progress.
     const refused = await retryStep(limited, first.runId, 'retry-over');
     expect(refused.status).toBe(429);
-    expect(await refused.json()).toMatchObject({ errorCode: 'ACTIVE_RUN_LIMIT' });
+    expect(await refused.json()).toMatchObject({ error: { code: 'ACTIVE_RUN_LIMIT' } });
     expect((await poll(limited, first.jobId)).body).toMatchObject({
       runState: 'paused',
       retryable: true,
@@ -401,7 +404,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
 
     // Once the other one finishes, the same command id is accepted.
     expect(await drive(secondJob.runId, fakeServices().services)).toBe('completed');
-    expect((await retryStep(limited, first.runId, 'retry-over')).status).toBe(200);
+    expect((await retryStep(limited, first.runId, 'retry-over')).status).toBe(202);
     expect((await poll(limited, first.jobId)).body).toMatchObject({ status: 'running' });
   });
 
@@ -459,7 +462,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
         },
       ],
     );
-    const warning = `1 of 1 images and videos could not be generated (see GET /api/generation-runs/${job.runId}; the retryable ones can be retried there)`;
+    const warning = `1 of 1 images and videos could not be generated (see GET /api/v1/generations/${job.runId}/snapshot; POST /api/v1/generations/${job.runId}/retry retries a retryable one)`;
     expect((await poll(OWNER_COOKIE, job.jobId)).body.result.warning).toBe(warning);
 
     await pool.query(

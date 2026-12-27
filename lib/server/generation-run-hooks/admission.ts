@@ -4,7 +4,6 @@
  * nor what is logged holds anything the owner wrote.
  */
 import { PRINCIPAL_HEADER } from '@/runtime/contract';
-import { KEY_SCOPE_HEADER } from '@/runtime/server/service-key';
 import { createLogger } from '@/lib/logger';
 import { withinAdmissionTimeout } from '@/lib/server/host-hook-admission';
 import { validHostAttributes } from '@/lib/server/host-hook-attributes';
@@ -30,13 +29,7 @@ export class HostRefusedError extends Error {
   }
 }
 
-const CREDENTIAL_HEADERS = [
-  'authorization',
-  'proxy-authorization',
-  'cookie',
-  PRINCIPAL_HEADER,
-  KEY_SCOPE_HEADER,
-];
+const CREDENTIAL_HEADERS = ['authorization', 'proxy-authorization', 'cookie', PRINCIPAL_HEADER];
 
 export function withoutCredentials(headers: Headers): Headers {
   const kept = new Headers(headers);
