@@ -209,6 +209,8 @@ export interface PostAgentUserMessageResult {
 }
 
 export interface PostAgentUserMessageOptions {
+  /** Echo the caller's request ID in the user_message event. Generated when omitted. */
+  clientRequestId?: string;
   /** Revalidates an owner snapshot after the transaction has acquired its locks. */
   expectedOwnerId?: string;
   /**

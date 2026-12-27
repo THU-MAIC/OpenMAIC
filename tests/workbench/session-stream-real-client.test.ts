@@ -92,6 +92,20 @@ const send = (text: string) =>
 const store = () => useWorkbenchStore.getState();
 
 describe('replay on a stream the browser holds back', () => {
+  it('replays the opening and a matching follow-up once each with their command keys', async () => {
+    await open();
+    await send(
+      frame(1, 'user_message', { text: 'More', delivery: 'queued', clientRequestId: 'first' }) +
+        frame(2, 'session_start', { prompt: 'More' }) +
+        frame(3, 'user_message', { text: 'More', delivery: 'steer', clientRequestId: 'second' }) +
+        CAUGHT_UP,
+    );
+    expect(store().chat.filter((node) => node.kind === 'user')).toMatchObject([
+      { text: 'More', clientRequestId: 'first' },
+      { text: 'More', clientRequestId: 'second' },
+    ]);
+  });
+
   it.each([1_000, 20_001, 60_000, 119_000])(
     'an old course link stays history when the request waits %i ms',
     async (heldMs) => {

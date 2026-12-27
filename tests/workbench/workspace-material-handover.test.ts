@@ -19,7 +19,11 @@ import {
   composerText,
   setComposerText,
 } from './_composer-driver';
-import type { ChatNode } from '@/lib/workbench/session-store';
+import {
+  createInitialSessionState,
+  foldEvents,
+  type ChatNode,
+} from '@/lib/workbench/session-store';
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { libraryAnswer, storedMaterial } from './_material-upload';
 import { createRoot, type Root } from 'react-dom/client';
@@ -89,6 +93,7 @@ const mocks = vi.hoisted(() => ({
   libraryProps: null as Record<string, unknown> | null,
   stageStore: { isOwner: true, courseGenerating: false } as Record<string, unknown>,
   store: {
+    chat: [] as ChatNode[],
     playbackOn: false,
     sessionId: null as string | null,
     status: 'succeeded' as
@@ -360,6 +365,7 @@ beforeEach(() => {
   mocks.ownerOptions = null;
   mocks.ownerClient = null;
   mocks.unconfirmedSessionTitles.clear();
+  mocks.store.chat = [];
   mocks.store.sessionId = null;
   mocks.store.stageId = null;
   mocks.store.status = 'succeeded';
@@ -1156,6 +1162,66 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(composerText(textarea())).toBe('Next message');
     expect(container!.textContent).not.toContain('a-notes.pdf');
   });
+
+  it.each(['steer', 'queued'])(
+    'drops only the accepted retry after a lost reply (%s)',
+    async (delivery) => {
+      mocks.searchParams = new URLSearchParams('session=session-S&course=stage-1');
+      mocks.store.sessionId = 'session-S';
+      if (delivery === 'steer') mocks.store.status = 'running';
+      await render();
+      await pick('notes.pdf');
+      await act(async () => uploads.get('notes.pdf')!.resolve(storedMaterial('doc', 'notes.pdf')));
+      await type(textarea(), 'Read this');
+      await act(async () => {
+        textarea().dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+        );
+      });
+      const event = (id: number, clientRequestId: string) => ({
+        id,
+        ts: id,
+        attempt: 0,
+        type: 'user_message',
+        data: {
+          text: 'Read this',
+          delivery,
+          clientRequestId,
+          materials: [{ materialId: 'doc', originalName: 'notes.pdf' }],
+        },
+      });
+      const other = event(1, 'other');
+      const accepted = event(2, messageBodies[0].key!);
+      const replay = async (...events: ReturnType<typeof event>[]) => {
+        mocks.store.chat = foldEvents(createInitialSessionState(), events).chat;
+        await render();
+      };
+      await replay(other);
+      await act(async () => messageAnswers[0].reject(new Error('connection lost')));
+      await act(async () => {
+        await vi.waitFor(() => expect(messageAnswers).toHaveLength(2));
+      });
+      expect(messageBodies[1]).toEqual(messageBodies[0]);
+      if (delivery === 'steer') await replay(other, accepted);
+      await act(async () => messageAnswers[1].reject(new Error('connection lost')));
+      if (delivery === 'queued') {
+        expect(unsent()).toMatchObject([{ text: 'Read this' }]);
+        await openB();
+        expect(unsent()).toEqual([]);
+        await act(async () =>
+          (mocks.railProps!.onOpenSession as (id: string) => void)('session-S'),
+        );
+        await followPanes();
+        expect(unsent()).toMatchObject([{ text: 'Read this' }]);
+        await replay(other, accepted);
+      }
+      expect(unsent()).toEqual([]);
+      expect(mocks.transcript.filter((node) => node.kind === 'user')).toMatchObject([
+        { text: 'Read this' },
+        { text: 'Read this', materials: [{ materialId: 'doc', name: 'notes.pdf' }] },
+      ]);
+    },
+  );
 
   it('a message to an existing conversation that fails late never refills B', async () => {
     mocks.searchParams = new URLSearchParams('session=session-S&course=stage-1');

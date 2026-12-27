@@ -161,6 +161,8 @@ export interface ChatNode {
    * the bubble's receipt is read back from the log, never reconstructed.
    */
   courseRefs?: CourseRef[];
+  /** User nodes only. Identifies the same send even if its HTTP response was lost. */
+  clientRequestId?: string;
   /**
    * Finished assistant nodes only: the event that ended the message. Unlike
    * `key`, the same whether the message was watched live or read back.
@@ -1322,6 +1324,9 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
           key,
           kind: 'user',
           text: messageText,
+          ...(typeof data.clientRequestId === 'string'
+            ? { clientRequestId: data.clientRequestId }
+            : {}),
           at: event.ts,
           ...(attachments.length ? { materials: attachments } : {}),
           ...(elementRefs.length ? { elementRefs } : {}),
