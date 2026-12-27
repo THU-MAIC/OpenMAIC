@@ -176,6 +176,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       NODE_ENV: production ? 'production' : 'development',
       OPENMAIC_PROCESS_DIR: dir,
       DATABASE_URL: database.databaseUrl,
+      OPENMAIC_SCHEMA_AHEAD: options.appEnv?.OPENMAIC_SCHEMA_AHEAD,
     };
     phase = 'schema bootstrap';
     const migration = launch('migrate', env);

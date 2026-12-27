@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   applySchemaMigrations,
   SCHEMA_MIGRATIONS_TABLE as ledger,
@@ -33,6 +33,15 @@ describe.skipIf(!bin)('strict managed bootstrap', { timeout: 30000 }, () => {
     await db?.end();
     await server?.stop();
     if (server) remove(home);
+  });
+
+  it('identifies invalid schema settings before local migration', async () => {
+    vi.stubEnv('OPENMAIC_SCHEMA_AHEAD', 'missing:1');
+    try {
+      await expect(boot()).rejects.toThrow(/OPENMAIC_SCHEMA_AHEAD.*unknown store "missing"/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('refuses an unknown or newer final store before applying earlier migrations', async () => {

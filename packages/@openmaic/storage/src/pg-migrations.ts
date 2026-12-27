@@ -16,7 +16,7 @@
  * version, with a checksum of the migration as it ran. On every start
  * {@link applySchemaMigrations}:
  *
- * - refuses to continue when the database records a version of the store newer
+ * - by default refuses to continue when the database records a version of the store newer
  *   than the running code knows ({@link SchemaVersionAheadError}): the database
  *   was upgraded by a newer release, and this one would read and write a schema
  *   it does not understand;
@@ -409,17 +409,47 @@ async function readRecorded(
   return byStore;
 }
 
-/** Refuse a newer recorded version; report an edited applied migration. */
+class SchemaAheadConfigError extends Error {
+  constructor(detail: string) {
+    super(`@openmaic/storage: OPENMAIC_SCHEMA_AHEAD: ${detail}`);
+    this.name = 'SchemaAheadConfigError';
+  }
+}
+
+function schemaAheadLimits(): Map<string, number> {
+  const limits = new Map<string, number>();
+  const value = typeof process !== 'undefined' && process.env?.OPENMAIC_SCHEMA_AHEAD?.trim();
+  if (!value) return limits;
+
+  for (const entry of value.split(',')) {
+    const [store, version, extra] = entry.split(':').map((part) => part.trim());
+    if (!store || !version || extra !== undefined) {
+      throw new SchemaAheadConfigError(`expected store:version, got ${JSON.stringify(entry)}`);
+    }
+    if (!/^[1-9]\d*$/.test(version) || !Number.isSafeInteger(Number(version))) {
+      throw new SchemaAheadConfigError(
+        `expected a positive integer version for "${store}", got "${version}"`,
+      );
+    }
+    if (limits.has(store)) throw new SchemaAheadConfigError(`duplicate store "${store}"`);
+    limits.set(store, Number(version));
+  }
+  return limits;
+}
+
+/** Refuse versions beyond the configured limit and check every known checksum. */
 function checkRecorded(
   set: SchemaMigrationSet,
   applied: ReadonlyMap<number, string>,
   checksums: readonly string[],
+  limits = schemaAheadLimits(),
 ): void {
   const newest = Math.max(0, ...applied.keys());
-  if (newest > set.migrations.length) {
+  if (newest > set.migrations.length && newest > (limits.get(set.store.trim()) ?? 0)) {
     throw new SchemaVersionAheadError(set.store, newest, set.migrations.length);
   }
   for (const [version, recordedChecksum] of applied) {
+    if (version > set.migrations.length) continue;
     const checksum = checksums[version - 1]!;
     if (recordedChecksum !== checksum) {
       reportChecksumMismatch(
@@ -482,19 +512,21 @@ export async function applySchemaMigrations(
 }
 
 /**
- * Check, without creating or changing anything, that the database records no
- * version of these stores newer than the code knows and that every applied
- * migration still has its recorded checksum. Throws what
- * {@link applySchemaMigrations} would throw for the same records; a database
- * with no record table (nothing applied yet) passes. Takes no lock: it only
- * reads, and a run that is applying migrations meanwhile only adds versions
- * this code knows.
+ * Check recorded versions and known checksums without writing or taking a lock.
+ * Pass the full list of stores so OPENMAIC_SCHEMA_AHEAD can be validated even
+ * when the database has no record table yet.
  */
 export async function verifySchemaMigrations(
   queryable: MigrationQueryable,
   sets: readonly SchemaMigrationSet[],
 ): Promise<void> {
   sets.forEach(assertWellFormed);
+  const limits = schemaAheadLimits();
+  for (const store of limits.keys()) {
+    if (!sets.some((set) => set.store.trim() === store)) {
+      throw new SchemaAheadConfigError(`unknown store "${store}"`);
+    }
+  }
   const present = await queryable.query<{ present: boolean }>(
     `SELECT to_regclass('${SCHEMA_MIGRATIONS_TABLE}') IS NOT NULL AS present`,
   );
@@ -505,7 +537,7 @@ export async function verifySchemaMigrations(
   );
   for (const set of sets) {
     const checksums = await Promise.all(set.migrations.map(schemaMigrationChecksum));
-    checkRecorded(set, recorded.get(set.store) ?? new Map(), checksums);
+    checkRecorded(set, recorded.get(set.store) ?? new Map(), checksums, limits);
   }
 }
 
