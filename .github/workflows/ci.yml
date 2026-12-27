@@ -61,7 +61,7 @@ jobs:
   # them passed. A job added here that must gate merges has to be added to its
   # `needs` as well.
   lint:
-    name: Lint & Typecheck
+    name: Install & Typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -165,15 +165,22 @@ jobs:
           pnpm exec vitest run
           tests/agent-runtime/scene-preview-self-contained.test.ts
 
-      # These do not share state. Sequential they were ~2 minutes; the
-      # slowest (ESLint) is the new bound. `contract` regenerates the Runtime
-      # OpenAPI document and SDK and fails when the committed files differ.
-      - name: Prettier, ESLint, TypeScript, i18n, Runtime contract
+      - name: TypeScript
+        run: node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit
+
+  quality:
+    name: Lint & contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Prettier, ESLint, i18n, Runtime contract
         run: |
           scripts/ci-run-parallel.sh \
             'prettier' 'pnpm check' \
             'eslint' 'pnpm lint' \
-            'tsc' 'node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit' \
             'i18n' 'pnpm check:i18n-keys' \
             'contract' 'pnpm check:runtime-contract'
 
@@ -181,13 +188,13 @@ jobs:
   # shards never compete for CPU (running root vitest alongside the storage
   # package on one 4-core runner made 5s-timeout tests flake).
   unit:
-    name: Unit Tests (${{ matrix.shard }}/4)
+    name: Unit Tests (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v5
 
@@ -195,7 +202,7 @@ jobs:
 
       - name: Unit Tests
         run: >-
-          pnpm exec vitest run --shard=${{ matrix.shard }}/4
+          pnpm exec vitest run --shard=${{ matrix.shard }}/6
           --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
 
   package-tests:
@@ -258,9 +265,13 @@ jobs:
           node -e 'const value = JSON.parse(process.argv[1]); if (!Array.isArray(value.outlines) || value.outlines.length === 0 || !value.scene || value.sceneValidation?.valid !== true) process.exit(1)' "$output"
 
   storage-tests:
-    name: Unit Tests (storage)
+    name: Unit Tests (storage ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v5
 
@@ -270,10 +281,11 @@ jobs:
       # incidental glob. The device-scope guard is written as `@ts-expect-error`
       # probes in those tests, and a probe nothing type-checks proves nothing.
       - name: TypeScript (storage, incl. tests)
+        if: matrix.shard == 1
         run: pnpm --filter @openmaic/storage run typecheck
 
       - name: Unit Tests (storage)
-        run: pnpm --filter @openmaic/storage test
+        run: pnpm --filter @openmaic/storage test --shard=${{ matrix.shard }}/2
 
   # The `openmaic` command as real processes: the CLI, the runtime it serves and
   # PostgreSQL, with a fake model. On its own because the PostgreSQL contract
@@ -309,19 +321,15 @@ jobs:
           tests/cli/cli-smoke.pg.test.ts
           tests/server/runtime-forward/forwarding.pg.test.ts
 
-  # What the Linux jobs above cannot show for a checkout on Windows: paths,
-  # file access, processes and their shutdown. Windows is split in two to keep
-  # the runners free. A pull request runs the second job, where most of the
-  # differences are, and the unit tests only with the `windows` label. The merge
-  # queue runs both. A push runs the unit tests, for what was merged without the
-  # queue.
+  # Pull requests run the Windows unit suite only with the windows label.
+  # The merge queue runs all Windows checks. Pushes run only the unit suite.
   windows-unit:
     name: Windows Unit Tests
     if: &windows-unit-runs ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows') }}
     uses: ./.github/workflows/windows-unit-tests.yml
 
-  windows-runtime:
-    name: Windows (install, types, CLI, Runtime)
+  windows-types:
+    name: Windows (install, types)
     if: &windows-runtime-runs ${{ github.event_name != 'push' }}
     runs-on: windows-latest
     timeout-minutes: 25
@@ -334,6 +342,19 @@ jobs:
         with:
           build-cache: 'false'
 
+      - name: TypeScript
+        run: node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit
+
+  windows-runtime:
+    name: Windows (CLI, Runtime)
+    if: *windows-runtime-runs
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-workspace
+
       # Service containers need Linux. The runner image carries a stopped
       # PostgreSQL whose administrator is postgres/root.
       - name: Start PostgreSQL
@@ -345,9 +366,6 @@ jobs:
           $env:PGPASSWORD = 'root'
           & "$env:PGBIN\psql.exe" -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -c 'CREATE DATABASE openmaic' -c 'CREATE DATABASE contract'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: TypeScript
-        run: node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit
 
       - name: Runtime and CLI processes
         shell: bash
@@ -376,7 +394,15 @@ jobs:
   check:
     name: Lint, Typecheck & Unit Tests
     needs:
-      [lint, unit, package-tests, storage-tests, cli-smoke, windows-unit, windows-runtime]
+      - lint
+      - quality
+      - unit
+      - package-tests
+      - storage-tests
+      - cli-smoke
+      - windows-unit
+      - windows-types
+      - windows-runtime
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -389,7 +415,11 @@ jobs:
         run: |
           set -euo pipefail
           results="$(printf '%s' "$NEEDS" | jq -r '
-            { "windows-unit": env.WINDOWS_UNIT_RUNS, "windows-runtime": env.WINDOWS_RUNTIME_RUNS } as $runs
+            {
+              "windows-unit": env.WINDOWS_UNIT_RUNS,
+              "windows-types": env.WINDOWS_RUNTIME_RUNS,
+              "windows-runtime": env.WINDOWS_RUNTIME_RUNS
+            } as $runs
             | to_entries[]
             | (if $runs[.key] == "false" then "skipped" else "success" end) as $expected
             | "\(.key): \(.value.result)"
@@ -475,46 +505,20 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: docker build --file render-service/Dockerfile --tag openmaic-render-service:ci .
 
-  # The Playwright suite scales with its worker count, and a 4-core runner that
-  # also hosts the app server fits two workers, so more speed means more
-  # runners. Each shard builds the app itself, about two minutes, so the shards
-  # stay independent and no build job has to finish before any of them starts.
+  # Browser checks that need Chromium but no Next build or database.
   e2e:
-    name: E2E Tests (${{ matrix.shard }}/3)
+    name: Browser checks & Hyperframes
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    # The app stores every course in PostgreSQL and refuses to start without
-    # DATABASE_URL, so the browser suite runs against a real database; specs
-    # seed their courses through the app's own persistence endpoint.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: openmaic
-          POSTGRES_USER: openmaic
-          POSTGRES_PASSWORD: openmaic-e2e
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U openmaic -d openmaic"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgres://openmaic:openmaic-e2e@localhost:5432/openmaic
     steps:
       - uses: actions/checkout@v5
-
       - uses: ./.github/actions/setup-workspace
 
       # Browser tarballs live under ~/.cache/ms-playwright. A cold download of
       # Chromium from the Playwright CDN has sat for 20+ minutes on this runner
       # fleet; a lockfile-keyed cache turns that into a restore.
-      - name: Cache Playwright browsers
+      - &cache-browser
+        name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v6
         with:
@@ -525,7 +529,8 @@ jobs:
       # runner fleet that mirror has sat through the whole 15-minute job
       # budget. ubuntu-latest already ships the libraries Chromium needs.
       # Bound the Microsoft CDN download so a stall retries instead of hanging.
-      - name: Install Playwright Chromium
+      - &install-browser
+        name: Install Playwright Chromium
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
@@ -538,9 +543,7 @@ jobs:
           echo "::error::Playwright Chromium download failed after 3 attempts."
           exit 1
 
-      # Measures the emitted cover cards in Chromium. Lives with the unit tests
-      # (it needs the compiler), but only this job has a browser, so it runs
-      # here with the flag that turns a missing one into a failure.
+      # Require Chromium so a missing browser fails the layout check.
       - name: Cover-card layout guardrail
         run: pnpm exec vitest run tests/video-export/cover-card-layout.browser.test.ts
         env:
@@ -592,6 +595,45 @@ jobs:
               exit 1
             fi
           done
+
+  # The Playwright suite scales with its worker count, and a 4-core runner that
+  # also hosts the app server fits two workers, so more speed means more
+  # runners. Each shard builds the app itself, about two minutes, so the shards
+  # stay independent and no build job has to finish before any of them starts.
+  playwright:
+    name: E2E Tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # The app stores every course in PostgreSQL and refuses to start without
+    # DATABASE_URL, so the browser suite runs against a real database; specs
+    # seed their courses through the app's own persistence endpoint.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: openmaic
+          POSTGRES_USER: openmaic
+          POSTGRES_PASSWORD: openmaic-e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U openmaic -d openmaic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://openmaic:openmaic-e2e@localhost:5432/openmaic
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-workspace
+
+      - *cache-browser
+      - *install-browser
 
       # No `.next/cache` restore: the build starts cold. The cache was keyed on
       # the lockfile and next.config.ts only, so every run restored the
