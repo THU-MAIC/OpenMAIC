@@ -27,6 +27,8 @@ export function reportCommittedRunEvents(
   events: readonly NewGenerationRunEvent[],
   currentOwnerOf: (storedOwnerId: string) => Promise<string>,
 ): void {
+  // A chat video belongs to the session, even when deleting its course ends it.
+  if (run.id.startsWith('gen_vid_')) return;
   const base = { runId: run.id, ownerId: run.ownerId, attributes: run.hostAttributes ?? {} };
   const currentOwner = () => currentOwnerOf(run.ownerId);
   for (const event of events) {

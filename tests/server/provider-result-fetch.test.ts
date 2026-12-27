@@ -17,7 +17,8 @@ import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-f
 import { fetchProviderResultUrl } from '@/lib/server/provider-result-fetch';
 import { UnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
 import { defaultPersistGeneratedImage } from '@/lib/server/agent-runtime/generate-image';
-import { defaultPersistGeneratedVideo } from '@/lib/server/agent-runtime/generate-video';
+import { MAX_PROVIDER_MEDIA_BYTES } from '@/lib/media/bounded-download';
+import { downloadResult } from '@/lib/server/generation/run/services';
 import { answerWith, LOOPBACK_ANSWER, PUBLIC_ANSWER } from '@/tests/helpers/loopback-servers';
 import { createFakeAssetStore } from '@/tests/agent-runtime/_fake-asset-store';
 
@@ -168,25 +169,14 @@ describe('agent-runtime persistence of provider-returned URLs', () => {
     signal: new AbortController().signal,
   };
 
-  it('stores a data: video URL without a network request', async () => {
+  it('decodes a data: video URL without a network request', async () => {
     const spy = vi.spyOn(providerFetchModule, 'providerFetch');
-    const pool = createFakeAssetStore();
-
-    await expect(
-      defaultPersistGeneratedVideo(
-        {
-          ...base,
-          result: {
-            url: `data:video/mp4;base64,${Buffer.from('inline-video').toString('base64')}`,
-            duration: 6,
-            width: 1280,
-            height: 720,
-          },
-        },
-        pool.store,
-      ),
-    ).resolves.toMatchObject({ mime: 'video/mp4' });
-    expect(pool.puts[0]!.bytes).toEqual(Buffer.from('inline-video'));
+    const video = await downloadResult(
+      `data:video/mp4;base64,${Buffer.from('inline-video').toString('base64')}`,
+      { maxBytes: MAX_PROVIDER_MEDIA_BYTES, fallbackType: 'video/mp4' },
+    );
+    expect(video.mimeType).toBe('video/mp4');
+    expect(Buffer.from(video.bytes)).toEqual(Buffer.from('inline-video'));
     expect(spy).not.toHaveBeenCalled();
   });
 

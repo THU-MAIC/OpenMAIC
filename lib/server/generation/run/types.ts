@@ -10,6 +10,7 @@
  */
 import type { AgentInfo } from '@openmaic/generation';
 
+import type { VideoGenerationOptions } from '@/lib/media/types';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { GeneratedAgentConfig } from '@/lib/types/stage';
@@ -106,6 +107,13 @@ export interface GenerationRunInput {
    * say nothing.
    */
   media?: { courseId: string; elementIds: string[] };
+  /** A single video requested by a conversation, before its slide exists. */
+  chatVideo?: {
+    sessionId: string;
+    attempt: number;
+    ref: string;
+    options: Omit<VideoGenerationOptions, 'signal'> & { stageId: string };
+  };
 }
 
 /** The outline a run generated, as last confirmed or edited. */

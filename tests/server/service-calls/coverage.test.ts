@@ -162,7 +162,6 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/pdf/olive-document.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },
   'lib/pdf/pdf-providers.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },
   'lib/server/agent-runtime/generate-image.ts': { calledBy: 'lib/server/media/image-registry.ts' },
-  'lib/server/agent-runtime/generate-video.ts': { calledBy: 'lib/server/media/video-registry.ts' },
   'lib/server/agent-runtime/interactive-runtime.ts': RENDERER,
   'lib/server/agent-runtime/scene-preview.ts': RENDERER,
   'lib/server/audio-provider-fetch.ts': TRANSPORT,

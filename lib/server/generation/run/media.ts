@@ -57,6 +57,7 @@ import {
   type StepCommit,
 } from './store';
 import type {
+  GenerationRunInput,
   GenerationRunMediaCheckpoint,
   GenerationRunMediaState,
   GenerationRunOutline,
@@ -234,6 +235,7 @@ export interface MediaLaneContext {
   refreshOwner(): Promise<void>;
   stageId: string;
   outline: GenerationRunOutline;
+  chatVideo?: GenerationRunInput['chatVideo'];
   items: readonly RunMediaItem[];
   /** The run's checkpoints, shared with the engine (media entries included). */
   steps: Map<string, unknown>;
@@ -368,6 +370,12 @@ async function generateItem(
     await ctx.commit({ step: { id: stepId, output: next }, events: [mediaEvent(elementId, next)] });
   };
 
+  // A crash after submit but before the task id was recorded leaves its
+  // acceptance unknown. Never automatically buy a second chat video.
+  if (ctx.chatVideo && checkpoint.status === 'generating') {
+    await record({ mediaType, status: 'failed', message: 'Video submission was interrupted' });
+    return {};
+  }
   const slot = mediaType === 'image' ? connections.image : connections.video;
   if (slot.status === 'off') {
     // The slot was turned off since the item was queued: the element renders
@@ -402,11 +410,13 @@ async function generateItem(
     } else {
       const resume = task;
       if (resume) log.info(`run ${ctx.runId}: resuming the wait on video task ${resume.taskId}`);
-      const video = await withDeadline(stepId, MEDIA_DEADLINE_MS, ctx.signal, (signal) =>
+      const budget = ctx.chatVideo ? 15 * 60_000 : MEDIA_DEADLINE_MS;
+      const video = await withDeadline(stepId, budget, ctx.signal, (signal) =>
         ctx.services.generateVideo(
           owner,
           {
             request,
+            options: ctx.chatVideo?.options,
             connection,
             ...(resume ? { resume } : {}),
             // Recorded before the wait, so a takeover waits on this

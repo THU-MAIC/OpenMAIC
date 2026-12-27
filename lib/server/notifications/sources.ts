@@ -33,7 +33,7 @@ export interface NotificationSource {
 
 const generations: NotificationSource = {
   type: 'generation',
-  select: `SELECT id, seq, updated_at FROM generation_runs WHERE ${OWNED_BY('$1')}`,
+  select: `SELECT id, seq, updated_at FROM generation_runs WHERE ${OWNED_BY('$1')} AND NOT starts_with(id, 'gen_vid_')`,
   startsWith: 'everything',
 };
 

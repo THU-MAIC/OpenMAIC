@@ -10,7 +10,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import { MAX_EXTRACT_DOCUMENT_FILE_SIZE_BYTES } from '@/lib/constants/generation';
-import type { MediaGenerationRequest } from '@/lib/media/types';
+import type { MediaGenerationRequest, VideoGenerationOptions } from '@/lib/media/types';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -20,9 +20,10 @@ import {
   DownloadByteBudget,
   MAX_REMOTE_IMAGE_BATCH_BYTES,
   MAX_REMOTE_IMAGE_BYTES,
+  MAX_PROVIDER_MEDIA_BYTES,
   readResponseBodyWithLimit,
 } from '@/lib/server/bounded-download';
-import { MAX_GENERATED_VIDEO_BYTES } from '@/lib/server/agent-runtime/generate-video';
+
 import { generateImageStep } from '@/lib/server/generation/steps/image';
 import { generateVideoStep, type VideoProviderTask } from '@/lib/server/generation/steps/video';
 import { decodeDataUrl, fetchProviderResultUrl } from '@/lib/server/provider-result-fetch';
@@ -157,6 +158,7 @@ export interface GenerateRunImageInput {
 }
 
 export interface GenerateRunVideoInput {
+  options?: Omit<VideoGenerationOptions, 'signal'>;
   request: MediaGenerationRequest;
   connection: MediaConnection;
   /** Wait on this task (submitted before a takeover) instead of submitting one. */
@@ -297,7 +299,7 @@ function declaredType(response: Response, fallback: string): string {
 }
 
 /** Download a provider's result URL (or decode its data URL) under a byte limit. */
-async function downloadResult(
+export async function downloadResult(
   url: string,
   options: {
     maxBytes: number;
@@ -657,6 +659,7 @@ export const defaultRunStepServices: RunStepServices = {
           options: {
             prompt: input.request.prompt,
             aspectRatio: input.request.aspectRatio,
+            ...input.options,
             ...(ctx.signal ? { signal: ctx.signal } : {}),
           },
           connection: input.connection,
@@ -667,10 +670,13 @@ export const defaultRunStepServices: RunStepServices = {
       );
       if (!result.url) throw new Error('No video URL in response');
       const video = await downloadResult(result.url, {
-        maxBytes: MAX_GENERATED_VIDEO_BYTES,
+        maxBytes: MAX_PROVIDER_MEDIA_BYTES,
         fallbackType: 'video/mp4',
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
+      if (input.options && !video.mimeType.startsWith('video/')) {
+        throw new Error('Generated video download returned an unexpected content type');
+      }
       // A poster that cannot be fetched costs the poster only.
       const poster = result.poster
         ? await downloadResult(result.poster, {

@@ -97,7 +97,7 @@ describe('readResponseBodyWithLimit', () => {
   });
 
   it('caps provider media at the generated-video budget, not lower', () => {
-    // A clip the persist path accepts (MAX_GENERATED_VIDEO_BYTES) must not be
+    // A clip the generation runner accepts must not be
     // refused one step earlier at the adapter download.
     expect(MAX_PROVIDER_MEDIA_BYTES).toBe(200 * 1024 * 1024);
   });

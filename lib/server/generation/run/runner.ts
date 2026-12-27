@@ -119,7 +119,10 @@ export function startGenerationRunner(
 ): GenerationRunnerHandle {
   const workerId = options.workerId ?? `${process.pid}:${randomUUID()}`;
   const services = options.services ?? defaultRunStepServices;
-  const running = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  const running = new Map<
+    string,
+    { chatVideo: boolean; abort: AbortController; done: Promise<void> }
+  >();
   let stopping = false;
   let scanning = false;
   let rescan = false;
@@ -140,44 +143,52 @@ export function startGenerationRunner(
         await confirmDueGenerationRunOutlines().catch(
           warnUnlessDisconnected('confirming due outlines failed'),
         );
-        while (running.size < config.maxConcurrent && !stopping) {
-          const claim = await claimNextGenerationRun(workerId, {
-            leaseTtlMs: config.leaseTtlMs,
-            maxTakeovers: config.maxTakeovers,
-          });
-          if (!claim) break;
-          if (stopping || running.has(claim.run.id)) {
-            // Stopping, or this process still executes the run under a lease
-            // that went stale (its heartbeat stalled) and the claim just took
-            // it over: hand the claim back. The stale execution is fenced and
-            // stops at its next commit; the next scan claims the run afresh.
-            running.get(claim.run.id)?.abort.abort();
-            await releaseGenerationRunLease(claim.lease, { undoTakeover: claim.takeover }).catch(
-              () => undefined,
-            );
-            // Not again in this scan: the stale execution settles first.
-            break;
-          }
-          log.info(
-            `claimed ${claim.run.id} (generation ${claim.lease.generation}${claim.takeover ? ', takeover' : ''})`,
-          );
-          const abort = new AbortController();
-          const done = runClaimedGenerationRun(claim, services, abort, config.heartbeatIntervalMs)
-            .then(async (outcome) => {
-              log.info(`run ${claim.run.id}: ${outcome}`);
-              if (outcome === 'interrupted' && stopping) {
-                // A clean park: the next claim resumes from the last checkpoint.
-                await releaseGenerationRunLease(claim.lease).catch(() => undefined);
-              }
-            })
-            .catch((error) => {
-              log.error(`run ${claim.run.id} crashed`, error);
-            })
-            .finally(() => {
-              running.delete(claim.run.id);
-              if (!stopping) void scan();
+        // A conversation waiting on a video cannot take a course's execution slot.
+        for (const chatVideo of [false, true]) {
+          while (
+            !stopping &&
+            [...running.values()].filter((job) => job.chatVideo === chatVideo).length <
+              config.maxConcurrent
+          ) {
+            const claim = await claimNextGenerationRun(workerId, {
+              chatVideo,
+              leaseTtlMs: config.leaseTtlMs,
+              maxTakeovers: config.maxTakeovers,
             });
-          running.set(claim.run.id, { abort, done });
+            if (!claim) break;
+            if (stopping || running.has(claim.run.id)) {
+              // Stopping, or this process still executes the run under a lease
+              // that went stale (its heartbeat stalled) and the claim just took
+              // it over: hand the claim back. The stale execution is fenced and
+              // stops at its next commit; the next scan claims the run afresh.
+              running.get(claim.run.id)?.abort.abort();
+              await releaseGenerationRunLease(claim.lease, { undoTakeover: claim.takeover }).catch(
+                () => undefined,
+              );
+              // Not again in this scan: the stale execution settles first.
+              break;
+            }
+            log.info(
+              `claimed ${claim.run.id} (generation ${claim.lease.generation}${claim.takeover ? ', takeover' : ''})`,
+            );
+            const abort = new AbortController();
+            const done = runClaimedGenerationRun(claim, services, abort, config.heartbeatIntervalMs)
+              .then(async (outcome) => {
+                log.info(`run ${claim.run.id}: ${outcome}`);
+                if (outcome === 'interrupted' && stopping) {
+                  // A clean park: the next claim resumes from the last checkpoint.
+                  await releaseGenerationRunLease(claim.lease).catch(() => undefined);
+                }
+              })
+              .catch((error) => {
+                log.error(`run ${claim.run.id} crashed`, error);
+              })
+              .finally(() => {
+                running.delete(claim.run.id);
+                if (!stopping) void scan();
+              });
+            running.set(claim.run.id, { chatVideo, abort, done });
+          }
         }
       } while (rescan && !stopping);
     } catch (error) {

@@ -1760,6 +1760,12 @@ takes every kind added later for a generation run.
   empty.
 - `onRunEvent` does not report agent runs.
 
+**Videos requested in chat** can finish after the agent answers. Each execution
+of the video runs under `wrapExecution` with `kind: 'agent-session'`, the original
+session, attempt and attributes, and the target course as `stageId`. Refusing it
+fails the video. A worker that resumes an accepted video task uses the original
+service call's `callId` for its follow-up requests.
+
 **Naming a conversation** is one short model request beside the first run, not
 part of it. `wrapExecution` is called for it with `kind: 'session-title'` and
 `sessionId`, `ownerId` and `currentOwnerId`. If you throw before `execute`, the
@@ -1863,7 +1869,7 @@ work that the request pays for, so a ledger can use it as its key:
 | It is sent again: a retry, a fallback model, after a broken stream | New each time. The service may charge for each. | `false` |
 | Speech, transcription, an image, a video, a document: the submission | New for each attempt, until the service accepts one with a 2xx | `false` |
 | What follows the accepted submission: polling, uploading the file, fetching the result | That of the submission | `true` |
-| A generation's video that is waited for again after a restart | That of the submission, which is stored with it | `true` |
+| A course or chat video that is waited for again after a restart | That of the submission, which is stored with it | `true` |
 
 A document that is sent in parts is one submission for each part, with a `callId` of
 its own and the same `document.id`.

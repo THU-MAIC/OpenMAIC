@@ -2766,8 +2766,6 @@ it('list_course_issues and read_stage / patch_stage work with a plain nanoid sce
 // ── list_course_issues marks generating media ─────────────────────────────
 
 it('list_course_issues marks media-not-generated as generating while a job is running', async () => {
-  const { registerPendingMedia, clearPendingMediaTasks } =
-    await import('@/lib/server/agent-runtime/pending-media');
   const ref = 'gen_vid_test123';
   const elemId = 'el-video';
   const videoScene: Scene = {
@@ -2802,19 +2800,22 @@ it('list_course_issues marks media-not-generated as generating while a job is ru
     createdAt: 0,
     updatedAt: 0,
   } as unknown as Scene;
-  registerPendingMedia({ ref, type: 'video', stageId: 'stage-test' });
-  try {
-    const current = state(course([videoScene]));
-    const list = tool(dslTools(current.store), 'list_course_issues');
-    const result = await list.execute('list-vid', {});
-    expect(result).not.toHaveProperty('isError');
-    const listed = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
-    expect(listed.issues).toHaveLength(1);
-    expect(listed.issues[0].kind).toBe('media-not-generated');
-    expect(listed.issues[0].note).toBe('generating');
-  } finally {
-    clearPendingMediaTasks();
-  }
+  const current = state(course([videoScene]));
+  const list = tool(
+    buildDslCourseTools({
+      store: current.store,
+      stageAccess: async () => OWNED,
+      onCheckpoint: () => undefined,
+      readVideos: async () => new Map([[ref, 'generating' as const]]),
+    }),
+    'list_course_issues',
+  );
+  const result = await list.execute('list-vid', {});
+  expect(result).not.toHaveProperty('isError');
+  const listed = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
+  expect(listed.issues).toHaveLength(1);
+  expect(listed.issues[0].kind).toBe('media-not-generated');
+  expect(listed.issues[0].note).toBe('generating');
 });
 
 describe('patch_stage sizing authority', () => {

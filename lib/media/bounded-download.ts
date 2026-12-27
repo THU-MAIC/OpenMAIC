@@ -13,8 +13,7 @@ export const MAX_REMOTE_IMAGE_BATCH_BYTES = 100 * 1024 * 1024;
 
 /**
  * The ceiling for a provider-returned media download inside the adapters.
- * Aligned with `MAX_GENERATED_VIDEO_BYTES` in the agent runtime, so a clip the
- * persist path accepts is never refused one step earlier at the download.
+ * The generation runner uses the same limit when it downloads a video.
  */
 export const MAX_PROVIDER_MEDIA_BYTES = 200 * 1024 * 1024;
 
