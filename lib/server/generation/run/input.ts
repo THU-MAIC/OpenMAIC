@@ -1,5 +1,5 @@
 /**
- * The bodies of `POST /api/generation-runs` and its commands, read under a
+ * The bodies of a start and of the commands on a run, read under a
  * byte cap and checked into their typed shapes. A failure's message is
  * caller-facing.
  */
@@ -265,14 +265,6 @@ export function parseConfirmOutline(raw: unknown): Parsed<ConfirmOutlineCommand>
     ok: true,
     value: { commandId: commandId.value, outlineRevision: revision, outlines: outlines.value },
   };
-}
-
-export function parseHoldOutline(raw: unknown): Parsed<{ commandId: string }> {
-  const body = record(raw);
-  if (!body) return { ok: false, message: 'The body must be a JSON object' };
-  const commandId = parseCommandId(body.commandId);
-  if (!commandId.ok) return commandId;
-  return { ok: true, value: { commandId: commandId.value } };
 }
 
 export interface RetryCommand {

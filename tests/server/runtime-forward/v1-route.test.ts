@@ -104,7 +104,6 @@ const HOSTILE = {
   authorization: 'Bearer stolen-token',
   'proxy-authorization': 'Basic c3RvbGVu',
   'x-openmaic-principal': forgedPrincipal,
-  'x-openmaic-key-scope': 'resource',
   connection: 'keep-alive, x-hop, cookie',
   'x-hop': 'one connection only',
   'keep-alive': 'timeout=5',
@@ -184,7 +183,6 @@ describe('what a browser can send to the Runtime', () => {
     });
     for (const name of [
       'proxy-authorization',
-      'x-openmaic-key-scope',
       'x-hop',
       'te',
       'trailer',

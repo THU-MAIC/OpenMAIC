@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import type { StoredRun } from '@/lib/server/generation/run/store';
 import type { GenerationRunMediaCheckpoint } from '@/lib/server/generation/run/types';
 
+import { startTestRuntime } from '../helpers/web-runtime';
+
 const mocks = vi.hoisted(() => ({
   buildRequestOrigin: vi.fn(),
-  createGenerationRun: vi.fn(),
+  createGenerationRunOnce: vi.fn(),
   readGenerationRunWithMedia: vi.fn(),
   wakeGenerationRunner: vi.fn(),
   resolveModel: vi.fn(),
@@ -29,7 +31,8 @@ vi.mock('@/lib/persistence/owner-profiles', async (original) => ({
 vi.mock('@/lib/server/generation/run/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/generation/run/store')>()),
   provider: async () => ({ pool: {} }),
-  createGenerationRun: mocks.createGenerationRun,
+  findStartedGenerationRun: async () => null,
+  createGenerationRunOnce: mocks.createGenerationRunOnce,
   readGenerationRunWithMedia: mocks.readGenerationRunWithMedia,
 }));
 
@@ -149,12 +152,18 @@ function readyMaterial(id: string, ownerId = 'owner-1') {
   };
 }
 
+// The routes call a Runtime, here in this process: the mocks are behind it.
+let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
+beforeAll(async () => {
+  runtime = await startTestRuntime();
+});
+afterAll(() => runtime.close());
+
 beforeEach(() => {
-  vi.resetModules();
   vi.stubEnv('DATABASE_URL', 'postgres://test');
   for (const mock of [
     mocks.buildRequestOrigin,
-    mocks.createGenerationRun,
+    mocks.createGenerationRunOnce,
     mocks.readGenerationRunWithMedia,
     mocks.wakeGenerationRunner,
     mocks.resolveModel,
@@ -169,9 +178,7 @@ beforeEach(() => {
   mocks.buildRequestOrigin.mockReturnValue('http://localhost');
   mocks.resolveRequestOwnerId.mockReturnValue('owner-1');
   mocks.resolveModel.mockResolvedValue({ providerId: 'openai', apiKey: 'server-key' });
-  mocks.createGenerationRun.mockImplementation(async (ownerId: string, input: unknown) =>
-    storedRun({ ownerId, input: input as StoredRun['input'] }),
-  );
+  mocks.createGenerationRunOnce.mockResolvedValue({ runId: RUN_ID, seq: 1, duplicate: false });
   // Only the owner's own ready rows come back, as the SQL filter does.
   mocks.getReadyOwnerMaterials.mockImplementation(
     async (_pool: unknown, ownerId: string, ids: string[]) =>
@@ -202,7 +209,7 @@ describe('POST /api/generate-classroom', () => {
       retryable: false,
       done: false,
     });
-    expect(mocks.createGenerationRun).toHaveBeenCalledWith(
+    expect(mocks.createGenerationRunOnce).toHaveBeenCalledWith(
       'owner-1',
       {
         requirement: 'Teach photosynthesis',
@@ -212,6 +219,7 @@ describe('POST /api/generate-classroom', () => {
         agents: { mode: 'auto' },
         outlineReview: 'auto',
       },
+      expect.stringMatching(/^start-/),
       {
         id: expect.stringMatching(/^run-/),
         maxActiveRunsPerOwner: 2,
@@ -240,16 +248,18 @@ describe('POST /api/generate-classroom', () => {
 
     expect(res.status).toBe(202);
     expect(res.headers.getSetCookie()).toContain('openmaic_owner=minted; Path=/; HttpOnly');
-    expect(mocks.createGenerationRun.mock.calls[0][0]).toBe('anon:minted');
+    expect(mocks.createGenerationRunOnce.mock.calls[0][0]).toBe('anon:minted');
   });
 
   it('answers 429 ACTIVE_RUN_LIMIT when the owner has the limit of runs in progress', async () => {
     const { ActiveRunLimitError } = await import('@/lib/server/generation/run/store');
-    mocks.createGenerationRun.mockRejectedValue(new ActiveRunLimitError(2));
+    mocks.createGenerationRunOnce.mockRejectedValue(new ActiveRunLimitError(2));
 
     const res = await postGenerateClassroom({ requirement: 'Teach' });
 
     expect(res.status).toBe(429);
+    // The length of the Runtime's answer is not the length of this one.
+    expect(res.headers.get('content-length')).toBeNull();
     const json = await res.json();
     expect(json.errorCode).toBe('ACTIVE_RUN_LIMIT');
     // A headless caller learns that a paused job does not hold a place.
@@ -271,7 +281,7 @@ describe('POST /api/generate-classroom', () => {
     const json = await res.json();
     expect(json.errorCode).toBe('MISSING_MODEL');
     expect(json.error).toContain('No model is configured for course.outline');
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it('refuses a submission when the outline slot is turned off', async () => {
@@ -282,7 +292,7 @@ describe('POST /api/generate-classroom', () => {
 
     expect(res.status).toBe(400);
     expect((await res.json()).errorCode).toBe('MISSING_MODEL');
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it('refuses a submission when a model the run needs cannot be built', async () => {
@@ -305,7 +315,7 @@ describe('POST /api/generate-classroom', () => {
       errorCode: 'MISSING_API_KEY',
       error: 'API key required for provider: openai',
     });
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it('answers 403 when the workspace document service is one it may not use', async () => {
@@ -318,7 +328,7 @@ describe('POST /api/generate-classroom', () => {
 
     expect(res.status).toBe(403);
     expect((await res.json()).errorCode).toBe('INVALID_URL');
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it('passes owned materialIds to the run, deduplicated and in the given order', async () => {
@@ -336,7 +346,7 @@ describe('POST /api/generate-classroom', () => {
       'mat_mmmmmmmmmmmmmmmmmmmmmmmmm2',
       'mat_mmmmmmmmmmmmmmmmmmmmmmmmm1',
     ]);
-    expect(mocks.createGenerationRun.mock.calls[0][1]).toMatchObject({
+    expect(mocks.createGenerationRunOnce.mock.calls[0][1]).toMatchObject({
       materialIds: ['mat_mmmmmmmmmmmmmmmmmmmmmmmmm2', 'mat_mmmmmmmmmmmmmmmmmmmmmmmmm1'],
     });
   });
@@ -352,7 +362,7 @@ describe('POST /api/generate-classroom', () => {
     expect(json.errorCode).toBe('INVALID_REQUEST');
     expect(json.error).toContain('/api/v1/materials');
     expect(json.error).toContain('materialIds');
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -374,7 +384,7 @@ describe('POST /api/generate-classroom', () => {
     });
     // Malformed ids never reach the database.
     expect(mocks.getReadyOwnerMaterials).not.toHaveBeenCalled();
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it('answers unknown and foreign materials with one uniform error', async () => {
@@ -397,7 +407,7 @@ describe('POST /api/generate-classroom', () => {
     expect(foreign.status).toBe(400);
     await expect(unknown.json()).resolves.toEqual(expected);
     await expect(foreign.json()).resolves.toEqual(expected);
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it("ignores removed capability, provider and agent fields, and the run API's own options", async () => {
@@ -422,7 +432,7 @@ describe('POST /api/generate-classroom', () => {
     });
 
     expect(res.status).toBe(202);
-    expect(mocks.createGenerationRun.mock.calls[0][1]).toEqual({
+    expect(mocks.createGenerationRunOnce.mock.calls[0][1]).toEqual({
       requirement: 'Teach photosynthesis',
       materialIds: [],
       interactive: false,
@@ -458,7 +468,7 @@ describe('POST /api/generate-classroom', () => {
     const json = await res.json();
     expect(json.errorCode).toBe('INVALID_REQUEST');
     expect(json.error).toContain('cannot extract');
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   it('refuses materials over the bundle total size', async () => {
@@ -476,7 +486,7 @@ describe('POST /api/generate-classroom', () => {
     await expect(res.json()).resolves.toEqual(
       expect.objectContaining({ error: expect.stringContaining('total') }),
     );
-    expect(mocks.createGenerationRun).not.toHaveBeenCalled();
+    expect(mocks.createGenerationRunOnce).not.toHaveBeenCalled();
   });
 
   describe('owner cookies ride every response', () => {
@@ -518,7 +528,7 @@ describe('POST /api/generate-classroom', () => {
     });
 
     it('on a run creation failure, without leaking the underlying error text', async () => {
-      mocks.createGenerationRun.mockRejectedValue(
+      mocks.createGenerationRunOnce.mockRejectedValue(
         new Error('invalid byte sequence for encoding "UTF8": 0x00'),
       );
       const res = await postGenerateClassroom({ requirement: 'Teach' });
@@ -538,6 +548,7 @@ describe('GET /api/generate-classroom/:jobId', () => {
     mocks.readGenerationRunWithMedia.mockResolvedValue({
       run,
       media: new Map(Object.entries(media)),
+      details: { failureSeq: null, mediaFailureSeqs: {} },
     });
   }
 
@@ -658,7 +669,7 @@ describe('GET /api/generate-classroom/:jobId', () => {
 
     const json = await (await pollJob(RUN_ID)).json();
 
-    const warning = `1 of 2 images and videos could not be generated (see GET /api/generation-runs/${RUN_ID}; the retryable ones can be retried there)`;
+    const warning = `1 of 2 images and videos could not be generated (see GET /api/v1/generations/${RUN_ID}/snapshot; POST /api/v1/generations/${RUN_ID}/retry retries a retryable one)`;
     expect(json.status).toBe('succeeded');
     expect(json.message).toBe(warning);
     expect(json.result.warning).toBe(warning);
@@ -695,8 +706,8 @@ describe('GET /api/generate-classroom/:jobId', () => {
     const json = await (await pollJob(RUN_ID)).json();
 
     expect(json.result.warning).toBe(
-      `1 of 1 images and videos could not be generated (see GET /api/generation-runs/${RUN_ID}; ` +
-        'the retryable ones can be retried there); 2 speech clips were left without narration',
+      `1 of 1 images and videos could not be generated (see GET /api/v1/generations/${RUN_ID}/snapshot; ` +
+        `POST /api/v1/generations/${RUN_ID}/retry retries a retryable one); 2 speech clips were left without narration`,
     );
   });
 
@@ -721,8 +732,8 @@ describe('GET /api/generate-classroom/:jobId', () => {
       message: 'Classroom generation failed',
       error:
         'scene:1:content: Upstream rate limit reached. (the run is paused and keeps what it ' +
-        `generated; POST /api/generation-runs/${RUN_ID}/retry with { "commandId": "<a new id>" } ` +
-        'resumes it at this step)',
+        `generated; POST /api/v1/generations/${RUN_ID}/retry with the body {}, Content-Type: ` +
+        'application/json and a new Idempotency-Key header resumes it at this step)',
       scenesGenerated: 1,
       retryable: true,
       done: true,

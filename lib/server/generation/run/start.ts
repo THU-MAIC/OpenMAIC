@@ -1,7 +1,6 @@
 /**
- * Starting a run, shared by `POST /api/generation-runs`, the headless
- * `POST /api/generate-classroom` and the Runtime kernel: the checks a run must
- * pass before it exists, the create under the owner's limits, and the
+ * Starting a run, for the Runtime's `POST /v1/generations`: the checks a run
+ * must pass before it exists, the create under the owner's limits, and the
  * runner's wake-up.
  */
 import { extractionRefused } from '@/lib/persistence/material-extraction-format';
@@ -35,7 +34,6 @@ import { generationRunConfig } from './config';
 import { wakeGenerationRunner } from './runner';
 import {
   ActiveRunLimitError,
-  createGenerationRun,
   createGenerationRunOnce,
   findStartedGenerationRun,
   generateRunId,
@@ -65,7 +63,7 @@ export interface StartRefusal {
   headers?: Headers;
 }
 
-/** The refusal `error` (thrown by {@link startGenerationRun}) answers with, or null for a fault. */
+/** The refusal `error` (thrown by {@link startGenerationRunOnce}) answers with, or null for a fault. */
 export function startRefusal(error: unknown): StartRefusal | null {
   if (error instanceof ModelAuthorizationError)
     return { code: error.code, status: error.httpStatus, message: error.message };
@@ -99,32 +97,16 @@ export interface StartRequest {
 }
 
 /**
- * Create a run of `ownerId` (the request's own owner) and wake the runner.
- * The materials and preset agents are checked up front so a run never fails
- * late for these reasons (the material-analysis step checks the materials
- * again). With `start`, the host's `authorizeStart` is asked last, before the
- * transaction that creates the run and decides the owner's limits. Throws what
- * {@link startRefusal} maps, or a fault.
- */
-export async function startGenerationRun(
-  ownerId: string,
-  input: GenerationRunInput,
-  start?: StartRequest,
-): Promise<StoredRun> {
-  await checkStart(ownerId, input);
-  const options = await admitStart(ownerId, input, start);
-  const run = await createGenerationRun(ownerId, input, options);
-  wakeGenerationRunner();
-  return run;
-}
-
-/**
- * {@link startGenerationRun}, once per `commandId` (the Runtime contract's
- * `Idempotency-Key`): a repeat answers the run the key started, and none of
- * the checks, limits or the host is asked again. Two at once can both ask the
- * host, and create one run. Throws a
- * `RunCommandConflictError` (`command-reused`) for a key the owner used
- * for another command or another input.
+ * Create a run of `ownerId` (the request's own owner) and wake the runner,
+ * once per `commandId` (the Runtime contract's `Idempotency-Key`): a repeat
+ * answers the run the key started, and none of the checks, limits or the host
+ * is asked again. Two at once can both ask the host, and create one run. The
+ * materials and preset agents are checked up front so a run never fails late
+ * for these reasons (the material-analysis step checks the materials again).
+ * The host's `authorizeStart` is asked last, before the transaction that
+ * creates the run and decides the owner's limits. Throws what
+ * {@link startRefusal} maps, a `RunCommandConflictError` (`command-reused`)
+ * for a key the owner used for another command or another input, or a fault.
  */
 export async function startGenerationRunOnce(
   ownerId: string,
@@ -155,10 +137,10 @@ export async function startGenerationRunOnce(
 async function withStoredProfile(
   ownerId: string,
   input: GenerationRunInput,
-  principal?: OwnerPrincipal,
+  principal: OwnerPrincipal,
 ): Promise<GenerationRunInput> {
   // An owner several people share has no profile, and a media-only run has no use for one.
-  if (input.learnerProfile || input.media || principal?.kind === 'shared') return input;
+  if (input.learnerProfile || input.media || principal.kind === 'shared') return input;
   const { pool } = await provider();
   const { value } = await readOwnerProfilePart(pool, ownerId, 'profile');
   const nickname = value.nickname?.trim();
@@ -225,22 +207,20 @@ export function admitRunCommand(
 export async function admitStart(
   ownerId: string,
   input: GenerationRunInput,
-  start?: StartRequest,
+  start: StartRequest,
 ): Promise<CreateRunOptions> {
   const id = generateRunId();
-  const prepared = await withStoredProfile(ownerId, input, start?.principal);
+  const prepared = await withStoredProfile(ownerId, input, start.principal);
   // Before the limits, which the host may set for this owner; the create decides them.
-  const admission =
-    start &&
-    (await authorizeGenerationStart({
-      action: 'start',
-      runId: id,
-      principal: start.principal,
-      ownerId,
-      input: prepared,
-      request: start.request,
-      origin: start.origin,
-    }));
+  const admission = await authorizeGenerationStart({
+    action: 'start',
+    runId: id,
+    principal: start.principal,
+    ownerId,
+    input: prepared,
+    request: start.request,
+    origin: start.origin,
+  });
   return {
     id,
     ...ownerRunLimits(admission?.limits),

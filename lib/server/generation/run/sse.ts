@@ -15,7 +15,7 @@ import {
   type AgentEventWakeupRoute,
 } from '@/lib/server/agent-runtime/event-notify-bus';
 
-export const RUN_SSE_HEARTBEAT_INTERVAL_MS = 25_000;
+const RUN_SSE_HEARTBEAT_INTERVAL_MS = 25_000;
 /** The bytes a stream queues for its client before it stops reading. */
 export const RUN_SSE_QUEUE_BYTES = 256 * 1024;
 

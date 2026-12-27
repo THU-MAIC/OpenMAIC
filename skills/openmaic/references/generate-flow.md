@@ -115,7 +115,8 @@ Treat the `POST` response as job submission only. Expect fields such as:
 The submission is refused before any job exists when:
 
 - a model the job needs (the outline, the actions, or scene content for at least one scene type) is not configured or its slot is turned off (`400 MISSING_MODEL`), its provider has no API key (`400 MISSING_API_KEY`), its endpoint is refused (`400 INVALID_URL`), or it sets an option only the deployment may set (`400 MODEL_CONFIG_INVALID`): tell the user to fix the server's model configuration;
-- the owner already has as many generations in progress as the server allows (`429 ACTIVE_RUN_LIMIT`; 2 by default, `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER`): wait for a running job to finish, then submit again. A failed job whose run is paused (see below) does not count; retrying it does, so its Retry answers the same `429` while the owner is at the limit.
+- the owner already has as many generations in progress as the server allows (`429 ACTIVE_RUN_LIMIT`; 2 by default, `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER`): wait for a running job to finish, then submit again. A failed job whose run is paused (see below) does not count; retrying it does, so its Retry answers the same `429` while the owner is at the limit;
+- the part of the server that runs generations is away (`503 RUNTIME_UNAVAILABLE`, with `Retry-After`). The answer can also be lost after the start was accepted, so wait, look at `GET {url}/api/v1/generations` (the owner's generations that have not completed or ended, each with its `id` and `input.requirement`), and submit again only when the job is not there. If it is there, poll `{url}/api/generate-classroom/{id}`.
 
 The request is checked in this order: the body (`400`/`413`), the models, the materials, then the limit.
 
@@ -261,10 +262,27 @@ GET {pollUrl}
 
 A `failed` job carries `error`, naming the step that failed when there is one (for example `scene:2:content: ...`). Two kinds exist:
 
-- The run is paused at a failed step (`retryable: true`, `runState: "paused"`). Nothing is lost: the scenes generated so far stay, and the classroom is read-only until the run completes. With the user's confirmation, re-run only that step by calling `POST {url}/api/generation-runs/{runId}/retry` with `{ "commandId": "<a new unique id>" }` (same owner, same cookie jar); the job then reads `running` again, so keep polling the same `pollUrl`. Do not resubmit the requirement instead: that starts a second classroom.
+- The run is paused at a failed step (`retryable: true`, `runState: "paused"`). Nothing is lost: the scenes generated so far stay, and the classroom is read-only until the run completes. With the user's confirmation, re-run only that step with the request below (same owner, same cookie jar); the job then reads `running` again, so keep polling the same `pollUrl`. Do not resubmit the requirement instead: that starts a second classroom.
+
+  ```text
+  POST {url}/api/v1/generations/{runId}/retry
+  Content-Type: application/json
+  Idempotency-Key: <uuid>
+
+  {}
+  ```
+
+  Use a new `Idempotency-Key` for each retry, and the same value again only to repeat a request whose answer was lost. `202` means accepted; an error answers `{ "error": { "code": "...", "message": "..." } }`, for example `409 RUN_STATE_CONFLICT` for a run that is not paused.
 - The classroom was deleted, or the run was discarded, before it finished (`error` says so). It cannot be retried.
 
-`GET {url}/api/generation-runs/{runId}` shows the run itself (its state, the failed step, every image and video) for the same owner.
+### Following The Run Itself
+
+For the same owner, the run behind a job (`runId`) can be read directly. Polling `pollUrl` is enough for the flow above.
+
+- `GET {url}/api/v1/generations/{runId}/snapshot` — its state, the failed step, every image and video, and `seq`, the number of its last event.
+- `GET {url}/api/v1/generations/{runId}/events?afterSeq={seq}` — its events after `seq` as server-sent events, then live ones.
+
+A job confirms its outline itself. Only a generation started with `POST {url}/api/v1/generations` waits for its owner to do so (`state` is `awaiting_outline_confirmation`): `POST {url}/api/v1/generations/{runId}/confirm-outline` with `{ "outlineRevision": <outline.revision of the snapshot> }` and the headers of the retry above.
 
 ### Reliability Rules
 
@@ -278,7 +296,7 @@ A `failed` job carries `error`, naming the step that failed when there is one (f
 - Do not try to recover from auth, provider, model, or base URL errors by changing request parameters. Tell the user to fix OpenMAIC server-side config and retry only after they confirm.
 - On `failed`, surface the server error and include the `jobId`.
 - On `succeeded`, read `result.classroomId` and `result.url` from the final poll response, and also read `result.warning` before telling the user the classroom is ready.
-  - If `result.warning` is set, quote it in the same update: some images or videos could not be generated (for example the provider refused them, or the owner's asset storage is full) and show a placeholder, or some speech clips were left without narration because the owner's asset storage refused them. The classroom URL is still usable. The retryable images and videos can be retried with `POST {url}/api/generation-runs/{runId}/retry` and `{ "commandId": "<a new unique id>", "media": { "elementId": "<id>" } }`, where the element ids and their states are in `GET {url}/api/generation-runs/{runId}` under `media`.
+  - If `result.warning` is set, quote it in the same update: some images or videos could not be generated (for example the provider refused them, or the owner's asset storage is full) and show a placeholder, or some speech clips were left without narration because the owner's asset storage refused them. The classroom URL is still usable. The retryable images and videos can be retried one by one with the retry request above and the body `{ "media": { "elementId": "<id>" } }`, where the element ids and their states are in `GET {url}/api/v1/generations/{runId}/snapshot` under `media`.
   - A succeeded job is narrated when the server has a TTS provider configured (except the clips `result.warning` counts), and has no narration when it has none.
 
 ## If The Loop Ends First

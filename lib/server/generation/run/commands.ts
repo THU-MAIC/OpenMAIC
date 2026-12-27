@@ -1,7 +1,6 @@
 /**
- * The commands that put a run back in progress, shared by the web routes and
- * the Runtime kernel: the owner's models must be authorized, the owner's
- * limit applies, and the runner is woken for the run.
+ * The commands that put a run back in progress: the owner's models must be
+ * authorized, the owner's limit applies, and the runner is woken for the run.
  */
 import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
@@ -21,7 +20,6 @@ import {
   confirmGenerationRunOutline,
   retryGenerationRun,
   type AdmittedCommandOptions,
-  type CommandKey,
   type CommandResult,
   type StoredRun,
 } from './store';
@@ -37,7 +35,7 @@ import {
  * accepted under an owner-wide key, which is known only later.
  */
 async function admitted(
-  command: CommandKey & RetryCommand,
+  command: RetryCommand,
   action: 'confirm-outline' | 'retry',
   start: StartRequest,
   apply: (options: AdmittedCommandOptions) => Promise<CommandResult | null>,
@@ -47,7 +45,6 @@ async function admitted(
   try {
     await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
   } catch (error) {
-    if (!command.ownerWide) throw error;
     refusal = error;
   }
   const { maxActiveRunsPerOwner } = ownerRunLimits();
@@ -74,7 +71,7 @@ async function admitted(
 /** Null for a run the owner cannot see; throws what the store and `startRefusal` name. */
 export async function confirmRunOutline(
   runId: string,
-  command: ConfirmOutlineCommand & CommandKey,
+  command: ConfirmOutlineCommand,
   request: StartRequest,
 ): Promise<CommandResult | null> {
   const result = await admitted(command, 'confirm-outline', request, (options) =>
@@ -87,7 +84,7 @@ export async function confirmRunOutline(
 /** Null for a run the owner cannot see; throws what the store and `startRefusal` name. */
 export async function retryRun(
   runId: string,
-  command: RetryCommand & CommandKey,
+  command: RetryCommand,
   request: StartRequest,
 ): Promise<CommandResult | null> {
   const result = await admitted(command, 'retry', request, (options) =>

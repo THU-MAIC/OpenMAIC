@@ -65,7 +65,7 @@ What the forwarder does:
   and so is reading a plan or its shop, which spends the owner's credential.
 - For a start, a confirmed outline and a Retry it also passes the browser's other headers, which a host's
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
-  `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
+  `x-openmaic-principal`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
   `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
   and the registration of an upload it passes the same without `cookie`, for
@@ -76,9 +76,8 @@ What the forwarder does:
   at the Runtime. A stream also ends within about 30 seconds after the browser is
   signed out or signed in as another owner.
 
-`/api/generation-runs/*` is **transitional** too: the same routes as before for
-clients written against them, on top of the contract
-(`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
+The headless `POST /api/generate-classroom` and its poll call the Runtime too, and
+answer in an envelope of their own (`lib/server/generate-classroom-job.ts`).
 
 The course list, and renaming, moving and deleting courses and folders, go
 through one client, `lib/course-library-client.ts`. It reads every page of the
@@ -598,22 +597,6 @@ bought from it (`lib/server/chatgpt-plan/`, `lib/server/plan-accounts/`).
   at, so nothing of it is recorded, and nothing secret is logged.
 
 ### Generation runs in the contract
-
-The `generations` resource is the existing generation run
-(`lib/server/generation/run/**`, `app/api/generation-runs/**`):
-
-| Existing | Contract |
-| --- | --- |
-| `POST /api/generation-runs` | `POST /v1/generations` (`StartGenerationBody`, same fields and limits) |
-| `POST …/:id/confirm-outline` `{ commandId, outlineRevision, outlines? }` | `POST /v1/generations/{id}/confirm-outline`, `Idempotency-Key: <commandId>`, `{ outlineRevision, outlines? }` |
-| `POST …/:id/hold-outline` `{ commandId }` | `POST /v1/generations/{id}/hold-outline`, `Idempotency-Key` |
-| `POST …/:id/retry` `{ commandId, media? }` | `POST /v1/generations/{id}/retry`, `Idempotency-Key`, `{ media? }` |
-| `DELETE …/:id` (discard) | `POST /v1/generations/{id}/cancel`, `Idempotency-Key` |
-| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations and `limits`) |
-| `GET …/:id` | `GET /v1/generations/{id}/snapshot` (`GenerationSnapshot`, same fields) |
-| `GET …/:id/events?after=N` | `GET /v1/generations/{id}/events?afterSeq=N`; frames keep their names and fields, with `runId` renamed `generationId` |
-| `GET /api/generation-runs/events` (owner run frames) | `GET /v1/notifications` (references and sequence numbers only) |
-| `CommandResult { state, seq, outlineRevision? }` | `CommandReceipt { idempotencyKey, duplicate, resource, seq, state }`; the outline revision is read from the snapshot |
 
 **Media only.** `POST /v1/generations/media` (`StartMediaGenerationBody`:
 `{ courseId, elementIds }`) generates images and videos that an existing course
