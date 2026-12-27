@@ -19,17 +19,10 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
  * `document_asset_refs` and commits the pending allocation inside the same
  * transaction as the write that names the id (#1473).
  *
- * It exists as one helper rather than as two inline call sites because the
- * refusal branch is the whole point: a store with no room must fail the tool
- * call, not fall back to a second storage model. `lib/server/classroom-media-bytes.ts`
- * remains for the flows that still serve legacy `/api/classroom-media` paths.
+ * A full store fails the allocation. Generated media has no disk fallback.
  */
 
-/**
- * Which slot of a media element these bytes are for. Recorded on the entry.
- * `audio` is a material's audio copied into a course (`use_material_media`), or
- * that of an imported course.
- */
+/** The media slot recorded on the entry, including narration as audio. */
 export type GeneratedAssetKind = 'image' | 'video' | 'poster' | 'audio';
 
 export interface StoreGeneratedAssetInput {

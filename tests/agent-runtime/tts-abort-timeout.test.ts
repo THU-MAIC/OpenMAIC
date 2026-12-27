@@ -31,8 +31,8 @@ vi.mock('@/lib/server/model-config/media', async (original) => ({
   serverMediaConnection: async () => mocks.providers(),
 }));
 
-vi.mock('@/lib/server/classroom-media-bytes', () => ({
-  persistClassroomMediaBytes: mocks.persist,
+vi.mock('@/lib/server/store-generated-asset', () => ({
+  storeGeneratedAssetOrThrow: mocks.persist,
 }));
 
 const scene = {
@@ -104,7 +104,7 @@ describe('TTS abort propagation and per-request timeout', () => {
       userEndpoint: false,
       origin: 'configuration',
     });
-    mocks.persist.mockResolvedValue('https://openmaic.test/audio.mp3');
+    mocks.persist.mockResolvedValue('ast_speech');
   });
 
   afterEach(() => {
@@ -120,6 +120,7 @@ describe('TTS abort propagation and per-request timeout', () => {
       const error = await synthesizeSceneNarration({
         scene: structuredClone(scene),
         force: false,
+        ownerId: 'user:alice',
       }).catch((err: unknown) => err);
 
       // The hung provider fails the tool call with a clear timeout error
@@ -147,6 +148,7 @@ describe('TTS abort propagation and per-request timeout', () => {
     const promise = synthesizeSceneNarration({
       scene: structuredClone(scene),
       force: false,
+      ownerId: 'user:alice',
       signal: controller.signal,
     });
 
@@ -165,6 +167,7 @@ describe('TTS abort propagation and per-request timeout', () => {
     hungTransport(captured);
     const store = makeStore(courseDoc());
     const tools = buildCourseAudioAndDeckTools({
+      ownerId: 'user:alice',
       store,
       onCheckpoint: vi.fn(),
     } as never);

@@ -6,13 +6,8 @@ import type { NextRequest } from 'next/server';
  * files plus `<id>/media` and `<id>/audio`. Defaults to `<cwd>/data/classrooms`;
  * `OPENMAIC_CLASSROOMS_DIR` overrides it.
  *
- * Courses no longer live here: server-side generation writes through the
- * document store and the asset pool. What still reads the directory is the
- * one-time import of the courses older versions wrote
- * (`lib/server/legacy-classroom-import.ts`), the agent runtime's
- * narration/material media writer (`classroom-media-bytes.ts`), and the
- * `/api/classroom-media` route that serves both kinds of files to the courses
- * that still name them.
+ * The one-time classroom import reads these files. Exports and the
+ * `/api/classroom-media` route still read media that older courses name.
  */
 export const CLASSROOMS_DIR = process.env.OPENMAIC_CLASSROOMS_DIR
   ? path.resolve(process.env.OPENMAIC_CLASSROOMS_DIR)

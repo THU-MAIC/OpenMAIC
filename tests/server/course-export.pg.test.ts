@@ -4,7 +4,7 @@
  * and its package goes through the import again: what one writes the other reads.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,7 +45,6 @@ vi.mock('@/lib/server/course-export/assets', async (importOriginal) => {
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import * as proxy from '@/lib/server/proxy-fetch';
 import { claimOwner } from '@/lib/persistence/owner-claims';
-import { persistClassroomMediaBytes } from '@/lib/server/classroom-media-bytes';
 import { CLASSROOMS_DIR } from '@/lib/server/classroom-storage';
 import { exportCourse, startCourseExportRunner } from '@/lib/server/course-export/runner';
 import { startCourseImportRunner } from '@/lib/server/course-import/runner';
@@ -473,15 +472,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
     );
   });
 
-  it('takes the narration along that the agent stored outside the asset pool', async () => {
+  it('includes legacy narration from the classroom media directory', async () => {
     const courseId = await courseOf(await packageOf());
-    const address = await persistClassroomMediaBytes({
-      stageId: courseId,
-      bytes: CLIP,
-      mime: 'audio/mpeg',
-    });
+    const address = `/api/classroom-media/${courseId}/media/clip.mp3`;
     const folder = join(CLASSROOMS_DIR, courseId);
     try {
+      await mkdir(join(folder, 'media'), { recursive: true });
+      await writeFile(join(folder, 'media', 'clip.mp3'), CLIP);
       await pool.query(
         "UPDATE document_scenes SET data = jsonb_set(data, '{actions,0}', (data #> '{actions,0}') || $2::jsonb) WHERE stage_id = $1 AND data->>'title' = 'Moon'",
         [courseId, JSON.stringify({ audioId: address, audioUrl: address })],

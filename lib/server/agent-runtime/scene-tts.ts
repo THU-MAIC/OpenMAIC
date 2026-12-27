@@ -27,7 +27,7 @@ import type { LegacySpeechAction, SpeechAction } from '@/lib/types/action';
 import type { GeneratedAgentConfig, Scene } from '@/lib/types/stage';
 import { adapterOptions } from '@/lib/server/model-config/adapter-options';
 import { resolveTTSModel, slotTTSModel } from '@/lib/server/provider-config';
-import { persistClassroomMediaBytes } from '@/lib/server/classroom-media-bytes';
+import { storeGeneratedAssetOrThrow } from '@/lib/server/store-generated-asset';
 
 export interface SceneTtsFailure {
   id: string;
@@ -192,7 +192,7 @@ export interface SceneTtsInput {
   force: boolean;
   roster?: readonly GeneratedAgentConfig[] | null;
   signal?: AbortSignal;
-  /** The run's owner, whose tts slot applies. */
+  /** The run's owner, whose TTS slot and asset quota apply. */
   ownerId?: string;
   /** Retry sleep. Production waits; tests pass a fake clock. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -333,7 +333,7 @@ export function hasConfiguredTtsCapability(
   return true;
 }
 
-/** Server-configured narration synthesis into the stage's classroom-media path. */
+/** Allocate narration for the run owner. The scene write commits each clip. */
 export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<SceneTtsSummary> {
   const startedAt = Date.now();
   // The tts slot decides the provider, including after a change of gateway.
@@ -341,6 +341,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
   if (!hasConfiguredTtsCapability(connection)) {
     return { available: false, changed: false, generated: 0, skipped: 0, failed: [] };
   }
+  if (!input.ownerId) throw new Error('Generated media cannot be stored without the run owner');
   const activeConnection = connection as MediaConnection;
   const providerId = activeConnection.providerId as TTSProviderId;
   const bound = narratorVoice(input.roster);
@@ -485,23 +486,16 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
           },
         );
         if (input.signal?.aborted) throw new Error('aborted');
-        // The persisted reference is the RELATIVE classroom-media path (the
-        // agent runtime has no request origin; relative stays valid on any
-        // deployment origin — see classroom-media-bytes.ts). The browser's
-        // narration consumers (timeline status/preview, playback, exports)
-        // resolve a speech line through the legacy (audioId, audioUrl) pair:
-        // `audioId` alone is never resolvable to bytes client-side, while a
-        // present `audioUrl` marks the line voiced and is what the audio
-        // element / fetch fallback plays. Stamp the same relative path on both.
-        const audioId = await persistClassroomMediaBytes({
+        const audioId = await storeGeneratedAssetOrThrow({
+          ownerId: input.ownerId,
           stageId: input.scene.stageId,
-          bytes: Buffer.from(audio.audio),
-          mime: audioMime(audio.format),
-          prefix: `tts-${action.id}`,
-          signal: input.signal,
+          bytes: audio.audio,
+          mimeType: audioMime(audio.format),
+          kind: 'audio',
         });
+        if (input.signal?.aborted) throw new Error('aborted');
         speech.audioId = audioId;
-        (speech as LegacySpeechAction).audioUrl = audioId;
+        delete (speech as LegacySpeechAction).audioUrl;
         generated += 1;
       } catch (error) {
         if (input.signal?.aborted) throw error;

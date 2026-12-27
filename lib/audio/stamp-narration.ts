@@ -34,11 +34,13 @@ export function stampNarrationActions(
     if (!from) return action;
     if (from.audioId === current?.audioId && from.audioUrl === current?.audioUrl) return action;
     changed = true;
-    return {
+    const stamped: LegacySpeechAction = {
       ...action,
       ...(from.audioId !== undefined ? { audioId: from.audioId } : {}),
       ...(from.audioUrl !== undefined ? { audioUrl: from.audioUrl } : {}),
     };
+    if (from.audioId && from.audioUrl === undefined) delete stamped.audioUrl;
+    return stamped;
   });
   return changed ? next : live;
 }

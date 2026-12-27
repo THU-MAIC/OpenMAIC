@@ -12,8 +12,8 @@ vi.mock('node:dns', async (original) => {
   const actual = await original<typeof import('node:dns')>();
   return { ...actual, promises: { ...actual.promises, lookup: mocks.lookup } };
 });
-vi.mock('@/lib/server/classroom-media-bytes', () => ({
-  persistClassroomMediaBytes: mocks.persist,
+vi.mock('@/lib/server/store-generated-asset', () => ({
+  storeGeneratedAssetOrThrow: mocks.persist,
 }));
 
 function input(teacher: Partial<GeneratedAgentConfig>) {
@@ -27,6 +27,7 @@ function input(teacher: Partial<GeneratedAgentConfig>) {
       content: { type: 'slide' },
       actions: [{ id: 'speech', type: 'speech', text: 'Hello' }],
     } as Scene,
+    ownerId: 'user:alice',
     force: false,
     roster: [{ id: 't', name: 'Ms. Lane', role: 'teacher', ...teacher }] as GeneratedAgentConfig[],
   };
@@ -54,7 +55,7 @@ describe('agent scene narration with the VoxCPM auto voice', () => {
       notices: [],
     });
     mocks.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
-    mocks.persist.mockReset().mockResolvedValue('media/tts-speech.wav');
+    mocks.persist.mockReset().mockResolvedValue('ast_speech');
     mocks.fetch.mockReset().mockResolvedValue(
       new Response(new Uint8Array([82, 73, 70, 70]), {
         headers: { 'content-type': 'audio/wav' },

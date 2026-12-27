@@ -32,9 +32,8 @@ import { withoutImportedSizing } from '@/lib/edit/imported-slide';
  * - One instance imports at a time, under an advisory lock; another that
  *   finds it taken ends its run and retries later.
  * - The files are left in place, and the directory must stay: imported
- *   classrooms may still name another classroom's files, courses that kept an
- *   id may depend on their folder, and the agent runtime writes its media
- *   there.
+ *   classrooms may still name another classroom's files, and older agent
+ *   courses may still depend on their media folders.
  *
  * At boot rather than lazily on first open, because the file store has no
  * index the load path could consult cheaply and the legacy fallback read that
@@ -143,7 +142,7 @@ const LEGACY_MEDIA_PATH = /^\/api\/classroom-media\/([^/]+)\/(media|audio)\/([^/
 /**
  * The file a legacy serving reference names, when it names one of
  * `legacyId`'s own files: relative (`/api/classroom-media/...`, the agent
- * runtime's shape) or absolute (any origin; the generation pipeline wrote the
+ * runtime's earlier shape) or absolute (any origin; the generation pipeline wrote the
  * request origin in).
  */
 function legacyMediaFile(value: string | undefined, legacyId: string): string | null {

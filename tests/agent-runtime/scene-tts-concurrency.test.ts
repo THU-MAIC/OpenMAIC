@@ -43,8 +43,8 @@ vi.mock('@/lib/audio/tts-providers', async (original) => ({
   ...(await original<typeof import('@/lib/audio/tts-providers')>()),
   generateTTS: (...args: unknown[]) => mocks.generate(...args),
 }));
-vi.mock('@/lib/server/classroom-media-bytes', () => ({
-  persistClassroomMediaBytes: (...args: unknown[]) => mocks.persist(...args),
+vi.mock('@/lib/server/store-generated-asset', () => ({
+  storeGeneratedAssetOrThrow: (...args: unknown[]) => mocks.persist(...args),
 }));
 
 import {
@@ -98,7 +98,7 @@ describe('agent TTS in-flight cap', () => {
     resetAgentTtsProviderGatesForTests();
     vi.clearAllMocks();
     mocks.providers.mockResolvedValue(connection);
-    mocks.persist.mockResolvedValue('/api/classroom-media/stage-a/media/tts.mp3');
+    mocks.persist.mockResolvedValue('ast_speech');
   });
 
   it('never has more provider calls in flight than the shared cap', async () => {
@@ -629,7 +629,7 @@ describe('agent TTS failure classification', () => {
     resetAgentTtsProviderGatesForTests();
     vi.clearAllMocks();
     mocks.providers.mockResolvedValue(connection);
-    mocks.persist.mockResolvedValue('/api/classroom-media/stage-a/media/tts.mp3');
+    mocks.persist.mockResolvedValue('ast_speech');
   });
 
   it.each([
@@ -683,7 +683,12 @@ describe('agent TTS failure classification', () => {
     const request = scene('a');
     request.actions!.push({ id: 'second', type: 'speech', text: 'Next' });
     const sleep = vi.fn(async () => {});
-    const result = await synthesizeSceneNarration({ scene: request, force: false, sleep });
+    const result = await synthesizeSceneNarration({
+      scene: request,
+      force: false,
+      ownerId: 'user:alice',
+      sleep,
+    });
     expect(result.failed).toEqual([
       { id: 'speech-a', reason: 'EXAMPLE_RECREATE', recovery: 'reclone' },
       { id: 'second', reason: 'EXAMPLE_RECREATE', recovery: 'reclone' },
@@ -704,9 +709,9 @@ describe('agent TTS failure classification', () => {
       const request = scene('a');
       request.actions!.push({ id: 'second', type: 'speech', text: 'Next' });
       const sleep = vi.fn(async () => {});
-      await expect(synthesizeSceneNarration({ scene: request, force: false, sleep })).rejects.toBe(
-        error,
-      );
+      await expect(
+        synthesizeSceneNarration({ scene: request, force: false, ownerId: 'user:alice', sleep }),
+      ).rejects.toBe(error);
       expect(mocks.generate).toHaveBeenCalledTimes(1);
       expect(sleep).not.toHaveBeenCalled();
       expect(mocks.persist).not.toHaveBeenCalled();
@@ -734,7 +739,7 @@ describe('agent TTS classroom retry throttle', () => {
     resetAgentTtsProviderGatesForTests();
     vi.clearAllMocks();
     mocks.providers.mockResolvedValue(connection);
-    mocks.persist.mockResolvedValue('/api/classroom-media/stage-a/media/tts.mp3');
+    mocks.persist.mockResolvedValue('ast_speech');
   });
 
   function speeches(ids: string[]): Scene {
