@@ -196,6 +196,27 @@ describe('runPolledTask', () => {
     expect(poll).toHaveBeenCalledTimes(4);
   });
 
+  it('adds up the time of failed polls that each took less than an interval', async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const poll = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      throw new TypeError('fetch failed', { cause: new Error('socket hang up') });
+    });
+    const waited = runPolledTask({
+      submit: vi.fn().mockResolvedValue({ status: 'submitted', taskId: 'task-123' }),
+      poll,
+      intervalMs: 1_000,
+      maxAttempts: 10,
+      label: 'Test task',
+    }).catch(() => Date.now() - startedAt);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(await waited).toBe(10_000);
+    expect(poll).toHaveBeenCalledTimes(8);
+  });
+
   it('asks again near the end of the wait however slow the answers before were', async () => {
     vi.useFakeTimers();
     const poll = vi

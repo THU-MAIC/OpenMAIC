@@ -128,6 +128,7 @@ export async function runPolledTask<T>({
   }
 
   let attempts = 0;
+  let failedMs = 0;
   let lastPendingDetail: string | undefined;
 
   while (attempts < maxAttempts) {
@@ -142,9 +143,11 @@ export async function runPolledTask<T>({
     } catch (error) {
       const reason = String(socketError(error) ?? error).slice(0, 300);
       log.warn(`${label}: a poll of task ${taskId} failed: ${reason}`);
-      // The task is paid for. A transient failure costs this poll, or as many as fit into the
-      // time it took, so that the wait does not grow.
-      attempts += Math.floor((Date.now() - askedAt) / Math.max(intervalMs, 1));
+      // The task is paid for. A transient failure costs this poll and the time it took, one more
+      // poll for each interval that failed polls add up to, so that the wait does not grow.
+      failedMs += Date.now() - askedAt;
+      attempts += Math.floor(failedMs / Math.max(intervalMs, 1));
+      failedMs %= Math.max(intervalMs, 1);
       if (!isTransientFailure(error) || attempts >= maxAttempts) throw error;
     }
   }
