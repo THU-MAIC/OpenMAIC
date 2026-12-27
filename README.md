@@ -331,6 +331,9 @@ differences. The commands are for PowerShell, including the Windows PowerShell
   cp -Recurse ~\.openmaic\local\<id>, data ~\openmaic-backup
   ```
 
+  Keep the backup in your own user folder. If OpenMAIC won’t start after a restore
+  because other accounts have access, run the two `icacls` commands it prints.
+
 - **Production build:** run the two commands one after the other:
 
   ```powershell
