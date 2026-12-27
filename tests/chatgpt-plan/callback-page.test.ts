@@ -1,3 +1,4 @@
+import enUS from '@/lib/i18n/locales/en-US.json';
 import { NextRequest } from 'next/server';
 import { describe, expect, it, vi } from 'vitest';
 import { callbackPage } from '@/lib/server/chatgpt-plan/route';
@@ -13,6 +14,13 @@ describe('loopback callback page', () => {
     expect(await carried.text()).toContain('lang="ja-JP"');
     const local = await callbackPage(request, {});
     expect(await local.text()).toContain('lang="de-DE"');
+  });
+  it('reports a Runtime outage without blaming the provider', async () => {
+    const request = new NextRequest('http://127.0.0.1/auth/callback', {
+      headers: { 'accept-language': 'en-US' },
+    });
+    const response = await callbackPage(request, { code: 'RUNTIME_UNAVAILABLE' });
+    expect(await response.text()).toContain(enUS.errors.RUNTIME_UNAVAILABLE);
   });
   it('explains a sign-in that did not grant plan usage instead of announcing a connection', async () => {
     const request = new NextRequest('http://127.0.0.1/auth/callback', {

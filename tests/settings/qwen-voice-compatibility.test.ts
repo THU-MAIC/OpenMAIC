@@ -231,7 +231,7 @@ it('shows the instruction in the interface language, not the server message', as
   await preview('Teacher');
   expect(notice('Teacher')?.textContent).toBe(zhCN.settings.qwenCloneRecloneRequired);
   expect(notice('Assistant')?.textContent).toBe(zhCN.settings.qwenCloneRecloneRequired);
-  expect(mocks.toastError).toHaveBeenCalledWith(guidance);
+  expect(mocks.toastError).toHaveBeenCalledWith(zhCN.settings.qwenCloneRecloneRequired);
 });
 
 it('does not infer incompatibility from a prefix, message text or an unrelated failure', async () => {
@@ -239,7 +239,7 @@ it('does not infer incompatibility from a prefix, message text or an unrelated f
   mocks.fetch.mockResolvedValueOnce(rejected('MODEL_NOT_AUTHORIZED'));
   await preview('Teacher');
   expect(host.querySelector('[role="status"]')).toBeNull();
-  expect(mocks.toastError).toHaveBeenCalledWith(guidance);
+  expect(mocks.toastError).toHaveBeenCalledWith(enUS.settings.qwenCloneSaveFailed);
 });
 
 it('clears the notice after the same voice previews successfully', async () => {

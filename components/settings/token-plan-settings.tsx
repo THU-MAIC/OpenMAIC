@@ -50,6 +50,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { errorText } from '@/lib/i18n/error-text';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
 import { useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
@@ -509,7 +510,7 @@ export function TokenPlanSettings({
     .map((provider) => provider.id);
   const quotas = usePlanQuotas(quotaIds);
 
-  const signIn = usePlanSignIn((planId, outcome) => {
+  const signIn = usePlanSignIn((planId, outcome, code) => {
     const plan = TOKEN_PLAN_PRESETS.find((entry) => entry.id === planId);
     if (!plan) return;
     if (outcome === 'cancelled' || outcome === 'denied') {
@@ -517,7 +518,7 @@ export function TokenPlanSettings({
       return;
     }
     if (outcome !== 'connected') {
-      toast.error(t(`${PA}.retry`));
+      toast.error(errorText(t, code, `${PA}.retry`));
       return;
     }
     toast.success(t(`${PA}.connected`, { name: presetDisplayName(plan) }));
@@ -602,7 +603,7 @@ export function TokenPlanSettings({
         return;
       }
       if (result.status === 'partial' && result.message) {
-        toast.warning(applyErrorText({ reason: result.reason ?? '', message: result.message }, t));
+        toast.warning(applyErrorText({ reason: result.reason ?? '', code: result.code }, t));
       }
       // The key was saved: the quota shown must be the new key's.
       if (quotaIds.includes(result.providerId)) quotas.refresh(result.providerId, true);

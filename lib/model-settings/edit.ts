@@ -485,7 +485,7 @@ type Apply = (
 export type FirstRunResult =
   | { status: 'done'; providerId: string; assigned: string[] }
   /** The provider could not be added. */
-  | { status: 'failed'; reason: string; message: string }
+  | { status: 'failed'; reason: string; code?: string; message: string }
   /**
    * The provider was added but the slots could not be filled: the server
    * refused them (`reason`, `message`), or the provider offers no chat model
@@ -498,7 +498,7 @@ export type FirstRunResult =
    * known (its answer was lost and the settings could not be read again);
    * {@link resumeFirstRun} finds out.
    */
-  | { status: 'partial'; providerId: string; reason?: string; message?: string };
+  | { status: 'partial'; providerId: string; reason?: string; code?: string; message?: string };
 
 /**
  * Fill the slots still empty with a provider's recommendations, against the

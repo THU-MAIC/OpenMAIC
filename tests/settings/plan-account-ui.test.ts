@@ -5,6 +5,7 @@
  * how it ends, the credits it shows, and connecting again. The server's
  * answers are scripted; the i18n hook returns keys.
  */
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
-      options ? [key, ...Object.values(options)].join('|') : key,
+      options?.fallbackLng === false
+        ? key === 'errors.RUNTIME_UNAVAILABLE'
+          ? zhCN.errors.RUNTIME_UNAVAILABLE
+          : options.defaultValue
+        : options
+          ? [key, ...Object.values(options)].join('|')
+          : key,
     locale: 'zh-CN',
     setLocale: () => {},
   }),
@@ -198,6 +205,19 @@ describe('Token Plan → connecting by signing in', () => {
     await press(`${tp}.connectTitle|Olive`);
     expect(tab.close).toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(`${pa}.retry`);
+  });
+
+  it('explains an unavailable Runtime when connecting Olive', async () => {
+    await mount(null);
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json(
+        { error: { code: 'RUNTIME_UNAVAILABLE', message: 'Server diagnostic' } },
+        { status: 503 },
+      ),
+    );
+    await press(`${tp}.connectTitle|Olive`);
+    expect(tab.close).toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(zhCN.errors.RUNTIME_UNAVAILABLE);
   });
 
   it('asks before replacing the models in use, and passes the choice on', async () => {

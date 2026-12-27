@@ -46,7 +46,7 @@ export function lineText(view: ModelSettingsView, slot: SlotView, t: T): LineTex
     return { value: t(`${MS}.card.off`), source: fixed ?? follows ?? '', tone: 'off' };
   }
   if (effective.status === 'invalid') {
-    return { value: t(`${MS}.card.invalid`), source: effective.message, tone: 'invalid' };
+    return { value: t(`${MS}.card.invalid`), source: fixed ?? follows ?? '', tone: 'invalid' };
   }
   return { value: t(`${MS}.card.unassigned`), source: fixed ?? follows ?? '', tone: 'none' };
 }

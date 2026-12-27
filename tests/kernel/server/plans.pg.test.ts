@@ -19,6 +19,7 @@ import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET as chatGPTCallback } from '@/app/auth/callback/route';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { GET as planCallback } from '@/app/oauth/[plan]/callback/route';
 import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
@@ -648,7 +649,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
       const signIn = await start(client);
       const address = returned(signIn, good());
       vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:1');
-      expect((await callback(address)).status).toBe(400);
+      const page = await callback(address);
+      expect(page.status).toBe(400);
+      expect(await page.text()).toContain(zhCN.errors.RUNTIME_UNAVAILABLE);
       vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
       expect((await callback(address)).status).toBe(200);
       expect(await outcomeOf(client, signIn)).toBe('connected');
@@ -1109,7 +1112,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
           stranger.forgetPlanRegistration({ plan }),
           stranger.disconnectPlan({ plan }),
         ];
-        for (const call of calls) expect(await refusal(call)).toEqual(denied);
+        for (const result of await Promise.all(calls.map(refusal))) expect(result).toEqual(denied);
       }
       expect(await outcomeOf(client, signIn, plan)).toBe('pending');
     });

@@ -278,7 +278,13 @@ async function assignRecommendation(
     if (filled.reason === 'unconfirmed' && filled.view && isLlmConfigured(filled.view)) {
       return { status: 'done', providerId, assigned };
     }
-    return { status: 'partial', providerId, reason: filled.reason, message: filled.message };
+    return {
+      status: 'partial',
+      providerId,
+      reason: filled.reason,
+      code: filled.code,
+      message: filled.message,
+    };
   }
   if (!isLlmConfigured(filled.view)) {
     return { status: 'partial', providerId, reason: 'llm-missing' };
@@ -313,11 +319,17 @@ export async function connectTokenPlan(
   if (added.ok) return assignRecommendation(apply, added.view, preset, providerId, mode, agreed);
   if (added.reason === 'unconfirmed') {
     if (!added.view) {
-      return { status: 'partial', providerId, reason: 'unconfirmed-add', message: added.message };
+      return {
+        status: 'partial',
+        providerId,
+        reason: 'unconfirmed-add',
+        code: added.code,
+        message: added.message,
+      };
     }
     if (added.view.providers.some((provider) => provider.id === providerId)) {
       return assignRecommendation(apply, added.view, preset, providerId, mode, agreed);
     }
   }
-  return { status: 'failed', reason: added.reason, message: added.message };
+  return { status: 'failed', reason: added.reason, code: added.code, message: added.message };
 }

@@ -36,6 +36,7 @@ describe('what a voice that could not be made is told with', () => {
     ['QWEN_VC_VOICE_PROCESSING', settings.voiceProcessing],
     ['QWEN_VC_RECLONE_REQUIRED', settings.qwenCloneRecloneRequired],
     ['CONFLICT', settings.voiceServiceChanged],
+    ['RUNTIME_UNAVAILABLE', errors.RUNTIME_UNAVAILABLE],
     ['PROVIDER_AUTH_FAILED', errors.PROVIDER_AUTH_FAILED],
     ['PROVIDER_QUOTA_EXHAUSTED', errors.PROVIDER_QUOTA_EXHAUSTED],
     ['RATE_LIMITED', errors.RATE_LIMITED],
