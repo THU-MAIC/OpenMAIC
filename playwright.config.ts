@@ -1,27 +1,28 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 
-// CI splits the suite into three jobs by file (E2E_SHARD=1|2|3) instead of
-// `--shard`, which cuts the ordered test list into equal counts: dozens of
-// sub-second specs filled the first shards while the slow PBL and phone specs
-// all landed in the last one, which then set the time of every run. The first
-// two shards take the slow files listed here, of similar total duration, and
-// the third runs every other file, so a new spec always runs somewhere.
-const SHARD_FILES = [
-  /[\\/](pbl-[^\\/]*|whiteboard-pick-transition)\.spec\.ts$/,
-  /[\\/](mobile-[^\\/]*|generation-flow)\.spec\.ts$/,
+// Onboarding alone takes several minutes with two workers. Split its tests
+// across three jobs with fullyParallel, then group the other files by time.
+// The last job takes everything else, including new specs.
+const onboarding = /[\\/]pbl-v3-onboarding\.spec\.ts$/;
+const groups = [
+  /[\\/](pbl-(course-end|preview-activity|v3-(application|conversation|report|workspace))|whiteboard-pick-transition)\.spec\.ts$/,
+  /[\\/](mobile-home|mobile-classroom|generation-flow|slide-editor-double-click-insert)\.spec\.ts$/,
+  /[\\/](mobile-(home-materials|home-recording|classroom-panels|classroom-suggested-replies|discussion-toolbar|settings-scroll)|export-pptx-submenus|slide-editor-drag-without-touch-events)\.spec\.ts$/,
+  /[\\/](runtime-client|course-end|cue-user-options)\.spec\.ts$/,
 ];
-const shard = process.env.E2E_SHARD;
-if (shard && !['1', '2', '3'].includes(shard)) {
-  throw new Error(`E2E_SHARD must be 1, 2 or 3, got ${shard}`);
+
+function ciShard(value: string | undefined): PlaywrightTestConfig {
+  if (!value) return {};
+  if (!/^[1-8]$/.test(value)) throw new Error(`Invalid E2E_SHARD: ${value}`);
+  const current = Number(value);
+  if (current <= 3) return { testMatch: onboarding, shard: { current, total: 3 } };
+  if (current === 8) return { testIgnore: [onboarding, ...groups] };
+  return { testMatch: groups[current - 4] };
 }
 
 export default defineConfig({
   testDir: './e2e/tests',
-  ...(shard === '1' || shard === '2'
-    ? { testMatch: SHARD_FILES[Number(shard) - 1] }
-    : shard === '3'
-      ? { testIgnore: SHARD_FILES }
-      : {}),
+  ...ciShard(process.env.E2E_SHARD),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
