@@ -542,3 +542,23 @@ it.each(['a signal', 'a schema refusal'])(
     await vi.waitFor(() => expect(runtime.poolEnd).toHaveBeenCalledOnce());
   },
 );
+
+it('waits for work queued by a stopping worker before closing the pool', async () => {
+  const write = Promise.withResolvers<void>();
+  let pending: Promise<void> | undefined;
+  const drain = vi.fn(async () => pending);
+  closeBeforeDatabase(drain);
+  runtime.generationStop.mockImplementationOnce(async () => {
+    pending = write.promise;
+  });
+  await registerNode('standalone');
+  try {
+    runtime.terminate!();
+    await vi.waitFor(() => expect(drain).toHaveBeenCalledTimes(2));
+    expect(runtime.poolEnd).not.toHaveBeenCalled();
+  } finally {
+    write.resolve();
+  }
+  await shutdownComplete.promise;
+  expect(runtime.poolEnd).toHaveBeenCalledOnce();
+});
