@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const mocks = vi.hoisted(() => ({
   proxyFetch: vi.fn(),
+  lookup: vi.fn(),
   /** An object store to use instead of the PostgreSQL byte layer. */
   externalBytes: null as null | import('@openmaic/storage/asset/pg').AssetByteStore,
   /** Runs before each write to a namespace of the PostgreSQL byte layer. */
@@ -47,6 +48,10 @@ vi.mock('@/lib/persistence/asset-byte-store', async (importOriginal) => {
     },
   };
 });
+vi.mock('node:dns/promises', async (original) => ({
+  ...(await original<typeof import('node:dns/promises')>()),
+  lookup: mocks.lookup,
+}));
 vi.mock('@/lib/server/proxy-fetch', () => ({ proxyFetch: mocks.proxyFetch }));
 
 import { writeRenderParts } from '@/lib/server/render-queue/bytes';
@@ -304,6 +309,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () 
 
   beforeEach(async () => {
     render.reset();
+    mocks.lookup.mockReset();
+    vi.stubEnv('RENDER_SERVICE_PODS_URL', undefined);
     mocks.proxyFetch.mockReset();
     mocks.proxyFetch.mockImplementation(fakeRenderFetch);
     vi.stubEnv('RENDER_SERVICE_URL', RENDER_URL);
@@ -423,6 +430,71 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () 
     });
     expect(await storedParts(jobId)).toBe(0);
     expect(await row(jobId)).toBeUndefined();
+  });
+
+  it('waits without spending an attempt when discovery fails, returns nothing or finds only busy replicas', async () => {
+    vi.stubEnv('RENDER_SERVICE_PODS_URL', 'http://replicas:9000');
+    const { jobId } = await submit();
+    mocks.lookup.mockRejectedValueOnce(new Error('DNS unavailable')).mockResolvedValue([]);
+    runner = startRenderQueueRunner({ config: FAST });
+    await vi.waitFor(() => expect(mocks.lookup.mock.calls.length).toBeGreaterThan(2), UNTIL);
+    expect(mocks.proxyFetch).not.toHaveBeenCalled();
+    render.accepting = false;
+    mocks.lookup.mockResolvedValue([{ address: '192.0.2.1' }, { address: '192.0.2.2' }]);
+    await vi.waitFor(
+      () => expect(mocks.proxyFetch.mock.calls.length).toBeGreaterThanOrEqual(2),
+      UNTIL,
+    );
+    expect(await row(jobId)).toMatchObject({ status: 'queued', attempt: 0, lease_worker_id: null });
+    render.accepting = true;
+    await vi.waitFor(
+      async () => expect(await row(jobId)).toMatchObject({ attempt: 1, status: 'running' }),
+      UNTIL,
+    );
+  });
+
+  it('pins concurrent exports across lease takeover and redispatches only the lost one', async () => {
+    vi.stubEnv('RENDER_SERVICE_PODS_URL', 'http://replicas:9000/');
+    const a = 'http://192.0.2.1:9000';
+    const b = 'http://[2001:db8::2]:9000';
+    mocks.lookup.mockResolvedValue([{ address: '2001:db8::2' }, { address: '192.0.2.1' }]);
+    const first = await submit();
+    const second = await submit();
+    runner = startRenderQueueRunner({ config: FAST });
+    await vi.waitFor(async () => {
+      expect(await row(first.jobId)).toMatchObject({ render_target: a, status: 'running' });
+      expect(await row(second.jobId)).toMatchObject({ render_target: b, status: 'running' });
+    }, UNTIL);
+    await runner.stop();
+    mocks.lookup.mockResolvedValue([{ address: '2001:db8::2' }]);
+    const lostId = (await row(first.jobId))!.render_job_id;
+    const heldId = (await row(second.jobId))!.render_job_id;
+    mocks.proxyFetch.mockClear();
+    mocks.proxyFetch.mockImplementation((url: string, init: RequestInit) => {
+      if (url.startsWith(a)) throw new TypeError('connection refused');
+      return fakeRenderFetch(url, init);
+    });
+    runner = startRenderQueueRunner({ config: FAST });
+    await vi.waitFor(
+      async () =>
+        expect(await row(first.jobId)).toMatchObject({
+          render_target: b,
+          attempt: 2,
+          status: 'running',
+        }),
+      UNTIL,
+    );
+    render.finish();
+    await vi.waitFor(async () => {
+      expect(await row(first.jobId)).toMatchObject({ status: 'succeeded', attempt: 2 });
+      expect(await row(second.jobId)).toMatchObject({ status: 'succeeded', attempt: 1 });
+    }, UNTIL);
+    const urls = mocks.proxyFetch.mock.calls.map(([url]) => url);
+    expect(urls).toContain(a + '/owner-bound/render/' + lostId);
+    expect(urls).toContain(b + '/owner-bound/render/' + heldId + '/download');
+    expect(urls).toContain(
+      b + '/owner-bound/render/' + (await row(first.jobId))!.render_job_id + '/download',
+    );
   });
 
   it('keeps jobs in PostgreSQL while the only render service is not accepting', async () => {

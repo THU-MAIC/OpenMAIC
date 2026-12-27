@@ -590,6 +590,9 @@ ALLOW_LOCAL_NETWORKS=true
 
 # Optional MP4 rendering service
 RENDER_SERVICE_URL=http://render-service:9000
+# Optional at runtime for multiple replicas. DNS must list their individual IPs.
+# Leave unset to dispatch to RENDER_SERVICE_URL alone.
+# RENDER_SERVICE_PODS_URL=http://render-pods:9000
 
 # Logging and reasoning
 LOG_LEVEL=info

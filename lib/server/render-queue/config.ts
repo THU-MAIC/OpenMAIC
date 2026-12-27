@@ -3,8 +3,8 @@
  *
  * Every video export waits here rather than in the render service's memory: the
  * app keeps each job in PostgreSQL and its archive and MP4 in the asset byte
- * store, and a runner in the Runtime sends jobs to the render service
- * (`RENDER_SERVICE_URL`) only while its `/health` reports `accepting`.
+ * store, and the Runtime sends jobs only to a render target whose `/health`
+ * reports `accepting`.
  */
 const DEFAULT_MAX_JOBS = 20;
 
