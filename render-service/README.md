@@ -414,6 +414,38 @@ unsupported until their combined correctness and memory bounds are validated.
 Output parity must be verified separately for each validated profile before
 claiming parity acceptance.
 
+## Multiple render replicas
+
+Keep `RENDER_SERVICE_URL` for previews and capability checks. With one process,
+leave `RENDER_SERVICE_PODS_URL` unset. With several, configure every Runtime
+with a trusted DNS name that returns individual replica IPs on a common port.
+For example, use a regular Service and a headless Service on Kubernetes:
+
+```bash
+RENDER_SERVICE_URL=http://render-service:9000
+RENDER_SERVICE_PODS_URL=http://render-pods:9000
+```
+
+Allow direct connections from each Runtime to each private address. Bypass
+outbound proxies for those addresses. A virtual IP or a proxy that rebalances
+individual requests can route a poll to a process that has never seen the job.
+For HTTPS, certificates must cover the individual IP addresses. Set
+`RENDER_MAX_QUEUE=1` on each single-render process (the Compose default)
+to keep waiting jobs in PostgreSQL. Drain existing single-address jobs before
+scaling out.
+
+Before each dispatch the Runtime resolves the name and checks each replica's
+`/health`. It rotates among replicas that support owner binding and the current
+source version and have room. If none qualify or discovery fails, queued jobs
+wait without spending an attempt. PostgreSQL records the selected address
+and remote job ID so even a replacement Runtime polls, downloads and cancels
+on the same process. Once copied, completed files come from the app's byte store.
+
+A confirmed owner-bound 404 or 60 seconds of continuous unreachability triggers
+the existing retry policy. The Runtime can send the archive twice in total.
+During rolling updates, let active jobs finish before removing a replica to
+avoid exhausting that limit.
+
 ## Scalability
 
 The service is built with three swap points so it can move from a single OSS host

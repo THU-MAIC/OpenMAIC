@@ -25,12 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/lib/logger';
 import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
-import {
-  getRenderServiceCapability,
-  getRenderServiceUrl,
-  isRenderOwnerBoundResponse,
-  renderServiceOwnerHeaders,
-} from '@/lib/server/render-service';
+import { isRenderOwnerBoundResponse, renderServiceOwnerHeaders } from '@/lib/server/render-service';
 
 import {
   clearRenderOutput,
@@ -42,6 +37,7 @@ import {
   writeRenderParts,
 } from './bytes';
 import { JobFailure, JobLeaseLostError } from './job-errors';
+import { acceptingTarget, isDepartedTarget } from './targets';
 import { prepareRenderInput } from './source';
 import { renderQueueConfig, type RenderQueueConfig } from './config';
 import {
@@ -121,19 +117,10 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** The render service, when its `/health` says it takes a job now. */
-async function acceptingTarget(): Promise<string | null> {
-  const target = getRenderServiceUrl();
-  if (!target) return null;
-  const capability = await getRenderServiceCapability();
-  return capability.video && capability.accepting !== false ? target : null;
-}
-
 /**
  * Cancel a job at the render service. True once it is no longer there to
  * cancel: the service cancelled it, or answers 404 (it finished, expired or
- * was lost). False for anything else (a 5xx, a dropped connection), which the
- * caller retries.
+ * was lost), or the failed target has left discovery. Otherwise the caller retries.
  */
 async function cancelAtRender(
   target: string,
@@ -157,7 +144,8 @@ async function cancelAtRender(
   } catch (error) {
     log.warn(`job ${renderJobId}: cancel at render service failed`, error);
   }
-  return false;
+  // A removed replica may never answer a cancellation again.
+  return isDepartedTarget(target);
 }
 
 function requestFrame({ id }: RenderJob) {
@@ -584,6 +572,7 @@ export function startRenderQueueRunner(
   let stopping = false;
   let scanning = false;
   let rescan = false;
+  let lastTarget: string | undefined;
 
   const start = (claim: ClaimedRenderJob, config: RenderQueueConfig, target?: string) => {
     let retry = false;
@@ -634,7 +623,7 @@ export function startRenderQueueRunner(
           let target: string | undefined;
           if (!claim) {
             if (!(await hasQueuedRenderJob())) break;
-            target = (await acceptingTarget()) ?? undefined;
+            target = (await acceptingTarget(lastTarget)) ?? undefined;
             if (!target) break;
             claim = await claimRenderJob(workerId, {
               leaseTtlMs: config.leaseTtlMs,
@@ -652,6 +641,7 @@ export function startRenderQueueRunner(
           log.info(
             `claimed ${claim.job.id} (${claim.job.status}, generation ${claim.lease.generation})`,
           );
+          if (claim.job.status === 'queued') lastTarget = target;
           const dispatched = start(claim, config, target);
           // One dispatch at a time, so the next `/health` read sees it. One the
           // render service did not take ends this scan: the next one retries.

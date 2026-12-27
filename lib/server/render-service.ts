@@ -20,7 +20,7 @@ export function renderServiceOwnerHeaders(ownerId: string): Record<string, strin
 /**
  * Defense in depth for job responses. The owner-bound route namespace prevents
  * legacy instances from executing job operations; this marker gates relaying
- * their responses. Only the UI capability probe uses the health marker.
+ * their responses. Health probes also require the marker.
  */
 export function isRenderOwnerBoundResponse(response: Response): boolean {
   return response.headers.get(RENDER_OWNER_BOUND_HEADER) === RENDER_OWNER_BOUND_VALUE;
@@ -76,8 +76,9 @@ export interface RenderServiceCapability {
  * throwing) when unconfigured or unreachable, so the capability endpoint can
  * report a truthful enabled/disabled state and the UI degrades cleanly.
  */
-export async function getRenderServiceCapability(): Promise<RenderServiceCapability> {
-  const url = getRenderServiceUrl();
+export async function getRenderServiceCapability(
+  url = getRenderServiceUrl(),
+): Promise<RenderServiceCapability> {
   if (!url) return { enabled: false };
   try {
     const res = await fetchRenderServiceHealth(url);
