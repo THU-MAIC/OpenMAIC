@@ -407,6 +407,29 @@ describe('a quiz on one page', () => {
     expect(quiz.getState()).toMatchObject({ status: 'ready', phase: 'not_started' });
   });
 
+  it('keeps a choice in the form the edited question takes', () => {
+    const [choice] = questions;
+    expect(answersFor([{ ...choice!, type: 'multiple' }], { q1: 'A' })).toEqual({ q1: ['A'] });
+    expect(answersFor([choice!], { q1: ['A', 'B'] })).toEqual({});
+    expect(answersFor(questions, { q2: ['A'] })).toEqual({});
+  });
+
+  it('hands in the one remaining choice of a draft after a change to single choice', async () => {
+    server = {
+      sceneId: 's1',
+      attemptId: 'x',
+      phase: 'answering',
+      answers: { q1: ['A', 'gone'], q2: 'text' },
+      updatedAt: 1,
+    };
+    const quiz = await loaded();
+    const answers = { q1: 'A', q2: 'text' };
+    expect(answersFor(questions, quiz.getState().answers)).toEqual(answers);
+    await quiz.submit('en-US', questions);
+    expect(wrote('submission')[0]!.body.answers).toEqual(answers);
+    expect(quiz.getState()).toMatchObject({ phase: 'reviewing', answers });
+  });
+
   it('drops answers that no longer fit the questions', () => {
     const [choice] = questions;
     expect(

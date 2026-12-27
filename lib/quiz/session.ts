@@ -14,7 +14,7 @@ import { getLearnerKey, isLearnersOwn, learnerTurn } from '@/lib/runtime/learner
 import type { QuizQuestion } from '@/lib/types/stage';
 
 import { loadQuizAttempts, quizRuntime, type QuizAttempt, type QuizResult } from './attempts';
-import { isShortAnswer } from './grading';
+import { isShortAnswer, toArray } from './grading';
 import {
   clearJournal,
   readJournal,
@@ -61,19 +61,20 @@ const INITIAL: QuizState = {
 
 const isEmpty = (answers: QuizAnswers) => Object.keys(answers).length === 0;
 
-/** The answers that fit the questions on the page: an edit can take away a question or an option. */
+/** The answers that still fit after a question changes type or loses an option. */
 export function answersFor(questions: readonly QuizQuestion[], answers: QuizAnswers): QuizAnswers {
   const kept: QuizAnswers = {};
   for (const question of questions) {
     const answer = answers[question.id];
     if (answer === undefined) continue;
     if (isShortAnswer(question)) {
-      kept[question.id] = answer;
+      if (typeof answer === 'string') kept[question.id] = answer;
       continue;
     }
     const values = new Set(question.options?.map(({ value }) => value));
-    if (Array.isArray(answer)) kept[question.id] = answer.filter((value) => values.has(value));
-    else if (values.has(answer)) kept[question.id] = answer;
+    const choices = toArray(answer).filter((value) => values.has(value));
+    if (question.type === 'multiple') kept[question.id] = choices;
+    else if (choices.length === 1) kept[question.id] = choices[0]!;
   }
   return kept;
 }

@@ -22,7 +22,7 @@ import { SpeechButton } from '@/components/audio/speech-button';
 import type { QuizResult } from '@/lib/quiz/attempts';
 import { quizScore } from '@/lib/quiz/attempts';
 import { renderQuizMathText } from '@/lib/quiz/math-text';
-import { QuizSession } from '@/lib/quiz/session';
+import { answersFor, QuizSession } from '@/lib/quiz/session';
 import { errorText } from '@/lib/i18n/error-text';
 import { MAX_ANSWER_CHARS } from '@/lib/quiz/limits';
 
@@ -711,10 +711,14 @@ export function QuizView(props: QuizViewProps) {
 function QuizPage(props: QuizViewProps) {
   const { t, locale } = useI18n();
   const [session, state] = useQuizSession(props);
-  const { phase, answers, results, failure } = state;
+  const { phase, results, failure } = state;
   // The report shows the questions as they were answered; the page may have been edited since.
   const questions =
     phase === 'reviewing' && state.questions.length > 0 ? state.questions : props.questions;
+  const answers = useMemo(
+    () => (phase === 'answering' ? answersFor(questions, state.answers) : state.answers),
+    [phase, questions, state.answers],
+  );
 
   const totalPoints = useMemo(
     () => questions.reduce((sum, q) => sum + (q.points ?? 1), 0),
