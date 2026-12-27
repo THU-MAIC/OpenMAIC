@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as proxy from '@/lib/server/proxy-fetch';
+import { DOMParser } from 'linkedom';
 import JSZip from 'jszip';
 import type { ExportContext } from '@/lib/server/course-export/runner';
 import { interactivePages } from '@/lib/server/course-export/interactive';
@@ -17,9 +18,14 @@ vi.mock('@/lib/server/course-export/assets', () => ({
   }),
 }));
 
-function context(elements: unknown[], actions: unknown[] = [], background?: unknown) {
+function context(
+  elements: unknown[],
+  actions: unknown[] = [],
+  background?: unknown,
+  slideId = 'slide',
+) {
   const canvas = {
-    id: 'slide',
+    id: slideId,
     background,
     viewportSize: 960,
     viewportRatio: 9 / 16,
@@ -52,6 +58,8 @@ async function deckOf(chunks: Uint8Array[], inPack: boolean) {
 }
 
 describe('media in course exports', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="red"/></svg>';
   const video = {
     id: 'v',
     type: 'video',
@@ -375,9 +383,88 @@ describe('media in course exports', () => {
     expect(slide).toContain('<p:bg>');
   });
 
+  it.each([powerPoint, resourcePack])(
+    'keeps picture and link relationships distinct in %s',
+    async (make) => {
+      const vector = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+      const png =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKAQMAAAC3/F3+AAAAA1BMVEVGgrQW1EH0AAAAC0lEQVQI12NgwAcAAB4AAW6FRzIAAAAASUVORK5CYII=';
+      const image = { type: 'image', top: 100, width: 80, height: 80, rotate: 0 };
+      const next = { type: 'slide', target: 'next' };
+      const web = { type: 'web', target: 'https://example.org/lesson' };
+      const ctx = context([
+        { ...image, id: 'svg-slide', left: 40, src: vector, link: next },
+        { ...image, id: 'png-web', left: 160, src: png, link: web },
+        {
+          ...image,
+          id: 'text',
+          type: 'text',
+          left: 280,
+          content: '<p>Next</p>',
+          link: next,
+          defaultFontName: 'Arial',
+          defaultColor: '#000000',
+        },
+        { ...image, id: 'svg-web', left: 400, src: vector, link: web },
+        { ...image, id: 'png-slide', left: 520, src: png, link: next },
+        { ...video, top: 100, left: 640, src: 'data:video/mp4;base64,AQID', poster: png },
+      ]);
+      const second = context([], [], undefined, 'next').source.scenes[0]!;
+      const chunks = [];
+      for await (const chunk of make({
+        ...ctx,
+        source: { ...ctx.source, scenes: [...ctx.source.scenes, { ...second, id: 'second' }] },
+      }))
+        chunks.push(chunk);
+      const zip = await deckOf(chunks, make === resourcePack);
+      const parse = async (path: string) =>
+        new DOMParser().parseFromString(await zip.file(path)!.async('string'), 'text/xml');
+      const slide = await parse('ppt/slides/slide1.xml');
+      async function relationships(number: number) {
+        const rels = await parse(`ppt/slides/_rels/slide${number}.xml.rels`);
+        const entries = Array.from(rels.getElementsByTagName('Relationship'));
+        const ids = entries.map((rel) => rel.getAttribute('Id'));
+        expect(new Set(ids).size).toBe(ids.length);
+        return entries;
+      }
+      const entries = await relationships(1);
+      await relationships(2);
+
+      const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+      function references(tag: string, attr: string) {
+        return Array.from(slide.getElementsByTagName(tag))
+          .filter((node) => node.getAttribute('action') !== 'ppaction://media')
+          .map((node) => {
+            const id = node.getAttribute(attr);
+            const rel = entries.find((entry) => entry.getAttribute('Id') === id);
+            return [
+              rel?.getAttribute('Type'),
+              rel?.getAttribute('Target'),
+              rel?.getAttribute('TargetMode'),
+            ];
+          });
+      }
+      const picture = (name: string) => [office + 'image', '../media/image-1-' + name, null];
+      expect(references('a:blip', 'r:embed')).toEqual([
+        picture('1.png'),
+        picture('3.png'),
+        picture('4.png'),
+        picture('6.png'),
+        picture('9.png'),
+      ]);
+      expect(references('asvg:svgBlip', 'r:embed')).toEqual([picture('2.svg'), picture('5.svg')]);
+      const jump = [office + 'slide', 'slide2.xml', null];
+      const url = [office + 'hyperlink', web.target, 'External'];
+      expect(references('a:hlinkClick', 'r:id')).toEqual([jump, url, jump, url, jump]);
+      const clip = '../media/media-1-7.mp4';
+      expect(references('a:videoFile', 'r:link')).toEqual([[office + 'video', clip, null]]);
+      expect(references('p14:media', 'r:embed')).toEqual([
+        ['http://schemas.microsoft.com/office/2007/relationships/media', clip, null],
+      ]);
+    },
+  );
+
   it('preserves inline pictures and renders an SVG preview from its source', async () => {
-    const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="red"/></svg>';
     const image = { type: 'image', left: 0, top: 0, width: 40, height: 40, rotate: 0 };
     const file = powerPoint(
       context([
