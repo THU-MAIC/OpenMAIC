@@ -40,6 +40,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
   let env: Record<string, string>;
   let admin: Pool;
   let model: FakeModel;
+  const resumeOutline = Promise.withResolvers<void>();
   let child: ChildProcess;
   let exited: Promise<number | null>;
   let output = '';
@@ -76,8 +77,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
     admin = new Pool({ connectionString: contractUrl });
     await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await admin.query(`CREATE SCHEMA ${SCHEMA}`);
-    // Slow enough that a client can leave while the outline is being written.
-    model = await startFakeModel(20);
+    model = await startFakeModel(0, undefined, resumeOutline.promise);
     const config = path.join(directory, 'openmaic.yml');
     fs.writeFileSync(
       config,
@@ -135,13 +135,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
     ]);
 
     // One notification stream for the whole test, ended by the runtime's exit.
+    const frames = readFrames<NotificationFrame>(await client.streamNotifications({}));
+    // Courses already present at the first read are not announced. Start generation after it.
+    expect((await frames.next()).value).toEqual({ type: 'caught_up', from: 0, seq: 0 });
     const notified: NotificationFrame[] = [];
     const notifications = (async () => {
-      for await (const frame of readFrames<NotificationFrame>(
-        await client.streamNotifications({}),
-      )) {
-        notified.push(frame);
-      }
+      for await (const frame of frames) notified.push(frame);
     })();
     // Awaited at the end; a test that fails before that reports its own failure only.
     notifications.catch(() => {});
@@ -174,8 +173,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
       event.type === 'state' && event.data.state === state;
 
     // Leave while the outline is still being written, then go on from there.
-    await follow((event) => event.type === 'outline_item');
-    expect((await client.getGenerationSnapshot({ id })).state).toBe('outlining');
+    try {
+      await follow((event) => event.type === 'outline_item');
+      expect((await client.getGenerationSnapshot({ id })).state).toBe('outlining');
+    } finally {
+      resumeOutline.resolve();
+    }
     await follow(inState('awaiting_outline_confirmation'));
 
     const waiting = await client.getGenerationSnapshot({ id });

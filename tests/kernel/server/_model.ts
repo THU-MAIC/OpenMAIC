@@ -26,16 +26,15 @@ const agent = (name: string, role: string, color: string, priority: number) => (
   priority,
 });
 
+const OUTLINE = {
+  languageDirective: 'Deliver the entire course in English.',
+  courseTitle: 'Photosynthesis',
+  outlines: [scene(1, 'Light'), scene(2, 'Leaves')],
+};
+
 /** By the opening words of the system prompt a step sends. */
 const ANSWERS: ReadonlyArray<readonly [RegExp, unknown]> = [
-  [
-    /Scene Outline Generator/,
-    {
-      languageDirective: 'Deliver the entire course in English.',
-      courseTitle: 'Photosynthesis',
-      outlines: [scene(1, 'Light'), scene(2, 'Leaves')],
-    },
-  ],
+  [/Scene Outline Generator/, OUTLINE],
   [
     /Generate agent profiles/,
     {
@@ -84,7 +83,11 @@ interface Message {
 export type AgentTurn = (messages: Message[]) => { text: string; ask?: object };
 
 /** Closed by `closeLoopbackServers()`. `chunkDelayMs` spaces a streamed answer's chunks. */
-export async function startFakeModel(chunkDelayMs = 0, agent?: AgentTurn): Promise<FakeModel> {
+export async function startFakeModel(
+  chunkDelayMs = 0,
+  agent?: AgentTurn,
+  resumeOutline?: Promise<void>,
+): Promise<FakeModel> {
   const unexpected: string[] = [];
   const server = await startLoopback((req, res, body) => void answer(req, res, body));
 
@@ -133,7 +136,13 @@ export async function startFakeModel(chunkDelayMs = 0, agent?: AgentTurn): Promi
           ...(finish ? { usage } : {}),
         })}\n\n`,
       );
-    for (let at = 0; at < text.length; at += 40) {
+    let at = 0;
+    if (resumeOutline && match?.[1] === OUTLINE) {
+      at = text.indexOf(JSON.stringify(OUTLINE.outlines[1]));
+      chunk({ role: 'assistant', content: text.slice(0, at) });
+      await resumeOutline;
+    }
+    for (; at < text.length; at += 40) {
       chunk({ role: 'assistant', content: text.slice(at, at + 40) });
       if (chunkDelayMs) await new Promise((resolve) => setTimeout(resolve, chunkDelayMs));
     }
