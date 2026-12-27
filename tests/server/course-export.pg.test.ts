@@ -472,13 +472,29 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
     );
   });
 
-  it('includes legacy narration from the classroom media directory', async () => {
+  it.each(['disk', 'relative', 'absolute'])('includes legacy narration from %s', async (source) => {
+    const { configurePersistenceHooks, resetPersistenceHooksForTests } =
+      await import('@/lib/server/persistence-hooks/registry');
+    const origin = source === 'absolute' ? 'https://old.example' : '';
     const courseId = await courseOf(await packageOf());
-    const address = `/api/classroom-media/${courseId}/media/clip.mp3`;
+    const address = `${origin}/api/classroom-media/${courseId}/media/clip.mp3`;
     const folder = join(CLASSROOMS_DIR, courseId);
     try {
-      await mkdir(join(folder, 'media'), { recursive: true });
-      await writeFile(join(folder, 'media', 'clip.mp3'), CLIP);
+      if (source === 'disk') {
+        await mkdir(join(folder, 'media'), { recursive: true });
+        await writeFile(join(folder, 'media', 'clip.mp3'), CLIP);
+      } else {
+        resetPersistenceHooksForTests();
+        configurePersistenceHooks({
+          name: 'host',
+          courses: {
+            async fetchMedia({ destination }) {
+              await writeFile(destination, CLIP);
+              return true;
+            },
+          },
+        });
+      }
       await pool.query(
         "UPDATE document_scenes SET data = jsonb_set(data, '{actions,0}', (data #> '{actions,0}') || $2::jsonb) WHERE stage_id = $1 AND data->>'title' = 'Moon'",
         [courseId, JSON.stringify({ audioId: address, audioUrl: address })],
@@ -489,6 +505,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
       const [action] = content.scenes[0]!.actions as { audioRef: string }[];
       expect(files.get(action!.audioRef)).toEqual(CLIP);
     } finally {
+      resetPersistenceHooksForTests();
       await rm(folder, { recursive: true, force: true });
     }
   });

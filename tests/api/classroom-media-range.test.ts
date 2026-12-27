@@ -79,7 +79,7 @@ describe('GET /api/classroom-media range support', () => {
     mocks.query.mockImplementation(async () => ({
       rows: mocks.accessRow ? [mocks.accessRow] : [],
     }));
-    mocks.realpath.mockResolvedValue(path.join(CLASSROOMS_DIR, CLASSROOM_ID, 'media', 'clip.mp4'));
+    mocks.realpath.mockImplementation(async (file: string) => file);
     mocks.stat.mockResolvedValue({ isFile: () => true, size: FILE_SIZE });
     mocks.createReadStream.mockImplementation((_file: string, options?: { start?: number }) =>
       fakeReadStream(['x'.repeat(options?.start === undefined ? FILE_SIZE : 10)]),
@@ -167,7 +167,10 @@ describe('GET /api/classroom-media range support', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('private, max-age=300, must-revalidate');
-    expect(mocks.realpath).toHaveBeenCalledOnce();
+    expect(mocks.realpath.mock.calls).toEqual([
+      [CLASSROOMS_DIR],
+      [path.join(CLASSROOMS_DIR, CLASSROOM_ID, 'media', 'clip.mp4')],
+    ]);
     expect(mocks.stat).toHaveBeenCalledOnce();
     expect(mocks.createReadStream).toHaveBeenCalledOnce();
     expect(await res.text()).toBe('x'.repeat(FILE_SIZE));
@@ -208,7 +211,9 @@ describe('GET /api/classroom-media range support', () => {
   });
 
   it('keeps a missing media response private and uncacheable', async () => {
-    mocks.realpath.mockRejectedValue(Object.assign(new Error('missing media'), { code: 'ENOENT' }));
+    mocks.realpath
+      .mockResolvedValueOnce(CLASSROOMS_DIR)
+      .mockRejectedValueOnce(Object.assign(new Error('missing media'), { code: 'ENOENT' }));
 
     const res = await get();
 
