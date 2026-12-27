@@ -2,38 +2,25 @@
 
 import { useSyncExternalStore } from 'react';
 import { modelSettingsClient } from '@/lib/model-settings/client';
-import { CHATGPT_PLAN_API, type ChatGPTPlanStatus } from './shared';
+import { plansRuntime } from '@/lib/plan-accounts/api';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
+import { CHATGPT_PLAN_PROVIDER_ID, type ChatGPTPlanStatus } from './shared';
 
-type Answer<T> =
-  | { ok: true; data: T }
-  | { ok: false; reason?: string; error?: string; messageKey?: string };
+/** Which sentence a failure gets: the connection's own by `messageKey` or `reason`, else by `code`. */
+export type ChatGPTPlanFailure = { code?: string; reason?: string; messageKey?: string };
 
-export async function callChatGPTPlan<T>(
-  path: string,
-  body?: Record<string, unknown>,
+type Answer<T> = { ok: true; data: T } | ({ ok: false } & ChatGPTPlanFailure);
+
+/** Ask the Runtime about the ChatGPT plan. A failure is an answer too. */
+export async function askChatGPTPlan<T>(
+  run: (runtime: typeof plansRuntime, plan: string) => Promise<T>,
 ): Promise<Answer<T>> {
   try {
-    const response = await fetch(
-      path,
-      body === undefined
-        ? { cache: 'no-store' }
-        : {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          },
-    );
-    const data = await response.json().catch(() => ({}));
-    return response.ok && data.success
-      ? { ok: true, data: data as T }
-      : {
-          ok: false,
-          reason: data.reason,
-          error: data.errorCode === 'PROVIDER_ACTION_REQUIRED' ? data.error : undefined,
-          messageKey: data.errorCode === 'PROVIDER_ACTION_REQUIRED' ? data.messageKey : undefined,
-        };
-  } catch {
-    return { ok: false };
+    return { ok: true, data: await run(plansRuntime, CHATGPT_PLAN_PROVIDER_ID) };
+  } catch (error) {
+    if (!(error instanceof RuntimeApiError)) return { ok: false };
+    const { code, reason, messageKey } = error;
+    return { ok: false, code, reason, messageKey };
   }
 }
 
@@ -43,9 +30,9 @@ const listeners = new Set<() => void>();
 let loading: Promise<ChatGPTPlanStatus | null> | undefined;
 
 function loadStatus() {
-  const request = callChatGPTPlan<{ status: ChatGPTPlanStatus }>(CHATGPT_PLAN_API.status).then(
+  const request = askChatGPTPlan((runtime, plan) => runtime.getPlanConnection({ plan })).then(
     (answer) => {
-      const status = answer.ok ? answer.data.status : null;
+      const status = answer.ok ? (answer.data as ChatGPTPlanStatus) : null;
       if (loading === request) {
         const previous = snapshot.status;
         snapshot = { status, statusFailed: !answer.ok };
@@ -57,9 +44,7 @@ function loadStatus() {
           status &&
           (previous.state === 'connected' || status.state === 'connected') &&
           (previous.state !== status.state || previous.email !== status.email) &&
-          modelSettingsClient
-            .getState()
-            .view?.providers.some((provider) => provider.accountModelsUrl)
+          modelSettingsClient.getState().view?.providers.some((provider) => provider.accountPlan)
         )
           void modelSettingsClient.load({ fresh: true });
       }

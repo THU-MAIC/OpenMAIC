@@ -1,34 +1,27 @@
 'use client';
 
-/** The browser side of `/api/plan-accounts/*`: start a sign-in, ask how it stands, give it up. */
+/** The browser side of a plan's sign-in: start it, ask how it stands, give it up. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useI18n } from '@/lib/hooks/use-i18n';
 import type { PlanApplyMode } from '@/lib/model-settings/token-plan';
+import type { PlanSignIn, PlanSignInOutcome } from '@/runtime/contract/generated/sdk';
 
-import type { PlanAccountOutcome, PlanAccountStart } from './shared';
+import { plansRuntime } from './api';
 
 const BROWSER_POLL_SECONDS = 2;
 
-async function post<T>(path: 'connect' | 'attempt', body: object): Promise<T | undefined> {
-  try {
-    const response = await fetch(`/api/plan-accounts/${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    return response.ok ? ((await response.json()) as T) : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** A lost connection and a refusal are the same here: no answer. */
+const answered = <T>(request: Promise<T>): Promise<T | undefined> => request.catch(() => undefined);
 
 /** A sign-in the user has yet to finish on the provider's page. */
-export type PendingPlanSignIn = PlanAccountStart & { plan: string; startedAt: number };
+export type PendingPlanSignIn = PlanSignIn & { plan: string; startedAt: number };
 
-export type PlanSignInEnd = Exclude<PlanAccountOutcome, 'pending'>;
+export type PlanSignInEnd = Exclude<PlanSignInOutcome['outcome'], 'pending'>;
 
 /** The sign-in a settings page waits for, one at a time. `onEnd` is told how it ended. */
 export function usePlanSignIn(onEnd: (plan: string, outcome: PlanSignInEnd) => void) {
+  const { locale } = useI18n();
   const [pending, setPending] = useState<PendingPlanSignIn | null>(null);
   const [busy, setBusy] = useState(false);
   const latestOnEnd = useRef(onEnd);
@@ -44,11 +37,11 @@ export function usePlanSignIn(onEnd: (plan: string, outcome: PlanSignInEnd) => v
   useEffect(() => {
     if (!pending) return;
     const { plan, attemptId, expiresAt } = pending;
-    const every = (pending.flow === 'code' ? pending.interval : BROWSER_POLL_SECONDS) * 1000;
+    const every = (pending.interval ?? BROWSER_POLL_SECONDS) * 1000;
     let active = true;
     let timer = setTimeout(check, every);
     async function check() {
-      const answer = await post<{ outcome: PlanAccountOutcome }>('attempt', { attemptId });
+      const answer = await answered(plansRuntime.checkPlanSignIn({ plan, attemptId }));
       if (!active) return;
       if (answer && answer.outcome !== 'pending') return end(plan, answer.outcome);
       // Without an answer the attempt may still finish, until it is too old to.
@@ -65,7 +58,12 @@ export function usePlanSignIn(onEnd: (plan: string, outcome: PlanSignInEnd) => v
     setBusy(true);
     // Opened within the click, so the browser lets it through; filled in below.
     const tab = isLoopbackPage() ? window.open('', '_blank') : null;
-    const started = await post<PlanAccountStart>('connect', { plan, mode });
+    const started = await answered(
+      plansRuntime.startPlanSignIn({
+        plan,
+        body: { origin: window.location.origin, locale, slots: mode },
+      }),
+    );
     setBusy(false);
     if (!started) {
       tab?.close();
@@ -82,14 +80,12 @@ export function usePlanSignIn(onEnd: (plan: string, outcome: PlanSignInEnd) => v
   const cancel = async () => {
     if (!pending) return;
     setBusy(true);
-    const answer = await post<{ outcome: PlanAccountOutcome }>('attempt', {
-      attemptId: pending.attemptId,
-      cancel: true,
-    });
+    const { plan, attemptId } = pending;
+    const answer = await answered(plansRuntime.cancelPlanSignIn({ plan, attemptId }));
     setBusy(false);
     // Already approved: it is being saved, and the poll reports how that ends.
     if (answer?.outcome === 'pending') return;
-    end(pending.plan, answer?.outcome ?? 'cancelled');
+    end(plan, answer?.outcome ?? 'cancelled');
   };
 
   return { pending, busy, start, cancel };

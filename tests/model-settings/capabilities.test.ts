@@ -305,7 +305,7 @@ describe('targetSupportsVision', () => {
       presetName: 'ChatGPT plan',
       presetKind: 'single',
       source: target.providerSource,
-      accountModelsUrl: '/api/chatgpt-plan/models',
+      accountPlan: 'chatgpt-plan',
       capabilities: {
         chat: { models: [{ id: target.modelId, name: 'Account model', capabilities: { vision } }] },
       },
