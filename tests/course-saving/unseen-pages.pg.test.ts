@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 vi.mock('@/lib/utils/chat-storage-lock', () => ({
   withRuntimeStorageSharedLock: (callback: () => unknown) => callback(),
-  withRuntimeStorageExclusiveLockUntilSettled: (callback: () => unknown) => callback(),
+  withRuntimeStorageExclusiveLock: (callback: () => unknown) => callback(),
 }));
 vi.mock('@/lib/utils/chat-storage', () => ({
   ChatStorageLockUnavailableError: class extends Error {},

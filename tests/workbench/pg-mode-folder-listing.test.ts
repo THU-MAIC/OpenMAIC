@@ -61,10 +61,9 @@ vi.mock('@/lib/playback/position', () => ({
   moveToPage: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/quiz/persistence', () => ({ clearAllForScene: vi.fn() }));
-vi.mock('@/lib/runtime/store', () => ({ beginStageRuntimeDeletionSafely: vi.fn() }));
 vi.mock('@/lib/pbl/v2/runtime/drain', () => ({ clearStageDrainWatermarks: vi.fn() }));
 vi.mock('@/lib/utils/chat-storage-lock', () => ({
-  withRuntimeStorageExclusiveLockUntilSettled: vi.fn(),
+  withRuntimeStorageExclusiveLock: vi.fn(),
   withRuntimeStorageSharedLock: vi.fn(),
 }));
 vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({

@@ -15,50 +15,41 @@ vi.mock('@/lib/document-store', () => ({
 }));
 vi.mock('@/lib/course-library-client', () => ({ courseLibrary: { deleteCourse } }));
 
-// The live classroom-deletion flow (app/page.tsx) goes through
-// `deleteStageData` in stage-storage. Mock its module dependencies and run the
-// REAL function to prove it cascades into the runtime layer.
+const deleteStageRuntime = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/runtime/store', () => ({
-  beginStageRuntimeDeletionSafely: vi.fn(() => ({
-    completion: Promise.resolve(),
-    settlement: Promise.resolve(),
-  })),
+  getRuntimeStore: () => ({ deleteStageRuntime }),
 }));
-vi.mock('@/lib/device-storage/database', () => ({
-  db: {
-    mediaFiles: {
-      where: () => ({ equals: () => ({ toArray: vi.fn().mockResolvedValue([]) }) }),
-      bulkDelete: vi.fn().mockResolvedValue(undefined),
-    },
-  },
+vi.mock('@/lib/media/clear-stage-media-cache', () => ({
+  clearStageMediaCache: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('@/lib/media/asset-pool', () => ({
-  removeAsset: vi.fn().mockResolvedValue(undefined),
-}));
-vi.mock('@/lib/utils/chat-storage', () => ({
-  saveChatSessions: vi.fn(),
-  loadChatSessions: vi.fn(),
+vi.mock('@/lib/pbl/v2/runtime/drain', () => ({
+  clearStageDrainWatermarks: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/quiz/persistence', () => ({
   clearAllForScene,
 }));
 vi.mock('@/lib/utils/chat-storage-lock', () => ({
-  withRuntimeStorageExclusiveLockUntilSettled: vi.fn(
-    async (work: (releaseCaller: (value: unknown) => void) => Promise<unknown>) => work(() => {}),
-  ),
+  withRuntimeStorageExclusiveLock: vi.fn(async (work: () => Promise<unknown>) => work()),
 }));
 
 import { deleteStageData } from '@/lib/utils/stage-storage';
-import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
-import { withRuntimeStorageExclusiveLockUntilSettled } from '@/lib/utils/chat-storage-lock';
+import { clearStageMediaCache } from '@/lib/media/clear-stage-media-cache';
+import { clearStageDrainWatermarks } from '@/lib/pbl/v2/runtime/drain';
+import { withRuntimeStorageExclusiveLock } from '@/lib/utils/chat-storage-lock';
 
-describe('deleteStageData runtime cascade', () => {
-  it('cascades into the runtime store with the deleted stageId', async () => {
+describe('deleteStageData', () => {
+  it('cleans up the device without requesting an admin-only runtime deletion', async () => {
     await deleteStageData('stage-7');
-    expect(vi.mocked(beginStageRuntimeDeletionSafely)).toHaveBeenCalledExactlyOnceWith('stage-7');
-    expect(vi.mocked(withRuntimeStorageExclusiveLockUntilSettled)).toHaveBeenCalledOnce();
+    expect(deleteStageRuntime).not.toHaveBeenCalled();
+    expect(vi.mocked(withRuntimeStorageExclusiveLock)).toHaveBeenCalledOnce();
     expect(deleteCourse).toHaveBeenCalledExactlyOnceWith('stage-7');
+    expect(clearStageMediaCache).toHaveBeenCalledExactlyOnceWith('stage-7');
+    expect(clearStageDrainWatermarks).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(forgetPosition).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(clearAllForScene).toHaveBeenCalledExactlyOnceWith('stage-7', 'new-scene');
+    expect(deleteCourse).toHaveBeenCalledBefore(vi.mocked(clearStageMediaCache));
+    expect(clearStageMediaCache).toHaveBeenCalledBefore(forgetPosition);
+    expect(forgetPosition).toHaveBeenCalledBefore(clearAllForScene);
+    expect(clearAllForScene).toHaveBeenCalledBefore(vi.mocked(clearStageDrainWatermarks));
   });
 });

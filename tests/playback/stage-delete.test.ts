@@ -14,12 +14,6 @@ vi.mock('@/lib/document-store', () => ({
 vi.mock('@/lib/course-library-client', () => ({
   courseLibrary: { deleteCourse: vi.fn().mockResolvedValue(undefined) },
 }));
-vi.mock('@/lib/runtime/store', () => ({
-  beginStageRuntimeDeletionSafely: vi.fn(() => ({
-    completion: Promise.resolve(),
-    settlement: Promise.resolve(),
-  })),
-}));
 vi.mock('@/lib/device-storage/database', () => ({
   db: {
     mediaFiles: {
@@ -40,9 +34,7 @@ vi.mock('@/lib/pbl/v2/runtime/drain', () => ({
   clearStageDrainWatermarks: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/utils/chat-storage-lock', () => ({
-  withRuntimeStorageExclusiveLockUntilSettled: vi.fn(
-    async (work: (releaseCaller: (value: unknown) => void) => Promise<unknown>) => work(() => {}),
-  ),
+  withRuntimeStorageExclusiveLock: vi.fn(async (work: () => Promise<unknown>) => work()),
   withRuntimeStorageSharedLock: vi.fn(),
 }));
 

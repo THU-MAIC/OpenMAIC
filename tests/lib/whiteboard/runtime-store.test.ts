@@ -8,7 +8,6 @@ import {
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
-import { deleteStageRuntimeSafely } from '@/lib/runtime/store';
 import { withRuntimeStorageExclusiveLock } from '@/lib/utils/chat-storage-lock';
 import {
   createWhiteboardRuntimeService,
@@ -1115,7 +1114,7 @@ describe('whiteboard RuntimeStore service', () => {
     ).rejects.toBeInstanceOf(WhiteboardRuntimeSessionInvariantError);
   });
 
-  it('successful same-ID cleanup yields empty state while failed cleanup retains state', async () => {
+  it('same-ID cleanup yields empty state', async () => {
     const store = runtimeStore();
     const runtime = service(store);
     await runtime.append({ stageId: 'stage-1', expectedLastSeq: null, payload: payload() });
@@ -1125,16 +1124,6 @@ describe('whiteboard RuntimeStore service', () => {
       whiteboard: null,
       lastSeq: null,
     });
-
-    await runtime.append({ stageId: 'stage-1', expectedLastSeq: null, payload: payload() });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const failed = { ...store, deleteStageRuntime: vi.fn().mockRejectedValue(new Error('failed')) };
-    await expect(
-      deleteStageRuntimeSafely('stage-1', failed as unknown as RuntimeStore),
-    ).resolves.toBeUndefined();
-    expect((await runtime.read('stage-1')).whiteboard?.id).toBe('board-1');
-    expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
   });
 
   it('shares the maintenance lock with destructive Stage cleanup', async () => {
@@ -1246,7 +1235,7 @@ describe('whiteboard RuntimeStore service', () => {
       learnerKey: 'learner-1',
     });
 
-    await deleteStageRuntimeSafely('stage-1', store);
+    await store.deleteStageRuntime('stage-1');
     await expect(first.read('stage-1')).resolves.toMatchObject({ whiteboard: null });
   });
 
