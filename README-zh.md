@@ -277,6 +277,8 @@ pnpm build && pnpm start
   cp -Recurse ~\.openmaic\local\<id>, data ~\openmaic-backup
   ```
 
+  请把备份放在自己的用户文件夹里。如果恢复后 OpenMAIC 提示其他账户有访问权限，无法启动，请运行提示中的两条 `icacls` 命令。
+
 - **生产环境构建**：依次执行这两条命令：
 
   ```powershell
