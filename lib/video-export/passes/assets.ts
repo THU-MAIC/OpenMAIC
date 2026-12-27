@@ -5,7 +5,7 @@
  * frames into a deterministic set of {@link AssetPlanEntry} paths, and stamps the
  * resolved `assetRef` / `assetId` / `present` back onto the narration and video
  * segments. It plans *layout and naming only* — the actual bytes are collected by
- * the browser-side implementation in the next phase (P1d); {@link AssetSource}
+ * the project collector after compilation. {@link AssetSource}
  * supplies just enough metadata (id, mime/format, presence) to build the plan.
  *
  * Deduplication is by (`assetId`, `kind`): the first same-kind reference owns
@@ -226,7 +226,7 @@ export function planAssets(
           durationSource: 'skipped' as const,
         };
       }
-      return { ...seg, assetId: meta.id, present: true, assetRef: path };
+      return { ...seg, assetId: meta.id, present: true, assetRef: path, hasAudio: meta.hasAudio };
     });
 
     return { ...scene, base, narration, videos };

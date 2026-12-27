@@ -1,7 +1,9 @@
 /** What an owner sees of its course exports. */
+import { getRenderServiceCapability } from '@/lib/server/render-service';
 import { renderQueueConfig } from '@/lib/server/render-queue/config';
 import {
   listRenderJobs,
+  renderJobQueuePosition,
   renderQueuePersistence,
   type RenderJob,
   type RenderJobStatus,
@@ -19,7 +21,7 @@ const STATUS: Record<RenderJobStatus, ExportStatus> = {
   cancelled: 'cancelled',
 };
 
-export function exportSnapshot(job: RenderJob<'export'>): ExportSnapshot {
+export async function exportSnapshot(job: RenderJob<'export' | 'video'>): Promise<ExportSnapshot> {
   const { courseId, format, name } = job.options!;
   return {
     id: job.id,
@@ -29,9 +31,12 @@ export function exportSnapshot(job: RenderJob<'export'>): ExportSnapshot {
     name,
     status: STATUS[job.status],
     progress: job.progress,
+    ...(job.kind === 'video' && job.status === 'queued'
+      ? { queuePosition: await renderJobQueuePosition(job) }
+      : {}),
     ...(job.status === 'failed' ? { errorCode: job.errorCode ?? 'EXPORT_FAILED' } : {}),
     ...(job.status === 'succeeded' ? { bytes: job.outputBytes } : {}),
-    ...(job.notices ? { notices: job.notices } : {}),
+    ...(job.status === 'succeeded' && job.notices ? { notices: job.notices } : {}),
     createdAt: job.createdAt.getTime(),
     ...(job.finishedAt
       ? { expiresAt: job.finishedAt.getTime() + renderQueueConfig().retentionMs }
@@ -41,6 +46,12 @@ export function exportSnapshot(job: RenderJob<'export'>): ExportSnapshot {
 
 export async function readExports(ownerId: string): Promise<ExportList> {
   const { pool } = await renderQueuePersistence();
-  const jobs = await listRenderJobs(pool, 'export', ownerId);
-  return { exports: jobs.map(exportSnapshot) };
+  const [jobs, service] = await Promise.all([
+    listRenderJobs(pool, 'export', ownerId),
+    getRenderServiceCapability(),
+  ]);
+  return {
+    videoAvailable: Boolean(service.video),
+    exports: await Promise.all(jobs.map(exportSnapshot)),
+  };
 }

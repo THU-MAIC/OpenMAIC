@@ -105,6 +105,14 @@ const HELP = `Usage: openmaic <command> [options]
                                  script-md       What the teacher says, as
                                                  Markdown
                                  script-docx     The same as a Word document
+                                 video           An MP4 video
+                                 video-project   A Hyperframes ZIP
+                                 subtitles-srt   SubRip subtitles
+                                 subtitles-vtt   WebVTT subtitles
+    --resolution <size>        720p, 1080p (default), 4k
+    --fps <rate>               24, 30 (default), 60
+    --quality <preset>         draft, standard (default), high
+    --burn-in-subtitles        Show subtitles in the video
       --slides-only            pptx, resource-pack: leave out the pages that stand
                                for quizzes, projects and interactive pages
       --narration              html: with the recorded narration and the videos

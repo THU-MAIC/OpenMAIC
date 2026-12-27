@@ -21,7 +21,11 @@ describe('video export capability', () => {
     async (interactiveRuntimeHostedLibraries) => {
       proxyFetch.mockResolvedValue(
         ownerBound(
-          Response.json({ interactiveRuntimeCheck: true, interactiveRuntimeHostedLibraries }),
+          Response.json({
+            sourceVersion: 1,
+            interactiveRuntimeCheck: true,
+            interactiveRuntimeHostedLibraries,
+          }),
         ),
       );
       const capability = await getRenderServiceCapability();
@@ -33,7 +37,7 @@ describe('video export capability', () => {
   );
 
   it('asks the health route of the service', async () => {
-    proxyFetch.mockResolvedValue(ownerBound(Response.json({ ok: true })));
+    proxyFetch.mockResolvedValue(ownerBound(Response.json({ sourceVersion: 1, ok: true })));
     expect(await getRenderServiceCapability()).toMatchObject({ enabled: true });
     expect(proxyFetch).toHaveBeenCalledWith('http://render-service:9000/health', {
       method: 'GET',
@@ -49,9 +53,20 @@ describe('video export capability', () => {
     },
   );
 
-  it('keeps a marked healthy service enabled when its body is not JSON', async () => {
-    proxyFetch.mockResolvedValue(ownerBound(new Response('OK')));
-    expect(await getRenderServiceCapability()).toMatchObject({ enabled: true });
+  it('offers videos when the service reads the source of this version', async () => {
+    proxyFetch.mockResolvedValue(ownerBound(Response.json({ sourceVersion: 1 })));
+    expect((await getRenderServiceCapability()).video).toBe(true);
+  });
+
+  it.each([
+    ['no version', () => Response.json({})],
+    ['another version', () => Response.json({ sourceVersion: 2 })],
+    ['no report', () => new Response('OK')],
+  ])('keeps the previews of a service with %s, without videos', async (_name, health) => {
+    proxyFetch.mockResolvedValue(ownerBound(health()));
+    const capability = await getRenderServiceCapability();
+    expect(capability.enabled).toBe(true);
+    expect(capability.video).toBeFalsy();
   });
 
   it('does not probe an unconfigured service', async () => {

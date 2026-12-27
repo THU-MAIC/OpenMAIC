@@ -16,6 +16,30 @@ export interface CourseFile {
   stream?(signal: AbortSignal): AsyncIterable<Uint8Array>;
 }
 
+export async function* fileParts(file: CourseFile, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (file.stream) yield* file.stream(signal);
+  else yield await file.read();
+}
+
+// The course already contains this base64 string. Decode inline media at
+// four-character boundaries without fetching the entire data URL.
+export function inlineFile(ref: string, header: string): CourseFile {
+  const start = header.length;
+  const step = 1024 * 1024;
+  return {
+    bytes: Buffer.byteLength(ref.slice(start), 'base64'),
+    mime: header.slice(5, header.indexOf(';')),
+    read: async () => Buffer.from(ref.slice(start), 'base64'),
+    async *stream(signal) {
+      for (let i = start; i < ref.length; i += step) {
+        signal.throwIfAborted();
+        yield Buffer.from(ref.slice(i, i + step), 'base64');
+      }
+    },
+  };
+}
+
 export interface CourseFiles {
   /** The file behind a media reference of the course, or null when there is none. */
   find(ref: string): Promise<CourseFile | null>;
@@ -74,11 +98,10 @@ export async function courseFiles({
     if (/^data:/i.test(ref)) return inMemory(await fetch(ref), '');
     const own = await classroomMediaAt(ref, ownerId);
     if (own) {
-      // PowerPoint streams local audio under the archive limit. Other formats
-      // read narration in memory and share the budget for downloaded media.
-      const streamsAudio = options.format === 'pptx' || options.format === 'resource-pack';
+      // Formats that buffer local narration share the download budget.
+      const buffersAudio = options.format === 'html' || options.format === 'course-package';
       const audio = own.contentType.startsWith('audio/') || ref.includes('/audio/');
-      if (audio && !streamsAudio && !budget.consume(own.size)) return null;
+      if (audio && buffersAudio && !budget.consume(own.size)) return null;
       const read = async () => new Uint8Array(await readFile(own.path));
       const stream = (signal: AbortSignal) => createReadStream(own.path, { signal });
       return own.size > 0 ? { bytes: own.size, mime: own.contentType, read, stream } : null;

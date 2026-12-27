@@ -18,6 +18,29 @@ import type { GenerationRunSnapshot } from '@/lib/server/generation/run/types';
 const entries = Object.entries(operations) as [string, OperationDefinition][];
 
 describe('runtime contract', () => {
+  it('accepts video and subtitle requests with the supported settings', () => {
+    const { body } = operations.startExport;
+    for (const format of ['video', 'video-project', 'subtitles-srt', 'subtitles-vtt']) {
+      expect(Value.Check(body, { format })).toBe(true);
+      expect(
+        Value.Check(body, {
+          format,
+          resolution: '4k',
+          fps: 60,
+          quality: 'high',
+          burnInSubtitles: true,
+        }),
+      ).toBe(true);
+    }
+    for (const option of [
+      { resolution: '480p' },
+      { fps: 25 },
+      { quality: 'best' },
+      { burnInSubtitles: 'yes' },
+    ]) {
+      expect(Value.Check(body, { format: 'video', ...option })).toBe(false);
+    }
+  });
   const controllerToken = 'a'.repeat(43);
   const selection = { sceneId: 's', agents: [{ source: 'course', id: 'teacher' }] };
   const action = { ...selection, discussionActionId: 'discuss' };

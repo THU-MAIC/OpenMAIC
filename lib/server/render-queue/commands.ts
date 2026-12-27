@@ -7,29 +7,23 @@
  * `./worker.ts`).
  */
 import { randomUUID } from 'node:crypto';
-import { admitExport, asksAboutExports } from '@/lib/server/generation-run-hooks/export';
-import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
-import {
-  acceptCommandIn,
-  findAcceptedCommand,
-  type AcceptedCommand,
-} from '@/lib/persistence/runtime-commands';
-import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { isRenderServiceConfigured } from '@/lib/server/render-service';
-import type { ResourceType } from '@/runtime/contract/schema/common';
-import {
-  RENDER_ARCHIVE_MAX_BYTES,
-  RENDER_PART_BYTES,
-  type RegisterRenderBody,
-} from '@/runtime/contract/schema/renders';
 
-import { hasRenderQueueStorage, renderPartOf, storeRenderPart } from './bytes';
-import { renderQueueConfig } from './config';
-import { wakeRenderQueueRunner } from './runner';
+import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
+import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import type { ResourceType } from '@/runtime/contract/schema/common';
+import { RENDER_PART_BYTES } from '@/runtime/contract/schema/imports';
+
+import {
+  deleteRenderParts,
+  renderJobBytes,
+  hasRenderQueueStorage,
+  renderPartOf,
+  storeRenderPart,
+} from './bytes';
 import {
   appendRenderInputPart,
   cancelRenderJob,
-  checkRenderLimits,
   createRenderJob,
   queueRenderJob,
   readRenderJob,
@@ -121,8 +115,16 @@ export function jobCommands<K extends JobKind>(kind: K, type: ResourceType, wake
     lockJob,
     cancel(principal: OwnerPrincipal, key: string, id: string): Promise<AcceptedCommand> {
       return once(principal, { action: 'cancel', target: id, key }, async (tx) => {
-        await lockJob(tx, id);
-        await cancelRenderJob(tx.db, id);
+        const job = await lockJob(tx, id);
+        if ((await cancelRenderJob(tx.db, id)) && job.kind === 'video') {
+          // Keep the remote job id for cancellation retries, not its media.
+          await deleteRenderParts(await renderJobBytes(tx.db, id, 'input'), job.inputParts);
+          await deleteRenderParts(await renderJobBytes(tx.db, id, 'output'), job.outputParts);
+          await tx.db.query(
+            "UPDATE render_jobs SET source=NULL,input_parts='[]',output_parts='[]',output_bytes=0 WHERE id=$1",
+            [id],
+          );
+        }
         tx.afterCommit(wake);
         return id;
       });
@@ -131,7 +133,7 @@ export function jobCommands<K extends JobKind>(kind: K, type: ResourceType, wake
 }
 
 /** {@link jobCommands} of a kind whose client sends an archive. */
-export function uploadedJobs<K extends Exclude<JobKind, 'export'>>(
+export function uploadedJobs<K extends 'course-import'>(
   kind: K,
   type: ResourceType,
   wake: () => void,
@@ -192,32 +194,4 @@ export function uploadedJobs<K extends Exclude<JobKind, 'export'>>(
       });
     },
   };
-}
-
-export const renders = uploadedJobs('video', 'render', () => wakeRenderQueueRunner());
-
-export async function registerRenderOnce(
-  principal: OwnerPrincipal,
-  key: string,
-  options: RegisterRenderBody,
-  headers: Headers,
-): Promise<AcceptedCommand> {
-  if (!isRenderServiceConfigured() || !(await hasRenderQueueStorage())) {
-    throw new RenderCommandError('RENDER_UNAVAILABLE');
-  }
-  if (options.bytes > RENDER_ARCHIVE_MAX_BYTES) throw new RenderCommandError('INVALID_SIZE');
-  const limits = renderQueueConfig();
-  const command = { action: 'register', key, request: options };
-  const id = randomUUID();
-  if (asksAboutExports()) {
-    // No transaction or queue lock while the host answers. The write checks both again.
-    const { pool } = await renderQueuePersistence();
-    const { ownerId } = principal;
-    const earlier = await findAcceptedCommand(pool, ownerId, { type: 'render', ...command });
-    if (earlier) return earlier;
-    const refused = await checkRenderLimits(pool, { kind: 'video', ownerId, ...limits });
-    if (refused) throw new RenderCommandError(refused);
-    await admitExport({ principal, renderId: id, options: { ...options }, headers });
-  }
-  return renders.once(principal, command, (tx) => admitJob(tx, 'video', options, limits, { id }));
 }

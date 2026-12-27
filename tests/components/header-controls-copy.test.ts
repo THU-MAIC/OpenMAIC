@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  videoExportEnabled: false,
   stageState: {
     stage: { id: 'stage-123', name: 'Course 101' } as unknown as Stage,
     isOwner: false,
@@ -70,15 +71,12 @@ vi.mock('@/lib/store/media-generation', () => ({
 vi.mock('@/lib/export/export-course', () => ({
   exportCourse: vi.fn(),
   resumeExports: vi.fn(),
+  refreshVideos: vi.fn(async () => []),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
-  isVideoExportEnabled: () => false,
+  isVideoExportEnabled: () => mocks.videoExportEnabled,
   isWorkbenchEnabled: () => false,
-}));
-
-vi.mock('@/lib/store/video-render', () => ({
-  useVideoRenderStore: () => false,
 }));
 
 vi.mock('@/components/language-switcher', () => ({
@@ -132,6 +130,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 
 import { HeaderControls } from '@/components/stage/header-controls';
 import { exportCourse } from '@/lib/export/export-course';
+import { useCourseExports } from '@/lib/store/course-exports';
 
 describe('HeaderControls Copy to my courses UI', () => {
   let container: HTMLDivElement;
@@ -281,6 +280,27 @@ describe('HeaderControls Copy to my courses UI', () => {
     expect(calls.map(([, body]) => body)).toContainEqual(
       expect.objectContaining({ format: 'pptx', placeholders: false }),
     );
+  });
+
+  it('offers subtitles without a render service, and a video only with one', () => {
+    mocks.stageState.scenes = [{ id: 'scene', content: { type: 'quiz' } }];
+    mocks.videoExportEnabled = true;
+    const labels = () => container.textContent;
+    act(() => {
+      root.render(createElement(HeaderControls, { showCourseActions: true }));
+    });
+    expect(labels()).toContain('SubRip (.srt)');
+    expect(labels()).not.toContain('export.video');
+    act(() => useCourseExports.setState({ videoAvailable: true }));
+    expect(labels()).toContain('export.video');
+    // The service went away, with a video of this course still to be fetched.
+    const video = { courseId: 'stage-123' } as never;
+    act(() => useCourseExports.setState({ videoAvailable: false, videos: [video] }));
+    expect(labels()).toContain('export.video');
+    act(() => useCourseExports.setState({ videos: [] }));
+    expect(labels()).not.toContain('export.video');
+    mocks.videoExportEnabled = false;
+    mocks.stageState.scenes = [];
   });
 
   it('does NOT render Copy to my courses button for owners', () => {

@@ -15,7 +15,6 @@ export const ResourceType = Type.Union(
     Type.Literal('session'),
     Type.Literal('material'),
     Type.Literal('material-folder'),
-    Type.Literal('render'),
     Type.Literal('import'),
     Type.Literal('export'),
     Type.Literal('pbl_study'),

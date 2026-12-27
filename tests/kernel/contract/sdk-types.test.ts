@@ -186,10 +186,6 @@ type SdkTypes = {
   MoveMaterialBody: Sdk.MoveMaterialBody;
   MaterialFolder: Sdk.MaterialFolder;
   MaterialFolderList: Sdk.MaterialFolderList;
-  RenderStatus: Sdk.RenderStatus;
-  RenderSnapshot: Sdk.RenderSnapshot;
-  RenderList: Sdk.RenderList;
-  RegisterRenderBody: Sdk.RegisterRenderBody;
   ImportStatus: Sdk.ImportStatus;
   ImportSnapshot: Sdk.ImportSnapshot;
   ImportList: Sdk.ImportList;

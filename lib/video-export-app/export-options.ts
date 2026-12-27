@@ -16,9 +16,3 @@ export type VideoFps = (typeof VIDEO_FPS)[number];
 /** Producer quality presets (speed vs fidelity). */
 export const VIDEO_QUALITIES = ['draft', 'standard', 'high'] as const;
 export type VideoQuality = (typeof VIDEO_QUALITIES)[number];
-
-export class NoScenesError extends Error {}
-
-export function sanitizeFilename(name: string): string {
-  return name.replace(/[\\/:*?"<>|]/g, '_') || 'classroom';
-}

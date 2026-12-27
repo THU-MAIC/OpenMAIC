@@ -1,26 +1,12 @@
 'use client';
 
 /**
- * Video-export dialog — a centered modal for configuring and running a
- * classroom → video export.
- *
- * Replaces the cramped dropdown section (`video-export-menu.tsx`): parameters
- * (resolution / fps / quality / subtitles) get room to group, and the modal has
- * a stable lifecycle so a multi-minute render's progress, ETA, and result stay
- * visible instead of vanishing when a dropdown loses focus.
- *
- * Two render paths share one project ZIP:
- * - **Render MP4** (when the render service is configured) — uploads the ZIP,
- *   follows the job on the server, downloads the MP4. Exposes fps / quality +
- *   live progress. The page may be closed once the job is queued: the dialog
- *   offers the finished video as long as the server keeps it.
- * - **Download ZIP** — the always-available degrade path (local CLI rendering).
- *
- * Subtitles are burned in only when toggled on (default off, #867 item 2); the
- * "Download subtitles" button always yields an SRT the user can add in an editor.
+ * The settings of a video export, its progress, and the course's last video as
+ * long as the server keeps it. The server makes the video, so the page may be
+ * closed meanwhile. The render service also gives the Hyperframes project the
+ * video is made from, for those who render or change it themselves.
  */
-import { useEffect, useState } from 'react';
-import { Film, Loader2, Download } from 'lucide-react';
+import { Download, Film, Loader2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -30,13 +16,12 @@ import {
 } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
+import { cancelExport, progressText, saveExport } from '@/lib/export/export-course';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { setVideoOptions, useCourseExports } from '@/lib/store/course-exports';
 import { useStageStore } from '@/lib/store/stage';
 import { cn } from '@/lib/utils';
-import { useExportVideo } from '@/lib/video-export-app/use-export-video';
-import { useRenderVideo } from '@/lib/video-export-app/use-render-video';
-import { downloadRender } from '@/lib/store/video-render';
-import { useDownloadSubtitles } from '@/lib/video-export-app/use-download-subtitles';
+import type { StartExportBody } from '@/runtime/contract/generated/sdk';
 import {
   VIDEO_FPS,
   VIDEO_QUALITIES,
@@ -100,71 +85,26 @@ function OptionRow<T extends string | number>({
 export function VideoExportDialog({
   open,
   onOpenChange,
+  onExport,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onExport: (body: StartExportBody) => void;
 }) {
   const { t, locale } = useI18n();
   const courseId = useStageStore((s) => s.stage?.id);
-  const { exporting: isExportingVideo, exportVideo } = useExportVideo();
-  const {
-    rendering,
-    status,
-    percent,
-    etaMs,
-    queuePosition,
-    options,
-    setOptions,
-    renderVideo,
-    refresh,
-    ready,
-    cancel,
-  } = useRenderVideo();
-  const { downloading, downloadSubtitles } = useDownloadSubtitles();
-  const { resolution, fps, quality, burnInSubtitles } = options;
-  // undefined = unknown (still probing); true/false = capability answer.
-  const [serviceEnabled, setServiceEnabled] = useState<boolean | undefined>(undefined);
-  const [accepting, setAccepting] = useState<boolean | undefined>(undefined);
-  const [checking, setChecking] = useState(true);
-  const [probeAttempt, setProbeAttempt] = useState(0);
-  const [previousOpen, setPreviousOpen] = useState(open);
-  // Reopening must not briefly enable MP4 using the last opening's answer.
-  if (previousOpen !== open) {
-    setPreviousOpen(open);
-    if (open) setChecking(true);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    const controller = new AbortController();
-    refresh(controller.signal)
-      .then(({ available, accepting }) => {
-        if (!active) return;
-        setServiceEnabled(available);
-        setAccepting(accepting);
-      })
-      .catch(() => {
-        if (active) setServiceEnabled(false);
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [open, probeAttempt, refresh]);
-
-  // Any in-flight export operation (ZIP build, in-app render, or subtitle
-  // download) blocks the others — they share one compile/store critical section.
-  const busy = isExportingVideo || rendering || downloading;
+  const { video, videoAvailable, videos, videoOptions } = useCourseExports();
+  const { resolution, fps, quality, burnInSubtitles } = videoOptions;
+  const busy = video !== null;
+  const job = video?.job;
+  const percent = Math.round((job?.progress ?? 0) * 100);
+  const ready = videos.find((other) => other.courseId === courseId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="max-w-md"
-        // While a render runs, the first enabled control is Cancel.
+        // While a video is made, the first enabled control is Cancel.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (event.currentTarget as HTMLElement).focus();
@@ -179,97 +119,67 @@ export function VideoExportDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
-          {/* Output settings */}
-          <OptionRow
-            label={t('export.videoResolution')}
-            options={RESOLUTIONS}
-            value={resolution}
-            onChange={(resolution) => setOptions({ resolution })}
-            format={(r) => (r === '4k' ? '4K' : r)}
-            disabled={busy}
-          />
-          {serviceEnabled && (
+          {videoAvailable && (
             <>
+              <OptionRow
+                label={t('export.videoResolution')}
+                options={RESOLUTIONS}
+                value={resolution}
+                onChange={(resolution) => setVideoOptions({ resolution })}
+                format={(r) => (r === '4k' ? '4K' : r)}
+                disabled={busy}
+              />
               <OptionRow
                 label={t('export.videoFps')}
                 options={VIDEO_FPS}
                 value={fps}
-                onChange={(fps) => setOptions({ fps })}
+                onChange={(fps) => setVideoOptions({ fps })}
                 disabled={busy}
               />
               <OptionRow
                 label={t('export.videoQuality')}
                 options={VIDEO_QUALITIES}
                 value={quality}
-                onChange={(quality) => setOptions({ quality })}
+                onChange={(quality) => setVideoOptions({ quality })}
                 format={(q) => t(`export.videoQuality_${q}`)}
                 disabled={busy}
               />
+              <label className="border-t border-gray-200 dark:border-gray-700 pt-3 flex items-center justify-between gap-3">
+                <span>
+                  <span className="block text-sm">{t('export.videoBurnSubtitles')}</span>
+                  <span className="block text-[11px] text-gray-400 dark:text-gray-500">
+                    {t('export.videoBurnSubtitlesDesc')}
+                  </span>
+                </span>
+                <Switch
+                  checked={burnInSubtitles}
+                  onCheckedChange={(burnInSubtitles) => setVideoOptions({ burnInSubtitles })}
+                  disabled={busy}
+                />
+              </label>
             </>
           )}
 
-          {/* Subtitles */}
-          <div className="border-t border-gray-200 dark:border-gray-700 pt-3 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-sm">{t('export.videoBurnSubtitles')}</div>
-                <div className="text-[11px] text-gray-400 dark:text-gray-500">
-                  {t('export.videoBurnSubtitlesDesc')}
-                </div>
-              </div>
-              <Switch
-                checked={burnInSubtitles}
-                onCheckedChange={(burnInSubtitles) => setOptions({ burnInSubtitles })}
-                disabled={busy}
-              />
-            </div>
-            <button
-              onClick={() => downloadSubtitles('srt')}
-              disabled={busy || downloading}
-              className="w-full px-2 py-1.5 text-xs rounded-md border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
-            >
-              {downloading ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Download className="w-3 h-3" />
-              )}
-              {t('export.videoDownloadSubtitles')}
-            </button>
-          </div>
-
-          {/* Progress */}
-          {(rendering || status === 'queued' || status === 'uploading') && (
+          {busy && (
             <div>
-              {status === 'queued' ? (
-                <div className="mt-1 text-[11px] text-gray-400 dark:text-gray-500" role="status">
-                  {queuePosition != null
-                    ? t('export.videoQueuePosition', { position: queuePosition + 1 })
-                    : t('export.videoQueued')}
-                </div>
-              ) : status === 'uploading' || status === 'compiling' ? (
-                <div className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-                  {t(status === 'uploading' ? 'export.videoUploading' : 'export.videoCompiling')}
-                </div>
-              ) : (
-                <>
-                  <Progress value={percent} />
-                  <div className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-                    {percent === 0
-                      ? t('export.videoRendering')
-                      : etaMs != null
-                        ? t('export.videoProgressWithEta', {
-                            percent,
-                            remaining: formatRemaining(etaMs, t),
-                          })
-                        : t('export.videoProgress', { percent })}
-                  </div>
-                </>
-              )}
-              {cancel && (
+              {percent > 0 && <Progress value={percent} />}
+              <div className="mt-1 text-[11px] text-gray-400 dark:text-gray-500" role="status">
+                {percent === 0
+                  ? job
+                    ? progressText(job, t)
+                    : t('export.exporting')
+                  : video.etaMs != null
+                    ? t('export.videoProgressWithEta', {
+                        percent,
+                        remaining: formatRemaining(video.etaMs, t),
+                      })
+                    : t('export.videoProgress', { percent })}
+              </div>
+              {job && (
                 <div className="mt-2 flex items-start justify-between gap-3 text-xs text-muted-foreground">
-                  <span>{status !== 'uploading' && t('export.videoKeepsRendering')}</span>
+                  <span>{t('export.videoKeepsRendering')}</span>
                   <button
-                    onClick={cancel}
+                    onClick={() => cancelExport(job.id)}
                     className="shrink-0 underline underline-offset-2 hover:text-foreground"
                   >
                     {t('common.cancel')}
@@ -279,8 +189,7 @@ export function VideoExportDialog({
             </div>
           )}
 
-          {/* The last video, while the server keeps it */}
-          {ready && ready.courseId === courseId && !rendering && (
+          {ready && !busy && (
             <div className="flex items-center justify-between gap-3 rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2">
               <div className="min-w-0">
                 <div className="truncate text-sm" title={ready.name}>
@@ -298,7 +207,7 @@ export function VideoExportDialog({
                 )}
               </div>
               <button
-                onClick={() => downloadRender(ready)}
+                onClick={() => saveExport(ready)}
                 className="shrink-0 flex items-center gap-1.5 text-sm text-primary hover:underline underline-offset-2"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -307,47 +216,25 @@ export function VideoExportDialog({
             </div>
           )}
 
-          {/* Actions */}
-          <div className="border-t border-gray-200 dark:border-gray-700 pt-3 flex flex-col gap-1.5">
-            {serviceEnabled && (
+          {videoAvailable && (
+            <div className="border-t border-gray-200 dark:border-gray-700 pt-3 flex flex-col gap-1.5">
               <button
-                onClick={() => renderVideo()}
-                disabled={busy || checking || accepting === false}
+                onClick={() => onExport({ format: 'video', ...videoOptions })}
+                disabled={busy}
                 className="w-full px-2 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                {rendering && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {t('export.videoRenderMp4')}
+                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {t('export.videoExportMp4')}
               </button>
-            )}
-            {serviceEnabled && accepting === false && !rendering && (
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span role="status">{t('export.videoQueueBusy')}</span>
-                <button
-                  onClick={() => {
-                    setChecking(true);
-                    setProbeAttempt((attempt) => attempt + 1);
-                  }}
-                  disabled={checking || busy}
-                  className="shrink-0 underline underline-offset-2 disabled:opacity-50"
-                >
-                  {checking ? t('export.videoCheckingQueue') : t('export.videoRecheckQueue')}
-                </button>
-              </div>
-            )}
-            <button
-              onClick={() => exportVideo(resolution, burnInSubtitles)}
-              disabled={busy}
-              className="w-full px-2 py-2 text-sm rounded-md border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
-            >
-              {isExportingVideo && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {t('export.videoDownloadZip')}
-            </button>
-            {serviceEnabled === false && (
-              <div className="text-[11px] text-gray-400 dark:text-gray-500">
-                {t('export.videoServiceHint')}
-              </div>
-            )}
-          </div>
+              <button
+                onClick={() => onExport({ format: 'video-project', ...videoOptions })}
+                disabled={busy}
+                className="w-full px-2 py-2 text-sm rounded-md border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+              >
+                {t('export.videoExportProject')}
+              </button>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

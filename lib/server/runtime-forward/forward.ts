@@ -129,7 +129,7 @@ const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   if (!caller) return new Headers();
   if (ADMITTED_WITH_COOKIES.has(operationId)) return callerHeaders(caller);
-  if (operationId === 'registerRender' && getGenerationRunHooks().authorizeExport) {
+  if (operationId === 'startExport' && getGenerationRunHooks().authorizeExport) {
     return callerHeaders(caller);
   }
   if (!TOLD_TO_THE_HOST.has(operationId)) return new Headers();

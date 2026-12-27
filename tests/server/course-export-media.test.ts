@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as proxy from '@/lib/server/proxy-fetch';
 import JSZip from 'jszip';
 import type { ExportContext } from '@/lib/server/course-export/runner';
+import { interactivePages } from '@/lib/server/course-export/interactive';
 import { courseSnapshot } from '@/lib/server/course-export/snapshot';
 import { powerPoint, resourcePack } from '@/lib/server/course-export/slides';
+import { subtitles } from '@/lib/server/course-export/video';
 import { courseFiles } from '@/lib/server/course-export/files';
 
 const mocks = vi.hoisted(() => ({ local: vi.fn(), identify: vi.fn() }));
@@ -23,7 +26,13 @@ function context(elements: unknown[], actions: unknown[] = [], background?: unkn
     elements,
     theme: { fontName: 'Arial', fontColor: '#000', backgroundColor: '#fff', themeColors: ['#000'] },
   };
-  const scene = { id: 's', type: 'slide', content: { type: 'slide', canvas }, actions };
+  const scene = {
+    id: 's',
+    title: 'Demo',
+    type: 'slide',
+    content: { type: 'slide', canvas },
+    actions,
+  };
   return {
     source: { stage: { id: 'c' }, scenes: [scene] },
     options: { format: 'pptx' },
@@ -54,6 +63,184 @@ describe('media in course exports', () => {
     height: 90,
     rotate: 0,
   };
+
+  it.each(['ogg', 'vorbis', 'flac', 'aac', 'webm'])(
+    'times %s speech by its bytes even when labelled MP3',
+    async (format) => {
+      const head = Buffer.alloc(64);
+      const tail = Buffer.alloc(27);
+      let clip: Buffer;
+      if (format === 'ogg' || format === 'vorbis') {
+        head.write('OggS');
+        if (format === 'ogg') {
+          head.write('OpusHead', 28);
+          head.writeUInt16LE(312, 38);
+        } else {
+          head.write('\x01vorbis', 28);
+          head.writeUInt32LE(44100, 40);
+        }
+        tail.write('OggS');
+        tail.writeBigInt64LE(BigInt(format === 'ogg' ? 144312 : 132300), 6);
+        clip = Buffer.concat([head, Buffer.alloc(1024 * 1024), tail]);
+      } else if (format === 'flac') {
+        head.write('fLaC');
+        head[4] = 128;
+        head[7] = 34;
+        head.writeBigUInt64BE((BigInt(48000) << BigInt(44)) | BigInt(144000), 18);
+        clip = head;
+      } else if (format === 'aac') {
+        // AAC-LC, 32 kHz, 250 frames of 1024 samples.
+        // Make one frame cross the probe's 1 MiB boundary.
+        const frame = Buffer.alloc(5011);
+        frame.write('fff15480001ffc', 'hex');
+        frame.writeUInt16BE((frame.length << 5) & 65535, 4);
+        frame[3] |= frame.length >>> 11;
+        clip = Buffer.alloc(250 * frame.length, frame);
+      } else {
+        const ticks = Buffer.alloc(8);
+        ticks.writeDoubleBE(3000);
+        clip = Buffer.concat([Buffer.from('1a45dfa38018538067901549a9668b448988', 'hex'), ticks]);
+      }
+      mocks.identify.mockResolvedValue({
+        bytes: clip.length,
+        mime: 'audio/mpeg',
+        async *stream() {
+          yield clip.subarray(0, 17);
+          yield clip.subarray(17, clip.length - 9);
+          yield clip.subarray(-9);
+        },
+      });
+      const ctx = context(
+        [],
+        [
+          { id: 'a', type: 'speech', text: 'First', audioId: 'voice' },
+          { id: 'b', type: 'speech', text: 'Next' },
+        ],
+      );
+      const result = await subtitles({ ...ctx, options: { format: 'subtitles-srt' } }).next();
+      expect(result.value?.toString()).toContain(
+        format === 'aac' ? '00:00:08,000 -->' : '00:00:03,000 -->',
+      );
+    },
+  );
+
+  // The browser compiler starts the next cue at 5.000s and 18.146s at 1080p.
+  it.each([
+    [1, '05,000'],
+    [6, '18,167'],
+  ])('holds a list of %i questions before the next narration', async (count, start) => {
+    const quiz = {
+      id: 'quiz',
+      stageId: 'stage',
+      title: 'Quiz',
+      order: 0,
+      type: 'quiz',
+      content: {
+        type: 'quiz',
+        questions: Array.from({ length: count }, (_, i) => ({
+          id: 'q' + i,
+          type: 'single',
+          question: 'Which phase comes next?',
+          options: ['New moon', 'First quarter', 'Full moon', 'Last quarter'],
+        })),
+      },
+      actions: [],
+    };
+
+    const ctx = context([], [{ id: 'say', type: 'speech', text: 'High tide' }]);
+    ctx.source.scenes.unshift(quiz as unknown as (typeof ctx.source.scenes)[number]);
+    const result = await subtitles({ ...ctx, options: { format: 'subtitles-srt' } }).next();
+    expect(String(result.value)).toContain(`00:00:${start} -->`);
+  });
+
+  it('times local subtitles from the narration header and a trailing movie box', async () => {
+    const mib = 1024 * 1024;
+    const wav = Buffer.alloc(mib);
+    wav.write('RIFF');
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt32LE(mib, 28);
+    wav.write('data', 36);
+    wav.writeUInt32LE(2 * mib, 40);
+    const box = (name: string, ...parts: Buffer[]) => {
+      const bytes = Buffer.concat([Buffer.alloc(8), ...parts]);
+      bytes.writeUInt32BE(bytes.length);
+      bytes.write(name, 4);
+      return bytes;
+    };
+    const mvhd = Buffer.alloc(16);
+    mvhd.writeUInt32BE(1000, 12);
+    const tkhd = Buffer.alloc(84);
+    tkhd.writeUInt32BE(3500, 20);
+    tkhd.writeUInt16BE(100, 76);
+    tkhd.writeUInt16BE(80, 80);
+    const movie = box('moov', box('mvhd', mvhd), box('trak', box('tkhd', tkhd)));
+    const media = box('mdat', Buffer.alloc(mib));
+    mocks.identify.mockImplementation(async (ref: string) =>
+      ref === 'voice'
+        ? {
+            bytes: 44 + 2 * mib,
+            mime: 'audio/wav',
+            async *stream() {
+              yield wav;
+              throw new Error('Read past the narration header');
+            },
+          }
+        : {
+            bytes: media.length + movie.length,
+            mime: 'video/mp4',
+            async *stream() {
+              yield media.subarray(0, 4);
+              yield media.subarray(4);
+              yield movie.subarray(0, 6);
+              yield movie.subarray(6);
+            },
+          },
+    );
+    const ctx = context(
+      [{ ...video, poster: undefined }],
+      [
+        { id: 'a', type: 'speech', text: 'First', audioId: 'voice' },
+        { id: 'b', type: 'play_video', elementId: 'v' },
+        { id: 'c', type: 'speech', text: 'Second' },
+      ],
+    );
+    const result = await subtitles({ ...ctx, options: { format: 'subtitles-srt' } }).next();
+    expect(result.value?.toString()).toContain('00:00:05,500 -->');
+  });
+
+  it('streams the original clip to the poster endpoint before embedding it', async () => {
+    vi.stubEnv('RENDER_SERVICE_URL', 'http://localhost:9000');
+    const sent: string[] = [];
+    const request = vi.spyOn(proxy, 'proxyFetch').mockImplementation(async (_, init) => {
+      sent.push(await new Response(init?.body).text());
+      return new Response('poster', {
+        headers: { 'content-type': 'image/png', 'x-openmaic-render-owner-bound': '1' },
+      });
+    });
+    try {
+      mocks.identify.mockResolvedValue({
+        bytes: 4,
+        mime: 'video/mp4',
+        async *stream() {
+          yield Buffer.from('cl');
+          yield Buffer.from('ip');
+        },
+      });
+      const chunks = [];
+      for await (const part of powerPoint(context([{ ...video, poster: undefined }])))
+        chunks.push(part);
+      expect(sent).toEqual(['clip']);
+      const zip = await deckOf(chunks, false);
+      const media = await Promise.all(
+        zip.file(/^ppt\/media\//).map((entry) => entry.async('string')),
+      );
+      expect(media).toEqual(expect.arrayContaining(['clip', 'poster']));
+    } finally {
+      request.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 
   it.each([powerPoint, resourcePack])('streams repeated clips and audio in %s', async (make) => {
     mocks.identify.mockImplementation(async (ref: string) => {
@@ -241,34 +428,42 @@ describe('media in course exports', () => {
       mime: 'audio/mpeg',
       read: vi.fn(async () => new Uint8Array([1, 2, 3])),
     };
-    const snapshot = await courseSnapshot(
-      ctx,
-      { find: async () => file, close() {} },
-      { inline: async (html) => html, unavailableHosts: new Set(), close() {} },
-      { playback: true },
-    );
-    expect([...snapshot.files.values()][0]?.read).toBe(file.read);
+    const pages = interactivePages(ctx.ownerId, ctx.signal);
+    try {
+      const snapshot = await courseSnapshot(ctx, { find: async () => file, close() {} }, pages, {
+        playback: true,
+      });
+      expect([...snapshot.files.values()][0]?.read).toBe(file.read);
+    } finally {
+      pages.close();
+    }
   });
 
-  it.each(['course-package', 'html', 'pptx', 'resource-pack'] as const)(
-    'budgets local audio by how %s reads it',
-    async (format) => {
-      mocks.local.mockResolvedValue({
-        size: 21 * 1024 * 1024,
-        path: 'package.json',
-        contentType: 'audio/mpeg',
-      });
-      const ctx = context([]);
-      const course = await courseFiles({ ...ctx, options: { ...ctx.options, format } });
-      try {
-        for (let i = 0; i < 9; i++)
-          expect(await course.find('/api/classroom-media/c/audio/' + i + '.mp3')).not.toBeNull();
-        const last = await course.find('/api/classroom-media/c/audio/last.mp3');
-        if (format === 'pptx' || format === 'resource-pack') expect(last?.stream).toBeDefined();
-        else expect(last).toBeNull();
-      } finally {
-        course.close();
-      }
-    },
-  );
+  it.each([
+    'course-package',
+    'html',
+    'pptx',
+    'resource-pack',
+    'video',
+    'video-project',
+    'subtitles-srt',
+    'subtitles-vtt',
+  ] as const)('budgets local audio by how %s reads it', async (format) => {
+    mocks.local.mockResolvedValue({
+      size: 21 * 1024 * 1024,
+      path: 'package.json',
+      contentType: 'audio/mpeg',
+    });
+    const ctx = context([]);
+    const course = await courseFiles({ ...ctx, options: { ...ctx.options, format } });
+    try {
+      for (let i = 0; i < 9; i++)
+        expect(await course.find('/api/classroom-media/c/audio/' + i + '.mp3')).not.toBeNull();
+      const last = await course.find('/api/classroom-media/c/audio/last.mp3');
+      if (format !== 'course-package' && format !== 'html') expect(last?.stream).toBeDefined();
+      else expect(last).toBeNull();
+    } finally {
+      course.close();
+    }
+  });
 });

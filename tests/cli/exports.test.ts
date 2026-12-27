@@ -102,6 +102,22 @@ it('has the course exported and saves the file', async () => {
 it.each([
   [['--format', 'pptx', '--slides-only', '--language', 'zh-CN'], { placeholders: false }],
   [['--format', 'html', '--narration', '--language', 'zh-CN'], { narration: true }],
+  [
+    [
+      '--format',
+      'video',
+      '--language',
+      'zh-CN',
+      '--resolution',
+      '4k',
+      '--fps',
+      '60',
+      '--quality',
+      'high',
+      '--burn-in-subtitles',
+    ],
+    { resolution: '4k', fps: 60, quality: 'high', burnInSubtitles: true },
+  ],
   [['--format', 'script-docx', '--language', 'zh-CN'], {}],
 ])('asks for %j', async (options, wanted) => {
   const requests = await runtime();
@@ -121,6 +137,7 @@ it('asks in the language of the terminal', async () => {
 });
 
 it.each([
+  [['--format', 'video', '--fps', '25'], '--fps is one of'],
   [['--slides-only'], '--slides-only goes with --format pptx or resource-pack'],
   [['--format', 'pptx', '--narration'], '--narration goes with --format html'],
   [['--format', 'pptx', '--language', ''], '--language takes a language'],

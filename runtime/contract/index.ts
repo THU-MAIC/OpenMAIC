@@ -15,7 +15,6 @@ export * from './schema/classroom-chats';
 export * from './schema/folders';
 export * from './schema/sessions';
 export * from './schema/materials';
-export * from './schema/renders';
 export * from './schema/imports';
 export * from './schema/exports';
 export * from './schema/notifications';

@@ -7,6 +7,7 @@ import { postProcessInteractiveHtml, interactiveLibraryUrl } from '@openmaic/gen
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
 import { interactivePages } from '@/lib/server/course-export/interactive';
 import { prepareInteractiveHtmlScenes } from '@/lib/video-export-app/prepare-interactive-html';
+import { INTERACTIVE_READY_TIMEOUT_MS } from '@/lib/video-export/interactive-static';
 import type { Scene } from '@/lib/types/stage';
 import type { FetchAsset } from '@/lib/export/inline-assets';
 
@@ -235,7 +236,9 @@ describe.skipIf(!REQUIRED)('self-hosted interactive libraries in Chromium', () =
         expect(requests.filter((url) => /^https?:/.test(url))).toEqual([]);
         if (kind === 'video')
           await expect
-            .poll(() => page.locator('html').getAttribute('data-openmaic-static-state'))
+            .poll(() => page.locator('html').getAttribute('data-openmaic-static-state'), {
+              timeout: INTERACTIVE_READY_TIMEOUT_MS,
+            })
             .toBe('frozen');
       } finally {
         await page.close();

@@ -340,14 +340,19 @@ async function collectPlanAssets(planDir: string): Promise<PlanAsset[]> {
   await walk(root);
   const assets: PlanAsset[] = [];
   for (const path of files.sort()) {
-    const bytes = await readFile(path);
+    const hash = createHash('sha256');
+    let bytes = 0;
+    for await (const chunk of createReadStream(path)) {
+      hash.update(chunk);
+      bytes += chunk.length;
+    }
     assets.push({
       path: path
         .slice(root.length + 1)
         .split('\\')
         .join('/'),
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      bytes: bytes.byteLength,
+      sha256: hash.digest('hex'),
+      bytes,
     });
   }
   return assets;

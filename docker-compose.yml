@@ -45,9 +45,9 @@ services:
       # Point the app at the render service when it's running. This wins over any
       # RENDER_SERVICE_URL in .env.local; the service only starts under the
       # "video-export" profile. The app's capability check probes the service's
-      # /health, so if the profile is off (service absent) the app reports the
-      # MP4 export disabled and degrades to the ZIP-download path — this URL
-      # being set does not, by itself, advertise a working render.
+      # /health, so if the profile is off (service absent) the app offers
+      # no video export: this URL being set does not, by itself, advertise a
+      # working render.
       - RENDER_SERVICE_URL=http://render-service:9000
       # Video exports one owner may have waiting or rendering. No limit here, as
       # the render service below runs with RENDER_MAX_JOBS_PER_USER=0.

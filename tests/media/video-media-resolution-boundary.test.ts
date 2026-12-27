@@ -32,7 +32,7 @@ describe('video media resolution boundary', () => {
       join(cwd, 'lib/media/collect-stage-asset-refs.ts'),
       join(cwd, 'lib/media/media-orchestrator.ts'),
       join(cwd, 'lib/media/media-task-resolution.ts'),
-      join(cwd, 'lib/video-export-app/collect.ts'),
+      join(cwd, 'lib/video-export-app/asset-collector.ts'),
       join(cwd, 'lib/utils/stage-storage.ts'),
     ];
     const violations = paths.flatMap((path) =>

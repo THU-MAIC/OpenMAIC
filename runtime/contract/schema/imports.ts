@@ -89,3 +89,6 @@ export const RegisterImportBody = Type.Object({
   ),
 });
 export type RegisterImportBody = Static<typeof RegisterImportBody>;
+
+/** The size of an archive part except the last. */
+export const RENDER_PART_BYTES = 8 * 1024 * 1024;

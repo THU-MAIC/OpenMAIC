@@ -2,21 +2,26 @@
  * The `exports` resource: courses as files. Another owner's export answers the
  * same 404 as an unknown one, and so does a course the caller may not read.
  */
-import type { ErrorCode } from '@/runtime/contract';
+import { hostErrorCode, type ErrorCode } from '@/runtime/contract';
 import { json, refuse, type ErrorResult, type OperationHandler } from '@/runtime/server/handler';
 import type { AcceptedCommand } from '@/lib/persistence/runtime-commands';
 import { courseExports, startExportOnce } from '@/lib/server/course-export/commands';
 import { exportSnapshot, readExports } from '@/lib/server/course-export/read';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { parseRangeHeader } from '@/lib/server/http-range';
 import { contentDisposition } from '@/lib/server/materials/original-response';
 import { readRenderRange, renderJobBytes } from '@/lib/server/render-queue/bytes';
 import { RenderCommandError, type RenderRefusal } from '@/lib/server/render-queue/commands';
 import { readRenderJob, renderQueuePersistence } from '@/lib/server/render-queue/store';
 
+import { headersOf, requestHeaders } from './hook-headers';
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
 /** By the extension of the file. */
 const CONTENT_TYPES: Record<string, string> = {
+  mp4: 'video/mp4',
+  srt: 'application/x-subrip; charset=utf-8',
+  vtt: 'text/vtt; charset=utf-8',
   zip: 'application/zip',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   html: 'text/html; charset=utf-8',
@@ -31,11 +36,19 @@ const REFUSALS: Partial<Record<RenderRefusal, readonly [number, ErrorCode, strin
     'STORAGE_UNSUPPORTED',
     'The file storage of this installation cannot hold exported files',
   ],
+  RENDER_UNAVAILABLE: [
+    501,
+    'RENDER_UNAVAILABLE',
+    'Video export needs a render service of the same version. Start it and set RENDER_SERVICE_URL.',
+  ],
   QUEUE_FULL: [429, 'EXPORT_QUEUE_FULL', 'Too many exports are waiting; try again shortly'],
   OWNER_LIMIT: [429, 'ACTIVE_EXPORT_LIMIT', 'A course export is already in progress'],
 };
 
 function exportRefusal(error: unknown): ErrorResult | undefined {
+  if (error instanceof HostRefusedError) {
+    return refuse(error.status, hostErrorCode(error.code), error.message, headersOf(error.headers));
+  }
   if (!(error instanceof RenderCommandError)) return commonRefusal(error);
   const refusal = REFUSALS[error.code];
   return refusal ? refuse(...refusal) : notFound();
@@ -53,11 +66,12 @@ export const startExport: OperationHandler<'startExport'> = async ({
   caller,
   idempotencyKey,
   params,
+  headers,
   body,
 }) =>
   unstorable(params.id) ??
   command(idempotencyKey, () =>
-    startExportOnce(caller.principal, idempotencyKey, params.id!, body),
+    startExportOnce(caller.principal, idempotencyKey, params.id!, body, requestHeaders(headers)),
   );
 
 export const listExports: OperationHandler<'listExports'> = async ({ caller }) =>
@@ -75,7 +89,7 @@ export const getExportSnapshot: OperationHandler<'getExportSnapshot'> = async ({
   params,
 }) => {
   const { job } = await readOwn(caller.principal.ownerId, params.id!);
-  return job ? json(200, exportSnapshot(job)) : notFound();
+  return job ? json(200, await exportSnapshot(job)) : notFound();
 };
 
 export const getExportContent: OperationHandler<'getExportContent'> = async ({

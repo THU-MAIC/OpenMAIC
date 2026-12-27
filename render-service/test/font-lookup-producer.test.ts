@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { plan } from '@hyperframes/producer/distributed';
-import { strToU8, zipSync } from 'fflate';
+
 import { expect, it, vi } from 'vitest';
 import { LocalDiskArtifactStore } from '../src/artifact-store.js';
 import type { RenderEvent } from '../src/events.js';
@@ -65,15 +65,18 @@ it.skipIf(!executable)(
         artifacts,
         coordinator,
         extractionGate: new Semaphore(1),
+        extractSource: async () => ({
+          options: { fps: 24, quality: 'draft', format: 'mp4' },
+          extension: 'mp4',
+        }),
+        compileSource: async (dir) => {
+          await writeFile(join(dir, 'index.html'), html);
+          return 0;
+        },
         makeProjectDir: () => mkdtemp(join(root, 'render-')),
       });
       const form = new FormData();
-      form.set(
-        'project',
-        new File([Buffer.from(zipSync({ 'index.html': strToU8(html) }))], 'export.zip'),
-      );
-      form.set('fps', '24');
-      form.set('quality', 'draft');
+      form.set('source', new File(['fixture'], 'source.zip'));
       const headers = {
         'x-openmaic-render-owner': 'offline-test',
         'x-openmaic-client': 'offline-test',

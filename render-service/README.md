@@ -1,17 +1,27 @@
 # @openmaic/render-service
 
-Isolated MP4 render service for OpenMAIC's classroom video export (issue #866).
+The Runtime sends a versioned course ZIP. The service compiles it in a fresh
+Chromium instance, using the same timeline, slide snapshots and Hyperframes
+packager as the classroom. It returns an MP4, project ZIP, SRT or VTT. Without
+`RENDER_SERVICE_URL` the Runtime can still make subtitles from media headers.
 
-The main app compiles a classroom to a self-contained Hyperframes project ZIP
-(`index.html` + `assets/` + vendored GSAP) entirely in the browser. This service
-takes that ZIP and renders it to an MP4 with [`@hyperframes/producer`], which
-drives headless Chromium (frame capture) + FFmpeg (encode). It runs in its own
-Node 24 container because the producer needs Node ≥ 22, Chromium, and FFmpeg —
-none of which belong in the Next.js runtime.
+The archive holds `source.json` and numbered files under `media/`. The manifest
+contains the stage, scenes with self-contained interactive HTML, language, CTA,
+render settings, output format and a media lookup table. The Chinese fonts its
+slides name are among the files; the Latin ones are in the compile bundle. The
+service rejects unknown versions. The Runtime waits for an accepting service with a matching
+`sourceVersion` on health. Upgrade all instances together.
 
-It is an **opt-in capability**: when the app has no `RENDER_SERVICE_URL`
-configured, in-app export degrades to downloading the project ZIP for local CLI
-rendering. Nothing here is required for the app to run.
+Compilation holds a render slot and has a five-minute deadline. The page can
+request only its bundle, vendored assets and the job manifest. Chromium
+reads the numbered media as disk-backed files. Interactive HTML stays inert
+during compilation. MP4 jobs harden the project directory before running the
+producer. Project downloads stream the original project files into a ZIP.
+
+For local development, build the workspace dependencies, then run
+`node render-service/scripts/build-compile-page.mjs` from the repository root.
+The Docker build does this in a separate stage. Set `PUPPETEER_EXECUTABLE_PATH`
+to use a local Chromium for the compile test.
 
 ## HTTP API
 
@@ -20,11 +30,12 @@ poll, then download. Job ids are opaque.
 
 | Method + path                             | Purpose                                                                              |
 | ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| `POST /owner-bound/render`                | multipart: `project` (the ZIP) + `fps`, `quality`, `format` fields → `202 { jobId }` |
+| `POST /owner-bound/render`                | multipart: `source` (the course ZIP) → `202 { jobId }` |
+| `POST /owner-bound/poster` | Raw video (up to `RENDER_MAX_ENTRY_BYTES`) to first-frame PNG, with both owner and client headers |
 | `POST /preview`                           | JSON: persisted `scene`, stage context, and viewport → synchronous PNG               |
 | `POST /interactive-runtime-check`         | Same JSON envelope as preview, for one interactive scene → runtime errors            |
 | `GET /owner-bound/render/:jobId`          | status/progress plus actual capture, worker, profile, and runtime metrics            |
-| `GET /owner-bound/render/:jobId/download` | stream the MP4 (or `302` to a presigned URL) once `succeeded`                        |
+| `GET /owner-bound/render/:jobId/download` | stream the output (or `302` to a presigned URL) once `succeeded`                        |
 | `DELETE /owner-bound/render/:jobId`       | cancel a queued/running job                                                          |
 | `GET /health`                             | resource profile, observed runtime versions, and whether renders are being admitted  |
 
@@ -34,7 +45,7 @@ poll, then download. Job ids are opaque.
 ### Video job ownership
 
 Every video job request requires `x-openmaic-render-owner`. The app proxy sets
-this header from `OwnerPrincipal.ownerId` when it submits, polls, cancels, or
+this header to the durable queue job id when it submits, polls, cancels, or
 downloads a job. The render service stores that owner on submission and returns
 `404 Job not found` when the owner does not match. A job id alone does not grant
 access. `POST /owner-bound/render` also requires `x-openmaic-client` for admission control.
@@ -52,8 +63,8 @@ The new namespace makes mixed pools fail closed: old service instances refuse
 new job paths, and upgraded instances refuse an old app's legacy paths.
 
 Owner-aware service builds return `x-openmaic-render-owner-bound: 1` on health
-and job responses. The app uses the health marker for its UI capability flag
-and checks each job response as defense in depth. An unmarked response,
+and job responses. The Runtime checks the health marker and package version before dispatch
+and checks the marker on each job response. An unmarked response,
 including a namespace 404 from an old instance, is reported as a service error.
 A reverse proxy must never add this marker; it is an assertion made by the
 render service itself.
@@ -207,7 +218,7 @@ includes pages with reported runtime errors. The other codes are `busy_timeout`,
 | `RENDER_MAX_PARALLEL_CHUNKS`             | `1`                                            | Maximum chunks executed concurrently in the local process. Chunks beyond the bound wait locally.                                                                                                                                                  |
 | `RENDER_CHUNK_SIZE_FRAMES`               | unset                                          | Optional fixed frame count per planned chunk.                                                                                                                                                                                                     |
 | `RENDER_TARGET_CHUNK_FRAMES`             | unset                                          | Optional target frame count used by the producer planner when deriving chunk boundaries.                                                                                                                                                          |
-| `RENDER_MAX_UPLOAD_BYTES`                | `314572800`                                    | Max compressed archive size accepted (300 MB); enforced on real bytes, before buffering.                                                                                                                                                          |
+| `RENDER_MAX_UPLOAD_BYTES`                | `335544320`                                    | Max compressed archive size accepted (320 MiB); enforced while streaming to disk.                                                                                                                                                          |
 | `RENDER_MAX_ENTRIES`                     | `5000`                                         | Max entries allowed in the archive.                                                                                                                                                                                                               |
 | `RENDER_MAX_ENTRY_BYTES`                 | `209715200`                                    | Max expanded size of any single entry (200 MB).                                                                                                                                                                                                   |
 | `RENDER_MAX_EXPANDED_BYTES`              | `536870912`                                    | Max total expanded size across all entries (512 MB).                                                                                                                                                                                              |
@@ -257,8 +268,8 @@ forwarding headers.
 The uploaded archive is untrusted, so extraction is bounded _before_ any bytes
 are decompressed (entry count, per-entry and total expanded size, and
 compression ratio — see the limits above), guarding against ZIP bombs.
-Extraction runs on fflate's worker (off the event loop) and is concurrency-capped
-so admitted jobs can't stack the per-archive RAM ceiling.
+Uploads and extracted entries stream to disk under the same concurrency limit
+so concurrent jobs cannot all expand at once.
 
 The composition HTML is then executed in headless Chromium. Two boundaries keep
 that untrusted page contained:

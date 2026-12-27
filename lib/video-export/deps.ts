@@ -1,19 +1,4 @@
-/**
- * Dependency-injection boundary for the video-timeline compiler.
- *
- * The compiler is pure (issue #864 / #854 AC: the IR must be produced and
- * inspected without FFmpeg / Chrome / DOM). Everything it needs from live app
- * state — audio/video durations, which assets actually exist — enters through
- * these **synchronous** interfaces. The app provides Dexie/DOM-backed
- * implementations that pre-resolve the data (durations are stored at TTS time,
- * #861); tests provide plain in-memory stubs. Neither reaches into the compiler.
- *
- * Sync by design: with durations pre-resolved (#861) the whole compile is a pure
- * synchronous fold, which is what makes it trivially unit-testable — a stub is a
- * literal object, not a Promise-returning mock.
- *
- * Pure: types only, from `@openmaic/dsl`.
- */
+/** The compiler reads synchronous metadata and measurements prepared from the source package. */
 import type {
   SpeechAction,
   PlayVideoAction,
@@ -56,7 +41,7 @@ export type CompilerScene = SceneCore & {
  * Timing source — the durations the pure {@link resolveActionTimeline} cannot
  * derive on its own. Each method mirrors a `ResolveTimelineOptions` callback; the
  * `probe` pass adapts this interface into that option shape. All synchronous:
- * the app resolves stored durations up front (#861) and hands over a table.
+ * the caller probes package files before compilation.
  */
 export interface TimingProbe {
   /**
@@ -87,6 +72,7 @@ export interface AssetMeta {
   /** File extension hint (e.g. `mp3`, `png`, `mp4`); the planner falls back from `mimeType`. */
   format?: string;
   durationMs?: number;
+  hasAudio?: boolean;
   /** Whether the source actually has the bytes. False → `skipped-media` diagnostic. */
   present: boolean;
 }
@@ -94,7 +80,7 @@ export interface AssetMeta {
 /**
  * Asset source — resolves which narration/media assets exist and their metadata,
  * so the `assets` pass can build a dedup + naming plan. Returns descriptors only;
- * the browser-side collector fetches the blobs in the next phase (P1d). `null`
+ * the collector reads package bytes after compilation. `null`
  * means "no asset referenced" (distinct from an asset that is referenced but
  * `present: false`).
  */
@@ -163,7 +149,7 @@ export interface QuizLayoutMeasurement {
  * compile and exposes the resulting table through this pure lookup boundary.
  */
 export interface QuizLayoutProbe {
-  measureQuestionList(scene: SceneCore): QuizLayoutMeasurement | null;
+  measureQuestionList(scene: CompilerScene): QuizLayoutMeasurement | null;
 }
 
 /** Compiler configuration — the determinism inputs recorded into the IR's `config`. */

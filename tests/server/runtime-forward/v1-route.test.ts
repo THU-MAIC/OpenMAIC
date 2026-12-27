@@ -376,7 +376,7 @@ describe('what comes back', () => {
     ['a start of media', '/generations/media'],
     ['a confirmation', `/generations/${RUN}/confirm-outline`],
     ['a Retry', `/generations/${RUN}/retry`],
-    ['an export', '/renders'],
+    ['an export', '/courses/course-1/exports'],
   ])('a host’s 401 for %s, with the cookies that renew the sign-in', async (_name, path) => {
     const error = { code: 'SIGN_IN_AGAIN', message: 'Your session ended' };
     respond = (_req, res) =>

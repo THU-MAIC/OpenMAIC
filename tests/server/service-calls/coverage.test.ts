@@ -83,7 +83,6 @@ const SENDERS: Record<string, string> = {
   'lib/media/media-fetch.ts':
     'the fallback of an adapter called without a transport; every server caller passes one',
   'lib/media/resolve-audio-bytes.ts': IN_BROWSER,
-  'lib/media/resolve-stored-bytes.ts': IN_BROWSER,
   'lib/model-settings/client.ts': IN_BROWSER,
   'lib/model-settings/provider-checks.ts': IN_BROWSER,
   'lib/orchestration/registry/client.ts': IN_BROWSER,
@@ -112,8 +111,8 @@ const SENDERS: Record<string, string> = {
   'lib/utils/course-thumbnail-cache.ts': IN_BROWSER,
   'lib/utils/fetch-event-source.ts': IN_BROWSER,
   'lib/utils/stage-storage.ts': IN_BROWSER,
-  'lib/video-export-app/collect.ts': IN_BROWSER,
-  'lib/video-export-app/package-zip.ts': IN_BROWSER,
+  'lib/video-export-app/asset-collector.ts': IN_BROWSER,
+  'lib/video-export-app/project-files.ts': IN_BROWSER,
   'lib/web-fetch/builtin-extraction.ts': 'the built-in reader opens the page itself',
   'lib/web-fetch/providers/deepseek.ts': 'timeouts for `proxyFetch`',
   'lib/web-fetch/providers/firecrawl.ts': 'timeouts for `proxyFetch`',
@@ -173,6 +172,7 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/server/course-export/public-files.ts': {
     reason: 'loads what a course names by its address',
   },
+  'lib/server/course-export/slides.ts': RENDERER,
   'lib/server/generation/run/services.ts': RESULT,
   'lib/server/generation/steps/image.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'lib/server/generation/steps/video.ts': { calledBy: 'lib/server/media/video-registry.ts' },

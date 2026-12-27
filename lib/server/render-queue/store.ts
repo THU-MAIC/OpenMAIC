@@ -1,6 +1,6 @@
 /**
  * The job rows of the video exports, course imports and course exports: admission, upload, the
- * owner's reads and cancel (`./commands.ts`, `./read.ts`), and the lease-fenced
+ * owner's reads and cancel (`./commands.ts`), and the lease-fenced
  * writes of the runner that dispatches and follows each job. Schema:
  * `lib/persistence/render-jobs.ts`.
  */
@@ -12,16 +12,21 @@ import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { ExportNotices, StartExportBody } from '@/runtime/contract/schema/exports';
 import type { RegisterImportBody } from '@/runtime/contract/schema/imports';
-import type { RegisterRenderBody } from '@/runtime/contract/schema/renders';
 
 /** What the client registered, by the kind of job. */
 export interface JobOptions {
-  video: RegisterRenderBody;
+  video: JobOptions['export'];
   'course-import': RegisterImportBody;
   /** `name` is the file name, fixed when the export was asked for. */
   export: StartExportBody & { courseId: string; name: string };
 }
 export type JobKind = keyof JobOptions;
+
+// What the render service makes is an export too, with a limit of its own: a
+// video takes minutes, and does not hold back the other files.
+function kinds(kind: JobKind) {
+  return kind === 'course-import' ? [kind] : ['export', 'video'];
+}
 
 export type RenderJobStatus =
   | 'uploading'
@@ -57,7 +62,7 @@ export interface RenderJob<K extends JobKind = 'video'> {
   status: RenderJobStatus;
   /** What the client registered; null for a job of an earlier version (see the schema). */
   options: JobOptions[K] | null;
-  inputContentType: string;
+  kind: K extends 'course-import' ? K : 'export' | 'video';
   inputParts: RenderJobPart[];
   outputParts: RenderJobPart[];
   outputBytes: number;
@@ -92,7 +97,7 @@ interface RenderJobRow extends Record<string, unknown> {
   options: unknown;
   owner_id: string;
   status: RenderJobStatus;
-  input_content_type: string;
+  kind: JobKind;
   input_parts: RenderJobPart[];
   output_parts: RenderJobPart[];
   output_bytes: string | number;
@@ -110,7 +115,7 @@ interface RenderJobRow extends Record<string, unknown> {
   finished_at: Date | null;
 }
 
-const COLUMNS = `id, seq, owner_id, status, options, input_content_type, input_parts,
+const COLUMNS = `id, seq, owner_id, status, options, kind, input_parts,
   output_parts, output_bytes, render_target, render_job_id, attempt,
   lease_generation, progress, stage, error_code, error_message, notices,
   created_at, updated_at, finished_at`;
@@ -122,7 +127,7 @@ function renderJob<K extends JobKind = 'video'>(row: RenderJobRow): RenderJob<K>
     ownerId: row.owner_id,
     status: row.status,
     options: row.options as JobOptions[K] | null,
-    inputContentType: row.input_content_type,
+    kind: row.kind as RenderJob<K>['kind'],
     inputParts: row.input_parts,
     outputParts: row.output_parts,
     outputBytes: Number(row.output_bytes),
@@ -287,14 +292,28 @@ export async function queueRenderJob(tx: Queryable, jobId: string): Promise<void
  * nothing to cancel elsewhere: its worker just loses the lease, and with it
  * the right to write. A finished one is left as it is.
  */
-export async function cancelRenderJob(tx: Queryable, jobId: string): Promise<void> {
-  await tx.query(
+export async function cancelRenderJob(tx: Queryable, jobId: string) {
+  const result = await tx.query(
     `UPDATE render_jobs
         SET status = 'cancelled', finished_at = now(), updated_at = now(),
             lease_worker_id = CASE WHEN kind = 'video' THEN lease_worker_id END
-      WHERE id = $1 AND status = ANY($2::text[])`,
+      WHERE id = $1 AND status = ANY($2::text[]) RETURNING id`,
     [jobId, UNFINISHED],
   );
+  return result.rows.length > 0;
+}
+
+// Older workers can still upload videos during a rolling upgrade. Only fill
+// in display fields for readers: the runner needs the original upload format.
+// Before course IDs were recorded the download was named after the job.
+function ownerJob<K extends JobKind>(row: RenderJobRow): RenderJob<K> {
+  if (row.kind === 'video') {
+    const options = row.options as Partial<JobOptions['video']> | null;
+    if (!options?.format) {
+      row.options = { courseId: row.id, name: `${row.id}.mp4`, ...options, format: 'video' };
+    }
+  }
+  return renderJob<K>(row);
 }
 
 /** The owner's job, if there is one; with `lock`, for the rest of the transaction. */
@@ -307,12 +326,12 @@ export async function readRenderJob<K extends JobKind>(
 ): Promise<RenderJob<K> | null> {
   const result = await db.query<RenderJobRow>(
     `SELECT ${COLUMNS} FROM render_jobs
-      WHERE id = $1 AND owner_id = $2 AND kind = $3 AND options IS NOT NULL
+      WHERE id = $1 AND owner_id = $2 AND kind = ANY($3::text[]) AND (kind = 'video' OR options IS NOT NULL)
       ${lock ? 'FOR UPDATE' : ''}`,
-    [jobId, ownerId, kind],
+    [jobId, ownerId, kinds(kind)],
   );
   const row = result.rows[0];
-  return row ? renderJob(row) : null;
+  return row ? ownerJob<K>(row) : null;
 }
 
 /** The owner's jobs until they expire, newest first. */
@@ -323,15 +342,17 @@ export async function listRenderJobs<K extends JobKind>(
 ): Promise<RenderJob<K>[]> {
   const result = await db.query<RenderJobRow>(
     `SELECT ${COLUMNS} FROM render_jobs
-      WHERE owner_id = $1 AND kind = $2 AND options IS NOT NULL
+      WHERE owner_id = $1 AND kind = ANY($2::text[]) AND (kind = 'video' OR options IS NOT NULL)
       ORDER BY created_at DESC, id`,
-    [ownerId, kind],
+    [ownerId, kinds(kind)],
   );
-  return result.rows.map((row) => renderJob<K>(row));
+  return result.rows.map(ownerJob<K>);
 }
 
 /** Queued video exports ahead of this one, oldest first (0 when it is next). */
-export async function renderJobQueuePosition(job: RenderJob): Promise<number> {
+export async function renderJobQueuePosition(
+  job: Pick<RenderJob, 'id' | 'createdAt'>,
+): Promise<number> {
   const { pool } = await renderQueuePersistence();
   const result = await pool.query<{ ahead: string }>(
     `SELECT count(*)::text AS ahead FROM render_jobs
@@ -339,16 +360,6 @@ export async function renderJobQueuePosition(job: RenderJob): Promise<number> {
     [job.createdAt, job.id],
   );
   return Number(result.rows[0]!.ahead);
-}
-
-/** Exports holding a slot across the deployment. */
-export async function countUnfinishedRenderJobs(): Promise<number> {
-  const { pool } = await renderQueuePersistence();
-  const result = await pool.query<{ total: string }>(
-    `SELECT count(*)::text AS total FROM render_jobs WHERE kind = 'video' AND ${HOLDS_SLOT}`,
-    [UNFINISHED],
-  );
-  return Number(result.rows[0]!.total);
 }
 
 /** Whether a queued export waits for dispatch. */
