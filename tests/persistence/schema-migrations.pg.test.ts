@@ -139,6 +139,32 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
     );
   }
 
+  it.each([
+    ['stage-meta', /store:version/i],
+    [' :2', /store:version/i],
+    ['stage-meta:', /version/i],
+    ['stage-meta:1:2', /store:version/i],
+    ['stage-meta:2,', /store:version/i],
+    ['stage-meta:0', /positive/i],
+    ['stage-meta:-1', /positive/i],
+    ['stage-meta:1.5', /positive/i],
+    ['stage-meta:1e2', /positive/i],
+    ['stage-meta:2x', /positive/i],
+    ['stage-meta:9007199254740993', /positive/i],
+    ['stage-meta:1, stage-meta :2', /duplicate.*stage-meta/i],
+    ['missing:1', /unknown.*missing/i],
+  ] as const)('refuses OPENMAIC_SCHEMA_AHEAD=%s before any migrations', async (value, reason) => {
+    vi.stubEnv('OPENMAIC_SCHEMA_AHEAD', value);
+    try {
+      await startSchemaBootCheck(contractUrl!, schemaPool);
+      expect(exitOnBootFailure).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringMatching(reason) }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('a fresh install records every version of every store', async () => {
     await boot();
     expect(await recordedVersions()).toEqual(EVERY_VERSION);

@@ -23,7 +23,11 @@ import { isDatabaseConnectionError, survivingPool } from '@/lib/persistence/data
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 
 /** Recognized by name, so a refusal thrown by another copy of the storage package counts. */
-const SCHEMA_REFUSALS = new Set(['SchemaVersionAheadError', 'SchemaMigrationChecksumError']);
+const SCHEMA_REFUSALS = new Set([
+  'SchemaAheadConfigError',
+  'SchemaVersionAheadError',
+  'SchemaMigrationChecksumError',
+]);
 
 export function isSchemaRefusal(error: unknown): boolean {
   return error instanceof Error && SCHEMA_REFUSALS.has(error.name);

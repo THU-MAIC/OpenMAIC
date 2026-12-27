@@ -7,7 +7,7 @@
  * nothing but advisory locks with the other suites on the contract database.
  */
 import { Client, Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensureAgentSessionSchema } from '../src/agent-session/pg.js';
 import { ASSET_PG_MIGRATIONS, ensureAssetSchema } from '../src/asset/pg.js';
@@ -19,6 +19,7 @@ import {
   SchemaMigrationInTransactionError,
   SchemaVersionAheadError,
   applySchemaMigrations,
+  verifySchemaMigrations,
   type MigrationQueryable,
   type SchemaMigrationSet,
 } from '../src/pg-migrations.js';
@@ -83,6 +84,48 @@ describe.skipIf(!contractUrl)('schema migrations (PostgreSQL)', () => {
       .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
       .map((result) => String(result.reason));
   }
+
+  it('limits a rolling upgrade to the named versions and still checks known migrations', async () => {
+    const pool = instancePool();
+    const baseline = { version: 1, name: 'baseline', up: 'SELECT 1' };
+    const previous = { store: 'probe', migrations: [baseline] };
+    const other = { store: 'other', migrations: [] };
+    const sets = [previous, other];
+    try {
+      await applySchemaMigrations(pool, {
+        store: previous.store,
+        migrations: [baseline, { version: 2, name: 'next', up: 'SELECT 2' }],
+      });
+      for (const value of [undefined, '', 'other:2']) {
+        vi.stubEnv('OPENMAIC_SCHEMA_AHEAD', value);
+        await expect(applySchemaMigrations(pool, previous)).rejects.toBeInstanceOf(
+          SchemaVersionAheadError,
+        );
+        await expect(verifySchemaMigrations(pool, sets)).rejects.toBeInstanceOf(
+          SchemaVersionAheadError,
+        );
+      }
+
+      vi.stubEnv('OPENMAIC_SCHEMA_AHEAD', ' other:3 , probe : 2 ');
+      await expect(applySchemaMigrations(pool, previous)).resolves.toEqual([]);
+      await expect(verifySchemaMigrations(pool, sets)).resolves.toBeUndefined();
+      const edited = { ...previous, migrations: [{ ...baseline, up: 'SELECT 0' }] };
+      const mismatch = { name: 'SchemaMigrationChecksumError', version: 1 };
+      await expect(applySchemaMigrations(pool, edited)).rejects.toMatchObject(mismatch);
+      await expect(verifySchemaMigrations(pool, [edited, other])).rejects.toMatchObject(mismatch);
+
+      vi.stubEnv('OPENMAIC_SCHEMA_AHEAD', 'probe:1');
+      await expect(applySchemaMigrations(pool, previous)).rejects.toBeInstanceOf(
+        SchemaVersionAheadError,
+      );
+      await expect(verifySchemaMigrations(pool, sets)).rejects.toBeInstanceOf(
+        SchemaVersionAheadError,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      await pool.end();
+    }
+  });
 
   it('instances starting together apply each migration once', async () => {
     const pool = instancePool();
