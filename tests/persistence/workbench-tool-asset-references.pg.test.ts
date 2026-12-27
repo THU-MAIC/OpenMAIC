@@ -21,8 +21,12 @@
 import type { Scene, Stage } from '@openmaic/dsl';
 import type { MaicDocument } from '@openmaic/storage';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as tts from '@/lib/audio/tts-providers';
+import * as media from '@/lib/server/model-config/media';
+import { buildCourseAudioAndDeckTools } from '@/lib/server/agent-runtime/course-edit/tools';
+import { buildGenerationTools } from '@/lib/server/agent-runtime/generation-tools';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
@@ -245,6 +249,63 @@ describe.skipIf(!contractUrl)('workbench tool media through the asset pool', () 
     expect(committed.committed_at).not.toBeNull();
     expect(committed.expires_at).toBeNull();
     expect(committed.unreferenced_at).toBeNull();
+  });
+
+  it('commits generate_actions narration and releases it when generate_tts replaces it', async () => {
+    const stageId = 'stage-wb-audio';
+    const sceneId = 'scene-1';
+    const scene = scenePendingVideo(stageId, sceneId, 'gen_vid_pending');
+    await store().saveDocument(documentWith(stageId, 'Workbench audio', [scene]));
+    const connection = vi.spyOn(media, 'serverMediaConnection').mockResolvedValue({
+      providerId: 'configured-tts',
+      managed: true,
+      userEndpoint: false,
+      origin: 'configuration',
+    });
+    const generate = vi.spyOn(tts, 'generateTTS').mockResolvedValue({
+      audio: new Uint8Array([1, 2, 3]),
+      format: 'mp3',
+    });
+    const deps = {
+      store: store(),
+      ownerId: OWNER,
+      stageAccess: async () => ({ kind: 'owned' as const }),
+      onCheckpoint: vi.fn(),
+      generateActions: async () => [{ id: 'line', type: 'speech' as const, text: 'Hello' }],
+    };
+    try {
+      const actions = buildGenerationTools(deps).find((tool) => tool.name === 'generate_actions')!;
+      const first = await actions.execute('actions', { stageId, sceneId } as never);
+      const [original] = await references(stageId);
+      expect(original).toMatchObject({
+        scope: 'scene',
+        scene_id: sceneId,
+        asset_id: expect.stringMatching(/^ast_/),
+      });
+      expect(first.details).toMatchObject({ actions: [{ audioId: original!.asset_id }] });
+      expect(await lifecycle(original!.asset_id)).toMatchObject({
+        committed_at: expect.any(Date),
+        expires_at: null,
+      });
+
+      const replace = buildCourseAudioAndDeckTools(deps).find(
+        (tool) => tool.name === 'generate_tts',
+      )!;
+      const second = await replace.execute('tts', { stageId, sceneId, force: true } as never);
+      const refs = await references(stageId);
+      expect(refs).toHaveLength(1);
+      const replacement = refs[0]!.asset_id;
+      expect(second.details).toMatchObject({ sceneActions: [{ audioId: replacement }] });
+      expect(await lifecycle(replacement)).toMatchObject({
+        committed_at: expect.any(Date),
+        expires_at: null,
+        unreferenced_at: null,
+      });
+      expect((await lifecycle(original!.asset_id)).unreferenced_at).not.toBeNull();
+    } finally {
+      connection.mockRestore();
+      generate.mockRestore();
+    }
   });
 
   it("commits the video and its poster on the completion patch's single write", async () => {

@@ -1,14 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentSessionMaterial } from '@openmaic/storage';
 
-const mocks = vi.hoisted(() => ({
-  persist: vi.fn(async () => '/api/classroom-media/stage-a/media/image.png'),
-}));
-
-vi.mock('@/lib/server/classroom-media-bytes', () => ({
-  persistClassroomMediaBytes: mocks.persist,
-}));
-
 import { buildMaterialMediaTool } from '@/lib/server/agent-runtime/material-media';
 import { buildScenePreviewTools } from '@/lib/server/agent-runtime/scene-preview';
 import { toModelMessages } from '@/lib/agent/runtime/stream-fn';
@@ -60,7 +52,6 @@ describe('generation media tools', () => {
       mimeType: 'image/png',
       kind: 'image',
     });
-    expect(mocks.persist).not.toHaveBeenCalled();
     expect(response.details).toMatchObject({ src: 'ast_course_copy', mimeType: 'image/png' });
   });
 

@@ -46,6 +46,16 @@ describe('stampNarrationOntoScene', () => {
     });
   });
 
+  it('drops the live legacy URL when an asset replaces the clip', () => {
+    const line = { id: 'speech-1', type: 'speech' as const, text: 'Hello' };
+    const url = '/api/classroom-media/stage-1/media/old.mp3';
+    const legacy = { ...line, audioId: url, audioUrl: url };
+    const live = page('Intro', '', [legacy]);
+    const synthesized = page('Intro', '', [{ ...line, audioId: 'ast_new' }]);
+
+    expect(stampNarrationOntoScene(live, synthesized).actions).toEqual(synthesized.actions);
+  });
+
   it('does not stamp audio onto a speech line whose text has moved on', () => {
     const live = page('User title', 'user body', [
       { id: 'speech-1', type: 'speech', text: 'Rewritten line' },

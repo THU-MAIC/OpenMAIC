@@ -1,6 +1,5 @@
 /**
- * The files behind `/api/classroom-media/<id>/(media|audio)/...`: what the agent
- * runtime writes (`classroom-media-bytes.ts`) and what earlier versions wrote.
+ * Legacy files served at `/api/classroom-media/<id>/(media|audio)/...`.
  */
 import { promises as fs } from 'fs';
 import path from 'path';
