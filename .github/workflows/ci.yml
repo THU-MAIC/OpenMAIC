@@ -506,7 +506,7 @@ jobs:
         run: docker build --file render-service/Dockerfile --tag openmaic-render-service:ci .
 
   # Browser checks that need Chromium but no Next build or database.
-  browser-checks:
+  e2e:
     name: Browser checks & Hyperframes
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -600,7 +600,7 @@ jobs:
   # also hosts the app server fits two workers, so more speed means more
   # runners. Each shard builds the app itself, about two minutes, so the shards
   # stay independent and no build job has to finish before any of them starts.
-  e2e:
+  playwright:
     name: E2E Tests (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 20
