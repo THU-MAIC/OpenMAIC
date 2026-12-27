@@ -567,4 +567,48 @@ describe('multi-host token plan endpoints (#2750)', () => {
     expect(document.body.textContent).toContain(arkPlanUrls.chat);
     expect(document.body.textContent).not.toContain(override);
   });
+
+  it.each([
+    ['kimi-coding-plan', 'https://api.kimi.com/coding/v1'],
+    ['kimi-intl', 'https://api.kimi.ai/coding/v1'],
+  ])('shows the Kimi Code search endpoint for %s, not /tools/search_pro', (presetId, baseUrl) => {
+    const preset: PresetView = {
+      id: presetId,
+      name: 'Kimi',
+      kind: 'token-plan',
+      capabilities: {
+        chat: {
+          registryId: 'kimi',
+          models: [{ id: 'kimi-for-coding', name: 'kimi-for-coding' }],
+        },
+        webSearch: { registryId: 'kimi', models: [] },
+        webFetch: { registryId: 'kimi', models: [] },
+      },
+      requiresBaseUrl: false,
+      customEndpoint: true,
+      recommended: {},
+      capabilityBaseUrls: { chat: baseUrl, webSearch: baseUrl, webFetch: baseUrl },
+    };
+    const view = makeView({
+      presets: [preset],
+      providers: [workspaceProvider(presetId, preset)],
+    });
+    const group = groupOf('web');
+    const { apply } = recordingApply(() => view);
+    mount(
+      createElement(ProviderForm, {
+        view,
+        apply,
+        group,
+        part: group.parts[0],
+        entryId: presetId,
+        onBack: vi.fn(),
+        onMain: vi.fn(),
+      }),
+    );
+    const host = document.body.querySelector<HTMLInputElement>('input[name="base-url"]');
+    expect(host?.placeholder).toBe(`${baseUrl}/search`);
+    expect(document.body.textContent).not.toContain(`${baseUrl}/tools/search_pro`);
+    expect(host?.placeholder).not.toContain('/tools/search_pro');
+  });
 });
