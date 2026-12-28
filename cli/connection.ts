@@ -11,6 +11,7 @@ import {
   readFrames,
   RuntimeApiError,
   type GenerationStreamFrame,
+  type PblStudyFrame,
   type RequestOptions,
   type RuntimeClient,
   type SessionStreamFrame,
@@ -58,7 +59,7 @@ export function contractProblem(served: string, needed = CONTRACT_VERSION): stri
 }
 
 /** The network failed, as fetch reports it, or the runtime did not answer in time. */
-function isUnreachable(error: unknown): boolean {
+export function isUnreachable(error: unknown): boolean {
   return (
     (error instanceof TypeError && 'cause' in error) ||
     (error as Error | null)?.name === 'TimeoutError'
@@ -99,13 +100,14 @@ async function connect(
 ): Promise<RuntimeClient> {
   const client = createRuntimeClient({ baseUrl: target.url, token: target.token });
   const { contractVersion, features } = await readCapabilities(client, target, options);
-  const feature = resource === 'profile' ? resource : `${resource}s`;
+  const feature =
+    resource === 'study' ? 'pbl-studies' : resource === 'profile' ? resource : `${resource}s`;
   const problem =
     contractProblem(contractVersion) ??
     (features.includes(feature)
       ? null
       : `The runtime at ${target.url} does not offer "${feature}", which this command needs.` +
-        (resource === 'session' || resource === 'skill'
+        (resource === 'session' || resource === 'skill' || resource === 'study'
           ? '\nSet OPENMAIC_AGENT_RUNTIME_ENABLED=true for it, then restart it.'
           : ''));
   if (problem) throw new CliError(EXIT.connection, problem);
@@ -155,9 +157,10 @@ export class RuntimeConnection {
 
   /**
    * The frames of a stream after `afterSeq`, across disconnects and restarts,
-   * each event once and in order. Ends only by being left.
+   * each event once and in order. Study streams send replacement snapshots,
+   * including changes to a reply at the same revision.
    */
-  async *frames<Frame extends GenerationStreamFrame | SessionStreamFrame>(
+  async *frames<Frame extends GenerationStreamFrame | SessionStreamFrame | PblStudyFrame>(
     open: (client: RuntimeClient, afterSeq: number, options: RequestOptions) => Promise<Response>,
     afterSeq: number,
   ): AsyncGenerator<Frame, void, void> {
@@ -171,6 +174,8 @@ export class RuntimeConnection {
             cursor = frame.seq;
           } else if ('oldestSeq' in frame) {
             cursor = frame.oldestSeq - 1;
+          } else if (frame.type === 'snapshot' && 'view' in frame) {
+            cursor = frame.seq;
           }
           yield frame;
         }

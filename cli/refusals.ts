@@ -9,6 +9,7 @@ export type Resource =
   | 'course'
   | 'folder'
   | 'session'
+  | 'study'
   | 'material'
   | 'export'
   | 'model-setting'
@@ -20,6 +21,7 @@ export const LIST_COMMAND: Record<Resource, string> = {
   course: 'openmaic courses list',
   folder: 'openmaic folders list',
   session: 'openmaic sessions list',
+  study: 'openmaic studies show <id>',
   material: 'openmaic materials list',
   'model-setting': 'openmaic models list',
   skill: 'openmaic skills list',
@@ -51,6 +53,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
     `See the ids with: ${LIST_COMMAND.course} (one marked read-only cannot be changed)`,
   ],
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
+  study: ['This study or its course is unavailable to this owner'],
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
   material: NO_MATERIAL,
   'model-setting': ['There are no such settings'],
