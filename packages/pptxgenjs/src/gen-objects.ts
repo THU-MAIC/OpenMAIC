@@ -401,7 +401,7 @@ export function addImageDefinition(target: PresSlide, opt: ImageProps): void {
 	const objHyperlink = opt.hyperlink || ''
 	const strImageData = opt.data || ''
 	const strImagePath = opt.path || ''
-	let imageRelId = getNewRelId(target)
+	const imageRelId = getNewRelId(target)
 	const objectName = opt.objectName ? encodeXmlEntities(opt.objectName) : `Image ${target._slideObjects.filter(obj => obj._type === SLIDE_OBJECT_TYPES.image).length}`
 
 	// REALITY-CHECK:
@@ -507,16 +507,16 @@ export function addImageDefinition(target: PresSlide, opt: ImageProps): void {
 	if (typeof objHyperlink === 'object') {
 		if (!objHyperlink.url && !objHyperlink.slide) throw new Error('ERROR: `hyperlink` option requires either: `url` or `slide`')
 		else {
-			imageRelId++
+			const hyperlinkRelId = getNewRelId(target)
 
 			target._rels.push({
 				type: SLIDE_OBJECT_TYPES.hyperlink,
 				data: objHyperlink.slide ? 'slide' : 'dummy',
-				rId: imageRelId,
+				rId: hyperlinkRelId,
 				Target: objHyperlink.url || objHyperlink.slide.toString(),
 			})
 
-			objHyperlink._rId = imageRelId
+			objHyperlink._rId = hyperlinkRelId
 			newObject.hyperlink = objHyperlink
 		}
 	}

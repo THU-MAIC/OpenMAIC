@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Bug Fixes
 
 - Workbench chat no longer shows an accepted message again as a failed send when the connection drops.
+- SVG images linked to another slide or a web page now display correctly in PowerPoint exports, including those in resource packs.
 - Workbench and project chats now show the full reply after a comparison such as `f<u<2f`, both while the reply streams and after it finishes.
 - Courses keep their narration and classroom voices after a change of speech provider when the new provider offers the same voice IDs. If several providers offer a match, the active one takes priority without reordering the list. Unmatched classroom roles keep their usual voice selection by gender and position.
 - Command line: `generate`, `sessions new` and `sessions send` with several `--file` options register all files before sending the content of any. When the server refuses one, none of them stays in the library.
