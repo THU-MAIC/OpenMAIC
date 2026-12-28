@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { Switch } from '@/components/ui/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
@@ -53,6 +54,8 @@ import type { StageMode } from '@/lib/types/stage';
 import type { StartExportBody } from '@/runtime/contract/generated/sdk';
 import { ClassroomModeSwitch } from '@/components/workbench/ClassroomModeSwitch';
 import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import { isCourseWriteLocked } from '@/lib/workbench/course-read-only';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 
 function useSafeRouter() {
   try {
@@ -295,6 +298,49 @@ export function HeaderControls({
   const compact = variant === 'compact';
   const editChecked = mode === 'edit';
   const editDisabled = !canEdit && mode !== 'edit';
+  // The workspace's own sentence while the course is being written.
+  const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(stage?.id);
+  const editDisabledHint = t(
+    isCourseWriteLocked({ courseGenerating, agentBuilding })
+      ? 'workspace.editingUnavailableGenerating'
+      : 'stage.editDisabledHint',
+  );
+  // The edit control without the workbench.
+  const editSwitch = onToggleEditMode && !workbenchControls && (
+    <label
+      className={cn(
+        'shrink-0 inline-flex items-center gap-2.5 rounded-full border shadow-sm transition-colors duration-200',
+        'bg-white/60 dark:bg-gray-800/60 backdrop-blur-md',
+        compact ? 'h-8 px-2.5' : 'h-9 px-3',
+        editChecked
+          ? 'border-violet-500/60 dark:border-violet-400/60'
+          : 'border-gray-100/50 dark:border-gray-700/50',
+        editDisabled
+          ? 'opacity-60 cursor-not-allowed'
+          : 'cursor-pointer hover:border-violet-400/60 dark:hover:border-violet-500/50',
+      )}
+      title={
+        editDisabled ? undefined : editChecked ? t('stage.doneEditing') : t('stage.editCourse')
+      }
+    >
+      <span
+        className={cn(
+          'text-[11px] font-bold uppercase tracking-[0.14em] tabular-nums select-none transition-colors duration-200',
+          editChecked ? 'text-violet-600 dark:text-violet-300' : 'text-gray-500 dark:text-gray-400',
+        )}
+      >
+        {t('stage.editToggle')}
+      </span>
+      <Switch
+        checked={editChecked}
+        onCheckedChange={onToggleEditMode}
+        disabled={editDisabled}
+        aria-label={editChecked ? t('stage.doneEditing') : t('stage.editCourse')}
+        className="data-[state=checked]:bg-violet-600 dark:data-[state=checked]:bg-violet-500"
+      />
+    </label>
+  );
   // The workbench's form of the edit control: Learn | Edit, then the way into
   // the workspace. Both act on this page; the switch flips its own editor.
   const workbenchCluster =
@@ -304,7 +350,7 @@ export function HeaderControls({
           <ClassroomModeSwitch
             learning={!editChecked}
             editingAllowed={!editDisabled}
-            editingHint={editDisabled ? t('stage.editDisabledHint') : undefined}
+            editingHint={editDisabled ? editDisabledHint : undefined}
             onLearn={() => {
               if (editChecked) onToggleEditMode();
             }}
@@ -794,48 +840,23 @@ export function HeaderControls({
       ) : null}
       {workbenchControls ? exportMenu : null}
       {workbenchCluster}
-      {onToggleEditMode && !workbenchControls && (
-        <label
-          className={cn(
-            'shrink-0 inline-flex items-center gap-2.5 rounded-full border shadow-sm transition-colors duration-200',
-            'bg-white/60 dark:bg-gray-800/60 backdrop-blur-md',
-            compact ? 'h-8 px-2.5' : 'h-9 px-3',
-            editChecked
-              ? 'border-violet-500/60 dark:border-violet-400/60'
-              : 'border-gray-100/50 dark:border-gray-700/50',
-            editDisabled
-              ? 'opacity-60 cursor-not-allowed'
-              : 'cursor-pointer hover:border-violet-400/60 dark:hover:border-violet-500/50',
-          )}
-          // When disabled (e.g. the course-complete placeholder), explain why
-          // on hover and point the user to a real scene instead of a bare
-          // "Edit course" label they can't act on.
-          title={
-            editDisabled
-              ? t('stage.editDisabledHint')
-              : editChecked
-                ? t('stage.doneEditing')
-                : t('stage.editCourse')
-          }
-        >
-          <span
-            className={cn(
-              'text-[11px] font-bold uppercase tracking-[0.14em] tabular-nums select-none transition-colors duration-200',
-              editChecked
-                ? 'text-violet-600 dark:text-violet-300'
-                : 'text-gray-500 dark:text-gray-400',
-            )}
-          >
-            {t('stage.editToggle')}
-          </span>
-          <Switch
-            checked={editChecked}
-            onCheckedChange={onToggleEditMode}
-            disabled={editDisabled}
-            aria-label={editChecked ? t('stage.doneEditing') : t('stage.editCourse')}
-            className="data-[state=checked]:bg-violet-600 dark:data-[state=checked]:bg-violet-500"
-          />
-        </label>
+      {editSwitch && editDisabled ? (
+        <Tooltip>
+          {/* The disabled switch takes no focus: its frame does, and says why. */}
+          <TooltipTrigger asChild>
+            <span
+              role="group"
+              aria-label={t('stage.editCourse')}
+              tabIndex={0}
+              className="inline-flex shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40"
+            >
+              {editSwitch}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{editDisabledHint}</TooltipContent>
+        </Tooltip>
+      ) : (
+        editSwitch
       )}
 
       {workbenchControls ? null : exportMenu}
