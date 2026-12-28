@@ -139,6 +139,28 @@ describe('OpenAI provider defaults', () => {
     },
   );
 
+  it.each([
+    ['deepseek-v4.1-flash-1214', 262144, 'none'],
+    ['glm-5.4', 128000, 'low'],
+  ] as const)(
+    'uses GreenPT chat and the supported minimum effort for %s',
+    async (modelId, outputWindow, minimumEffort) => {
+      const body = await captureInjectedRequestBody('greenpt', modelId, { mode: 'disabled' });
+
+      expect(openAiMock.createOpenAI).toHaveBeenCalledWith(
+        expect.objectContaining({ baseURL: 'https://api.greenpt.ai/v1' }),
+      );
+      expect(openAiMock.chat).toHaveBeenCalledWith(modelId);
+      expect(body.reasoning_effort).toBe(minimumEffort);
+      expect(body).not.toHaveProperty('thinking');
+      expect(getModelInfo('greenpt', modelId)).toMatchObject({
+        contextWindow: 1000000,
+        outputWindow,
+        capabilities: { streaming: true, tools: true, vision: true },
+      });
+    },
+  );
+
   it('resolves GPT-5.6 Sol model info through the canonical built-in entry', () => {
     expect(getModelInfo('openai', 'gpt-5.6-sol')).toBe(getModelInfo('openai', 'gpt-5.6'));
   });

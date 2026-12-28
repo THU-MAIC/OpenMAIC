@@ -492,6 +492,18 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('lemonade', 'gpt-oss-20b')]: lemonadeToggleBudget,
   [getModelMetadataKey('lemonade', 'GPT-OSS-20B-GGUF')]: lemonadeToggleBudget,
 
+  // https://docs.greenpt.ai/reasoning
+  [getModelMetadataKey('greenpt', 'deepseek-v4.1-flash-1214')]: {
+    ...effortCapability('openai', ['none', 'low', 'high', 'max'], 'high'),
+    defaultMode: 'enabled',
+    defaultEnabled: true,
+  },
+  [getModelMetadataKey('greenpt', 'glm-5.4')]: effortCapability(
+    'openai',
+    ['low', 'high', 'max'],
+    'max',
+  ),
+
   // Thinks by default; `none` turns it off.
   [getModelMetadataKey('olive', 'olive-chat')]: {
     ...effortCapability('openai', ['none', 'low', 'medium', 'high'], 'high'),

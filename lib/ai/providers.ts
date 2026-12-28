@@ -13,6 +13,7 @@
  * - https://platform.openai.com/docs/models
  * - https://platform.claude.com/docs/en/about-claude/models/overview
  * - https://ai.google.dev/gemini-api/docs/models
+ * - https://docs.greenpt.ai/model-limits
  * - https://api-docs.deepseek.com/quick_start/pricing
  * - https://platform.moonshot.cn/docs/pricing/chat
  * - https://platform.minimaxi.com/docs/guides/text-generation
@@ -1524,6 +1525,31 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
             defaultEnabled: true,
           },
         },
+      },
+    ],
+  },
+
+  greenpt: {
+    id: 'greenpt',
+    name: 'GreenPT',
+    type: 'openai',
+    defaultBaseUrl: 'https://api.greenpt.ai/v1',
+    requiresApiKey: true,
+    icon: '/logos/greenpt.svg',
+    models: [
+      {
+        id: 'deepseek-v4.1-flash-1214',
+        name: 'DeepSeek V4.1 Flash (1214)',
+        contextWindow: 1000000,
+        outputWindow: 262144,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'glm-5.4',
+        name: 'GLM-5.4',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
       },
     ],
   },

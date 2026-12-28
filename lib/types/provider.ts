@@ -24,6 +24,7 @@ export type BuiltInProviderId =
   | 'tencent-hunyuan'
   | 'xiaomi'
   | 'tokendance'
+  | 'greenpt'
   | 'olive'
   | 'lemonade'
   | 'ollama'
