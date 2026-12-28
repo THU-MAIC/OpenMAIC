@@ -1,28 +1,17 @@
 'use client';
+import { studyClient } from '@/lib/pbl/study-client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
-import type { LearningView } from '@/lib/pbl/v3/types';
-import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
+import type { PblProject } from '@/runtime/contract/generated/sdk';
 import { useStageStore } from '@/lib/store/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ProjectHero } from '../project-hero';
 import { ProjectCast } from './project-cast';
 import { PBLWorkspaceLayer } from '../workspace-layer';
 import { ProjectReport } from './project-report';
-import { PBLV3Workspace, pblRequest } from './workspace';
-
-type ProjectEntrance = {
-  hero: ProjectHeroDetails;
-  projectChecksum?: string;
-  previewChecksum?: string;
-  started: boolean;
-  studyId?: string | null;
-  reportAvailable?: boolean;
-  companions?: boolean;
-  journey?: LearningView['state']['journey'];
-};
+import { PBLV3Workspace } from './workspace';
 
 export function PBLV3Container({
   sceneId,
@@ -34,7 +23,7 @@ export function PBLV3Container({
   const stageId = useStageStore((state) => state.stage?.id);
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
-  const [entrance, setEntrance] = useState<ProjectEntrance | null>(null);
+  const [entrance, setEntrance] = useState<PblProject | null>(null);
   const [error, setError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -53,11 +42,8 @@ export function PBLV3Container({
   useEffect(() => {
     if (!stageId) return;
     const controller = new AbortController();
-    void pblRequest<ProjectEntrance>(
-      `/api/pbl/v3?${new URLSearchParams({ project: '1', stageId, sceneId })}`,
-      undefined,
-      controller.signal,
-    )
+    void studyClient
+      .getPblProject({ courseId: stageId, sceneId }, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
         setError('');
@@ -115,7 +101,7 @@ export function PBLV3Container({
         (entrance?.companions ? (
           <ProjectCast
             details={entrance.hero}
-            journey={entrance.journey}
+            journey={entrance.journey === 'four-stage' ? 'four-stage' : undefined}
             started={entrance.started}
             completed={!!entrance.reportAvailable}
             onReport={

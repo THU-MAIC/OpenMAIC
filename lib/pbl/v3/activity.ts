@@ -1,27 +1,32 @@
+import { newRequestId } from '@/lib/sandbox/request-id';
+
 export const PBL_ACTIVITY_INTERVAL_MS = 30_000;
 
-/** Report leading input promptly; retain later/failed input for the next eligible flush. */
-export function createPblActivity(send: () => Promise<boolean>, changed: () => void) {
-  let version = 0,
-    acknowledged = 0,
+/** New input supersedes a lost heartbeat. An idle retry must use its original key. */
+export function createPblActivity(send: (key: string) => Promise<unknown>, changed: () => void) {
+  let dirty = false,
     sending = false,
     nextReport = 0;
+  let retryKey: string | undefined;
   const flush = async () => {
-    if (sending || version === acknowledged || Date.now() < nextReport) return;
+    if (sending || (!dirty && !retryKey) || Date.now() < nextReport) return;
+    const key = dirty ? newRequestId() : retryKey!;
+    dirty = false;
     sending = true;
     nextReport = Date.now() + PBL_ACTIVITY_INTERVAL_MS;
-    const batch = version;
     try {
-      if (await send()) acknowledged = batch;
+      // Even an empty or duplicate receipt acknowledges this input.
+      await send(key);
+      retryKey = undefined;
     } catch {
-      /* A failed batch stays pending for the next heartbeat. */
+      retryKey = key;
     } finally {
       sending = false;
     }
   };
   return {
     mark() {
-      version++;
+      dirty = true;
       changed();
       void flush();
     },

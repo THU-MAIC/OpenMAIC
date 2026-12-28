@@ -76,7 +76,7 @@ async function fixture({ conflict = false, discussion = false, canManageFiles = 
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
-      failRead && url.includes('file=PLAN.md')
+      failRead && url.includes('/file?path=PLAN.md')
         ? Response.json({ error: { code: 'SANDBOX_UNAVAILABLE' } }, { status: 503 })
         : Response.json({ text: 'Saved source', hash: 'a'.repeat(64) }),
     ),
@@ -113,6 +113,7 @@ async function fixture({ conflict = false, discussion = false, canManageFiles = 
     revision: 1,
     canEdit: true,
     canManageFiles,
+    epoch: 3,
   } as LearningWorkbench;
   host = document.createElement('div');
   document.body.append(host);
@@ -174,6 +175,17 @@ it('keeps a rename pending until the result and retains the chosen path after a 
   vi.mocked(fetch).mockReturnValueOnce(pending.promise);
   await act(async () => button('pblV3.workbench.rename').click());
   expect(button('pblV3.workbench.rename').disabled).toBe(true);
+  const [url, init] = vi.mocked(fetch).mock.calls.at(-1)!;
+  expect(url).toMatch(/\/api\/v1\/pbl-studies\/[^/]+\/workspace\/rename$/);
+  expect(new Headers(init?.headers).get('Idempotency-Key')).toBeTruthy();
+  expect(JSON.parse(String(init?.body))).toEqual({
+    revision: 1,
+    environmentId: 'environment',
+    epoch: 3,
+    path: 'main.py',
+    destination: 'new.py',
+    expectedHash: 'a'.repeat(64),
+  });
   await act(async () =>
     pending.resolve(
       Response.json(

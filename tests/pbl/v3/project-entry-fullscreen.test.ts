@@ -30,8 +30,11 @@ vi.mock('@/lib/pbl/v3/event-stream', async (original) => ({
   ...(await original<typeof import('@/lib/pbl/v3/event-stream')>()),
   readLearningStream: mocks.read,
 }));
+vi.mock('@/lib/pbl/study-client', async (original) => {
+  const client = await original<typeof import('@/lib/pbl/study-client')>();
+  return { ...client, studyClient: { ...client.studyClient, getPblProject: mocks.entrance } };
+});
 vi.mock('@/components/scene-renderers/pbl/v3/workspace', () => ({
-  pblRequest: mocks.entrance,
   PBLV3Workspace: function Workspace({
     sceneId,
     previewChecksum,
@@ -150,7 +153,7 @@ it('opens the saved report from the project page and resumes its classroom only 
     await act(async () => report.click());
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
-      '/api/pbl/v3/report?id=study',
+      '/api/v1/pbl-studies/study/report',
       expect.objectContaining({ method: 'GET' }),
     );
     expect(mocks.read).not.toHaveBeenCalled();

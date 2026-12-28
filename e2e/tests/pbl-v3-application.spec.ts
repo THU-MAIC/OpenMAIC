@@ -1,6 +1,6 @@
 import { previewShell } from '../../scripts/sandbox-preview-activity.mjs';
 import { expect } from '@playwright/test';
-import { test } from '../fixtures/pbl-learning-events';
+import { test, studyCommand, answerStudy } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import type { ApplicationObservation } from '@/lib/pbl/v3/application';
 import type { LearningView } from '@/lib/pbl/v3/types';
@@ -213,10 +213,10 @@ for (const { legacyMove, nested, recovery } of [
         // Re-enter the shared app route; the browser document stays on the isolated origin.
         await serveApplication(route);
       });
-    await page.route('**/api/pbl/v3**', async (route) => {
+    await page.route('**/api/v1/pbl-studies**', async (route) => {
       const url = new URL(route.request().url());
-      const body = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
-      if (url.searchParams.get('project') === '1')
+      const command = studyCommand(route.request());
+      if (url.pathname.endsWith('/project'))
         return route.fulfill({
           json: {
             started: true,
@@ -230,20 +230,18 @@ for (const { legacyMove, nested, recovery } of [
             },
           },
         });
-      if (url.pathname.endsWith('/application')) {
-        if (body?.action === 'status') {
-          statusChecks.push(body.revision);
-          return route.fulfill({
-            json: {
-              state: stopped ? 'stopped' : 'running',
-              ...(!stopped ? { runId: 'run-' + launches } : {}),
-              observedAt: new Date().toISOString(),
-              sourceChanged: false,
-            },
+      if (url.pathname.includes('/application/')) {
+        if (command?.type === 'status') {
+          statusChecks.push(command.revision);
+          return answerStudy(route, view, {
+            state: stopped ? 'stopped' : 'running',
+            ...(!stopped ? { runId: 'run-' + launches } : {}),
+            observedAt: new Date().toISOString(),
+            sourceChanged: false,
           });
         }
-        const receipt = launchReceipts.get(body.id);
-        if (receipt) return route.fulfill({ json: receipt });
+        const receipt = launchReceipts.get(command.id);
+        if (receipt) return answerStudy(route, view, receipt);
         launches++;
         stopped = false;
         workbench.applicationRuntime = {
@@ -262,17 +260,17 @@ for (const { legacyMove, nested, recovery } of [
             expiresAt: Date.now() + 300000,
           },
         };
-        launchReceipts.set(body.id, observation);
-        return route.fulfill({ json: observation });
+        launchReceipts.set(command.id, observation);
+        return answerStudy(route, view, observation);
       }
-      if (url.pathname.endsWith('/activity')) return route.fulfill({ json: { recorded: true } });
+      if (url.pathname.endsWith('/activity')) return answerStudy(route, view);
       if (url.pathname.endsWith('/workspace')) return route.fulfill({ json: workbench });
-      if (url.searchParams.has('file'))
+      if (url.pathname.endsWith('/file'))
         return route.fulfill({ json: { text: 'Saved plan', hash: 'a'.repeat(64) } });
-      if (body?.command) {
-        if (body.command.type === 'save') await pendingSave;
-        commands.push(body.command.type);
-        if (body.command.type === 'prepare') {
+      if (command) {
+        if (command.type === 'save') await pendingSave;
+        commands.push(command.type);
+        if (command.type === 'prepare') {
           view.environmentId = 'restored-preview-environment';
           view.environment = { state: 'running', ready: true };
           view.revision++;
@@ -281,7 +279,7 @@ for (const { legacyMove, nested, recovery } of [
           workbench.epoch++;
         }
       }
-      return route.fulfill({ json: body?.command ? { view } : view });
+      return answerStudy(route, view);
     });
     const publishLearning = await learningEvents(() => ({ view, workbench }));
     await page.goto(`/classroom/${stageId}`);

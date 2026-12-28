@@ -27,9 +27,9 @@ function respond(chunks: Uint8Array[]) {
   );
 }
 describe('learning SSE client', () => {
-  it('handles split UTF-8 and multiple frames, preserves the deliberate-client header and replaces snapshots', async () => {
+  it('handles split UTF-8 and multiple frames, uses the Runtime stream and replaces snapshots', async () => {
     const text =
-      ': ping\n\nevent: learning\ndata: {"view":{"id":"study","title":"任务","revision":1},"workbench":null}\n\nevent: learning\ndata: {"view":{"id":"study","revision":2},"workbench":null}\n\n';
+      ': ping\n\nevent: snapshot\ndata: {"type":"snapshot","view":{"id":"study","title":"任务","revision":1},"workbench":null}\n\nevent: snapshot\ndata: {"type":"snapshot","view":{"id":"study","revision":2},"workbench":null}\n\n';
     const bytes = encoder.encode(text);
     respond(Array.from(bytes, (byte) => new Uint8Array([byte])));
     const receive = vi.fn();
@@ -38,11 +38,9 @@ describe('learning SSE client', () => {
     expect(receive.mock.calls.map(([snap]) => snap.view.revision)).toEqual([1, 2]);
     expect(receive.mock.calls[0]![0].view.title).toBe('任务');
     expect(fetch).toHaveBeenCalledWith(
-      '/api/pbl/v3/events?id=study',
+      '/api/v1/pbl-studies/study/events',
       expect.objectContaining({
-        priority: 'low',
         signal: expect.any(AbortSignal),
-        headers: { 'x-openmaic-sandbox': '1', accept: 'text/event-stream' },
       }),
     );
   });
@@ -50,8 +48,9 @@ describe('learning SSE client', () => {
     const text = 'x'.repeat(8 * 1024 * 1024 + 1);
     respond([
       encoder.encode(
-        'event: learning\ndata: ' +
+        'event: snapshot\ndata: ' +
           JSON.stringify({
+            type: 'snapshot',
             view: { id: 'study', messages: [{ role: 'assistant', text }] },
             workbench: null,
           }) +
@@ -63,13 +62,17 @@ describe('learning SSE client', () => {
     expect(receive.mock.calls[0]![0].view.messages[0].text).toBe(text);
   });
   it('refuses the wrong study and stale messages after cancellation', async () => {
-    respond([encoder.encode('event: learning\ndata: {"view":{"id":"other"}}\n\n')]);
+    respond([
+      encoder.encode('event: snapshot\ndata: {"type":"snapshot","view":{"id":"other"}}\n\n'),
+    ]);
     const receive = vi.fn();
     await expect(
       readLearningStream('study', new AbortController().signal, receive),
     ).rejects.toThrow('Unexpected');
     expect(receive).not.toHaveBeenCalled();
-    respond([encoder.encode('event: learning\ndata: {"view":{"id":"study"}}\n\n')]);
+    respond([
+      encoder.encode('event: snapshot\ndata: {"type":"snapshot","view":{"id":"study"}}\n\n'),
+    ]);
     const c = new AbortController();
     c.abort();
     await readLearningStream('study', c.signal, receive);
@@ -83,7 +86,10 @@ describe('learning SSE client', () => {
     await expect(
       readLearningStream('study', new AbortController().signal, vi.fn()),
     ).rejects.toMatchObject({ status: 403 });
-    respond([encoder.encode('event: retry\ndata: {}\n\n')]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 503 })),
+    );
     await expect(
       readLearningStream('study', new AbortController().signal, vi.fn()),
     ).rejects.toEqual(new LearningStreamError(503));
@@ -109,8 +115,8 @@ describe('learning SSE client', () => {
     return { send: (text: string) => stream.enqueue(encoder.encode(text)), cancel };
   }
   const snapshot =
-    'event: learning\ndata: {"view":{"id":"study","revision":1},"workbench":null}\n\n';
-  const observed = 'event: observed\ndata: {"id":"study"}\n\n';
+    'event: snapshot\ndata: {"type":"snapshot","view":{"id":"study","revision":1},"workbench":null}\n\n';
+  const observed = 'event: observed\ndata: {"type":"observed"}\n\n';
 
   it('times out stalled response headers and cancels a response arriving after retirement', async () => {
     vi.useFakeTimers();
@@ -201,10 +207,12 @@ describe('learning SSE client', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('requires the initial snapshot and rejects a confirmation for another study', async () => {
+  it('requires the initial snapshot before accepting an observation', async () => {
     vi.useFakeTimers();
-    let stream = live();
-    let result = readLearningStream('study', new AbortController().signal, vi.fn()).catch((e) => e);
+    const stream = live();
+    const result = readLearningStream('study', new AbortController().signal, vi.fn()).catch(
+      (e) => e,
+    );
     await vi.advanceTimersByTimeAsync(0);
     for (let i = 0; i < 3; i++) {
       await vi.advanceTimersByTimeAsync(25_000);
@@ -212,11 +220,6 @@ describe('learning SSE client', () => {
     }
     await vi.advanceTimersByTimeAsync(15_000);
     expect(await result).toEqual(new LearningStreamError(408));
-    stream = live();
-    result = readLearningStream('study', new AbortController().signal, vi.fn()).catch((e) => e);
-    await vi.advanceTimersByTimeAsync(0);
-    stream.send('event: observed\ndata: {"id":"other"}\n\n');
-    expect(await result).toMatchObject({ message: 'Unexpected learning session.' });
   });
 
   it('does not time out a snapshot that is actively transferring beyond one idle window', async () => {
@@ -226,7 +229,7 @@ describe('learning SSE client', () => {
     const receive = vi.fn();
     const result = readLearningStream('study', controller.signal, receive).catch(() => {});
     await vi.advanceTimersByTimeAsync(0);
-    stream.send('event: learning\ndata: {"view":{"id":"study","title":"');
+    stream.send('event: snapshot\ndata: {"type":"snapshot","view":{"id":"study","title":"');
     for (let i = 0; i < 4; i++) {
       await vi.advanceTimersByTimeAsync(60_000);
       stream.send('still transferring ');

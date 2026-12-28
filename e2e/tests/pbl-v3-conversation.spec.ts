@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test } from '../fixtures/pbl-learning-events';
+import { test, studyRoot, studyCommand, answerStudy } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
@@ -143,12 +143,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   let failOpening = true;
   let advances = 0;
   let collections = 0;
-  let failCollection = true;
   let testRun = 0;
   let evaluateGate: Promise<void> | null = null;
   let evaluateEntered = () => {};
-  let collectGate: Promise<void> | null = null;
-  let collectEntered = () => {};
   let chatGate: Promise<void> | null = null;
   let chatEntered = () => {};
   let chatRequests = 0;
@@ -157,11 +154,32 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   let rejectChat = false;
   let streamRequests = 0;
   let openRequests = 0;
+  const finishAssessment = () => {
+    expect(view.evaluation?.id).toBe('test-run-' + testRun);
+    const passed = testRun > 1;
+    view.state.collected.greeting!.tests = {
+      id: view.evaluation!.id,
+      status: passed ? 'passed' : 'failed',
+      publicDiagnostics: {
+        kind: 'assertion',
+        summary: 'Safe assessment feedback',
+        reportGenerated: true,
+        caseResults: [
+          { id: 'append', label: 'Add one task', passed },
+          { id: 'order', label: 'Keep the original order', passed: true },
+        ],
+      },
+    } as NonNullable<LearningView['state']['collected'][string]['tests']>;
+    view.evaluation = null;
+    view.actions = passed ? ['chat', 'evaluate', 'next'] : ['chat', 'evaluate'];
+    view.revision++;
+  };
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/pbl/v3/events') streamRequests++;
+    if (/\/api\/v1\/pbl-studies\/[^/]+\/events$/.test(new URL(request.url()).pathname))
+      streamRequests++;
   });
-  await page.route('**/api/pbl/v3**', async (route) => {
-    if (new URL(route.request().url()).searchParams.get('project') === '1') {
+  await page.route('**/api/v1/pbl-studies**', async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith('/project')) {
       expect(route.request().headers()['x-openmaic-sandbox']).toBe('1');
       return route.fulfill({
         json: {
@@ -177,10 +195,8 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
         },
       });
     }
-    const command =
-      route.request().method() === 'POST' ? route.request().postDataJSON()?.command : undefined;
-    if (route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'open')
-      openRequests++;
+    const command = studyCommand(route.request());
+    if (new URL(route.request().url()).pathname === studyRoot) openRequests++;
     if (command?.type === 'save')
       return route.fulfill({ status: 503, json: { error: { code: 'SANDBOX_UNAVAILABLE' } } });
     if (command?.type === 'decide') {
@@ -196,7 +212,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
       }
       view.state.collected.greeting!.decisions = [{ id: 'storage', chosen: 'list', revision: 1 }];
       view.revision++;
-      return route.fulfill({ json: { view } });
+      return answerStudy(route, view);
     }
     if (command?.type === 'chat') {
       chatRequests++;
@@ -231,7 +247,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
       return (
         failAck
           ? route.fulfill({ status: 503, json: { error: { code: 'SANDBOX_UNAVAILABLE' } } })
-          : route.fulfill({ json: { view } })
+          : answerStudy(route, view)
       ).catch(() => {});
     }
     if (command?.type === 'evaluate') {
@@ -250,43 +266,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
       };
       view.actions = ['chat', 'evaluate'];
       view.revision++;
-      return route.fulfill({ json: { view } });
+      return answerStudy(route, view);
     }
-    if (command?.type === 'collect') {
-      if (collectGate) {
-        const gate = collectGate;
-        collectGate = null;
-        collectEntered();
-        await gate;
-      }
-      collections++;
-      expect(command.evaluationId).toBe(view.evaluation?.id);
-      if (failCollection) {
-        failCollection = false;
-        return route.fulfill({
-          status: 503,
-          json: { error: { code: 'SANDBOX_UNAVAILABLE', message: 'private error' } },
-        });
-      }
-      const passed = testRun > 1;
-      view.state.collected.greeting!.tests = {
-        id: view.evaluation!.id,
-        status: passed ? 'passed' : 'failed',
-        publicDiagnostics: {
-          kind: 'assertion',
-          summary: 'Safe assessment feedback',
-          reportGenerated: true,
-          caseResults: [
-            { id: 'append', label: 'Add one task', passed },
-            { id: 'order', label: 'Keep the original order', passed: true },
-          ],
-        },
-      } as NonNullable<LearningView['state']['collected'][string]['tests']>;
-      view.evaluation = null;
-      view.actions = passed ? ['chat', 'evaluate', 'next'] : ['chat', 'evaluate'];
-      view.revision++;
-      return route.fulfill({ json: { view } });
-    }
+    if (command?.type === 'collect') collections++;
     if (command?.type === 'next' && view.stage.kind === 'check' && view.stage.checker === 'tests') {
       expect(view.actions).toContain('next');
       view.stage = {
@@ -300,7 +282,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
         { q: 'What does return do?', options: ['Gives a value back', 'Prints text'] },
       ];
       view.revision++;
-      return route.fulfill({ json: { view } });
+      return answerStudy(route, view);
     }
     if (command?.type === 'next') {
       expect(view.actions).toContain('next');
@@ -328,12 +310,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
           text: 'Open [Current task](#pbl-task) in the drawer above the message input to submit your decisions and reasons.',
         });
       view.revision++;
-      return route.fulfill({ json: { view } });
+      return answerStudy(route, view);
     }
-    if (
-      route.request().method() === 'POST' &&
-      route.request().postDataJSON()?.command?.type === 'begin'
-    ) {
+    if (command?.type === 'begin') {
       openings++;
       if (failOpening) {
         failOpening = false;
@@ -343,9 +322,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
         });
       }
       view.needsOpening = false;
-      return route.fulfill({ json: { view } });
+      return answerStudy(route, view);
     }
-    if (new URL(route.request().url()).searchParams.has('file')) {
+    if (new URL(route.request().url()).pathname.endsWith('/file')) {
       if (fileReadFailures > 0) {
         fileReadFailures--;
         return route.fulfill({ status: 503, json: { error: { code: 'SANDBOX_UNAVAILABLE' } } });
@@ -353,7 +332,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
       return route.fulfill({
         json: {
           text:
-            new URL(route.request().url()).searchParams.get('file') === 'src/main.py'
+            new URL(route.request().url()).searchParams.get('path') === 'src/main.py'
               ? Array.from({ length: 80 }, (_, i) => `line_${i + 1} = ${i + 1}`).join('\n')
               : '## Greeting plan\nConnect input to a returned greeting.',
           changes: [{ start: 30, end: 32, kind: 'added' }],
@@ -390,7 +369,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
           truncated: false,
         },
       });
-    return route.fulfill({ json: view });
+    return answerStudy(route, view);
   });
   const publishLearning = await learningEvents(() => ({
     view,
@@ -696,7 +675,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   const failedChat = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
-      response.request().postDataJSON()?.command?.type === 'chat' &&
+      studyCommand(response.request())?.type === 'chat' &&
       response.status() === 503,
   );
   releaseChat();
@@ -1358,26 +1337,24 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(task.getByRole('button', { name: 'Running tests…', exact: true })).toBeDisabled();
   await expect(details).toHaveCount(0);
   await expect(page.getByText('PRIVATE DRIVER OUTPUT', { exact: true })).toHaveCount(0);
-  view.evaluation!.state = 'exited';
+  // The worker owns collection. Retry reconnects to the stream without submitting any verdict.
+  view.evaluation!.state = 'unavailable';
   view.revision++;
-  await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect.poll(() => collections).toBe(1);
+  publishLearning();
   const retryResult = task.getByRole('button', { name: 'Retry getting results', exact: true });
   await expect(retryResult).toBeEnabled();
   await expect(summary).toHaveAttribute('data-state', 'unavailable');
-  expect(collections).toBe(1); // Failed collection cannot create an automatic retry loop.
-  let releaseCollect = () => {};
-  collectGate = new Promise<void>((resolve) => {
-    releaseCollect = resolve;
-  });
-  const collectStarted = new Promise<void>((resolve) => {
-    collectEntered = resolve;
-  });
+  const beforeRetry = streamRequests;
   await retryResult.click();
-  await collectStarted;
+  await expect.poll(() => streamRequests).toBeGreaterThan(beforeRetry);
+  expect(collections).toBe(0);
+  view.evaluation!.state = 'exited';
+  view.revision++;
+  publishLearning();
   await expect(summary).toHaveAttribute('data-state', 'collecting');
   await expect(summary.locator('.animate-spin')).toHaveCount(1);
-  releaseCollect();
+  finishAssessment();
+  publishLearning();
   await expect(summary).toHaveAttribute('data-state', 'failed');
   await expect(summary).toHaveAttribute('aria-busy', 'false');
   await expect(summary.locator('.animate-spin')).toHaveCount(0);
@@ -1422,13 +1399,15 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(details).toHaveCount(0);
   await runTests.click();
   await expect(summary).toHaveAttribute('data-state', 'running');
-  // Refresh/reopen during a completed run must still collect it automatically.
+  // A result collected by the worker while the page is away appears on reopen.
   view.evaluation!.state = 'exited';
   view.revision++;
   await page.reload();
+  finishAssessment();
   await page.getByTestId('scene-title').filter({ hasText: 'Practice project' }).click();
   await page.getByRole('button', { name: 'Continue Project', exact: true }).click();
   await expect(summary).toHaveAttribute('data-state', 'passed');
+  expect(collections).toBe(0);
   await expect(summary).toContainText('2/2 passed');
   await expect(details).toHaveCount(0);
   const enterQuiz = task.getByRole('button', {
