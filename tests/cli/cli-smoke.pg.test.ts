@@ -225,6 +225,24 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(missing.stderr).toContain('PBL_NOT_FOUND');
   }, 30_000);
 
+  it('sends a guided message and requires confirmation before a restart', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const turn = await finished([
+      'studies',
+      'message',
+      id,
+      'map',
+      'Where next?',
+      '--revision',
+      '1',
+    ]);
+    expect(turn.code).toBe(4);
+    expect(turn.stderr).toContain('PBL_NOT_FOUND');
+    const restart = await finished(['studies', 'restart', id, '--revision', '1']);
+    expect(restart.code).toBe(2);
+    expect(restart.stderr).toContain('--yes');
+  }, 30_000);
+
   it('follows a course to its end', async () => {
     const { code, lines } = await finished([
       ...['generate', 'Teach photosynthesis', '--follow'],
