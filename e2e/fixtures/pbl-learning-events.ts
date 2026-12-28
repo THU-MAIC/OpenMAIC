@@ -1,7 +1,50 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { test as base } from '@playwright/test';
+import { expect, test as base, type Request, type Route } from '@playwright/test';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
+
+export const studyRoot = '/api/v1/pbl-studies';
+
+/** The command name and key come from the path and header. */
+export function studyCommand(request: Request) {
+  const { pathname } = new URL(request.url());
+  if (request.method() !== 'POST' || !pathname.startsWith(studyRoot + '/')) return;
+  const type = pathname.split('/').at(-1)!;
+  if (type === 'activity' || type === 'onboarding') return;
+  return { ...request.postDataJSON(), type, id: request.headers()['idempotency-key'] };
+}
+
+/** The SDK reads the snapshot separately from a command's receipt. */
+export function answerStudy(
+  route: Route,
+  view: { id: string; revision: number },
+  result?: unknown,
+) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  expect(request.headers()['x-openmaic-sandbox']).toBe('1');
+  if (request.method() === 'GET') {
+    expect(path).toBe(studyRoot + '/' + view.id + '/snapshot');
+    return route.fulfill({ json: { view, seq: view.revision } });
+  }
+  const idempotencyKey = request.headers()['idempotency-key'];
+  expect(idempotencyKey).toBeTruthy();
+  const activity = path === studyRoot + '/activity';
+  if (!activity && path !== studyRoot)
+    expect(path.startsWith(studyRoot + '/' + view.id + '/')).toBe(true);
+  return route.fulfill({
+    status: 202,
+    json: {
+      idempotencyKey,
+      resource: activity
+        ? { type: 'course', id: request.postDataJSON().courseId }
+        : { type: 'pbl_study', id: view.id },
+      duplicate: false,
+      seq: view.revision,
+      result: activity ? { recorded: true } : result,
+    },
+  });
+}
 
 /** Keep the real browser stream/parser while commands use each spec's mutable fixtures. */
 export const test = base.extend<{
@@ -12,7 +55,9 @@ export const test = base.extend<{
     let snapshot: (() => LearningSnapshot) | undefined;
     const send = (response: ServerResponse) => {
       if (snapshot && !response.destroyed) {
-        response.write(`event: learning\ndata: ${JSON.stringify(snapshot())}\n\n`);
+        const { view, workbench } = snapshot();
+        const frame = { type: 'snapshot', seq: view.revision, view, workbench };
+        response.write('event: snapshot\ndata: ' + JSON.stringify(frame) + '\n\n');
       }
     };
     const publish = () => clients.forEach(send);
@@ -39,13 +84,13 @@ export const test = base.extend<{
     const { port } = server.address() as AddressInfo;
     const changed = (response: import('@playwright/test').Response) => {
       const path = new URL(response.url()).pathname;
-      if (path.startsWith('/api/pbl/v3') && path !== '/api/pbl/v3/events') publish();
+      if (path.startsWith(studyRoot) && !path.endsWith('/events')) publish();
     };
     page.on('response', changed);
     try {
       await use(async (readSnapshot) => {
         snapshot = readSnapshot;
-        await page.route('**/api/pbl/v3/events?**', (route) =>
+        await page.route('**/api/v1/pbl-studies/*/events', (route) =>
           route.continue({ url: `http://127.0.0.1:${port}/events` }),
         );
         return publish;

@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { PendingAction } from '@/components/scene-renderers/pbl/v3/pending-action';
-import { pblRequest } from '@/components/scene-renderers/pbl/v3/workspace';
+import { studyClient } from '@/lib/pbl/study-client';
 export default function PBLExamples() {
   const { t } = useI18n(),
     router = useRouter(),
-    id = useRef<string>('');
+    key = useRef<string>('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [projects, setProjects] = useState<
@@ -17,8 +17,9 @@ export default function PBLExamples() {
   const [selected, setSelected] = useState('');
   useEffect(() => {
     let active = true;
-    void pblRequest<typeof projects>('/api/pbl/v3?samples=1')
-      .then((items) => {
+    void studyClient
+      .listPblSamples()
+      .then(({ samples: items }) => {
         if (active) {
           setProjects(items);
           setSelected(items[0]?.ref.id ?? '');
@@ -34,14 +35,16 @@ export default function PBLExamples() {
   const open = async () => {
     setBusy(true);
     setError('');
-    id.current ||= `pbl-${newRequestId()}`;
+    key.current ||= newRequestId();
     try {
-      const result = await pblRequest<{ classroomId: string }>('/api/pbl/v3', {
-        action: 'sample',
-        id: id.current,
-        project: projects.find((p) => p.ref.id === selected)?.ref,
+      const result = await studyClient.createPblSample({
+        idempotencyKey: key.current,
+        body: {
+          id: `pbl-${key.current}`,
+          project: projects.find((p) => p.ref.id === selected)?.ref,
+        },
       });
-      router.push(`/classroom/${result.classroomId}`);
+      router.push(`/classroom/${result.resource.id}`);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -59,7 +62,7 @@ export default function PBLExamples() {
           value={selected}
           onChange={(e) => {
             setSelected(e.target.value);
-            id.current = '';
+            key.current = '';
           }}
         >
           {projects.map((p) => (

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { studyCommand, studyReceipt, studySnapshot } from './study-fixture';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -109,15 +110,14 @@ it.each(['success', 'retry', 'retry-newer', 'lost-ack'])(
     } as unknown as LearningView;
     const requests: Record<string, unknown>[] = [];
     const accepted = new Set<string>();
-    const response = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_url: string, init?: RequestInit) => {
-        if (!init?.body) return response(view);
-        const body = JSON.parse(String(init.body));
-        if (body.action === 'open') return response(view);
-        requests.push(body.command);
-        if (accepted.has(body.command.id)) return response({ view });
+        if (!init?.body) return studySnapshot(view);
+        if (_url.endsWith('/pbl-studies')) return studyReceipt(view, init);
+        const command = studyCommand(_url, init);
+        requests.push(command);
+        if (accepted.has(command.id)) return studyReceipt(view, init);
         if (['retry', 'retry-newer'].includes(mode) && requests.length === 1)
           throw new Error('Connection interrupted before submission');
         view = {
@@ -131,8 +131,8 @@ it.each(['success', 'retry', 'retry-newer', 'lost-ack'])(
                 decisions: [
                   {
                     id: 'rule',
-                    chosen: body.command.chosen,
-                    rationale: body.command.rationale,
+                    chosen: command.chosen,
+                    rationale: command.rationale,
                     revision: 0,
                   },
                 ],
@@ -140,10 +140,10 @@ it.each(['success', 'retry', 'retry-newer', 'lost-ack'])(
             },
           },
         };
-        accepted.add(body.command.id);
+        accepted.add(command.id);
         if (mode === 'lost-ack' && requests.length === 1)
           throw new Error('Acknowledgement lost after submission');
-        return response({ view });
+        return studyReceipt(view, init);
       }),
     );
     await mount();

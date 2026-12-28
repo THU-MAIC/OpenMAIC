@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test } from '../fixtures/pbl-learning-events';
+import { test, studyRoot, studyCommand, answerStudy } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
@@ -225,9 +225,9 @@ test('completed project reports stay discoverable, show facts before analysis, a
       canRetry: false,
     },
   };
-  await page.route('**/api/pbl/v3**', async (route) => {
+  await page.route('**/api/v1/pbl-studies**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('project') === '1')
+    if (url.pathname.endsWith('/project'))
       return route.fulfill({
         json: {
           hero: {
@@ -251,12 +251,10 @@ test('completed project reports stay discoverable, show facts before analysis, a
         void gate.then(() => {
           generated = true;
         });
-        return route.fulfill({
-          status: 202,
-          json: { ...base, analysis: { ...base.analysis!, status: 'generating' } },
-        });
+        return answerStudy(route, view);
       }
-      return route.fulfill({ json: generated ? ready : base });
+      const pending = { ...base, analysis: { ...base.analysis!, status: 'generating' } };
+      return route.fulfill({ json: generated ? ready : generations > 1 ? pending : base });
     }
     if (url.pathname.endsWith('/history'))
       return route.fulfill({
@@ -292,18 +290,18 @@ test('completed project reports stay discoverable, show facts before analysis, a
         },
       });
     if (route.request().method() === 'POST') {
-      const body = route.request().postDataJSON();
-      if (body.action === 'open') opens++;
-      if (body.command) {
-        commands.push(body.command.type);
+      if (url.pathname === studyRoot) opens++;
+      const command = studyCommand(route.request());
+      if (command) {
+        commands.push(command.type);
         throw Error('A completed report must not execute or advance a project');
       }
     }
-    if (url.searchParams.has('file'))
+    if (url.pathname.endsWith('/file'))
       return route.fulfill({
         json: { text: '# Saved plan\nCheck the number, then delete.', hash: 'a'.repeat(64) },
       });
-    return route.fulfill({ json: view });
+    return answerStudy(route, view);
   });
   await learningEvents(() => ({
     view,

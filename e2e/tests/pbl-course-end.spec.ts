@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test } from '../fixtures/pbl-learning-events';
+import { test, answerStudy } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
 import { MockApi } from '../fixtures/mock-api';
@@ -91,9 +91,9 @@ for (const layout of ['expanded', 'fullscreen', 'docked'] as const) {
       commands: [],
       terminals: [],
     };
-    await page.route('**/api/pbl/v3**', async (route) => {
+    await page.route('**/api/v1/pbl-studies**', async (route) => {
       const url = new URL(route.request().url());
-      if (url.searchParams.get('project') === '1')
+      if (url.pathname.endsWith('/project'))
         return route.fulfill({
           json: {
             hero: {
@@ -108,10 +108,10 @@ for (const layout of ['expanded', 'fullscreen', 'docked'] as const) {
           },
         });
       if (url.pathname.endsWith('/workspace')) return route.fulfill({ json: workbench });
-      if (url.pathname.endsWith('/activity')) return route.fulfill({ json: { recorded: true } });
-      if (url.searchParams.has('file'))
+      if (url.pathname.endsWith('/activity')) return answerStudy(route, view);
+      if (url.pathname.endsWith('/file'))
         return route.fulfill({ json: { text: 'My plan', hash: 'a'.repeat(64) } });
-      return route.fulfill({ json: view });
+      return answerStudy(route, view);
     });
     await learningEvents(() => ({ view, workbench }));
     const stageId = uniqueStageId('pbl-course-end');
