@@ -12,6 +12,7 @@ import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import { digest } from '@/lib/server/pbl-v3/runtime';
+import { SandboxError } from '@/lib/sandbox/errors';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { operations } from '@/runtime/contract';
 import type { PblStudyFrame, RuntimeClient } from '@/runtime/contract/generated/sdk';
@@ -83,6 +84,75 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     });
     await expect(
       client.getPblHistory({ id, sessionId: randomUUID(), through: 1 }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('advertises project studies alongside the enabled teaching agent', async () => {
+    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+    expect((await kernel.local.getCapabilities()).features).toContain('pbl-studies');
+    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', '');
+    expect((await kernel.local.getCapabilities()).features).not.toContain('pbl-studies');
+  });
+
+  it('keeps activity and onboarding private without starting or advancing a shared study', async () => {
+    const author = kernel.as('activity-author');
+    const learner = kernel.as('activity-learner');
+    const body = await sample(author);
+    const own = await author.openPblStudy({ body, idempotencyKey: randomUUID() });
+    const before = { body, idempotencyKey: randomUUID() };
+    expect(await learner.recordPblActivity(before)).toMatchObject({
+      resource: { type: 'course', id: body.courseId },
+      result: { recorded: false },
+    });
+    expect(await learner.getPblProject(body)).toMatchObject({ started: false });
+    const {
+      resource: { id },
+      seq,
+    } = await learner.openPblStudy({ body, idempotencyKey: randomUUID() });
+    await kernel.pool.query(
+      "UPDATE pbl_v3_studies SET last_used_at='2001-01-01Z' WHERE stage_id=$1",
+      [body.courseId],
+    );
+    const store = await LearningStore.open();
+    const read = () => store.get(id, 'activity-learner');
+    // A retry should find its receipt even when new activity would be refused.
+    vi.mocked(SandboxService.forOwner).mockRejectedValueOnce(
+      new SandboxError('SANDBOX_DISABLED', 503, 'Sandbox disabled.'),
+    );
+    const otherScene = { ...before, body: { ...body, sceneId: 'another-scene' } };
+    await expect(learner.recordPblActivity(otherScene)).rejects.toMatchObject({
+      status: 409,
+      code: 'IDEMPOTENCY_KEY_REUSED',
+    });
+    expect(await learner.recordPblActivity(before)).toMatchObject({ duplicate: true });
+    expect((await read()).last_used_at.getUTCFullYear()).toBe(2001);
+    const current = { body, idempotencyKey: randomUUID() };
+    await expect(learner.recordPblActivity(current)).rejects.toMatchObject({ status: 503 });
+    expect(await learner.recordPblActivity(current)).toMatchObject({ result: { recorded: true } });
+    const intro = { id, idempotencyKey: randomUUID() };
+    await expect(author.completePblOnboarding(intro)).rejects.toMatchObject({ status: 404 });
+    expect(await learner.completePblOnboarding(intro)).toMatchObject({
+      resource: { type: 'pbl_study', id },
+      seq,
+      duplicate: false,
+    });
+    expect(await learner.completePblOnboarding(intro)).toMatchObject({ seq, duplicate: true });
+    const changed = await read();
+    expect(changed.last_used_at.getUTCFullYear()).toBeGreaterThan(2001);
+    expect(changed.onboarding_completed_at).toBeTruthy();
+    expect(changed.revision).toBe(seq);
+    const original = await store.get(own.resource.id, 'activity-author');
+    expect(original.last_used_at.getUTCFullYear()).toBe(2001);
+    expect(original.onboarding_completed_at).toBeNull();
+
+    refuseCourseReads((ownerId) => ownerId === 'activity-learner');
+    await expect(learner.recordPblActivity(current)).rejects.toMatchObject({ status: 404 });
+    await expect(learner.recordPblActivity(otherScene)).rejects.toMatchObject({ status: 404 });
+    await expect(learner.completePblOnboarding(intro)).rejects.toMatchObject({ status: 404 });
+    refuseCourseReads();
+    await author.deleteCourse({ id: body.courseId, idempotencyKey: randomUUID() });
+    await expect(
+      learner.recordPblActivity({ body, idempotencyKey: randomUUID() }),
     ).rejects.toMatchObject({ status: 404 });
   });
 
