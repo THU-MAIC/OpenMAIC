@@ -24,7 +24,6 @@ ARG NPM_REGISTRY
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ ./packages/
-COPY scripts/ ./scripts/
 
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     npm_registry="$NPM_REGISTRY"; \
@@ -37,7 +36,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
 
 # ---- Stage 3: Builder ----
-FROM base AS builder
+FROM deps AS builder
 
 ARG ALLOWED_FRAME_ANCESTORS
 ARG INTERACTIVE_ASSET_BASE_URL
@@ -60,20 +59,16 @@ ENV NEXT_PUBLIC_VIDEO_EXPORT_CTA_DESTINATION=$NEXT_PUBLIC_VIDEO_EXPORT_CTA_DESTI
 ENV NEXT_PUBLIC_WORKBENCH_ENABLED=$NEXT_PUBLIC_WORKBENCH_ENABLED
 ENV NEXT_PUBLIC_PRO_WORKBENCH_ENABLED=$NEXT_PUBLIC_PRO_WORKBENCH_ENABLED
 
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/packages ./packages
-COPY . .
-
-# Build the workspace packages (rollup + tsc) here, not inside `pnpm install`,
-# so the deps stage only resolves and links dependencies. The importer's
-# rollup + terser pass is the heaviest step (see #1526). This is the same chain
-# the root `postinstall` runs locally, so local dev is unchanged.
+# Only the workspace sources and manifests are needed to compile packages.
+# The application build runs the asset and player scripts after COPY.
 # The explicit V8 old-space size makes the heap limit predictable instead of
 # derived from the container's memory limit; with it, this step completes under
 # a 1 GiB container limit. It bounds the JS heap only, not the step's total
 # memory, so it does not by itself prevent a host- or VM-level OOM.
-RUN NODE_OPTIONS=--max-old-space-size=1024 pnpm run build:packages
+RUN NODE_OPTIONS=--max-old-space-size=1024 pnpm --recursive --workspace-concurrency=1 run build
 
+# Keep locally generated package outputs from overwriting the compiled workspace.
+COPY --exclude=packages . .
 RUN pnpm build
 
 # The Runtime (`node runtime/run.mjs`) and the launcher of both, in the same tree.
