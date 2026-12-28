@@ -15707,6 +15707,11 @@
             "type": "string",
             "description": "The only endpoint it takes, with `<region>` for the region."
           },
+          "supportsModelDiscovery": {
+            "type": "boolean",
+            "const": false,
+            "description": "False when its chat endpoint has no model list to fetch."
+          },
           "recommended": {
             "type": "object",
             "patternProperties": { "^.*$": { "type": "string" } },

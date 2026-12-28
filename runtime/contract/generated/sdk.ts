@@ -1899,6 +1899,8 @@ export type ProviderPresetView = {
   customEndpoint: boolean;
   /** The only endpoint it takes, with `<region>` for the region. */
   regionalEndpoint?: string;
+  /** False when its chat endpoint has no model list to fetch. */
+  supportsModelDiscovery?: false;
   /** Assignments the preset recommends, by slot. */
   recommended: Record<string, string>;
 };
