@@ -52,7 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   useGuidedStudy.mockReturnValue({ act: send, revision: 1 });
   send.mockResolvedValue(true);
-  putAsset.mockResolvedValue('asset-1');
+  putAsset.mockResolvedValue('ast_upload');
   pool.resolve.mockResolvedValue('blob:original');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
@@ -165,7 +165,7 @@ it('previews a pasted 5 MiB image locally and keeps both caption and original ac
       content: 'Caption',
       filename: 'work.JPG',
       mimeType: 'image/jpeg',
-      fileAssetId: 'asset-1',
+      fileAssetId: 'ast_upload',
     },
   });
   expect(uploadBlobToStorage).not.toHaveBeenCalled();
@@ -193,7 +193,7 @@ it('retains the PDF original while submitting the edited extraction', async () =
       content: 'Edited',
       filename: 'work.pdf',
       mimeType: 'application/pdf',
-      fileAssetId: 'asset-1',
+      fileAssetId: 'ast_upload',
     },
   });
   expect(uploadBlobToStorage).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ it.each(['cancel', 'auth-change'])('ignores a late upload after %s', async (even
 
 it('shares the saved image lease for viewing and downloading and releases it on close', async () => {
   await mount([
-    { mimeType: 'image/png', filename: 'saved.png', fileAssetId: 'saved', content: 'Caption' },
+    { mimeType: 'image/png', filename: 'saved.png', fileAssetId: 'ast_image', content: 'Caption' },
   ]);
   await click(button('li button'));
   expect(host.querySelector('img')?.src).toBe('blob:original');
@@ -257,12 +257,25 @@ it('shares the saved image lease for viewing and downloading and releases it on 
   expect(pool.resolve).toHaveBeenCalledTimes(1);
   expect(pool.release).not.toHaveBeenCalled();
   await click(button('[aria-label="pbl.v2.hero.close"]'));
-  expect(pool.release).toHaveBeenCalledWith('saved');
+  expect(pool.release).toHaveBeenCalledWith('ast_image');
+});
+
+it('reports a non-pool reference without requesting an image or downloading a substitute', async () => {
+  await mount([
+    { mimeType: 'image/png', filename: 'draft.png', fileAssetId: 'gen_img_1', content: 'Caption' },
+  ]);
+  await click(button('li button'));
+  expect(dialog()?.textContent).toContain('pbl.v2.submission.readFileFailed');
+  expect(dialog()?.textContent).toContain('Caption');
+  await click(button('[aria-label="pbl.v2.submission.download"]'));
+  expect(error).toHaveBeenCalledWith('pbl.v2.submission.readFileFailed');
+  expect(pool.resolve).not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
 });
 
 it('downloads the saved PDF and never substitutes its extracted text on failure', async () => {
   await mount([
-    { mimeType: 'application/pdf', filename: 'saved.pdf', fileAssetId: 'pdf', content: 'text' },
+    { mimeType: 'application/pdf', filename: 'saved.pdf', fileAssetId: 'ast_pdf', content: 'text' },
   ]);
   pool.resolve.mockResolvedValueOnce(null);
   await click(button('li button'));
@@ -270,7 +283,7 @@ it('downloads the saved PDF and never substitutes its extracted text on failure'
   expect(download).not.toHaveBeenCalled();
   await click(button('li button'));
   expect(download).toHaveBeenCalledWith('blob:original', 'saved.pdf');
-  expect(pool.release).toHaveBeenCalledWith('pdf');
+  expect(pool.release).toHaveBeenCalledWith('ast_pdf');
 });
 
 it('removes the local preview without uploading and preserves the typed caption', async () => {
@@ -337,7 +350,7 @@ it.each(['before', 'during'])(
     }
     useGuidedStudy.mockReturnValue({ act: send, revision: 2 });
     await mount();
-    await act(async () => pending.resolve('asset-1'));
+    await act(async () => pending.resolve('ast_upload'));
     await submit();
     expect(putAsset).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
     expect(send).not.toHaveBeenCalled();
@@ -434,14 +447,14 @@ it('keeps browser-only projects on their existing upload path', async () => {
 });
 
 it('never downloads a previous learner’s attachment after an account change', async () => {
-  await mount([{ mimeType: 'application/pdf', filename: 'old.pdf', fileAssetId: 'previous' }]);
+  await mount([{ mimeType: 'application/pdf', filename: 'old.pdf', fileAssetId: 'ast_previous' }]);
   const pending = Promise.withResolvers<string>();
   pool.resolve.mockReturnValueOnce(pending.promise);
   await click(button('li button'));
   window.dispatchEvent(new Event('auth-change'));
   await act(async () => pending.resolve('blob:late'));
   expect(download).not.toHaveBeenCalled();
-  expect(pool.release).toHaveBeenCalledWith('previous');
+  expect(pool.release).toHaveBeenCalledWith('ast_previous');
 });
 
 it('keeps the PDF visible in paste mode until removed, retaining edits without uploading the PDF', async () => {

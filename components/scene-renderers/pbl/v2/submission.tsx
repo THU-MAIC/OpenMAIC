@@ -42,6 +42,7 @@ import {
   submissionImageMimeType,
 } from '@/lib/pbl/v2/operations/runtime/file-validation';
 import { putAsset } from '@/lib/media/asset-pool';
+import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { useAssetUrlLease, withAssetUrl } from '@/lib/media/use-asset-url';
 import { learnerTurn } from '@/lib/runtime/learner-key';
 import { uploadBlobToStorage } from '@/lib/storage/client';
@@ -349,6 +350,10 @@ export function PBLV2SubmissionPanel({
     async (s: PBLSubmission) => {
       const filename = s.filename || 'submission';
       if (s.fileAssetId) {
+        if (!mayNameAPoolAsset(s.fileAssetId)) {
+          toast.error(t('pbl.v2.submission.readFileFailed'));
+          return;
+        }
         const turn = learnerTurn();
         try {
           await withAssetUrl(s.fileAssetId, (url) => {
@@ -833,7 +838,9 @@ function SubmissionViewer({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   const isImage = submission.mimeType?.startsWith('image/');
-  const preview = useAssetUrlLease(isImage ? submission.fileAssetId : undefined);
+  const previewId =
+    isImage && mayNameAPoolAsset(submission.fileAssetId) ? submission.fileAssetId : undefined;
+  const preview = useAssetUrlLease(previewId);
   const imageUrl = submission.fileAssetId
     ? preview.status === 'resolved'
       ? preview.url
@@ -886,7 +893,7 @@ function SubmissionViewer({
                 />
               ) : (
                 <span role="status">
-                  {preview.status === 'missing'
+                  {!previewId || preview.status === 'missing'
                     ? t('pbl.v2.submission.readFileFailed')
                     : t('common.loading')}
                 </span>
