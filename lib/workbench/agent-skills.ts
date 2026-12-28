@@ -173,6 +173,14 @@ export function skillTitle(
   return skill.title?.trim() || undefined;
 }
 
+export function skillDescription(
+  skill: Pick<AgentSkillInfo, 'name' | 'source' | 'description'>,
+  t: WorkbenchTranslator,
+): string {
+  if (skill.source === 'user') return skill.description;
+  return t(`workbench.skill.description.${skill.name}`, { defaultValue: skill.description });
+}
+
 /**
  * One line naming a skill: `<title> /<id>`.
  *
