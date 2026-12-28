@@ -195,6 +195,19 @@ async function readHistory(db: Queryable, stageId: string, learnerKey: string) {
   };
 }
 
+/** A course edit can remove the only copy of the author's work before
+ * their first visit. Use the same handoff as opening the study, in the
+ * edit transaction, while the original design and progress still exist. */
+export async function preserveEmbeddedWorkIn(
+  tx: OwnerTransaction,
+  courseId: string,
+  sceneId: string,
+  content: PBLContent,
+) {
+  const project = projectOf(content);
+  if (project && hasEmbeddedWork(project)) await openGuidedStudyIn(tx, courseId, sceneId);
+}
+
 /** The caller checks course access and accepts the shared command key first.
  * Fence the shared browser log in one transaction, adopting every scene
  * with history. Leave unvisited designs unbound until the learner opens them. */
@@ -207,13 +220,15 @@ export async function openGuidedStudyIn(
     db,
     actor: { ownerId },
   } = tx;
-  await lockProjectHistory(db, ownerId, courseId);
   const meta = await db.query<{ owner_id: string }>(
     'SELECT owner_id FROM stage_meta WHERE stage_id=$1 AND deleted_at IS NULL FOR SHARE',
     [courseId],
   );
   const missing = () => new DocumentNotFoundError(courseId, 'Project unavailable');
   if (!meta.rows[0]) throw missing();
+  // Course edits already hold the ownership row. Take it before the
+  // history lock on both paths so an edit and an open cannot deadlock.
+  await lockProjectHistory(db, ownerId, courseId);
 
   const bindings = await guidedBindings(db, courseId, ownerId);
   const existing = bindings.find((s) => s.scene_id === sceneId);

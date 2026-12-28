@@ -7,7 +7,12 @@ import sharp from 'sharp';
 import { Value } from 'typebox/value';
 import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
-import { stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
+import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
+import { pblSnapshotRecordPayload } from '@/lib/pbl/v2/runtime/record-payloads';
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
+import { copyOf, planCourseEdit, recordAppliedEdit } from '@/lib/course-saving/course-edit-plan';
+import { applyTimelineEntry, diffCourse } from '@/lib/edit/course-timeline';
+import type { AppScene } from '@/lib/types/stage';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -124,6 +129,171 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     } = await client.openPblStudy(input);
     return { id, input, owner, client };
   }
+
+  it.each(['delete', 'replace', 'agent delete', 'agent rewrite', 'restart', 'conflict'])(
+    'keeps the original study across a saved %s and undo, without seeding the copy',
+    async (operation) => {
+      const owner = 'owner-' + randomUUID();
+      const courseId = randomUUID();
+      const sceneId = randomUUID();
+      const documents = await getOwnerScopedDocumentStore(owner);
+      const client = kernel.as(owner);
+      const legacy = legacyPBLSceneFixture;
+      if (legacy.type !== 'pbl' || !legacy.content.projectConfig) throw new Error('fixture');
+      const project = stripToDesignTemplate(
+        upgradeLegacyPBLConfigToProjectV2(legacy.content.projectConfig),
+      );
+      const microtaskId = project.milestones[0].microtasks[0].id;
+      project.uiPhase = 'workspace';
+      project.submissions.push({
+        id: 'work',
+        microtaskId,
+        kind: 'text',
+        content: 'Original work',
+        createdAt: project.createdAt,
+      });
+      project.threads[0].messages.push({
+        id: 'turn',
+        microtaskId,
+        roleType: 'user',
+        content: 'Original question',
+        ts: project.createdAt,
+      });
+      const page: AppScene = omitUndefinedObjectMembers({
+        ...legacy,
+        stageId: courseId,
+        id: sceneId,
+        order: 1,
+        content: { type: 'pbl' as const, projectV2: project },
+      });
+      const other: AppScene = {
+        ...legacy,
+        stageId: courseId,
+        id: 'other',
+        order: 0,
+        type: 'quiz',
+        content: { type: 'quiz', questions: [] },
+      };
+      const { stage } = courseDocument(courseId);
+      await documents.saveDocument({ stage, scenes: [other, page] });
+      const original = { stage, scenes: [other, page], currentSceneId: other.id };
+      const preview = () => client.getPblProject({ courseId, sceneId });
+      const copy = copyOf(original);
+      async function save(scenes: AppScene[]) {
+        const plan = planCourseEdit(
+          copy,
+          { stage, scenes },
+          {
+            structure: true,
+            pages: new Set(scenes.map((s) => s.id)),
+            stage: false,
+            outline: false,
+          },
+        )!;
+        await client.editCourse({ id: courseId, body: plan.body });
+        recordAppliedEdit(copy, plan);
+      }
+      await save([other, { ...page, title: 'Renamed page' }]);
+      expect(await preview()).toMatchObject({ started: true, studyId: null });
+      if (operation === 'conflict') {
+        const { runtimeStore } = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+        const sessionId = randomUUID();
+        await runtimeStore.createSession({
+          id: sessionId,
+          kind: 'pbl',
+          stageId: courseId,
+          learnerKey: owner,
+          status: 'active',
+          createdAt: project.createdAt,
+          updatedAt: project.createdAt,
+        });
+        const learnerState = extractLearnerState(project);
+        learnerState.submissions[0].content = 'Other work';
+        await runtimeStore.appendRecord({
+          id: randomUUID(),
+          sessionId,
+          sceneId,
+          createdAt: project.createdAt,
+          payload: pblSnapshotRecordPayload({
+            epoch: 0,
+            learnerState,
+            anchor: {},
+            reason: 'write_cutover',
+          }),
+        });
+        await expect(save([other])).rejects.toMatchObject({
+          status: 409,
+          code: 'PBL_HISTORY_CONFLICT',
+        });
+        expect(await documents.getScene(courseId, sceneId)).toHaveProperty(
+          'content.projectV2.submissions.0.content',
+          'Original work',
+        );
+        expect(await runtimeStore.listSessions(courseId, owner)).toHaveLength(1);
+        return;
+      }
+      const open = async () =>
+        (await client.openPblStudy({ body: { courseId, sceneId }, idempotencyKey: randomUUID() }))
+          .resource.id;
+      let prior: string | undefined;
+      if (operation === 'restart') {
+        prior = await open();
+        await client.restartPblProject({
+          id: prior,
+          body: { revision: (await client.getPblStudy({ id: prior })).seq },
+          idempotencyKey: randomUUID(),
+        });
+      }
+      const changed = structuredClone(page);
+      if (changed.type !== 'pbl') throw new Error('fixture');
+      changed.content.projectV2!.title = 'New design';
+      const after = {
+        ...original,
+        scenes:
+          operation === 'replace' || operation === 'agent rewrite' ? [other, changed] : [other],
+      };
+      const entry = diffCourse(original, after, { origin: 'user', at: Date.now() })!;
+      if (operation === 'agent delete') {
+        await documents.changeDocument(courseId, (doc) => ({ ...doc, scenes: [other] }));
+        copy.pages.delete(sceneId);
+      } else if (operation === 'agent rewrite') {
+        await documents.mutateScene(courseId, sceneId, () => projectDesignForCopy(changed));
+        copy.pages.set(sceneId, changed);
+      } else await save(after.scenes);
+      const restored = applyTimelineEntry(after, entry, 'undo')!;
+      await save(restored.scenes);
+      const id = await open();
+      const result = (await client.getPblStudy({ id })).view.guided!.project;
+      if (prior) {
+        expect(id).toBe(prior);
+        expect(result.submissions).toEqual([]);
+      } else {
+        expect(result).toMatchObject({
+          title: project.title,
+          submissions: [{ content: 'Original work' }],
+          threads: [{ messages: [{ content: 'Original question' }] }],
+        });
+      }
+      const duplicate = { ...projectDesignForCopy(page), id: randomUUID(), order: 2 };
+      await save([...restored.scenes, duplicate]);
+      expect(await client.getPblProject({ courseId, sceneId: duplicate.id })).toMatchObject({
+        started: false,
+        studyId: null,
+      });
+      const revised = structuredClone(duplicate);
+      if (revised.type !== 'pbl') throw new Error('fixture');
+      revised.content.projectV2!.title = 'Revised design';
+      await save([...restored.scenes, revised]);
+      expect(await client.getPblProject({ courseId, sceneId: duplicate.id })).toMatchObject({
+        hero: { title: 'Revised design' },
+        started: false,
+        studyId: null,
+      });
+      expect(
+        await kernel.as('visitor-' + randomUUID()).getPblProject({ courseId, sceneId }),
+      ).toMatchObject({ started: false, studyId: null });
+    },
+  );
 
   it('reopens one study and keeps progress and grades off the command boundary', async () => {
     const { id, input, client } = await lesson();

@@ -140,8 +140,6 @@ export function PBLV2Chat({
   externalStream,
 }: Props) {
   const guided = useGuidedStudy();
-  const [input, setInput] = useState('');
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const autoGreetingRef = useRef<string | null>(null);
   const scenarioStageOpenerRef = useRef<string | null>(null);
@@ -151,9 +149,6 @@ export function PBLV2Chat({
   const [taskReadyTypewriterIds, setTaskReadyTypewriterIds] = useState<Set<string>>(
     () => new Set(),
   );
-  // Cursor position for the handover hint tooltip (only tracked while a
-  // stage handover is pending; null when not hovering / not pending).
-  const [handoverHintPos, setHandoverHintPos] = useState<{ x: number; y: number } | null>(null);
   const {
     streaming,
     status,
@@ -476,59 +471,28 @@ export function PBLV2Chat({
     [messages, project.evaluations, roleplayHistory],
   );
 
-  // Auto-grow textarea as the learner types.
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT_PX)}px`;
-  }, [input]);
-
   // Auto-scroll to bottom on new tokens / new messages.
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, visibleDraftAssistant, guided?.previous?.text, submissionEvaluationStatus]);
 
-  const handleSend = () => {
-    const text = input.trim();
-    if (!text || chatBusy || projectCompleted || handoverPending) return;
-    if (guided) {
-      const microtaskId = currentMicrotaskId(project);
-      if (microtaskId)
-        void guided.act({ action: 'message', microtaskId, text }).then((ok) => {
-          if (ok) setInput((current) => (current.trim() === text ? '' : current));
-        });
-      return;
-    }
-    setInput('');
+  const microtaskId = currentMicrotaskId(project);
+  const sendMessage = (text: string) => {
+    if (guided) return !!microtaskId && guided.act({ action: 'message', microtaskId, text });
+
     // Optimistic local append — show the user's message immediately
     // so they don't feel like the chat froze while the LLM warms up.
     // The server intentionally does NOT echo the user message back as
     // a project_patch (see lib/pbl/v2/agents/instructor.ts), so this
     // optimistic append is the single source of truth for it.
-    const microtaskId = currentMicrotaskId(project);
     const withUser = appendUserMessage(project, activeAgentId, text, microtaskId);
     onProjectChange(withUser);
-    if (isRoleplay) {
-      void run({
-        endpoint: '/api/pbl/v2/simulator',
-        body: { userMessage: text, phase: 'instructing' },
-        initialProject: withUser,
-      });
-      return;
-    }
     void run({
-      endpoint: '/api/pbl/v2/instructor',
+      endpoint: isRoleplay ? '/api/pbl/v2/simulator' : '/api/pbl/v2/instructor',
       body: { userMessage: text, phase: 'instructing' },
       initialProject: withUser,
     });
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-    if (e.shiftKey) return;
-    e.preventDefault();
-    handleSend();
+    return true;
   };
 
   // In a roleplay stage the streaming/label name is the character; the
@@ -710,6 +674,62 @@ export function PBLV2Chat({
         <div ref={scrollEndRef} />
       </main>
 
+      {/* Another client can change the task or speaker. Keep the draft and
+          recorder together across revisions only while both stay the same. */}
+      <ChatComposer
+        key={guided ? JSON.stringify([microtaskId, activeAgentId]) : undefined}
+        displayName={displayName}
+        isRoleplay={isRoleplay}
+        chatBusy={chatBusy}
+        projectCompleted={projectCompleted}
+        handoverPending={handoverPending}
+        onSend={sendMessage}
+      />
+    </div>
+  );
+}
+
+function ChatComposer({
+  displayName,
+  isRoleplay,
+  chatBusy,
+  projectCompleted,
+  handoverPending,
+  onSend,
+}: {
+  displayName: string;
+  isRoleplay: boolean;
+  chatBusy: boolean;
+  projectCompleted: boolean;
+  handoverPending: boolean;
+  onSend: (text: string) => boolean | Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  const [input, setInput] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [handoverHintPos, setHandoverHintPos] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT_PX)}px`;
+  }, [input]);
+
+  const handleSend = async () => {
+    const text = input.trim();
+    if (!text || chatBusy || projectCompleted || handoverPending) return;
+    if (await onSend(text)) setInput((current) => (current.trim() === text ? '' : current));
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey) return;
+    e.preventDefault();
+    void handleSend();
+  };
+
+  return (
+    <>
       <footer
         className="border-t border-cyan-100/[0.11] bg-[#101b32]/82 px-4 py-3 backdrop-blur"
         onMouseMove={
@@ -797,7 +817,7 @@ export function PBLV2Chat({
           {t('pbl.v2.chat.handoverHint')}
         </div>
       )}
-    </div>
+    </>
   );
 }
 

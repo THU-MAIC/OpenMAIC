@@ -28,6 +28,7 @@ import { readLearningPosition, saveLearningPosition } from '@/lib/server/courses
 import { readCourseScenes, readCourseSnapshot } from '@/lib/server/courses/read';
 
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
+import { pblRefusal } from './pbl-studies';
 
 async function database(): Promise<Queryable> {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
@@ -204,7 +205,7 @@ export const editCourse: OperationHandler<'editCourse'> = async ({ caller, param
     return json(200, await applyCourseEdit(caller.principal, params.id!, body));
   } catch (error) {
     if (error instanceof InvalidCourseEditError) return invalid(error.message);
-    const refusal = commonRefusal(error);
+    const refusal = commonRefusal(error) ?? pblRefusal(error);
     if (!refusal) throw error;
     return refusal;
   }

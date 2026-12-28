@@ -10,10 +10,20 @@ import {
 import { PBLV2Chat } from '@/components/scene-renderers/pbl/v2/chat';
 import { PBL_SIMULATOR_AGENT_ID } from '@/lib/pbl/v2/operations/kernel/progress';
 import { resetRuntimeStorageForTests } from '@/lib/runtime/config';
-import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
+import {
+  flushStageSave,
+  hasQueuedWholeDocumentChange,
+  hasUnsavedSceneEdit,
+  isStageWriteInFlight,
+  useStageStore,
+} from '@/lib/store/stage';
+import { isPBLProjectV2, type PBLProjectV2 } from '@/lib/pbl/v2/types';
 import type { PblStudy } from '@/runtime/contract/generated/sdk';
 
-vi.mock('@/components/audio/speech-button', () => ({ SpeechButton: () => null }));
+const SpeechButton = vi.hoisted(() =>
+  vi.fn<(props: { onTranscription: (text: string) => void }) => null>(() => null),
+);
+vi.mock('@/components/audio/speech-button', () => ({ SpeechButton }));
 vi.mock('@/components/scene-renderers/pbl/v2/markdown-text', () => ({
   MarkdownText: ({ content }: { content: string }) => content,
 }));
@@ -25,9 +35,20 @@ const { hydrate, updateScene } = vi.hoisted(() => ({
   updateScene: vi.fn(),
 }));
 vi.mock('@/lib/pbl/v2/runtime/hydration', () => ({ hydratePBLScenesFromRuntime: hydrate }));
-vi.mock('@/lib/store/stage', () => ({
-  useStageStore: { getState: () => ({ scenes: [{ id: 'scene' }], updateScene }) },
-}));
+vi.mock('@/lib/store/stage', async () => {
+  const { createStore } = await import('zustand/vanilla');
+  return {
+    useStageStore: createStore(() => ({
+      scenes: [{ id: 'scene' }],
+      updateScene,
+      stageSyncRequest: 0,
+    })),
+    hasQueuedWholeDocumentChange: vi.fn(),
+    hasUnsavedSceneEdit: vi.fn(),
+    isStageWriteInFlight: vi.fn(),
+    flushStageSave: vi.fn(),
+  };
+});
 
 function snapshot(id: string, busy = true): PblStudy {
   return {
@@ -57,12 +78,12 @@ function snapshot(id: string, busy = true): PblStudy {
 }
 
 const base = '/api/v1/pbl-studies';
-const overview = (studyId: string | null, started = true) =>
+const overview = (studyId: string | null, started = true, title = 'A lesson') =>
   Response.json({
     studyId,
     started,
     hero: {
-      title: 'A lesson',
+      title,
       description: 'Interview practice',
       instructorName: 'Alex',
       milestoneCount: 3,
@@ -172,9 +193,25 @@ describe('GuidedStudy handoff', () => {
   let root: Root;
   let host: HTMLDivElement;
   const scroll = HTMLElement.prototype.scrollIntoView;
+  const project = snapshot('A lesson').view.guided!.project;
+  if (!isPBLProjectV2(project)) throw new Error('Invalid fixture');
+  const original = { type: 'pbl' as const, projectV2: project };
+  const revised = { ...original, projectV2: { ...project, title: 'Revised lesson' } };
+  const saved = () =>
+    act(async () => useStageStore.setState((s) => ({ stageSyncRequest: s.stageSyncRequest + 1 })));
   beforeEach(() => {
     HTMLElement.prototype.scrollIntoView = vi.fn();
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.mocked(hasQueuedWholeDocumentChange).mockReturnValue(false);
+    vi.mocked(hasUnsavedSceneEdit).mockReturnValue(false);
+    vi.mocked(isStageWriteInFlight).mockReturnValue(false);
     host = document.createElement('div');
     root = createRoot(host);
   });
@@ -186,26 +223,99 @@ describe('GuidedStudy handoff', () => {
     send: typeof fetch,
     children: Parameters<typeof GuidedStudy>[0]['children'] = (project) =>
       createElement(Progress, { title: project.title }),
+    design: Parameters<typeof GuidedStudy>[0]['design'] = original,
   ) {
     vi.stubGlobal('fetch', send);
     const props: Parameters<typeof GuidedStudy>[0] = {
       courseId: 'course',
       sceneId: 'scene',
+      design,
       children,
     };
     await act(async () => root.render(createElement(GuidedStudy, props)));
   }
 
+  it('waits for a duplicated page to be saved before its first preview', async () => {
+    const save = Promise.withResolvers<void>();
+    vi.mocked(hasQueuedWholeDocumentChange).mockReturnValue(true);
+    vi.mocked(flushStageSave).mockReturnValueOnce(save.promise);
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(overview(null, false));
+    await mount(send);
+    expect(flushStageSave).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    vi.mocked(hasQueuedWholeDocumentChange).mockReturnValue(false);
+    await act(async () => save.resolve());
+    expect(send).toHaveBeenCalledOnce();
+    expect(host.querySelector('h1')?.textContent).toBe('A lesson');
+  });
+
+  it('waits for a separate whole-course write after the queue drains', async () => {
+    vi.mocked(hasUnsavedSceneEdit).mockReturnValue(true);
+    vi.mocked(isStageWriteInFlight).mockReturnValue(true);
+    vi.mocked(flushStageSave).mockResolvedValueOnce();
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(overview(null, false));
+    await mount(send);
+    expect(host.textContent).toContain('common.loading');
+    expect(send).not.toHaveBeenCalled();
+    vi.mocked(hasUnsavedSceneEdit).mockReturnValue(false);
+    vi.mocked(isStageWriteInFlight).mockReturnValue(false);
+    await saved();
+    expect(host.querySelector('h1')?.textContent).toBe('A lesson');
+  });
+
+  it('offers retry after a failed save and recovers when autosave succeeds', async () => {
+    vi.mocked(hasQueuedWholeDocumentChange).mockReturnValue(true);
+    vi.mocked(flushStageSave).mockRejectedValueOnce(new Error('offline'));
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(overview(null, false));
+    await mount(send);
+    expect(host.textContent).toContain('common.retry');
+    expect(send).not.toHaveBeenCalled();
+    vi.mocked(hasQueuedWholeDocumentChange).mockReturnValue(false);
+    await saved();
+    expect(host.querySelector('h1')?.textContent).toBe('A lesson');
+    await saved();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes the unbound cover after a design edit on the same page', async () => {
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(overview(null, false))
+      .mockResolvedValueOnce(overview(null, false, 'Revised lesson'));
+    await mount(send);
+    const save = Promise.withResolvers<void>();
+    vi.mocked(hasUnsavedSceneEdit).mockReturnValue(true);
+    vi.mocked(flushStageSave).mockReturnValueOnce(save.promise);
+    await mount(send, undefined, revised);
+    expect(hasUnsavedSceneEdit).toHaveBeenCalledWith('course', 'scene');
+    expect(send).toHaveBeenCalledOnce();
+    expect(host.querySelector('button')).toBeNull();
+    vi.mocked(hasUnsavedSceneEdit).mockReturnValue(false);
+    await act(async () => save.resolve());
+    expect(host.querySelector('h1')?.textContent).toBe('Revised lesson');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the bound stream and local draft mounted when the design changes', async () => {
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(overview('bound'))
+      .mockResolvedValueOnce(Response.json(snapshot('bound', false)))
+      .mockResolvedValueOnce(new Response(''));
+    const editor = () => createElement('textarea');
+    await mount(send, editor);
+    const draft = host.querySelector('textarea')!;
+    draft.value = 'Unsent';
+    await mount(send, editor, revised);
+    expect(host.querySelector('textarea')).toBe(draft);
+    expect(draft.value).toBe('Unsent');
+    expect(send.mock.calls[2][1]?.signal?.aborted).toBe(false);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
   it.each([false, true])(
     'previews without writing and avoids duplicate launches (started elsewhere: %s)',
     async (alreadyStarted) => {
-      vi.stubGlobal(
-        'ResizeObserver',
-        class {
-          observe() {}
-          disconnect() {}
-        },
-      );
       const cover = snapshot('bound', false);
       if (!alreadyStarted) cover.view.guided!.project.uiPhase = 'hero';
       const active = snapshot('bound');
@@ -273,6 +383,79 @@ describe('GuidedStudy handoff', () => {
         await vi.advanceTimersByTimeAsync(1500);
       });
       expect(host.textContent).toBe('workspace');
+    },
+  );
+
+  it.each(['next task', 'roleplay'])(
+    'preserves a rejected draft on the same task but isolates text and speech on transition to %s',
+    async (transition) => {
+      const step = (seq: number, taskId: string) => {
+        const study = snapshot('study', false);
+        study.seq = seq;
+        study.view.revision = seq;
+        Object.assign(study.view.guided!.project, {
+          roles: [{ type: 'instructor', id: 'teacher' }],
+          evaluations: [],
+          scenario: transition === 'roleplay' ? { characters: [{ name: 'Jamie' }] } : undefined,
+          milestones: [
+            {
+              status: 'active',
+              scenarioStage:
+                transition === 'next task' ? undefined : taskId === 'first' ? 'prep' : 'roleplay',
+              microtasks: [{ id: taskId, status: 'in_progress' }],
+            },
+          ],
+        });
+        return study;
+      };
+      const next = step(12, 'second');
+      const send = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(overview('study'))
+        .mockResolvedValueOnce(Response.json(step(9, 'first')))
+        .mockResolvedValueOnce(new Response(''))
+        .mockResolvedValueOnce(
+          Response.json({ error: { code: 'INVALID_ENGINE_TRANSITION' } }, { status: 409 }),
+        )
+        .mockResolvedValueOnce(Response.json(step(10, 'first')))
+        .mockResolvedValueOnce(events({ type: 'snapshot', ...next }))
+        .mockResolvedValueOnce(receipt('study'))
+        .mockResolvedValueOnce(Response.json(next));
+      await mount(send, (project) => createElement(Chat, { project }));
+      const textarea = () => host.querySelector('textarea')!;
+      const submit = () => host.querySelector<HTMLButtonElement>('footer button')!;
+      const timeline = host.querySelector('main');
+      const oldSpeech = SpeechButton.mock.lastCall![0].onTranscription;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea(),
+          'For the first task',
+        );
+        textarea().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => submit().click());
+      expect(textarea().value).toBe('For the first task');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(host.querySelector('main')).toBe(timeline);
+      expect(textarea().value).toBe('');
+      expect(submit().disabled).toBe(true);
+      await act(async () => {
+        SpeechButton.mock.lastCall![0].onTranscription('New answer');
+        oldSpeech('Late transcript');
+      });
+      expect(textarea().value).toBe('New answer');
+      await act(async () => submit().click());
+      expect(textarea().value).toBe('');
+      const messages = send.mock.calls
+        .filter(([url]) => String(url).endsWith('/message'))
+        .map(([, init]) => JSON.parse(String(init?.body)));
+      expect(messages).toEqual([
+        { revision: 9, uiLocale: 'en', text: 'For the first task', microtaskId: 'first' },
+        { revision: 12, uiLocale: 'en', text: 'New answer', microtaskId: 'second' },
+      ]);
     },
   );
 

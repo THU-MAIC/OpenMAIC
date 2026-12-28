@@ -174,12 +174,12 @@ function sceneIdFor(scenes: readonly Scene[], order: number) {
   return `${preferred}-${suffix}`;
 }
 
-function duplicateId(sessionId: string | undefined, callId: string) {
+function sceneIdForCall(kind: 'dup' | 'pbl', sessionId: string | undefined, callId: string) {
   const hash = createHash('sha256')
     .update(`${sessionId ?? ''}\0${callId}`)
     .digest('hex')
     .slice(0, 16);
-  return `scene-dup-${hash}`;
+  return `scene-${kind}-${hash}`;
 }
 
 function result(text: string, details: Record<string, unknown>, isError = false) {
@@ -333,7 +333,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     description:
       'Generate and durably persist one page from an explicit title, type, and brief. Reusing an order replaces that page. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide or interactive page, design says how it looks (the course-wide visual style the agent fixed, restated per page) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
     parameters: SceneParams,
-    async execute(_callId, params, signal) {
+    async execute(callId, params, signal) {
       if (!Number.isInteger(params.order) || params.order < 1) {
         return result(
           'generate_scene needs a 1-based integer page order.',
@@ -565,7 +565,13 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         }),
       );
       const built = buildCompleteScene(outline, content, actions, params.stageId, {
-        sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
+        // A deleted project's study survives undo. A new project in its
+        // former slot must have its own identity, stable across retries.
+        sceneId:
+          existing?.id ??
+          (params.type === 'pbl'
+            ? sceneIdForCall('pbl', deps.sessionId, callId)
+            : sceneIdFor(doc.scenes, params.order)),
       });
       if (!built || (built.type === 'pbl' && !isRunnablePBLProjectV2(built.content.projectV2))) {
         return result('Page assembly failed; nothing was written.', {}, true);
@@ -733,7 +739,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
       const scenes = [...doc.scenes].sort((a, b) => a.order - b.order);
-      const id = duplicateId(deps.sessionId, callId);
+      const id = sceneIdForCall('dup', deps.sessionId, callId);
       const replay = scenes.find((scene) => scene.id === id);
       if (replay)
         return result('This page was already duplicated. Nothing changed.', {

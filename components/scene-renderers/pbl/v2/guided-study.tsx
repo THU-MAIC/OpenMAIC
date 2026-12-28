@@ -12,6 +12,14 @@ import {
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerTurn } from '@/lib/runtime/learner-key';
 import { isPBLProjectV2, type PBLProjectV2, type PBLUiPhase } from '@/lib/pbl/v2/types';
+import {
+  flushStageSave,
+  hasQueuedWholeDocumentChange,
+  hasUnsavedSceneEdit,
+  isStageWriteInFlight,
+  useStageStore,
+} from '@/lib/store/stage';
+import type { PBLContent } from '@/lib/types/stage';
 import { sendCommand } from '@/lib/utils/runtime-command';
 import {
   createRuntimeClient,
@@ -107,11 +115,12 @@ export const useGuidedStudy = () => useContext(Controls);
 interface Props {
   courseId: string;
   sceneId: string;
+  design: PBLContent;
   children: (project: PBLProjectV2, navigate: (project: PBLProjectV2) => void) => ReactNode;
 }
 
 /** Keep personal snapshots out of the editable course, its undo history and autosave. */
-export function GuidedStudy({ courseId, sceneId, children }: Props) {
+export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
   const { locale, t } = useI18n();
   const [preview, setPreview] = useState<PblProject['hero']>();
   const [study, setStudy] = useState<PblStudy>();
@@ -123,6 +132,14 @@ export function GuidedStudy({ courseId, sceneId, children }: Props) {
   const [sending, setSending] = useState(false);
   const lifetime = useRef<AbortController | null>(null);
   const sendingRef = useRef(false);
+  // A cover follows edits to the page. A launch in progress or an existing
+  // study owns its connection and its drafts even when the author edits it.
+  const [previewDesign, setPreviewDesign] = useState(design);
+  if (!study && !sending && previewDesign !== design) {
+    setPreviewDesign(design);
+    setPreview(undefined);
+    setFailed(false);
+  }
 
   function accept(next: PblStudy) {
     if (!isPBLProjectV2(next.view.guided?.project)) throw new Error('Expected project progress');
@@ -194,7 +211,31 @@ export function GuidedStudy({ courseId, sceneId, children }: Props) {
       setReconnect((x) => x + 1);
     };
     window.addEventListener('auth-change', switchOwner);
+    let stopWaiting: (() => void) | undefined;
     async function start() {
+      // A duplicate or restored page is a structural edit. Until it lands,
+      // the Runtime cannot distinguish it from a missing page.
+      const pending = () =>
+        hasQueuedWholeDocumentChange(courseId) || hasUnsavedSceneEdit(courseId, sceneId);
+      if (pending()) {
+        await flushStageSave().catch(() => {
+          if (!signal.aborted) setFailed(true);
+        });
+        if (signal.aborted) return;
+        // A whole-course save can still be in flight outside the flush.
+        // A failed write also stays queued for the editor's regular retry.
+        if (pending()) {
+          if (!isStageWriteInFlight(courseId)) setFailed(true);
+          stopWaiting = useStageStore.subscribe((state, previous) => {
+            if (signal.aborted || state.stageSyncRequest === previous.stageSyncRequest) return;
+            if (pending()) return;
+            stopWaiting?.();
+            setFailed(false);
+            setReconnect((x) => x + 1);
+          });
+          return;
+        }
+      }
       const { studyId, started, hero } = await client.preview(courseId, sceneId, signal);
       if (signal.aborted) return;
       // Viewing a new project must not pin this version of the lesson.
@@ -207,9 +248,10 @@ export function GuidedStudy({ courseId, sceneId, children }: Props) {
     });
     return () => {
       controller.abort();
+      stopWaiting?.();
       window.removeEventListener('auth-change', switchOwner);
     };
-  }, [courseId, sceneId, reconnect, clearStudy, connect, fail]);
+  }, [courseId, sceneId, previewDesign, reconnect, clearStudy, connect, fail]);
 
   const guided = study?.view.guided;
   const busy = !!study?.view.busy || sending;

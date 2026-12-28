@@ -68,7 +68,12 @@ export function PBLRenderer({ content, mode: _mode, sceneId }: PBLRendererProps)
         />
       );
     return (
-      <GuidedStudy key={JSON.stringify([courseId, sceneId])} courseId={courseId} sceneId={sceneId}>
+      <GuidedStudy
+        key={JSON.stringify([courseId, sceneId])}
+        courseId={courseId}
+        sceneId={sceneId}
+        design={content}
+      >
         {(project, navigate) => (
           <PBLV2Container sceneId={sceneId} projectV2={project} onProjectV2Change={navigate} />
         )}
