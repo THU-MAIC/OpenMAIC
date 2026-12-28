@@ -871,23 +871,6 @@ body:has([data-classroom-stage][data-mobile='true']) {
 .mobile-canvas-header button[aria-pressed='true'] {
   color: #c4b5fd;
 }
-.mobile-canvas-play svg {
-  fill: currentColor;
-  stroke-width: 0;
-}
-.mobile-canvas-play {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  color: #7c3aed;
-  background: rgb(255 255 255 / 0.9);
-}
 .mobile-canvas-caption {
   position: absolute;
   bottom: 8px;

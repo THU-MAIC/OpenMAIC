@@ -84,11 +84,7 @@ test('a course goes on where the learner left it, in another browser too', async
   await page.goto(`/classroom/${stageId}`);
   await expect(page.getByTestId('scene-title').first()).toBeAttached({ timeout: 30_000 });
 
-  // The central play affordance is a non-semantic motion.div overlay
-  // (canvas-area.tsx z-[102]); click it to start the lecture.
-  const overlayPlay = page.locator('div[class*="z-[102]"] div.pointer-events-auto').first();
-  await overlayPlay.waitFor({ state: 'visible', timeout: 15_000 });
-  await overlayPlay.click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
 
   // Speech actions advance on reading-time timers; while they do, the position
   // is sent every ten seconds.

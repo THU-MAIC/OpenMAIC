@@ -101,11 +101,12 @@ export function PlaybackVideoContent({
     );
   }
 
+  // The page stays light in dark mode, so its failed image and video cards do too.
   if (showError && media?.resolution.kind === 'failed') {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded bg-red-50 dark:bg-red-900/20">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded bg-red-50">
         {failureNotice ? (
-          <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+          <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600">
             <ShieldAlert className="h-3 w-3 shrink-0" />
             <span>{failureNotice}</span>
           </div>
@@ -119,7 +120,7 @@ export function PlaybackVideoContent({
               }
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200 dark:bg-red-900/40 dark:text-red-400 dark:hover:bg-red-900/60"
+            className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200"
           >
             <RotateCcw className="h-3 w-3" />
             {t('settings.mediaRetry')}
@@ -243,11 +244,11 @@ export function PlaybackImageContent({
   if (state === 'failed' && media?.resolution.kind === 'failed') {
     return (
       <div
-        className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-red-50 dark:bg-red-900/20"
+        className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-red-50"
         data-media-state="failed"
       >
         {failureNotice ? (
-          <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+          <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600">
             <ShieldAlert className="h-3 w-3 shrink-0" />
             <span>{failureNotice}</span>
           </div>
@@ -261,7 +262,7 @@ export function PlaybackImageContent({
               }
             }}
             onPointerDown={(event) => event.stopPropagation()}
-            className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200 dark:bg-red-900/40 dark:text-red-400 dark:hover:bg-red-900/60"
+            className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200"
           >
             <RotateCcw className="h-3 w-3" />
             {t('settings.mediaRetry')}
