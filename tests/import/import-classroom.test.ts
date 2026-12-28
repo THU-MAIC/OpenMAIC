@@ -80,7 +80,18 @@ describe('importing a course package in the browser', () => {
   });
 
   it.each([
-    ['IMPORT_INVALID_PACKAGE', 'import.error.invalidZip'],
+    ['Tides.MAIC.ZIP', 'import.error.damaged'],
+    ['Tides.zip', 'import.error.invalidZip'],
+  ])('uses the saved name of an unreadable file after a reload: %s', async (name, sentence) => {
+    localStorage.setItem('openmaic.imports', '["import-7"]');
+    answers({ name, status: 'failed', errorCode: 'IMPORT_INVALID_PACKAGE' });
+    resumeImports(t);
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    expect(toast.error.mock.calls[0]![0]).toBe(sentence);
+  });
+
+  it.each([
+    ['IMPORT_INVALID_PACKAGE', 'import.error.damaged'],
     ['IMPORT_INVALID_COURSE', 'import.error.damaged'],
     ['IMPORT_UNSUPPORTED_VERSION', 'import.error.newerVersion'],
     ['IMPORT_TOO_LARGE', 'import.error.tooLarge'],

@@ -243,7 +243,7 @@
     "success": "Sala de aula importada com sucesso",
     "error": {
       "invalidZip": "Arquivo inválido. Selecione um arquivo .maic.zip ou .pptx.",
-      "damaged": "Este arquivo está incompleto ou corrompido. Exporte a sala de aula novamente e importe o novo arquivo.",
+      "damaged": "Este arquivo está corrompido ou incompleto. Exporte ou baixe o arquivo novamente.",
       "newerVersion": "Esta sala de aula foi exportada de uma versão mais recente do OpenMAIC. Atualize o OpenMAIC e importe-a novamente.",
       "tooLarge": "Esta sala de aula é grande demais. O arquivo pode ter até 1 GB, e cada imagem, áudio ou vídeo nele, até 200 MB.",
       "storageFull": "Seu armazenamento está cheio. Exclua salas de aula ou materiais de que não precisa mais e tente novamente.",

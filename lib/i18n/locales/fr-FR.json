@@ -243,7 +243,7 @@
     "success": "Classe importée avec succès",
     "error": {
       "invalidZip": "Fichier invalide. Veuillez sélectionner un fichier .maic.zip ou .pptx.",
-      "damaged": "Ce fichier de classe est incomplet ou endommagé. Exportez à nouveau la classe, puis importez le nouveau fichier.",
+      "damaged": "Ce fichier est endommagé ou incomplet. Exportez-le ou téléchargez-le à nouveau.",
       "newerVersion": "Cette classe a été exportée depuis une version plus récente d’OpenMAIC. Mettez OpenMAIC à jour, puis importez-la à nouveau.",
       "tooLarge": "Cette classe est trop volumineuse. Un fichier de classe peut atteindre 1 Go, et chaque image, son ou vidéo qu’il contient 200 Mo.",
       "storageFull": "Votre espace de stockage est plein. Supprimez les classes ou les supports dont vous n’avez plus besoin, puis réessayez.",

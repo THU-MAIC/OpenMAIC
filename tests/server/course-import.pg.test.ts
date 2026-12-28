@@ -30,6 +30,7 @@ vi.mock('@/lib/server/materials/upload-limits', async (importOriginal) => {
 vi.mock('@/lib/document/local-parser/run', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/document/local-parser/run')>()),
   importPptxLocally: mocks.presentation,
+  MAX_EMBEDDED_MEDIA_BYTES: 20,
 }));
 vi.mock('@/lib/persistence/asset-byte-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/persistence/asset-byte-store')>();
@@ -307,7 +308,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
       async () => writeZip([{ name: 'manifest.json', data: '{}' }, { name: '../../a.sh' }]),
       'IMPORT_INVALID_PACKAGE',
     ],
-    ['no manifest', async () => writeZip([{ name: 'a.txt' }]), 'IMPORT_INVALID_COURSE'],
+    ['no manifest', async () => writeZip([{ name: 'a.txt' }]), 'IMPORT_INVALID_PACKAGE'],
     ['no JSON in it', () => packageOf('{"stage":'), 'IMPORT_INVALID_COURSE'],
     ['no course in it', () => packageOf('{"formatVersion":1}'), 'IMPORT_INVALID_COURSE'],
     [
@@ -356,6 +357,64 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
     expect(await count('asset_entries WHERE committed_at IS NOT NULL OR expires_at IS NULL')).toBe(
       0,
     );
+  });
+
+  it('budgets every saved copy of an SVG and resumes with the same assets', async () => {
+    const page = manifest().scenes[0]!;
+    if (page.content.type !== 'slide') throw new Error('Expected a slide');
+    const { canvas } = page.content;
+    const files = {
+      'media/moon.svg': '<svg/>',
+      'media/sea.svg': '<svg />  ',
+      'media/sun.svg': '<svg /> ',
+      'media/star.svg': '<svg/>',
+    };
+    // Two moons use 12 of 20 bytes. The sea is too big, the sun fits exactly.
+    const course = manifest({
+      scenes: ['moon', 'moon', 'sea', 'sun', 'star'].map((src, order) => ({
+        ...page,
+        order,
+        actions: [],
+        content: {
+          type: 'slide',
+          canvas: { ...canvas, elements: [{ ...canvas.elements[0]!, src }] },
+        },
+      })),
+      mediaIndex: Object.fromEntries(
+        Object.keys(files).map((path) => [path, { type: 'image', mimeType: 'image/svg+xml' }]),
+      ),
+    });
+    const id = await submit(await packageOf(course, files));
+    const dead = (await claimJob('course-import', 'dead', FAST.leaseTtlMs))!;
+    mocks.beforeStore = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('interrupted'));
+    await expect(importCourse(dead, new AbortController().signal)).rejects.toThrow('interrupted');
+    expect(await assets()).toBe(1);
+
+    mocks.beforeStore = null;
+    start();
+    const { courseId } = await ended(id, 'succeeded');
+    const { rows } = await pool.query(
+      `SELECT coalesce(convert_from(b.bytes, 'UTF8'), s.data #>> '{content,canvas,elements,0,src}') AS image
+         FROM document_scenes s
+         LEFT JOIN asset_entries e ON e.id = s.data #>> '{content,canvas,elements,0,src}'
+         LEFT JOIN asset_blobs b ON b.content_hash = e.content_hash
+        WHERE s.stage_id = $1 ORDER BY s.scene_order`,
+      [courseId],
+    );
+    const inline = (svg: string) =>
+      `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+    const moon = inline(files['media/moon.svg']);
+    expect(rows.map(({ image }) => image)).toEqual([
+      moon,
+      moon,
+      files['media/sea.svg'],
+      inline(files['media/sun.svg']),
+      files['media/star.svg'],
+    ]);
+    expect(await assets()).toBe(2);
   });
 
   it('goes on where a process died, with one course and each file once', async () => {

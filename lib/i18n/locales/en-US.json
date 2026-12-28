@@ -243,7 +243,7 @@
     "success": "Classroom imported successfully",
     "error": {
       "invalidZip": "Invalid file. Please select a .maic.zip or .pptx file.",
-      "damaged": "This classroom file is incomplete or damaged. Export the classroom again and import the new file.",
+      "damaged": "This file is damaged or incomplete. Export or download it again.",
       "newerVersion": "This classroom was exported from a newer version of OpenMAIC. Update OpenMAIC, then import it again.",
       "tooLarge": "This classroom is too large. A classroom file can be up to 1 GB, and each image, audio or video in it up to 200 MB.",
       "storageFull": "Your storage is full. Delete classrooms or materials you no longer need, then try again.",

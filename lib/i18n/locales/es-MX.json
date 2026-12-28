@@ -243,7 +243,7 @@
     "success": "Aula importada correctamente",
     "error": {
       "invalidZip": "Archivo no válido. Selecciona un archivo .maic.zip o .pptx.",
-      "damaged": "Este archivo de aula está incompleto o dañado. Vuelve a exportar el aula e importa el archivo nuevo.",
+      "damaged": "El archivo está dañado o incompleto. Vuelve a exportarlo o descargarlo.",
       "newerVersion": "Esta aula se exportó desde una versión más reciente de OpenMAIC. Actualiza OpenMAIC y vuelve a importarla.",
       "tooLarge": "Esta aula es demasiado grande. Un archivo de aula puede tener hasta 1 GB, y cada imagen, audio o video que contiene, hasta 200 MB.",
       "storageFull": "Tu almacenamiento está lleno. Elimina aulas o materiales que ya no necesites e inténtalo de nuevo.",

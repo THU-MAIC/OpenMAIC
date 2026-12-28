@@ -243,7 +243,7 @@
     "success": "課堂匯入成功",
     "error": {
       "invalidZip": "檔案無效，請選擇 .maic.zip 或 .pptx 檔案。",
-      "damaged": "課堂檔案不完整或已損毀，請重新匯出後再匯入。",
+      "damaged": "檔案已損毀或不完整。請重新匯出或下載。",
       "newerVersion": "這個課堂由較新版本的 OpenMAIC 匯出，請升級後再匯入。",
       "tooLarge": "課堂檔案過大。整個檔案不能超過 1 GB，其中每個圖片、音訊或影片不能超過 200 MB。",
       "storageFull": "儲存空間已滿，請刪除不再需要的課堂或資料後重試。",
