@@ -132,6 +132,49 @@ describe('read-only project study history', () => {
     ).toMatchObject({ reason: 'multiple_sessions' });
   });
 
+  it('recognizes a new first task even when the browser only wrote its activation', () => {
+    const old = structuredClone(design);
+    const tasks = old.milestones[0].microtasks;
+    tasks.unshift({ ...tasks[0], id: 'previous-first' });
+    const opened = structuredClone(design);
+    normalizeProjectRuntime(opened);
+    const event = opened.runtimeEvents![0];
+    const cover = snapshot(old);
+    const initial = { ...cover, payload: { ...(cover.payload as object), reason: 'backfill' } };
+    const activation = { ...snapshot(opened, 1), payload: enrichPBLRuntimeEvent(opened, event) };
+    expect(select({ records: [activation, initial] })).toMatchObject({ source: 'new' });
+
+    // Conversely, opening a non-first task is not a visit to the cover.
+    const sessions = [session, { ...session, id: 'two' }];
+    const records = [initial, activation, snapshot(legacyProject(), 0, 'two')];
+    expect(select({ project: old, sessions, records })).toMatchObject({
+      reason: 'multiple_sessions',
+    });
+  });
+
+  it('resolves a reused activation ID after the first milestone is renamed', () => {
+    const old = structuredClone(design);
+    old.milestones[0].id = 'previous-stage';
+    normalizeProjectRuntime(old);
+    const event = old.runtimeEvents![0];
+    const opened = structuredClone(design);
+    normalizeProjectRuntime(opened);
+    const records = [
+      { ...snapshot(old), payload: enrichPBLRuntimeEvent(old, event) },
+      ...[old, opened].map((project, i) => ({
+        ...snapshot(project, i + 1),
+        payload: pblSnapshotRecordPayload({
+          learnerState: extractLearnerState(project),
+          epoch: 0,
+          reason: i ? 'self_heal' : 'write_cutover',
+          anchor: { lastRuntimeEventId: event.id },
+        }),
+      })),
+    ];
+    expect(select({ records })).toMatchObject({ source: 'new' });
+    expect(select({ records: records.slice(1) })).toMatchObject({ source: 'conflict' });
+  });
+
   it('never ranks competing sessions by tail or reset generation and rechecks a binding', () => {
     const sessions = [
       session,

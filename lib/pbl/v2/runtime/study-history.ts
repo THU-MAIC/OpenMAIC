@@ -2,9 +2,7 @@ import type { RuntimeRecord, RuntimeSession } from '@openmaic/dsl';
 import { isEqual } from 'lodash';
 
 import { MAX_ENGAGEMENT_EVENTS } from '../operations/kernel/engagement';
-import { normalizeProjectRuntime } from '../operations/kernel/progress';
 import type { PBLProjectV2 } from '../types';
-import { enrichPBLRuntimeEvent } from './record-payloads';
 import { foldPBLRuntime } from './fold';
 import type { PBLRuntimeEventRecordPayload, PBLSnapshotRecordPayload } from './record-payloads';
 import {
@@ -360,78 +358,140 @@ function replay(
   };
 }
 
-function coverBaseline(project: PBLProjectV2) {
-  const cover = stripToDesignTemplate(project);
-  const template = extractLearnerState(cover);
-  normalizeProjectRuntime(cover);
-  const ready = extractLearnerState(cover);
-  const activation = cover.runtimeEvents?.[0];
-  const expected = activation && enrichPBLRuntimeEvent(cover, activation);
-
-  function matches(state: PBLLearnerState) {
-    // Normalization can add empty instructor and simulator threads.
-    const threads = state?.threads;
-    return (
-      Array.isArray(threads) &&
-      threads.every(
-        (t) => typeof t?.agentId === 'string' && isEqual(t, { agentId: t.agentId, messages: [] }),
-      ) &&
-      (isEqual(state, { ...template, threads }) || isEqual(state, { ...ready, threads }))
-    );
-  }
-  return { template, expected, matches };
+// The browser could save a page before anyone visited it. Recognize that
+// persisted shape from its own IDs, even if the author has since replaced the
+// tasks. Only the first task may have been opened by normalization.
+function isCover(state: PBLLearnerState) {
+  if (
+    !Array.isArray(state?.milestones) ||
+    !state.milestones.length ||
+    !Array.isArray(state.threads)
+  )
+    return false;
+  const { milestones, threads, ...rest } = state;
+  return (
+    isEqual(rest, {
+      uiPhase: 'hero',
+      status: 'active',
+      submissions: [],
+      evaluations: [],
+      engagementEvents: [],
+    }) &&
+    threads.every(
+      (t) => typeof t?.agentId === 'string' && isEqual(t, { agentId: t.agentId, messages: [] }),
+    ) &&
+    milestones.every(
+      (m, i) =>
+        typeof m?.id === 'string' &&
+        !!m.id.trim() &&
+        Array.isArray(m.microtasks) &&
+        m.microtasks.length > 0 &&
+        isEqual(m, { id: m.id, status: i === 0 ? 'active' : 'locked', microtasks: m.microtasks }) &&
+        m.microtasks.every(
+          (task, j) =>
+            typeof task?.id === 'string' &&
+            !!task.id.trim() &&
+            isEqual(task, {
+              id: task.id,
+              status: i === 0 && j === 0 && task.status === 'in_progress' ? 'in_progress' : 'todo',
+            }),
+        ),
+    )
+  );
 }
 
-// The browser saves every scene on a course save. Mounting a cover can
-// additionally activate the first task, before or after the initial save.
-// Match only those writes, never a blank tail of a session that did real work.
-function withWork(
-  { expected, matches }: ReturnType<typeof coverBaseline>,
-  records: RuntimeRecord[],
-) {
-  function onlyCover(group: RuntimeRecord[]) {
-    let snapshot = false;
-    let activated = false;
-    let anchored = false;
-    for (const record of group) {
-      const payload = record.payload as PBLRuntimeEventRecordPayload | PBLSnapshotRecordPayload;
-      if (
-        payload?.kind === 'pbl_runtime_event' &&
-        expected &&
-        typeof payload.event?.ts === 'string'
-      ) {
-        if (!isEqual(payload, { ...expected, event: { ...expected.event, ts: payload.event.ts } }))
-          return false;
-        activated = true;
-      } else if (
-        payload?.kind === 'pbl_snapshot' &&
-        payload.payloadVersion === 1 &&
-        payload.epoch === 0
-      ) {
-        if (!matches(payload.learnerState)) return false;
-        if (!isEqual(payload.anchor, {})) {
-          if (!expected || !isEqual(payload.anchor, { lastRuntimeEventId: expected.event.id }))
-            return false;
-          anchored = true;
-        }
-        if (payload.reason === 'write_cutover' || payload.reason === 'backfill') snapshot = true;
-        else if (payload.reason !== 'self_heal') return false;
-      } else return false;
-    }
-    return snapshot && (!anchored || activated);
-  }
+function activationId(taskId: string) {
+  return `norm:0:microtask:${taskId}:todo:in_progress`;
+}
 
-  return [...Map.groupBy(records, (r) => r.sessionId).values()]
-    .filter((group) => !onlyCover(group))
-    .flat();
+// Match the browser's complete system repair, including the empty attachment.
+// A status with assessment or engagement evidence is not an automatic visit.
+function isActivation(payload: PBLRuntimeEventRecordPayload) {
+  const { microtaskId, milestoneId, ts } = payload.event ?? {};
+  if (typeof microtaskId !== 'string' || typeof milestoneId !== 'string' || typeof ts !== 'string')
+    return false;
+  return isEqual(payload, {
+    kind: 'pbl_runtime_event',
+    payloadVersion: 1,
+    event: {
+      id: activationId(microtaskId),
+      kind: 'status_changed',
+      actorType: 'system',
+      entityType: 'microtask',
+      entityId: microtaskId,
+      from: 'todo',
+      to: 'in_progress',
+      microtaskId,
+      milestoneId,
+      ts,
+    },
+    attachment: { kind: 'status', entityType: 'microtask', entityId: microtaskId, microtask: {} },
+  });
+}
+
+function firstTaskKey({ milestones }: Pick<PBLLearnerState, 'milestones'>) {
+  const first = milestones[0];
+  return JSON.stringify([first?.id, first?.microtasks[0]?.id]);
+}
+
+// A browser can save a cover before or after activating its first task.
+// Verify the whole initial sequence, never a blank tail after real work.
+function afterCover(project: PBLProjectV2, group: RuntimeRecord[]) {
+  const records = group.sort((a, b) => a.seq - b.seq);
+  // Reordering tasks can produce just an activation of the new first task,
+  // without another snapshot. Older snapshots still prove their own starts.
+  const firstTasks = new Set([firstTaskKey(project)]);
+  const activations: PBLRuntimeEventRecordPayload['event'][] = [];
+  const anchors = new Set<string>();
+  let initial = false;
+  let lastSnapshot = -1;
+  let index = 0;
+  for (; index < records.length; index++) {
+    const payload = records[index].payload as
+      | PBLRuntimeEventRecordPayload
+      | PBLSnapshotRecordPayload;
+    if (payload?.kind === 'pbl_runtime_event' && isActivation(payload)) {
+      activations.push(payload.event);
+      continue;
+    }
+    if (payload?.kind !== 'pbl_snapshot' || payload.payloadVersion !== 1 || payload.epoch !== 0)
+      break;
+    const { learnerState, reason, anchor } = payload;
+    if (!isCover(learnerState)) break;
+    if (reason === 'write_cutover' || reason === 'backfill') initial = true;
+    else if (reason !== 'self_heal') break;
+    firstTasks.add(firstTaskKey(learnerState));
+    if (!isEqual(anchor, {})) {
+      const id = activationId(learnerState.milestones[0].microtasks[0].id);
+      if (!isEqual(anchor, { lastRuntimeEventId: id })) return records;
+      anchors.add(id);
+    }
+    lastSnapshot = index;
+  }
+  if (!initial) return records;
+  for (const event of activations) {
+    if (!firstTasks.has(JSON.stringify([event.milestoneId, event.microtaskId]))) return records;
+    // The browser deduplicates by event ID, which does not include the stage.
+    anchors.delete(event.id);
+  }
+  if (anchors.size) return records;
+  // If this browser later began work, its last full initial snapshot and
+  // everything after it must still pass the usual design and regression checks.
+  return index === records.length ? [] : records.slice(lastSnapshot);
+}
+
+function withWork(project: PBLProjectV2, records: RuntimeRecord[]) {
+  return [...Map.groupBy(records, (r) => r.sessionId).values()].flatMap((group) =>
+    afterCover(project, group),
+  );
 }
 
 export function hasBrowserWork(project: PBLProjectV2, records: RuntimeRecord[]) {
-  return withWork(coverBaseline(project), records).length > 0;
+  return withWork(project, records).length > 0;
 }
 
 export function hasEmbeddedWork(project: PBLProjectV2) {
-  return !coverBaseline(project).matches(extractLearnerState(project));
+  return !isCover(extractLearnerState(project));
 }
 
 /**
@@ -455,17 +515,16 @@ export function selectStudyHistory(input: StudyHistoryInput): StudyHistory {
   const candidates = input.records.filter(
     (r) => eligible.has(r.sessionId) && r.sceneId === sceneId,
   );
-  const baseline = coverBaseline(project);
-  const records = boundSessionId === undefined ? withWork(baseline, candidates) : candidates;
+  const records = boundSessionId === undefined ? withWork(project, candidates) : candidates;
   if (boundSessionId !== undefined && !records.length)
     return { source: 'conflict', reason: 'missing_binding' };
   if (records.some((r) => r.sessionId !== records[0].sessionId)) {
     return { source: 'conflict', reason: 'multiple_sessions' };
   }
 
-  const { template } = baseline;
+  const template = extractLearnerState(stripToDesignTemplate(project));
   const embedded = extractLearnerState(project);
-  const hasProgress = !baseline.matches(embedded);
+  const hasProgress = !isCover(embedded);
   if (!records.length) {
     if (!hasProgress || (documentLearnerKey !== undefined && documentLearnerKey !== learnerKey)) {
       return { source: 'new', learnerState: template };

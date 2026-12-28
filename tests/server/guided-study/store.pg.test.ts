@@ -191,6 +191,64 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
     },
   );
 
+  it.each(['automatic save', 'cover', 'work'])(
+    'rechecks the old %s after a task replacement without losing the other page',
+    async (mode) => {
+      const old = mode === 'work' ? lesson() : stripToDesignTemplate(lesson());
+      old.milestones[0].microtasks[0].id = 'previous-task';
+      if (mode === 'cover') normalizeProjectRuntime(old);
+      await browserSave(owner, old);
+      if (mode === 'work') {
+        await expect(open()).rejects.toThrow(GuidedHistoryConflict);
+        return;
+      }
+      // The first page has embedded work. The second should stay unbound.
+      expect((await open()).project.threads[0].messages).toHaveLength(2);
+      const sessions = await provider.runtimeStore.listSessions(course, owner);
+      expect(sessions.filter((s) => s.kind === GUIDED_KIND)).toHaveLength(1);
+      const current = await open('second');
+      expect(current.project.milestones[0].microtasks[0].id).toBe(
+        lesson().milestones[0].microtasks[0].id,
+      );
+      expect((await open('second')).id).toBe(current.id);
+    },
+  );
+
+  it('keeps pending work writable after claiming an account with an older cover', async () => {
+    const account = 'user:' + randomUUID();
+    const old = stripToDesignTemplate(lesson());
+    old.milestones.pop();
+    normalizeProjectRuntime(old);
+    await browserSave(account, old);
+    const study = await open('second');
+    const pending = await run((tx) =>
+      saveGuidedStudyIn(tx, { ...study, work: { status: 'pending' } }),
+    );
+    await claimOwner(owner, account, { provider });
+    expect(await listPendingGuidedStudies(db, 10)).toContainEqual({
+      ownerId: account,
+      id: study.id,
+    });
+    expect(await getGuidedRevision(db, account, study.id)).toBe(pending.seq);
+    const done = await run(
+      (tx) => saveGuidedStudyIn(tx, { ...pending, project: lesson(), work: undefined }),
+      account,
+    );
+    expect((await open('second', account)).seq).toBe(done.seq);
+  });
+
+  it('accepts work after the same browser revisits a replacement task', async () => {
+    const old = stripToDesignTemplate(lesson());
+    old.milestones[0].microtasks[0].id = 'previous-task';
+    normalizeProjectRuntime(old);
+    await browserSave(owner, old);
+    const current = stripToDesignTemplate(lesson());
+    normalizeProjectRuntime(current);
+    await browserSave(owner, current);
+    await browserSave(owner, lesson());
+    expect((await open('second')).project.threads[0].messages).toHaveLength(2);
+  });
+
   it('leaves an automatically saved page unbound and preserves a managed study on sign-in', async () => {
     const account = 'user:' + randomUUID();
     const empty = stripToDesignTemplate(lesson());
