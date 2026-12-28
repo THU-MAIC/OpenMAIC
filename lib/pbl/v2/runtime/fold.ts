@@ -37,6 +37,11 @@ export interface PBLFoldDiagnostics {
 export interface FoldPBLRuntimeArgs {
   designTemplate: PBLProjectV2;
   records: readonly RuntimeRecord[];
+  /** Inspect a replacement before normalization drops tasks missing from the current design. */
+  inspectSnapshot?: (
+    previous: Readonly<PBLLearnerState>,
+    snapshot: PBLSnapshotRecordPayload,
+  ) => void;
 }
 
 export interface FoldPBLRuntimeResult {
@@ -323,6 +328,7 @@ function snapshotIsUsable(snapshot: PBLSnapshotRecordPayload, currentEpoch: numb
 export function foldPBLRuntime({
   designTemplate,
   records,
+  inspectSnapshot,
 }: FoldPBLRuntimeArgs): FoldPBLRuntimeResult {
   const baselineProject = stripToDesignTemplate(designTemplate);
   const baseline = extractLearnerState(baselineProject);
@@ -340,6 +346,7 @@ export function foldPBLRuntime({
 
     if (payload.kind === 'pbl_snapshot') {
       if (!snapshotIsUsable(payload, epoch)) continue;
+      inspectSnapshot?.(state, payload);
       epoch = payload.epoch;
       state = clone(payload.learnerState);
       state.runtimeResetEpoch = payload.epoch === 0 ? state.runtimeResetEpoch : payload.epoch;

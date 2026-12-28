@@ -113,6 +113,7 @@ jobs:
             tests/persistence/workspace-model-config.pg.test.ts \
             tests/server/agents/owner-agents.pg.test.ts \
             tests/persistence/runtime-tombstone-collision.pg.test.ts \
+            tests/server/guided-study/store.pg.test.ts \
             tests/persistence/native-chat-log.pg.test.ts \
             tests/server/native-chat/admission.pg.test.ts \
             tests/server/native-chat/classroom-context.pg.test.ts \
