@@ -141,11 +141,13 @@ describe('reading the run course', () => {
   });
 
   it('gives up on a scene the manifest names but that never reads', async () => {
-    const { sync: s } = sync([manifest(['s1', 'ghost'])], [[scene('s1', 1)]]);
+    const { sync: s, deps } = sync([manifest(['s1', 'ghost'])], [[scene('s1', 1)]]);
     let done = false;
     void s.reconcile().then(() => (done = true));
     await vi.advanceTimersByTimeAsync(10_000);
     expect(done).toBe(true);
+    expect(deps.fetchScenes).toHaveBeenCalledTimes(5);
+    expect(vi.getTimerCount()).toBe(0);
     s.close();
   });
 });

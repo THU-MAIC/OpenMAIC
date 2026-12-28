@@ -646,9 +646,9 @@ interface StageState {
    */
   courseGenerating: boolean;
   /**
-   * The course's pending outlines will never be produced: it was generated in
-   * the browser before generation moved to the server (or its run is gone),
-   * and nothing resumes it. They show as interrupted, not as generating.
+   * Show pending outlines as interrupted when the producer is gone or the
+   * run's final manifest repeatedly fails to load. A successful final sync
+   * clears the interruption.
    */
   generationInterrupted: boolean;
 

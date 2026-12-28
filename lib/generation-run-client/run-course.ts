@@ -86,7 +86,7 @@ export interface SceneSyncDeps {
 }
 
 const MAX_RETRY_MS = 30_000;
-/** Passes whose manifest read but whose scenes did not, before the final reconciliation gives up. */
+/** Failed reads before giving up on a scene or reporting a stalled manifest. */
 const MAX_UNREADABLE_PASSES = 5;
 
 /**
@@ -116,6 +116,7 @@ export class RunCourseSceneSync {
 
   /** Read what is new or changed; true when every wanted scene was read. */
   sync(): Promise<boolean> {
+    this.cancelRetry();
     if (this.running) {
       this.again = true;
       return this.running;
@@ -145,13 +146,18 @@ export class RunCourseSceneSync {
    * Read every scene again until it succeeds: the run's last writes. A scene
    * the manifest names but that never reads (after a few tries with the
    * manifest read fine) is given up on, so the course is not read-only for
-   * good over it.
+   * good over it. Without a manifest we must keep the write fence, but
+   * the classroom can stop showing a spinner while we retry.
    */
-  async reconcile(): Promise<void> {
+  async reconcile(onStalled?: () => void): Promise<void> {
     this.markChanged(this.deps.knownSceneIds());
     let unreadable = 0;
+    let manifestFailures = 0;
     while (!this.closed) {
       if (await this.sync()) return;
+      // This loop owns the retry, including when it joined an in-flight read.
+      this.cancelRetry();
+      if (this.closed) return;
       if (this.manifestRead) {
         unreadable += 1;
         if (unreadable >= MAX_UNREADABLE_PASSES) {
@@ -161,6 +167,8 @@ export class RunCourseSceneSync {
           );
           return;
         }
+      } else if (++manifestFailures === MAX_UNREADABLE_PASSES) {
+        onStalled?.();
       }
       await new Promise((resolve) => setTimeout(resolve, this.retryDelay()));
     }
@@ -222,6 +230,10 @@ export class RunCourseSceneSync {
 
   close(): void {
     this.closed = true;
+    this.cancelRetry();
+  }
+
+  private cancelRetry(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
