@@ -226,8 +226,7 @@ test('suggested strings stay in 192px, send once as ordinary messages, and disap
   expect(await geometry(page)).toEqual(idle);
   await page.keyboard.press('Escape');
   await expect(page.getByText('Listening...', { exact: true })).toHaveCount(0);
-  const play = page.locator('div[class*="z-[102]"] div.pointer-events-auto').first();
-  await play.click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByTestId('roundtable-region')).toContainText('interrupted lecture sentence');
   expect(await geometry(page)).toEqual(idle);
   await page.keyboard.press('T');
