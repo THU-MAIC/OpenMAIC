@@ -865,7 +865,16 @@ export function WorkbenchChat({
   }, [chat, sessionId]);
 
   // At the end of the transcript, once it is this conversation's.
-  const unsent = !catchingUp && ownerAttached ? composer.fields.unsent : NO_UNSENT;
+  const failed = !catchingUp && ownerAttached ? composer.fields.unsent : NO_UNSENT;
+  const unsent = useMemo(() => {
+    if (!failed.length) return failed;
+    // The event can arrive before the POST fails, or later on replay.
+    const accepted = new Set<string>();
+    for (const node of chat) {
+      if (node.kind === 'user' && node.clientRequestId) accepted.add(node.clientRequestId);
+    }
+    return failed.filter((message) => !accepted.has(message.command.key));
+  }, [chat, failed]);
   useEffect(() => {
     for (const message of unsent) shownUnsent.current.add(message);
   }, [unsent]);

@@ -1420,7 +1420,7 @@ export class PgAgentSessionStore
     input: PostAgentUserMessageInput,
     options: PostAgentUserMessageOptions = {},
   ): Promise<PostAgentUserMessageResult> {
-    const clientRequestId = this.createId();
+    const clientRequestId = options.clientRequestId ?? this.createId();
     const questionAnswer = questionAnswerOf(input.questionAnswer);
     const { answersQuestionSeq } = options;
     if (answersQuestionSeq !== undefined && !input.text.trim()) {

@@ -119,7 +119,8 @@ export async function createSessionOnce(
     principal,
     { action: 'create', key, request: start },
     { headers, courseId, ready: prepared },
-    async (tx, admission) => receiptOf(tx, (await createSessionIn(tx, prepared(), admission())).id),
+    async (tx, admission) =>
+      receiptOf(tx, (await createSessionIn(tx, prepared(), admission(), key)).id),
   );
 }
 
@@ -137,7 +138,7 @@ export async function sendMessageOnce(
     { headers, ready: authorized },
     async (tx, admission) => {
       authorized();
-      return { id, seq: (await sendMessageIn(tx, id, message, admission)).seq };
+      return { id, seq: (await sendMessageIn(tx, id, message, admission, key)).seq };
     },
   );
 }
@@ -156,7 +157,7 @@ export async function answerQuestionOnce(
     { headers, ready: authorized },
     async (tx, admission) => {
       authorized();
-      return { id, seq: (await answerQuestionIn(tx, id, reply, admission)).seq };
+      return { id, seq: (await answerQuestionIn(tx, id, reply, admission, key)).seq };
     },
   );
 }
