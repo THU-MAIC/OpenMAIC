@@ -317,9 +317,9 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
           {/* Fold FIRST, at the seam side. The conversation folds from the right
               edge of its own header (◀) and the classroom folds from the left of
               its header (▶): the two buttons flank the shared seam and point
-              outward, reading as "push each pane away from the middle". It is
-              the one pane-scope control left of the tab strip; every other one
-              stays on the right. */}
+              outward, reading as "push each pane away from the middle". Only
+              it and "Edit with AI" sit before the tab strip; every other
+              control stays after it. */}
           {onCollapse ? (
             <span className="flex shrink-0 items-center">
               <PaneFoldButton
@@ -330,6 +330,19 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
                 onClick={onCollapse}
               />
             </span>
+          ) : null}
+          {/* On the side the conversation it starts opens from. */}
+          {onTalkAboutCourse ? (
+            <button
+              type="button"
+              data-testid="workspace-talk-about-course"
+              onClick={onTalkAboutCourse}
+              title={t('workspace.talkAboutCourseHint')}
+              className="ws-head-chat"
+            >
+              <MessagesSquare className="size-4" aria-hidden="true" />
+              <span>{t('workspace.talkAboutCourse')}</span>
+            </button>
           ) : null}
           {/* The name half of the header IS the tab strip — see
               `WorkspaceCourseTabs`. A hairline marks where scope changes:
@@ -354,18 +367,6 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
             className="flex shrink-0 items-center gap-0.5 empty:hidden"
           />
           {editGuideButton}
-          {onTalkAboutCourse ? (
-            <button
-              type="button"
-              data-testid="workspace-talk-about-course"
-              onClick={onTalkAboutCourse}
-              title={t('workspace.talkAboutCourseHint')}
-              className="ws-head-chat"
-            >
-              <MessagesSquare className="size-4" aria-hidden="true" />
-              <span>{t('workspace.talkAboutCourse')}</span>
-            </button>
-          ) : null}
           {/* Export, as in the full-screen header: the download menu must not
               hide behind full screen. Only once the tab's course is the loaded
               one, since it exports the loaded stage. */}

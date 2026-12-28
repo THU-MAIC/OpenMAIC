@@ -54,7 +54,7 @@ vi.mock('@/lib/edit/noop-surface', () => ({
 }));
 vi.mock('@/lib/workbench/use-workbench-pro-edit', () => ({ useWorkbenchProEditing: () => {} }));
 vi.mock('@/components/workbench/workspace/WorkspaceCourseTabs', () => ({
-  WorkspaceCourseTabs: () => null,
+  WorkspaceCourseTabs: () => createElement('div', { 'data-testid': 'workspace-course-tabs' }),
 }));
 vi.mock('@/lib/workbench/session-store', () => ({
   sessionBuildsCourse: () => false,
@@ -103,6 +103,7 @@ type PaneProps = {
   hidden: boolean;
   singlePane?: boolean;
   onRevealChat?: () => void;
+  onTalkAboutCourse?: () => void;
 };
 
 async function mount(element: Parameters<Root['render']>[0]) {
@@ -290,6 +291,18 @@ describe('undo and redo in the classroom pane header', () => {
     expect(undoButton()).toBeNull();
     await renderPane({ readOnly: false, hidden: true });
     expect(undoButton()).toBeNull();
+  });
+});
+
+describe('"Edit with AI" in the pane header', () => {
+  it('comes first, before the course tabs, on the side the conversation opens from', async () => {
+    const onTalkAboutCourse = vi.fn();
+    await renderPane({ onTalkAboutCourse });
+    const talk = byTestId('workspace-talk-about-course')!;
+    expect(byTestId('workbench-editor-header')!.firstElementChild).toBe(talk);
+    expect(talk.nextElementSibling).toBe(byTestId('workspace-course-tabs'));
+    await act(async () => talk.click());
+    expect(onTalkAboutCourse).toHaveBeenCalledTimes(1);
   });
 });
 
