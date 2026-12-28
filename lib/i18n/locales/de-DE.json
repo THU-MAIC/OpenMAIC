@@ -928,6 +928,7 @@
   "pbl": {
     "emptyProject": "Das PBL-Projekt wurde noch nicht generiert. Erstelle es über die Kursgenerierung.",
     "v2": {
+      "guidedHistoryConflict": "Der Lernfortschritt konnte nicht zusammengeführt werden. Die Daten bleiben erhalten. Bitte kontaktiere den Kurs-Support.",
       "hero": {
         "title": "Projektbasiertes Lernen",
         "stage": "Phasen",
@@ -1048,6 +1049,10 @@
         "pdfNoText": "In dieser PDF wurde kein extrahierbarer Text gefunden.",
         "imageUploadFailed": "Das Bild konnte nicht hochgeladen werden. Versuchen Sie es später erneut.",
         "imageTooLargeNoStorage": "Das Bild ist zu groß, um es ohne konfigurierten Speicher anzuhängen (lokal max. 2 MB).",
+        "revisionFirst": "Halten wir hier kurz inne.",
+        "revisionSecond": "Eine weitere Überarbeitung ist nötig.",
+        "revisionFurther": "Bitte überarbeite deine Arbeit noch einmal.",
+        "revisionNextSteps": "Schau dir die Rückmeldung oben an und verbessere die ein oder zwei wichtigsten Punkte für den nächsten Schritt. Reiche die neue Fassung rechts ein, dann sehe ich sie mir noch einmal an.",
         "imageNeedsCaptionNoVision": "Das aktuelle Modell kann keine Bilder lesen. Füge vor dem Einreichen eine Textbeschreibung des Bildes hinzu oder wechsle in den Einstellungen zu einem bildfähigen Modell.",
         "unsupportedFileType": "Nicht unterstützter Dateityp. Akzeptiert werden nur Textdateien (.txt, .md, .csv, .json, .py, …) und PDF.",
         "pasteTab": "Text/Bild einfügen",

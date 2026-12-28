@@ -928,6 +928,7 @@
   "pbl": {
     "emptyProject": "O projeto PBL ainda não foi gerado. Crie via geração de curso.",
     "v2": {
+      "guidedHistoryConflict": "Não foi possível conciliar seu progresso. Os registros foram preservados. Fale com o suporte do curso.",
       "hero": {
         "title": "Aprendizagem baseada em projetos",
         "stage": "Etapas",
@@ -1048,6 +1049,10 @@
         "pdfNoText": "Nenhum texto que possa ser extraído foi encontrado neste PDF.",
         "imageUploadFailed": "Não foi possível enviar a imagem. Tente novamente mais tarde.",
         "imageTooLargeNoStorage": "A imagem é grande demais para anexar sem armazenamento configurado (máx. 2 MB localmente).",
+        "revisionFirst": "Vamos fazer uma pausa antes de avançar.",
+        "revisionSecond": "É preciso revisar mais uma vez.",
+        "revisionFurther": "Continue ajustando seu trabalho antes de avançar.",
+        "revisionNextSteps": "Confira os comentários acima e ajuste um ou dois pontos que mais afetam a próxima etapa. Reenvie o trabalho à direita para que eu possa revisá-lo novamente.",
         "imageNeedsCaptionNoVision": "O modelo atual não consegue ler imagens. Adicione uma descrição em texto da imagem antes de enviar ou mude para um modelo com suporte a imagens nas Configurações.",
         "unsupportedFileType": "Tipo de arquivo não aceito. Somente arquivos de texto (.txt, .md, .csv, .json, .py, …) e PDF são permitidos.",
         "pasteTab": "Colar texto / imagem",

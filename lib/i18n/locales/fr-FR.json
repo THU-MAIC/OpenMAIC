@@ -928,6 +928,7 @@
   "pbl": {
     "emptyProject": "Le projet n’a pas encore été généré. Veuillez le créer via la génération de cours.",
     "v2": {
+      "guidedHistoryConflict": "Votre progression n’a pas pu être regroupée. Vos données sont conservées. Contactez l’assistance du cours.",
       "hero": {
         "title": "Apprentissage par projet",
         "stage": "Étapes",
@@ -1048,6 +1049,10 @@
         "pdfNoText": "Aucun texte exploitable trouvé dans ce PDF.",
         "imageUploadFailed": "Impossible d’envoyer l’image. Réessayez plus tard.",
         "imageTooLargeNoStorage": "Image trop volumineuse pour être jointe sans stockage configuré (2 Mo maximum en local).",
+        "revisionFirst": "Faisons une pause avant de poursuivre.",
+        "revisionSecond": "Une nouvelle révision est nécessaire.",
+        "revisionFurther": "Continue à retravailler cette version.",
+        "revisionNextSteps": "Relis les commentaires ci-dessus et corrige les un ou deux points les plus importants pour la suite. Renvoie ta version à droite pour que je la relise.",
         "imageNeedsCaptionNoVision": "Le modèle actuel ne peut pas lire les images. Ajoutez une description textuelle de l’image avant de rendre votre travail, ou choisissez un modèle capable d’analyser les images dans les paramètres.",
         "unsupportedFileType": "Type de fichier non pris en charge. Seuls les fichiers texte (.txt, .md, .csv, .json, .py, …) et les PDF sont acceptés.",
         "pasteTab": "Coller du texte ou une image",

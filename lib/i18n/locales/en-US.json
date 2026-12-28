@@ -928,6 +928,7 @@
   "pbl": {
     "emptyProject": "PBL project has not been generated yet. Please create via course generation.",
     "v2": {
+      "guidedHistoryConflict": "Your study history could not be reconciled. Your records are unchanged. Contact course support.",
       "hero": {
         "title": "Project-Based Learning",
         "stage": "Stages",
@@ -1048,6 +1049,10 @@
         "pdfNoText": "No extractable text found in this PDF.",
         "imageUploadFailed": "Could not upload the image. Try again later.",
         "imageTooLargeNoStorage": "Image too large to attach without storage configured (max 2 MB locally).",
+        "revisionFirst": "Let's pause here before moving on.",
+        "revisionSecond": "This still needs one more revision pass.",
+        "revisionFurther": "Please keep revising this before we move on.",
+        "revisionNextSteps": "Use the task review above to tighten the one or two points that most affect the next step. Submit the revision on the right, and I'll review it again.",
         "imageNeedsCaptionNoVision": "The current model can't read images. Add a text description of the image before submitting, or switch to a vision-capable model in Settings.",
         "unsupportedFileType": "Unsupported file type. Only text files (.txt, .md, .csv, .json, .py, …) and PDF are accepted.",
         "pasteTab": "Paste text / image",

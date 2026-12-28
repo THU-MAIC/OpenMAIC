@@ -126,6 +126,7 @@ interface RunSharedArgs {
    *  as a multimodal message carrying this image instead of a plain prompt.
    *  Accepts an http(s) URL or a base64 data URL. */
   visionImageSrc?: string;
+  requiresImage?: boolean;
   signal?: AbortSignal;
 }
 
@@ -158,6 +159,15 @@ async function* runShared(args: RunSharedArgs): AsyncGenerator<PBLSSEEvent, void
     const safeImages = visionImageSrc
       ? await prepareVisionImages([{ id: 'submission', src: visionImageSrc }], log)
       : [];
+    if (args.requiresImage && safeImages.length === 0) {
+      yield {
+        type: 'error',
+        code: 'IMAGE_NEEDS_CAPTION',
+        message: 'Add a description to the image.',
+      };
+      yield { type: 'done' };
+      return;
+    }
     if (visionImageSrc && safeImages.length === 0) {
       log.warn('Image submission evaluated without the image', {
         kind,
@@ -212,6 +222,14 @@ async function* runShared(args: RunSharedArgs): AsyncGenerator<PBLSSEEvent, void
   } catch (err) {
     log.warn(`Evaluator turn threw: ${err instanceof Error ? err.message : String(err)}`);
     yield modelFailureEvent(err, 'STREAM_ERROR');
+    yield { type: 'done' };
+    return;
+  }
+
+  // An empty stream carries no evidence to save. Keep its original step
+  // retryable instead of committing a blank card or advancing to the report.
+  if (!fullText.trim()) {
+    yield { type: 'error', code: 'EMPTY_EVALUATION', message: 'The evaluation was empty.' };
     yield { type: 'done' };
     return;
   }
@@ -347,6 +365,7 @@ export async function* runTaskEvaluation(
     languageModel,
     thinkingConfig,
     visionImageSrc,
+    requiresImage: latest?.mimeType?.startsWith('image/') && !latest.content?.trim(),
     signal,
   })) {
     yield ev;

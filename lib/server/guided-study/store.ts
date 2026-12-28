@@ -26,6 +26,7 @@ import {
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { GUIDED_KIND, GUIDED_PREFIX, lockProjectHistory } from '@/lib/persistence/guided-study-log';
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
+import { isStorableText } from '@/lib/persistence/owner-bound-document-store';
 import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
 import type { PBLContent } from '@/lib/types/stage';
 
@@ -41,6 +42,15 @@ export interface GuidedStudy {
 export class GuidedStudyConflict extends Error {}
 /** An ambiguous history requires reconciliation, not a retry with a fresh revision. */
 export class GuidedHistoryConflict extends GuidedStudyConflict {}
+// Check before accepting an input or committing a model result. NUL and
+// lone surrogates cannot round-trip through a PostgreSQL JSONB record.
+export function canStoreStudyText(value: unknown): boolean {
+  if (typeof value === 'string') return isStorableText(value);
+  if (!value || typeof value !== 'object') return true;
+  return Object.entries(value).every(
+    ([key, child]) => isStorableText(key) && canStoreStudyText(child),
+  );
+}
 
 function progress(project: PBLProjectV2) {
   return omitUndefinedObjectMembers({
@@ -103,6 +113,43 @@ async function append(db: Queryable, study: GuidedStudy, origin?: Origin, change
     { expectedLastSeq: study.seq ? study.seq - 1 : null },
   );
   return { ...study, seq: record.seq + 1 };
+}
+
+/** Read a project card without claiming a legacy log or starting a study.
+ * A bound design takes precedence over any later edits to the lesson. */
+export async function previewGuidedStudy(
+  db: Queryable,
+  ownerId: string,
+  authorId: string,
+  courseId: string,
+  sceneId: string,
+) {
+  const { rows } = await db.query<{ content: PBLContent }>(
+    "SELECT data->'content' AS content FROM document_scenes WHERE stage_id=$1 AND id=$2",
+    [courseId, sceneId],
+  );
+  const scene = rows[0];
+  if (!scene || isPBLV3Reference(scene.content.projectV3)) return;
+  const bindings = await guidedBindings(db, courseId, ownerId, sceneId);
+  if (bindings.length > 1) throw new GuidedHistoryConflict();
+  if (bindings[0]) {
+    const study = await getGuidedStudy(db, ownerId, bindings[0].id.slice(GUIDED_PREFIX.length));
+    if (!study) throw new GuidedHistoryConflict();
+    return { id: study.id, project: study.project };
+  }
+  const project = projectOf(scene.content);
+  if (!project) return;
+  const history = await readHistory(db, courseId, ownerId);
+  const selected = selectStudyHistory({
+    ...history,
+    sceneId,
+    project,
+    documentLearnerKey: authorId,
+  });
+  if (selected.source === 'conflict') throw new GuidedHistoryConflict(selected.reason);
+  const initial = applyLearnerState(project, selected.learnerState);
+  normalizeProjectRuntime(initial);
+  return { id: null, project: initial };
 }
 
 async function readHistory(db: Queryable, stageId: string, learnerKey: string) {
@@ -293,7 +340,7 @@ function competingBrowserWork(candidates: BrowserCandidates) {
 
 // An untouched binding can yield to a claimed history. Recheck the same
 // candidates on direct reads and worker recovery, including after sign-in.
-async function guidedBindings(db: Queryable, courseId: string, ownerId: string) {
+async function guidedBindings(db: Queryable, courseId: string, ownerId: string, sceneId?: string) {
   const { rows } = await db.query<{
     scene_id: string;
     id: string;
@@ -305,8 +352,8 @@ async function guidedBindings(db: Queryable, courseId: string, ownerId: string) 
     `SELECT first.scene_id,s.id,s.status,${untouched('first')} AS untouched,
         ${ambiguous} AS conflict, ${browserCandidates} AS browser FROM runtime_sessions s
        LEFT JOIN runtime_records first ON first.session_id=s.id AND first.seq=0
-      WHERE s.stage_id=$1 AND s.learner_key=$2 AND s.kind=$3`,
-    [courseId, ownerId, GUIDED_KIND],
+      WHERE s.stage_id=$1 AND s.learner_key=$2 AND s.kind=$3 AND ($4::text IS NULL OR first.scene_id=$4)`,
+    [courseId, ownerId, GUIDED_KIND, sceneId],
   );
   if (rows.some((s) => !s.scene_id || !s.id.startsWith(GUIDED_PREFIX) || s.status !== 'active'))
     throw new GuidedStudyConflict();

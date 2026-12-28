@@ -221,11 +221,12 @@ export async function readQuizAttempts(
   db: Queryable,
   principal: OwnerPrincipal,
   courseId: string,
+  options?: { inTransaction: boolean },
 ): Promise<QuizAttemptView[]> {
   await authorizeCourseRead(db, principal, courseId);
   const attempts = await latestAttempts(db, principal.ownerId, courseId, null);
   const old = attempts.filter(needsCourse).map(({ sceneId }) => sceneId);
-  const current = await currentQuestions(db, principal, courseId, old);
+  const current = await currentQuestions(db, principal, courseId, old, options);
   const now = Date.now();
   return attempts.map((attempt) => view(attempt, current.get(attempt.sceneId), now));
 }

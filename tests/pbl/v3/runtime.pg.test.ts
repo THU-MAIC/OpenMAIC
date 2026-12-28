@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { Pool } from 'pg';
 import { PgAssetStore, ensureAssetSchema } from '@openmaic/storage/asset/pg';
 import { PgAssetByteStore } from '@openmaic/storage/asset/pg-bytes';
+import { ensureSchema as ensureRuntimeSchema } from '@openmaic/storage/runtime/pg';
 import { PgDocumentStore, ensureDocumentSchema } from '@openmaic/storage/document/pg';
 import { ensureStageMetaSchema, claimStageMeta } from '@/lib/persistence/stage-meta';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
@@ -826,6 +827,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     pool = new Pool({ connectionString: url, options: `-c search_path=${schema}`, max: 12 });
     mocked.pool = pool;
     await ensureOwnerMergeSchema(pool);
+    // The shared study reader resolves the learner's private session before
+    // consulting the programming project store, as in the Runtime bootstrap.
+    await ensureRuntimeSchema(pool);
     await ensureDocumentSchema(pool);
     await ensureStageMetaSchema(pool);
     await ensureAssetSchema(pool);
