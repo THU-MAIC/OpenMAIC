@@ -47,7 +47,11 @@ import {
   emitToolCallProviderOptions,
   type ToolCallProviderMetadata,
 } from './provider-metadata';
-import { replayToolCallArguments, toolCallArguments } from './tool-call-arguments';
+import {
+  replayToolCallArguments,
+  toolArgumentsError,
+  toolCallArguments,
+} from './tool-call-arguments';
 import { requestStateTail } from './request-state-tail';
 import { hostStateTailMessage } from '@/lib/ai/request-state-tail';
 
@@ -183,6 +187,22 @@ export interface CallLlmStreamFnOptions {
   abortSignal?: AbortSignal;
 }
 
+function incomingToolArguments(name: string, input: unknown, invalid: boolean) {
+  const args = toolCallArguments(input);
+  // Require the SDK's invalid flag because a decoded string can look like
+  // malformed JSON. Keep replay strict and leave schema validation to pi.
+  if (name !== 'ask_user' || !invalid || typeof input !== 'string' || !toolArgumentsError(args)) {
+    return args;
+  }
+
+  // Remove exactly one final brace and JSON whitespace. Require an object
+  // prefix since the normalizer also accepts empty input as default arguments.
+  const suffix = /\}[ \t\r\n]*$/u.exec(input);
+  if (!suffix || !input.trimStart().startsWith('{')) return args;
+  const recovered = toolCallArguments(input.slice(0, suffix.index));
+  return toolArgumentsError(recovered) === undefined ? recovered : args;
+}
+
 /**
  * Map AI SDK v6 `fullStream` parts into pi `AssistantMessageEvent`s, threaded
  * onto a shared `partial` message. Stateful per turn (tracks the open text and
@@ -268,7 +288,11 @@ export function createPartMapper(
         id: mapped.toolCallId,
         name: mapped.toolName,
         // Malformed JSON arrives as a raw string; never store it (see helper).
-        arguments: toolCallArguments(mapped.input ?? part.args),
+        arguments: incomingToolArguments(
+          mapped.toolName,
+          mapped.input ?? part.args,
+          part.invalid === true,
+        ),
       };
       // Capture provider-specific metadata (e.g. Gemini thought_signature) via
       // the typed seam so it can be re-emitted on the next turn.
