@@ -22,6 +22,7 @@ import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
 import { SESSION_COMMANDS } from './sessions';
 import { SKILL_COMMANDS } from './skills';
+import { STUDY_COMMANDS, STUDY_HELP } from './studies';
 import { localTarget, type Env } from './target';
 
 const HELP = `Usage: openmaic <command> [options]
@@ -70,6 +71,8 @@ const HELP = `Usage: openmaic <command> [options]
   sessions rename <id> <title> Give a conversation another title
   sessions delete <id>         Stop the agent and delete the conversation
       --yes                    Do it. Without it, only show what would be deleted
+
+${STUDY_HELP}
 
   materials upload <file>      Upload a file to the library and print its id
   materials list               All materials, the newest first
@@ -143,8 +146,8 @@ const HELP = `Usage: openmaic <command> [options]
       --nickname <name>        What they call you ("" removes it)
       --bio <text>             What they should know about you ("" removes it)
 
-Whose courses, folders, materials, conversations, models, skills and profile
-these are:
+Whose courses, folders, materials, conversations, studies, models, skills
+and profile these are:
   Those of this installation. The web app shows the same ones when it runs for a
   single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
   one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
@@ -319,6 +322,7 @@ const GENERATION_COMMANDS: Record<string, Command> = {
 const COMMANDS: Record<string, Command> = {
   ...GENERATION_COMMANDS,
   ...SESSION_COMMANDS,
+  ...STUDY_COMMANDS,
   ...MATERIAL_COMMANDS,
   ...LIBRARY_COMMANDS,
   ...MODEL_COMMANDS,
@@ -331,6 +335,7 @@ const COMMANDS: Record<string, Command> = {
 const GROUPS = [
   'runs',
   'sessions',
+  'studies',
   'materials',
   'courses',
   'folders',
