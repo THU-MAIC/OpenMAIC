@@ -76,6 +76,26 @@ function sentence(): (string | { latex: string })[] {
 
 const EXPECTED_TEXT = `Energy ${FORMULAS[0]}, ratio ${FORMULAS[1]} and ${FORMULAS[2]} done.`;
 
+describe('PPTX export of visible slide prose', () => {
+  it('decodes quotes and numeric references once across styled text runs', async () => {
+    const runs = await exportedTextRuns([
+      textElement('<p>&quot;It&#39;s <strong>A &amp; B</strong>&quot; &#x1F30D; &amp;quot;</p>'),
+    ]);
+    expect(runs.join('')).toBe(`"It's A & B" 🌍 &quot;`);
+  });
+
+  it('keeps references to characters that cannot be written to slide XML as text', async () => {
+    const source = '&#0; &#x1F; &#xD800; &#xFFFF;';
+    const runs = await exportedTextRuns([textElement(`<p>${source}</p>`)]);
+    expect(runs.join('')).toBe(source);
+  });
+
+  it('omits HTML comments between text runs', async () => {
+    const runs = await exportedTextRuns([textElement('<p>Read <!--draft-->the intro</p>')]);
+    expect(runs.join('')).toBe('Read the intro');
+  });
+});
+
 describe('PPTX export of inline formulas in slide prose', () => {
   it('writes a stored formula as one run holding its LaTeX source', async () => {
     const stored = sanitizeProseHtml(editorHtml(sentence()));
