@@ -63,6 +63,7 @@ const UNAUTHENTICATED = { error: { code: 'UNAUTHENTICATED', message: 'Authentica
 
 describe('runtime HTTP entry', () => {
   it.each([
+    ['GET', '?courseId=course'],
     ['POST', ''],
     ['POST', '/chat/ask'],
     ['POST', '/chat/progress'],
