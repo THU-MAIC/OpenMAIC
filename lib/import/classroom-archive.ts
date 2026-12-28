@@ -4,6 +4,7 @@
  * stores nothing itself; the caller does
  * (`lib/server/course-import/import.ts`).
  */
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { isConcreteMediaAddress, stripImportedSizing } from '@openmaic/dsl';
 import type { Slide } from '@openmaic/dsl';
 
@@ -418,36 +419,38 @@ export function importedDocument(
           }
         : {}),
     },
-    scenes: manifest.scenes.map((scene, index) =>
-      canonicalizeLegacyScene({
-        id: newId(),
-        stageId: courseId,
-        title: scene.title,
-        order: orders[index]!,
-        content:
-          scene.content.type === 'slide'
-            ? { ...scene.content, canvas: rewritten(scene.content.canvas) }
-            : scene.content,
-        actions: scene.actions
-          ? rewriteAudioRefsToIds(scene.actions, audio.pathToId, {
-              agentIds,
-              fallbackDiscussionAgentIndex,
-            })
-          : undefined,
-        whiteboards: scene.whiteboards?.map(rewritten),
-        multiAgent: scene.multiAgent?.enabled
-          ? {
-              enabled: true,
-              agentIds: (scene.multiAgent.agentIndices ?? [])
-                .map((agent) => agentIds[agent])
-                .filter(Boolean),
-              directorPrompt: scene.multiAgent.directorPrompt,
-            }
-          : undefined,
-        createdAt: now,
-        updatedAt: now,
-      }),
-    ),
+    scenes: manifest.scenes
+      .map((scene, index) =>
+        canonicalizeLegacyScene({
+          id: newId(),
+          stageId: courseId,
+          title: scene.title,
+          order: orders[index]!,
+          content:
+            scene.content.type === 'slide'
+              ? { ...scene.content, canvas: rewritten(scene.content.canvas) }
+              : scene.content,
+          actions: scene.actions
+            ? rewriteAudioRefsToIds(scene.actions, audio.pathToId, {
+                agentIds,
+                fallbackDiscussionAgentIndex,
+              })
+            : undefined,
+          whiteboards: scene.whiteboards?.map(rewritten),
+          multiAgent: scene.multiAgent?.enabled
+            ? {
+                enabled: true,
+                agentIds: (scene.multiAgent.agentIndices ?? [])
+                  .map((agent) => agentIds[agent])
+                  .filter(Boolean),
+                directorPrompt: scene.multiAgent.directorPrompt,
+              }
+            : undefined,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      )
+      .map(projectDesignForCopy),
     // The pages of the package are the whole course: nothing generates any more.
     outline: { outlines: [], generationComplete: true, createdAt: now, updatedAt: now },
   };

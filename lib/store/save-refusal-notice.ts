@@ -17,9 +17,10 @@ import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const noticed = new Set<string>();
 
-/** Whether an error is the server refusing this viewer's write. */
+/** Whether the server refused the save for permissions or conflicting progress. */
 export async function isRefusedSave(stageId: string, error: unknown): Promise<boolean> {
   if (!(error instanceof RuntimeApiError)) return false;
+  if (error.code === 'PBL_HISTORY_CONFLICT') return true;
   if (error.status === 401 || error.status === 403) return true;
   return error.status === 404 && (await isCourseOfAnother(stageId));
 }
@@ -29,5 +30,6 @@ export async function noticeRefusedSave(stageId: string, error: unknown): Promis
     return;
   }
   noticed.add(stageId);
-  toast.error(i18n.t('classroom.saveRefused'));
+  const conflict = error instanceof RuntimeApiError && error.code === 'PBL_HISTORY_CONFLICT';
+  toast.error(i18n.t(conflict ? 'pbl.v2.guidedHistoryConflict' : 'classroom.saveRefused'));
 }

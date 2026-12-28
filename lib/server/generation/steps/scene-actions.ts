@@ -24,6 +24,7 @@ import type {
 import type { SpeechAction } from '@/lib/types/action';
 import type { PBLContent } from '@/lib/types/stage';
 import { normalizeLegacyPBLContent } from '@/lib/pbl/legacy/read';
+import { isRunnablePBLProjectV2 } from '@/lib/pbl/v2/types';
 
 import { StepRefusal, type StepContext, type StepLanguageModel } from './context';
 
@@ -119,7 +120,7 @@ export async function generateSceneActions(
   // ── Build complete scene ──
   const scene = buildCompleteScene(outline, generationContent, actions, stageId);
 
-  if (!scene) {
+  if (!scene || (scene.type === 'pbl' && !isRunnablePBLProjectV2(scene.content.projectV2))) {
     log.error(`Failed to build scene: "${outline.title}"`);
     throw new StepRefusal<SceneActionsRefusal>(
       'assembly-failed',

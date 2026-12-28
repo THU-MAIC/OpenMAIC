@@ -1,3 +1,6 @@
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
+import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
+import { importedDocument } from '@/lib/import/classroom-archive';
 import { describe, expect, it, vi } from 'vitest';
 import * as proxy from '@/lib/server/proxy-fetch';
 import { DOMParser } from 'linkedom';
@@ -505,6 +508,63 @@ describe('media in course exports', () => {
     const zip = await JSZip.loadAsync(Buffer.concat(chunks));
     expect(zip.file(/^ppt\/media\/.*\.mp4$/)).toHaveLength(1);
     expect(await zip.file(/^ppt\/media\/.*\.png$/)[0]!.async('string')).toBe('\x01\x02\x03');
+  });
+
+  it('transfers the design without either copy of learner work on export or legacy import', async () => {
+    const source = legacyPBLSceneFixture;
+    if (source.type !== 'pbl') throw new Error('expected a project');
+    const resolved = resolvePBLContent(source.content);
+    if (resolved.kind !== 'legacy') throw new Error('expected legacy course');
+    const projectV2 = upgradeLegacyPBLConfigToProjectV2(resolved.projectConfig);
+    Object.assign(projectV2, {
+      submissions: [{ content: 'private answer' }],
+      evaluations: [{ score: 95 }],
+      pendingTaskCompletion: { reason: 'ready' },
+      runtimeResetEpoch: 3,
+    });
+    const ctx = context([]);
+    const page = { ...source, content: { ...source.content, projectV2 } };
+    const pages = interactivePages(ctx.ownerId, ctx.signal);
+    try {
+      const { manifest } = await courseSnapshot(
+        { ...ctx, source: { ...ctx.source, scenes: [page] } },
+        { find: async () => null, close() {} },
+        pages,
+        { playback: true },
+      );
+      // An old archive may still carry both the legacy mirror and live progress.
+      const older = { ...manifest, scenes: [{ ...manifest.scenes[0], content: page.content }] };
+      const imported = importedDocument(older, {
+        courseId: 'copy',
+        newId: () => 'fresh',
+        now: 9,
+        audio: { pathToId: new Map(), sourceRefToId: new Map() },
+        media: { refToNewId: new Map(), posterRefToNewId: new Map(), posterByMediaRef: new Map() },
+      });
+      expect(imported.scenes[0].id).toBe('fresh');
+      for (const scene of [manifest.scenes[0], imported.scenes[0]]) {
+        expect(scene.content).not.toHaveProperty('projectConfig');
+        expect(scene.content).toMatchObject({
+          projectV2: {
+            title: projectV2.title,
+            uiPhase: 'hero',
+            submissions: [],
+            evaluations: [],
+            threads: [{ messages: [] }],
+            milestones: [
+              { status: 'active', microtasks: [{ status: 'todo' }] },
+              { status: 'locked' },
+            ],
+          },
+        });
+        const wire = JSON.parse(JSON.stringify(scene.content));
+        expect(wire).not.toHaveProperty('projectV2.pendingTaskCompletion');
+        expect(wire).not.toHaveProperty('projectV2.runtimeResetEpoch');
+      }
+      expect(projectV2.submissions).toHaveLength(1);
+    } finally {
+      pages.close();
+    }
   });
 
   it('keeps the original file reader for legacy narration', async () => {

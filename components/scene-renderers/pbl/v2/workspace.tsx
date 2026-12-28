@@ -1,5 +1,7 @@
 'use client';
 
+import { useGuidedStudy } from './guided-study';
+
 /**
  * PBL v2 — Workspace shell.
  *
@@ -26,7 +28,6 @@ import { PBLV2Sidebar } from './sidebar';
 import { PBLV2AgentTabs } from './agent-tabs';
 import { PBLV2SubmissionPanel, type SubmissionEvaluationStatus } from './submission';
 import { PBLV2RightPanelTabs } from './right-panel-tabs';
-import { shouldShowScenarioBriefing } from './scenario-briefing-gate';
 import { cn } from '@/lib/utils/cn';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { CSSProperties } from 'react';
@@ -112,6 +113,7 @@ export function PBLV2Workspace({
   onInstructorStreamingChange,
   onExpand,
 }: Props) {
+  const guided = useGuidedStudy();
   const rootRef = useRef<HTMLDivElement>(null);
   const [panelWidths, setPanelWidths] = useState(DEFAULT_PANEL_WIDTHS);
   const [resizingHandle, setResizingHandle] = useState<ResizeHandleSide | null>(null);
@@ -122,14 +124,9 @@ export function PBLV2Workspace({
   const [workspaceStream, setWorkspaceStream] = useState<StreamDisplayState | null>(null);
   const activeMilestoneIndex = useMemo(() => workspaceActiveMilestoneIndex(project), [project]);
 
-  // SCENARIO ONLY. Once the learner has ENTERED the scenario (the prep stage is
-  // complete), the right column gains a "scenario briefing" tab beside the
-  // submission panel. `prep` only ever transitions to `completed`, so this
-  // stays true for the rest of the run — through every roleplay stage, the
-  // wrapup, and after returning from the completion page. Non-scenario projects
-  // (and scenario projects still in prep) keep the bare submission panel, so
-  // there is zero change for them.
-  const showScenarioBriefing = useMemo(() => shouldShowScenarioBriefing(project), [project]);
+  // Another client can finish preparation while a draft is open. Keep the
+  // submission panel mounted when the scenario briefing becomes available.
+  const RightPanel = project.scenario ? PBLV2RightPanelTabs : PBLV2SubmissionPanel;
 
   // SCENARIO ONLY. The sidebar scene controls all hit the same stateless
   // task/update endpoint (no LLM, no eval) and replace the local project
@@ -143,6 +140,10 @@ export function PBLV2Workspace({
   const runSceneAction = useCallback(
     async (action: 'enter_scenario' | 'continue_handover' | 'complete_act') => {
       if (sceneBusy) return;
+      if (guided) {
+        await guided.act({ action });
+        return;
+      }
       setSceneBusy(true);
       try {
         const res = await fetch('/api/pbl/v2/task/update', {
@@ -163,7 +164,7 @@ export function PBLV2Workspace({
         setSceneBusy(false);
       }
     },
-    [sceneBusy, project, onProjectChange],
+    [guided, sceneBusy, project, onProjectChange],
   );
   const handleEnterScenario = useCallback(() => runSceneAction('enter_scenario'), [runSceneAction]);
   const handleContinueHandover = useCallback(
@@ -228,6 +229,10 @@ export function PBLV2Workspace({
 
   const handleCompleteTask = useCallback(async () => {
     if (taskBusy || instructorStreaming || submissionEvaluationStatus) return;
+    if (guided) {
+      await guided.act({ action: 'complete_pending_task' });
+      return;
+    }
     setTaskBusy(true);
     onInstructorStreamingChange(true);
     try {
@@ -267,6 +272,7 @@ export function PBLV2Workspace({
       onInstructorStreamingChange(false);
     }
   }, [
+    guided,
     taskBusy,
     instructorStreaming,
     submissionEvaluationStatus,
@@ -370,8 +376,8 @@ export function PBLV2Workspace({
           onContinueHandover={handleContinueHandover}
           onCompleteAct={handleCompleteAct}
           onCompleteTask={handleCompleteTask}
-          sceneBusy={sceneBusy || instructorStreaming}
-          taskBusy={taskBusy}
+          sceneBusy={sceneBusy || instructorStreaming || !!guided?.retryable}
+          taskBusy={taskBusy || !!guided?.busy || !!guided?.retryable}
         />
       </Panel>
       <WorkspaceResizeHandle
@@ -386,7 +392,7 @@ export function PBLV2Workspace({
           submissionEvaluationStatus={submissionEvaluationStatus}
           instructorStreaming={instructorStreaming}
           onInstructorStreamingChange={onInstructorStreamingChange}
-          externalStream={workspaceStream}
+          externalStream={guided?.stream ?? workspaceStream}
         />
       </Panel>
       <WorkspaceResizeHandle
@@ -395,23 +401,13 @@ export function PBLV2Workspace({
         onMouseDown={handleResizeStart}
       />
       <Panel slot="submission">
-        {showScenarioBriefing ? (
-          <PBLV2RightPanelTabs
-            project={project}
-            onProjectChange={onProjectChange}
-            onEvaluationStatusChange={setSubmissionEvaluationStatus}
-            onInstructorStreamingChange={onInstructorStreamingChange}
-            instructorStreaming={instructorStreaming}
-          />
-        ) : (
-          <PBLV2SubmissionPanel
-            project={project}
-            onProjectChange={onProjectChange}
-            onEvaluationStatusChange={setSubmissionEvaluationStatus}
-            onInstructorStreamingChange={onInstructorStreamingChange}
-            instructorStreaming={instructorStreaming}
-          />
-        )}
+        <RightPanel
+          project={project}
+          onProjectChange={onProjectChange}
+          onEvaluationStatusChange={setSubmissionEvaluationStatus}
+          onInstructorStreamingChange={onInstructorStreamingChange}
+          instructorStreaming={instructorStreaming}
+        />
       </Panel>
     </div>
   );

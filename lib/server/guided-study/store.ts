@@ -195,6 +195,36 @@ async function readHistory(db: Queryable, stageId: string, learnerKey: string) {
   };
 }
 
+/** The editor holds the course row. Bind earlier work to the design it
+ * was done against before replacing it, even before the first open. */
+export async function preserveStudyWorkIn(
+  tx: OwnerTransaction,
+  courseId: string,
+  sceneId: string,
+  content: PBLContent,
+) {
+  const project = projectOf(content);
+  if (!project) return;
+  if (!hasEmbeddedWork(project)) {
+    // Older browsers also saved design-only pages with a separate log.
+    // Check just this page under the writer lock. A cover alone should
+    // follow edits without starting a study or claiming the course log.
+    const {
+      db,
+      actor: { ownerId },
+    } = tx;
+    await lockProjectHistory(db, ownerId, courseId);
+    const { rows } = await db.query<{ data: RuntimeRecord }>(
+      `SELECT r.data FROM runtime_sessions s JOIN runtime_records r ON r.session_id=s.id
+       WHERE s.stage_id=$1 AND s.learner_key=$2 AND s.kind='pbl' AND r.scene_id=$3`,
+      [courseId, ownerId, sceneId],
+    );
+    const records = rows.map(({ data }) => data);
+    if (!hasBrowserWork(project, records)) return;
+  }
+  await openGuidedStudyIn(tx, courseId, sceneId);
+}
+
 /** The caller checks course access and accepts the shared command key first.
  * Fence the shared browser log in one transaction, adopting every scene
  * with history. Leave unvisited designs unbound until the learner opens them. */
@@ -207,13 +237,15 @@ export async function openGuidedStudyIn(
     db,
     actor: { ownerId },
   } = tx;
-  await lockProjectHistory(db, ownerId, courseId);
   const meta = await db.query<{ owner_id: string }>(
     'SELECT owner_id FROM stage_meta WHERE stage_id=$1 AND deleted_at IS NULL FOR SHARE',
     [courseId],
   );
   const missing = () => new DocumentNotFoundError(courseId, 'Project unavailable');
   if (!meta.rows[0]) throw missing();
+  // Course edits already hold the ownership row. Take it before the
+  // history lock on both paths so an edit and an open cannot deadlock.
+  await lockProjectHistory(db, ownerId, courseId);
 
   const bindings = await guidedBindings(db, courseId, ownerId);
   const existing = bindings.find((s) => s.scene_id === sceneId);

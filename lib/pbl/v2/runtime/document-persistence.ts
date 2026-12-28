@@ -15,8 +15,11 @@ export async function preparePBLScenesForDocumentPersistence(
   stageId: string,
   scenes: readonly Scene[],
   /** A runtime store and learner key other than the app's (the one-way importer's). */
-  runtime: Pick<Parameters<typeof synchronizePBLProjectRuntime>[0], 'store' | 'learnerKey'> = {},
+  runtime?: Pick<Parameters<typeof synchronizePBLProjectRuntime>[0], 'store' | 'learnerKey'>,
 ): Promise<Scene[]> {
+  // Browser autosave has no progress to commit. Only the one-way importer
+  // transfers learner work to its separate, explicitly supplied store.
+  if (!runtime?.store) return [...scenes];
   await Promise.all(
     scenes.map(async (scene) => {
       const content = scene.content;

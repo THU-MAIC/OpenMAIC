@@ -404,12 +404,25 @@ function activationId(taskId: string) {
   return `norm:0:microtask:${taskId}:todo:in_progress`;
 }
 
-// Match the browser's complete system repair, including the empty attachment.
+// Match the browser's complete system repair, including its attachment.
 // A status with assessment or engagement evidence is not an automatic visit.
-function isActivation(payload: PBLRuntimeEventRecordPayload) {
+function isActivation(payload: PBLRuntimeEventRecordPayload, missingTask = false) {
   const { microtaskId, milestoneId, ts } = payload.event ?? {};
-  if (typeof microtaskId !== 'string' || typeof milestoneId !== 'string' || typeof ts !== 'string')
+  if (
+    typeof microtaskId !== 'string' ||
+    !microtaskId.trim() ||
+    typeof milestoneId !== 'string' ||
+    !milestoneId.trim() ||
+    typeof ts !== 'string' ||
+    !ts.trim()
+  )
     return false;
+  const attachment = {
+    kind: 'status',
+    entityType: 'microtask',
+    entityId: microtaskId,
+    microtask: {},
+  };
   return isEqual(payload, {
     kind: 'pbl_runtime_event',
     payloadVersion: 1,
@@ -425,7 +438,9 @@ function isActivation(payload: PBLRuntimeEventRecordPayload) {
       milestoneId,
       ts,
     },
-    attachment: { kind: 'status', entityType: 'microtask', entityId: microtaskId, microtask: {} },
+    ...(missingTask && payload.attachment === null
+      ? { attachment: null, attachmentMissingReason: 'milestone_not_found' }
+      : { attachment }),
   });
 }
 
@@ -468,7 +483,23 @@ function afterCover(project: PBLProjectV2, group: RuntimeRecord[]) {
     }
     lastSnapshot = index;
   }
-  if (!initial) return records;
+  if (!initial) {
+    // A browser could write the automatic activation without a snapshot.
+    // Recognize only a whole visit. Never remove events from a mixed history.
+    const visitOnly = records.every(({ payload }) => {
+      const entry = payload as PBLRuntimeEventRecordPayload;
+      if (entry?.kind !== 'pbl_runtime_event') return false;
+      const { milestoneId, microtaskId } = entry.event ?? {};
+      const missing = !project.milestones.some((m) =>
+        m.microtasks.some((t) => t.id === microtaskId),
+      );
+      return (
+        (missing || firstTasks.has(JSON.stringify([milestoneId, microtaskId]))) &&
+        isActivation(entry, missing)
+      );
+    });
+    return visitOnly ? [] : records;
+  }
   for (const event of activations) {
     if (!firstTasks.has(JSON.stringify([event.milestoneId, event.microtaskId]))) return records;
     // The browser deduplicates by event ID, which does not include the stage.

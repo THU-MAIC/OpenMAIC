@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { CourseList, CourseScenes, CourseSnapshot, FolderList } from '@/runtime/contract';
 import { RuntimeApiError, type RuntimeClient } from '@/runtime/contract/generated/sdk';
+import { upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { readResourceRevisions } from '@/lib/persistence/resource-revisions';
 import {
@@ -749,6 +751,71 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
   describe('the pages of a course', () => {
     const read = (client: RuntimeClient, id: string, ...ids: string[]) =>
       client.getCourseScenes({ id, ids: ids.join(',') });
+
+    it('shares the project design without embedded work on document, scene and Runtime reads', async () => {
+      const [author, reader] = [owner(), visitor()];
+      const id = newKey();
+      const legacy = { ...structuredClone(legacyPBLSceneFixture), stageId: id };
+      if (legacy.type !== 'pbl' || !legacy.content.projectConfig) throw new Error('fixture');
+      const projectV2 = upgradeLegacyPBLConfigToProjectV2(legacy.content.projectConfig);
+      projectV2.submissions.push({
+        id: 'sub',
+        microtaskId: 'legacy_mt_issue-1',
+        kind: 'text',
+        content: 'Private answer',
+        createdAt: projectV2.createdAt,
+      });
+      projectV2.evaluations.push({
+        id: 'eval',
+        kind: 'task',
+        feedback: 'Private review',
+        strengths: [],
+        improvements: [],
+        createdAt: projectV2.createdAt,
+      });
+      const hybrid = {
+        ...legacy,
+        id: 'hybrid',
+        order: 1,
+        content: { ...legacy.content, projectV2 },
+      };
+      const owned = await save(author, id, [legacy, hybrid]);
+      const original = await owned.loadDocument(id);
+      expect(original?.scenes[0]).toHaveProperty('content.projectConfig.chat.messages.1');
+      expect(original?.scenes[1]).toHaveProperty(
+        'content.projectV2.submissions.0.content',
+        'Private answer',
+      );
+      const guest = await getOwnerScopedDocumentStore(reader);
+      const document = await guest.loadDocument(id);
+      const single = await guest.getScene(id, hybrid.id);
+      const batch = await read(kernel.as(reader), id, legacy.id, hybrid.id);
+      expect(document?.scenes).toHaveLength(2);
+      expect(batch.scenes).toHaveLength(2);
+      for (const page of [
+        ...document!.scenes,
+        single,
+        ...batch.scenes.map((entry) => entry.content),
+      ]) {
+        expect(page).toMatchObject({
+          content: {
+            projectV2: {
+              title: projectV2.title,
+              uiPhase: 'hero',
+              submissions: [],
+              evaluations: [],
+              threads: [{ messages: [] }],
+            },
+          },
+        });
+        expect(page).not.toHaveProperty('content.projectConfig');
+      }
+      // No projection changes what the author can recover.
+      expect(await owned.loadDocument(id)).toEqual(original);
+      expect((await read(kernel.as(author), id, hybrid.id)).scenes[0]?.content).toEqual(
+        original!.scenes[1],
+      );
+    });
 
     it('are named by the snapshot with a seq that only their own changes raise', async () => {
       const ownerId = owner();

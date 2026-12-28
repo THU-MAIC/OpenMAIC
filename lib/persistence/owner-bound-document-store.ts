@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   DSL_VERSION,
@@ -26,6 +27,8 @@ import type {
 } from '@openmaic/storage';
 import { DocumentNotFoundError, DocumentVersionError } from '@openmaic/storage';
 
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
+import type { AppScene } from '@/lib/types/stage';
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
@@ -113,6 +116,33 @@ function sanitizedDocument<TScene extends SceneLike, TStage extends Stage>(
     stage: sanitizeSceneContent(doc.stage),
     scenes: sanitizeSceneContent(doc.scenes),
   };
+}
+
+// Old courses may still embed the author's work in a project or its v1
+// mirror. A shared link grants the design only, including on single-page
+// reads and refreshes. Leave the stored source intact for the author's study.
+function sharedScene<T extends SceneLike>(scene: T): T {
+  const page = scene as T & AppScene;
+  if (page.content?.type !== 'pbl' || (!page.content.projectV2 && !page.content.projectConfig))
+    return scene;
+  return projectDesignForCopy(page) as typeof page;
+}
+
+/** Compare stored content, never learner state supplied by the editor. */
+async function preserveProjectWork(
+  tx: OwnerTransaction,
+  stageId: string,
+  before: SceneLike,
+  after?: SceneLike,
+) {
+  const { content } = before as AppScene;
+  if (
+    content?.type !== 'pbl' ||
+    isDeepStrictEqual(content, (after as AppScene | undefined)?.content)
+  )
+    return;
+  const { preserveStudyWorkIn } = await import('@/lib/server/guided-study/store');
+  await preserveStudyWorkIn(tx, stageId, before.id, content);
 }
 
 type OwnershipMode = 'create' | 'mutate' | 'read' | 'delete' | 'library';
@@ -637,7 +667,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     { bringCurrent = false }: SceneMutationOptions = {},
   ): Promise<boolean> {
     return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
-      this.runTransaction(async (queryable) => {
+      this.runWrite(async (tx) => {
+        const queryable = tx.db;
         // Pinned to this transaction, as in `deleteDocument`: a package call
         // that opened its own would wait on the ownership row this one holds.
         const pinned = this.pinnedToTransaction(queryable);
@@ -645,6 +676,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         const next = mutate(current && sanitizeSceneContent(current));
         if (next) {
           const scene = sanitizeSceneContent(next);
+          if (current) await preserveProjectWork(tx, stageId, current, scene);
           const content = (
             scene as SceneLike & { content?: { type?: string; projectV3?: unknown } }
           ).content;
@@ -692,12 +724,17 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     change: (document: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage> | null,
   ): Promise<MaicDocument<TScene, TStage> | null> {
     return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
-      this.runTransaction(async (queryable) => {
+      this.runWrite(async (tx) => {
+        const queryable = tx.db;
         const pinned = this.pinnedToTransaction(queryable);
         const latest = await pinned.loadDocument(stageId);
         const next = latest && change(sanitizedDocument(latest));
         if (!next) return null;
         const document = sanitizedDocument(next);
+        const byId = new Map(document.scenes.map((s) => [s.id, s]));
+        for (const page of latest.scenes) {
+          await preserveProjectWork(tx, stageId, page, byId.get(page.id));
+        }
         await pinned.saveDocument(document);
         if (outlineCompletesGeneration(document.outline)) {
           await markStageGenerationComplete(queryable, stageId);
@@ -710,7 +747,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   async editDocument(stageId: string, edit: CourseEdit<TScene>): Promise<void> {
     this.assertStorableId(stageId);
     await this.tagged({ stageId, mode: 'mutate', content: true }, () =>
-      this.runTransaction(async (queryable) => {
+      this.runWrite(async (tx) => {
+        const queryable = tx.db;
         // The gate holds the course's ownership row, which every other write of
         // the course takes too: what is read here is what is written to.
         const pinned = this.pinnedToTransaction(queryable);
@@ -729,9 +767,15 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
           await pinned.saveDocument(sanitizedDocument((await pinned.loadDocument(stageId))!));
           stage = await readStage();
         }
-        const { rows } = await queryable.query<{ id: string; scene_order: string }>(
-          'SELECT id, scene_order::text AS scene_order FROM document_scenes WHERE stage_id = $1',
-          [stageId],
+        const { rows } = await queryable.query<{
+          id: string;
+          scene_order: string;
+          project: TScene | null;
+        }>(
+          `SELECT id, scene_order::text AS scene_order,
+             CASE WHEN id = ANY($2::text[]) AND data->'content'->>'type'='pbl' THEN data END AS project
+           FROM document_scenes WHERE stage_id = $1`,
+          [stageId, [...edit.removed, ...edit.scenes.map(({ scene }) => scene.id)]],
         );
         const stored = new Map(rows.map((row) => [row.id, Number(row.scene_order)]));
 
@@ -773,6 +817,9 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         for (const [id, order] of others) if (taken.has(order)) goLast(id);
 
         const now = Date.now();
+        for (const { project } of rows) {
+          if (project) await preserveProjectWork(tx, stageId, project, written.get(project.id));
+        }
         for (const id of removed) await pinned.deleteScene(stageId, id);
         for (const [id, order] of orders) {
           await queryable.query(
@@ -906,12 +953,20 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   async loadDocument(stageId: string): Promise<MaicDocument<TScene, TStage> | null> {
-    const doc = await this.readGated(stageId, () => this.inner.loadDocument(stageId));
+    const doc = await this.readGated(
+      stageId,
+      () => this.inner.loadDocument(stageId),
+      (document) => ({ ...document, scenes: document.scenes.map(sharedScene) }),
+    );
     return doc && sanitizedDocument(doc);
   }
 
   async getScene(stageId: string, sceneId: string): Promise<TScene | null> {
-    const scene = await this.readGated(stageId, () => this.inner.getScene(stageId, sceneId));
+    const scene = await this.readGated(
+      stageId,
+      () => this.inner.getScene(stageId, sceneId),
+      sharedScene,
+    );
     return scene && sanitizeSceneContent(scene);
   }
 
@@ -966,7 +1021,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     { batchBytes, maxBytes }: SceneReadLimits,
   ): Promise<SceneBatch<TScene> | null> {
     if (UNSTORABLE_TEXT.test(stageId)) return null;
-    return this.readGated(stageId, () =>
+    const read = () =>
       // The gate shares the ownership row, which every write of the course
       // takes: the statements below read one state of it.
       this.runTransaction(async (queryable) => {
@@ -1009,8 +1064,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
           batch.push({ scene: sanitizeSceneContent(scene), rev: Number(stored.get(id)!.rev) });
         }
         return { scenes: batch, remaining: wanted.slice(picked.length) };
-      }),
-    );
+      });
+    return this.readGated<SceneBatch<TScene>>(stageId, read, (batch) => ({
+      ...batch,
+      scenes: batch.scenes.map(({ scene, rev }) => ({ scene: sharedScene(scene), rev })),
+    }));
   }
 
   /**
@@ -1018,7 +1076,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
    * The host is asked once the read's transaction ended, so a slow answer
    * holds neither its connection nor the course's row.
    */
-  private async readGated<T>(stageId: string, body: () => Promise<T>): Promise<T | null> {
+  private async readGated<T>(
+    stageId: string,
+    body: () => Promise<T>,
+    forGuest?: (value: NonNullable<T>) => T,
+  ): Promise<T | null> {
     const operation: PendingOperation = { stageId, mode: 'read' };
     let found: T;
     try {
@@ -1033,7 +1095,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
       courseId: stageId,
       ownerId: courseOwnerId,
     });
-    return allowed ? found : null;
+    if (!allowed) return null;
+    return forGuest && found != null && this.ownerId !== courseOwnerId ? forGuest(found) : found;
   }
 
   /**

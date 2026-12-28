@@ -733,7 +733,7 @@ describe('coding project workbench', () => {
     } as Scene;
     let ordinaryPrompts: unknown[][] | undefined;
     for (const initial of [undefined, practice, scenario]) {
-      const { run, store } = workbench(initial);
+      const { run, store, tool } = workbench(initial);
       await run('list_scenes');
       mocks.model.mockClear();
       mocks.model.mockResolvedValueOnce(plannerResponse).mockResolvedValueOnce('[]');
@@ -753,11 +753,22 @@ describe('coding project workbench', () => {
         : vi.mocked(store.putScene).mock.calls[0]![1];
       expect(written).toMatchObject({
         content: { type: 'pbl', projectV2: { title: 'Estimate supplies' } },
-        id: initial?.id ?? 'scene-p3',
+        id: initial?.id ?? expect.stringMatching(/^scene-pbl-/),
       });
+      if (!initial) {
+        // The slot is vacant again. A replay is the same project, a new
+        // request at the same page number must not inherit its study.
+        for (const callId of ['call', 'another']) {
+          mocks.model.mockResolvedValueOnce(plannerResponse).mockResolvedValueOnce('[]');
+          await tool('generate_scene').execute(callId, { ...target, ...page } as never);
+        }
+        const ids = vi.mocked(store.putScene).mock.calls.map(([, scene]) => scene.id);
+        expect(ids).toEqual([written.id, written.id, expect.any(String)]);
+        expect(ids[2]).not.toBe(written.id);
+      }
     }
     // Only the implicit project on a vacant page probes for a pending draft.
-    expect(mocks.pending).toHaveBeenCalledOnce();
+    expect(mocks.pending).toHaveBeenCalledTimes(3);
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.install).not.toHaveBeenCalled();
   });
