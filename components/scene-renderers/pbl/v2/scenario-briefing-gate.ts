@@ -10,9 +10,8 @@
  * fixed first `prep` milestone is completed. `prep` only ever transitions to
  * `completed` (never back), so this stays true for the rest of the run: through
  * every roleplay stage, the wrapup, and after returning from the completion
- * page (no active milestone). Non-scenario projects (no `project.scenario`) and
- * scenario projects still in prep return false, so the workspace renders the
- * bare submission panel exactly as before — zero footprint on those paths.
+ * page (no active milestone). This controls briefing visibility only. The
+ * submission panel stays mounted throughout preparation and roleplay.
  */
 
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';

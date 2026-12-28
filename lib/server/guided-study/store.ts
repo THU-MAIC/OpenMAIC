@@ -195,17 +195,34 @@ async function readHistory(db: Queryable, stageId: string, learnerKey: string) {
   };
 }
 
-/** A course edit can remove the only copy of the author's work before
- * their first visit. Use the same handoff as opening the study, in the
- * edit transaction, while the original design and progress still exist. */
-export async function preserveEmbeddedWorkIn(
+/** The editor holds the course row. Bind earlier work to the design it
+ * was done against before replacing it, even before the first open. */
+export async function preserveStudyWorkIn(
   tx: OwnerTransaction,
   courseId: string,
   sceneId: string,
   content: PBLContent,
 ) {
   const project = projectOf(content);
-  if (project && hasEmbeddedWork(project)) await openGuidedStudyIn(tx, courseId, sceneId);
+  if (!project) return;
+  if (!hasEmbeddedWork(project)) {
+    // Older browsers also saved design-only pages with a separate log.
+    // Check just this page under the writer lock. A cover alone should
+    // follow edits without starting a study or claiming the course log.
+    const {
+      db,
+      actor: { ownerId },
+    } = tx;
+    await lockProjectHistory(db, ownerId, courseId);
+    const { rows } = await db.query<{ data: RuntimeRecord }>(
+      `SELECT r.data FROM runtime_sessions s JOIN runtime_records r ON r.session_id=s.id
+       WHERE s.stage_id=$1 AND s.learner_key=$2 AND s.kind='pbl' AND r.scene_id=$3`,
+      [courseId, ownerId, sceneId],
+    );
+    const records = rows.map(({ data }) => data);
+    if (!hasBrowserWork(project, records)) return;
+  }
+  await openGuidedStudyIn(tx, courseId, sceneId);
 }
 
 /** The caller checks course access and accepts the shared command key first.

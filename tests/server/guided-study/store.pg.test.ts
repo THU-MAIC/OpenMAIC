@@ -54,6 +54,7 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
   let admin: Pool;
   let db: Pool;
   let provider: ServerPersistenceProvider;
+  let documents: ReturnType<typeof createOwnerBoundDocumentStore<AppScene>>;
   let owner: string;
   let course: string;
 
@@ -86,13 +87,14 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
     const scene = { ...legacyPBLSceneFixture, stageId: course };
     if (scene.type !== 'pbl') throw new Error('expected a legacy project');
     const projectV2 = omitUndefinedObjectMembers(stripToDesignTemplate(lesson()));
-    await createOwnerBoundDocumentStore<AppScene>({
+    documents = createOwnerBoundDocumentStore<AppScene>({
       ownerId: owner,
       pool: db,
       validateScene: validateAppScene,
       validateStage: validateAppStage,
       createHooks: { name: 'none' },
-    }).saveDocument({
+    });
+    await documents.saveDocument({
       ...courseDocument(course),
       scenes: [
         { ...scene, id: 'first' },
@@ -160,6 +162,60 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
       },
     });
   }
+
+  it.each([
+    ['editor', 'same task ID'],
+    ['editor', 'new task ID'],
+    ['agent', 'same task ID'],
+    ['agent', 'new task ID'],
+    ['editor', 'cover only'],
+  ])('keeps browser work with its original design on %s rewrite (%s)', async (route, mode) => {
+    // The browser saved work in a separate log. The page contains only the design.
+    const original = lesson();
+    const task = original.milestones[0].microtasks[0];
+    original.submissions.push({
+      id: 'work',
+      microtaskId: task.id,
+      kind: 'text',
+      content: 'My measurements',
+      createdAt: original.createdAt,
+    });
+    const cover = mode === 'cover only';
+    await browserSave(owner, cover ? stripToDesignTemplate(original) : original);
+    const reader = 'user:' + randomUUID();
+    if (cover) {
+      await browserSave(reader, original);
+      await open('second', reader);
+    }
+    const page = await documents.getScene(course, 'second');
+    if (page?.type !== 'pbl' || !page.content.projectV2) throw new Error('fixture');
+    expect(page.content.projectV2.submissions).toEqual([]);
+    const replacement = page.content.projectV2.milestones[0].microtasks[0];
+    replacement.title = 'Write a proposal';
+    if (mode !== 'same task ID') replacement.id = 'new-task';
+    if (route === 'editor') {
+      await documents.editDocument(course, { scenes: [{ scene: page }], removed: [], moved: [] });
+    } else {
+      await documents.mutateScene(course, 'second', () => page);
+    }
+    const card = await previewGuidedStudy(db, owner, owner, course, 'second');
+    if (cover) {
+      expect(card?.id).toBeNull();
+      expect(card?.project.milestones[0].microtasks[0].title).toBe(replacement.title);
+      const other = await open('second', reader);
+      expect(other.project.milestones[0].microtasks[0].title).toBe(task.title);
+      expect(other.project.submissions).toEqual(original.submissions);
+      return;
+    }
+    const resumed = await open('second');
+    expect(resumed.project.milestones[0].microtasks[0].title).toBe(task.title);
+    expect(resumed.project.submissions).toEqual(original.submissions);
+    expect(resumed.project.threads[0].messages).toHaveLength(2);
+    expect(resumed.id).toBe(card?.id);
+    const visitor = await open('second', reader);
+    expect(visitor.project.milestones[0].microtasks[0].title).toBe(replacement.title);
+    expect(visitor.project.submissions).toEqual([]);
+  });
 
   it.each(['save', 'cover', 'save then cover'])(
     'keeps real work over a claimed browser %s, including on later reads',

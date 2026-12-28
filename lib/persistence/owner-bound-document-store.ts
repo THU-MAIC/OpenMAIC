@@ -141,8 +141,8 @@ async function preserveProjectWork(
     isDeepStrictEqual(content, (after as AppScene | undefined)?.content)
   )
     return;
-  const { preserveEmbeddedWorkIn } = await import('@/lib/server/guided-study/store');
-  await preserveEmbeddedWorkIn(tx, stageId, before.id, content);
+  const { preserveStudyWorkIn } = await import('@/lib/server/guided-study/store');
+  await preserveStudyWorkIn(tx, stageId, before.id, content);
 }
 
 type OwnershipMode = 'create' | 'mutate' | 'read' | 'delete' | 'library';

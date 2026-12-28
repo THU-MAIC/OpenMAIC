@@ -1,13 +1,8 @@
 'use client';
 
 /**
- * PBL v2 — Right-column tabbed panel (SCENARIO ONLY, post-prep).
- *
- * Wraps the existing submission panel with a second tab — the scenario
- * briefing — once the learner has entered the scenario. The workspace only
- * mounts this for scenario projects whose prep stage is complete; ordinary
- * projects (and scenario projects still in prep) render the bare submission
- * panel exactly as before, so this has zero footprint there.
+ * Scenario projects show the submission panel during preparation and
+ * gain a briefing tab once the learner enters the scenario.
  *
  * Both panels stay MOUNTED and are toggled with CSS visibility (not unmounted).
  * This is deliberate: the submission panel owns an in-flight post-submit
@@ -23,6 +18,7 @@ import { cn } from '@/lib/utils/cn';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { PBLV2SubmissionPanel, type SubmissionEvaluationStatus } from './submission';
 import { ScenarioBriefing } from './scene-stage/scenario-briefing';
+import { shouldShowScenarioBriefing } from './scenario-briefing-gate';
 
 type RightPanelTab = 'submission' | 'briefing';
 
@@ -44,30 +40,34 @@ export function PBLV2RightPanelTabs({
   const { t } = useI18n();
   // Default to the submission tab so the panel behaves exactly as before until
   // the learner actively reaches for the briefing.
-  const [tab, setTab] = useState<RightPanelTab>('submission');
+  const [selectedTab, setTab] = useState<RightPanelTab>('submission');
+  const showBriefing = shouldShowScenarioBriefing(project);
+  const tab = showBriefing ? selectedTab : 'submission';
 
   return (
     <div className="flex h-full flex-col">
-      <div className="shrink-0 px-4 pt-4">
-        <div
-          role="tablist"
-          aria-label={t('pbl.v2.briefing.tablistLabel')}
-          className="flex w-full rounded-full border border-cyan-100/[0.12] bg-slate-700/[0.26] p-1"
-        >
-          <TabButton
-            active={tab === 'submission'}
-            onClick={() => setTab('submission')}
-            icon={<Upload className="h-3.5 w-3.5" />}
-            label={t('pbl.v2.briefing.submissionTab')}
-          />
-          <TabButton
-            active={tab === 'briefing'}
-            onClick={() => setTab('briefing')}
-            icon={<BookOpen className="h-3.5 w-3.5" />}
-            label={t('pbl.v2.briefing.briefingTab')}
-          />
+      {showBriefing && (
+        <div className="shrink-0 px-4 pt-4">
+          <div
+            role="tablist"
+            aria-label={t('pbl.v2.briefing.tablistLabel')}
+            className="flex w-full rounded-full border border-cyan-100/[0.12] bg-slate-700/[0.26] p-1"
+          >
+            <TabButton
+              active={tab === 'submission'}
+              onClick={() => setTab('submission')}
+              icon={<Upload className="h-3.5 w-3.5" />}
+              label={t('pbl.v2.briefing.submissionTab')}
+            />
+            <TabButton
+              active={tab === 'briefing'}
+              onClick={() => setTab('briefing')}
+              icon={<BookOpen className="h-3.5 w-3.5" />}
+              label={t('pbl.v2.briefing.briefingTab')}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="relative min-h-0 flex-1">
         <div className={cn('h-full', tab !== 'submission' && 'hidden')}>
@@ -79,9 +79,11 @@ export function PBLV2RightPanelTabs({
             instructorStreaming={instructorStreaming}
           />
         </div>
-        <div className={cn('h-full', tab !== 'briefing' && 'hidden')}>
-          <ScenarioBriefing project={project} />
-        </div>
+        {showBriefing && (
+          <div className={cn('h-full', tab !== 'briefing' && 'hidden')}>
+            <ScenarioBriefing project={project} />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PBLV2SubmissionPanel } from '@/components/scene-renderers/pbl/v2/submission';
+import { PBLV2Workspace } from '@/components/scene-renderers/pbl/v2/workspace';
 import type { PBLProjectV2, PBLSubmission } from '@/lib/pbl/v2/types';
 
 const { send, putAsset, pool, error, uploadBlobToStorage, useGuidedStudy } = vi.hoisted(() => ({
@@ -16,6 +17,8 @@ const { send, putAsset, pool, error, uploadBlobToStorage, useGuidedStudy } = vi.
 vi.mock('@/components/scene-renderers/pbl/v2/guided-study', () => ({
   useGuidedStudy,
 }));
+vi.mock('@/components/scene-renderers/pbl/v2/agent-tabs', () => ({ PBLV2AgentTabs: () => null }));
+vi.mock('@/components/scene-renderers/pbl/v2/sidebar', () => ({ PBLV2Sidebar: () => null }));
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: (key: string, args?: { filename?: string }) => args?.filename ?? key }),
 }));
@@ -73,12 +76,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function mount(
-  submissions: Partial<PBLSubmission>[] = [],
-  taskId = 'task',
+function submissionProject(
+  submissions: Partial<PBLSubmission>[],
+  taskId: string,
   roleplay = false,
 ) {
-  const project = {
+  return {
     milestones: [
       {
         id: 'ms',
@@ -95,6 +98,14 @@ async function mount(
       ...s,
     })),
   } as PBLProjectV2;
+}
+
+async function mount(
+  submissions: Partial<PBLSubmission>[] = [],
+  taskId = 'task',
+  roleplay = false,
+) {
+  const project = submissionProject(submissions, taskId, roleplay);
   await act(async () =>
     root.render(createElement(PBLV2SubmissionPanel, { project, onProjectChange: vi.fn() })),
   );
@@ -343,16 +354,73 @@ it.each(['before', 'during'])(
   },
 );
 
-it('cannot reassign a draft to a different task', async () => {
-  await mount();
-  await edit('For the previous task');
-  useGuidedStudy.mockReturnValue({ act: send, revision: 2 });
-  await mount([], 'next');
-  await submit();
-  expect(host.querySelector('[role=alert] button')).toBeNull();
-  expect(text().value).toBe('For the previous task');
-  expect(send).not.toHaveBeenCalled();
-});
+it.each(['project', 'scenario'])(
+  'keeps a %s draft for copying without submitting it to the next task',
+  async (kind) => {
+    const scenario = kind === 'scenario';
+    async function render(advanced: boolean) {
+      const project = submissionProject([], 'prepare');
+      const first = project.milestones[0];
+      const [next] = submissionProject([], 'next', scenario).milestones;
+      next.id = 'second';
+      project.milestones.push(next);
+      if (scenario) {
+        project.scenario = { setting: 'Interview', characters: [] };
+        first.scenarioStage = 'prep';
+      }
+      if (advanced) {
+        first.status = 'completed';
+        first.microtasks[0].status = 'completed';
+      } else next.status = 'locked';
+      useGuidedStudy.mockReturnValue({ act: send, revision: advanced ? 2 : 1 });
+      await act(async () =>
+        root.render(
+          createElement(PBLV2Workspace, {
+            project,
+            onProjectChange: vi.fn(),
+            onReturnToHero: vi.fn(),
+            instructorStreaming: false,
+            onInstructorStreamingChange: vi.fn(),
+          }),
+        ),
+      );
+    }
+
+    await render(false);
+    expect(host.querySelector('[role=tablist]')).toBeNull();
+    await click(button('aside button'));
+    await edit('For the previous task');
+    await select(new File(['img'], 'draft.png'));
+    await render(true);
+    expect(dialog()).toBeTruthy();
+    expect(text().value).toBe('For the previous task');
+    expect(dialog()?.querySelector('img')?.src).toBe('blob:preview');
+    expect(dialog()?.querySelector('[role=alert]')?.textContent).toContain(
+      'sandbox.errors.progressChanged',
+    );
+    expect(host.querySelector('[role=alert] button')).toBeNull();
+    await submit();
+    expect(putAsset).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    await click(button('[aria-label="pbl.v2.hero.close"]'));
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role=tab]');
+    expect(tabs).toHaveLength(scenario ? 2 : 0);
+    if (scenario) {
+      await click(tabs[1]);
+      expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+      await click(tabs[0]);
+    }
+    await click(button('aside button'));
+    expect(text().value).toBe('');
+    await edit('New work');
+    await submit();
+    expect(send).toHaveBeenCalledWith({
+      action: 'submit',
+      submission: { microtaskId: 'next', kind: 'text', content: 'New work' },
+    });
+  },
+);
 
 it('keeps browser-only projects on their existing upload path', async () => {
   useGuidedStudy.mockReturnValue(undefined);
