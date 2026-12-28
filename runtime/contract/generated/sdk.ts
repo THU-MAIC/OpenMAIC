@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.38.0';
+export const CONTRACT_VERSION = '0.39.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -40,6 +40,66 @@ export type ClassroomChatPosition = {
   event: number;
   /** UTF-16 units displayed within the source fragment, ending on a code point boundary. */
   offset: number;
+};
+
+export type ClassroomChatAction =
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_base';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_panel';
+      effect: 'open' | 'close';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_edit';
+      publication?: {
+        /** One-based publication receipt sequence in this chat. */
+        publicationSeq: number;
+        /** Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies. */
+        confirmation?: 'displayed' | 'prepared';
+      };
+    };
+
+export type ClassroomWhiteboardFrame =
+  | {
+      kind: 'base';
+      whiteboard: Record<string, unknown> | null;
+      /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+      digest: string;
+    }
+  | {
+      kind: 'publication';
+      /** The OpenMAIC Whiteboard document at this exact revision. */
+      whiteboard: Record<string, unknown>;
+      /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+      digest: string;
+    };
+
+export type PublishClassroomWhiteboardBody = {
+  /** Sequence that opened this turn. Resuming preserves it. */
+  turnSeq: number;
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
+  controlSeq: number;
+  /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
+  controllerToken: ClassroomChatControllerToken;
+  source: {
+    /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+    seq: number;
+    /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+    event: number;
+  };
 };
 
 /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
@@ -85,7 +145,7 @@ export type StartClassroomChatBody =
 export type AskClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -99,18 +159,26 @@ export type AskClassroomChatBody = {
 export type ProgressClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
   /** Last displayed position, or null before display starts. Receiving events does not advance it. */
   position: ClassroomChatPosition | null;
+  frame?: {
+    /** One-based publication receipt sequence in this chat. */
+    publicationSeq: number;
+    /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+    digest: string;
+    /** Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies. */
+    kind: 'displayed' | 'prepared';
+  };
 };
 
 export type StopClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -121,7 +189,7 @@ export type StopClassroomChatBody = {
 export type ResumeClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -138,37 +206,42 @@ export type ClassroomChatFragment = {
   text: string;
 };
 
+/** On stop or continuation after interruption, omit discarded text, unpublished edits and stale panel actions from the prior execution. Keep committed edits with their actual confirmation state. Only include the current execution’s base. After continuation resolve an inherited unconfirmed publication before using the new base. Without a new base, never reuse a previous one. */
 export type ClassroomChatSnapshot =
   | {
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
       position: ClassroomChatPosition | null;
       courseId: string;
-      /** Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text. */
+      /** Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution. */
       fragments: ClassroomChatFragment[];
       kind: 'question';
       question: string;
     }
   | {
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
       position: ClassroomChatPosition | null;
       courseId: string;
-      /** Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text. */
+      /** Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution. */
       fragments: ClassroomChatFragment[];
       kind: 'discussion';
       sceneId: string;
@@ -185,7 +258,7 @@ export type ClassroomChatEvent =
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       kind: 'question';
       question: string;
@@ -200,7 +273,7 @@ export type ClassroomChatEvent =
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       kind: 'discussion';
       sceneId: string;
@@ -209,12 +282,14 @@ export type ClassroomChatEvent =
       previousPosition: null;
     }
   | {
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
@@ -225,6 +300,7 @@ export type ClassroomChatEvent =
       fragments: ClassroomChatFragment[];
     };
 
+/** A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. Reconcile later commands with a fresh snapshot as needed and open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and retry from the last fully applied cursor. Neither a receipt nor end of stream confirms playback. */
 export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | ResyncFrame;
 
 /** Every non-2xx answer. */
@@ -3015,6 +3091,20 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
+  publishClassroomWhiteboard: {
+    method: 'POST',
+    path: '/v1/classroom-chats/{id}/whiteboard/publications',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getClassroomWhiteboardFrame: {
+    method: 'GET',
+    path: '/v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
   progressClassroomChat: {
     method: 'POST',
     path: '/v1/classroom-chats/{id}/progress',
@@ -4252,6 +4342,19 @@ export type AskClassroomChatInput = {
   body: AskClassroomChatBody;
 };
 
+export type PublishClassroomWhiteboardInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PublishClassroomWhiteboardBody;
+};
+
+export type GetClassroomWhiteboardFrameInput = {
+  id: string;
+  /** One-based chat sequence of a base action or publication receipt, as a decimal safe integer. For a published edit use publicationSeq, never its source seq. */
+  frameSeq: string;
+};
+
 export type ProgressClassroomChatInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
@@ -5203,6 +5306,16 @@ export interface RuntimeClient {
   ): Promise<CommandReceipt>;
   /** POST /v1/classroom-chats/{id}/ask: Commit the displayed position and ask the next question atomically. */
   askClassroomChat(input: AskClassroomChatInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/classroom-chats/{id}/whiteboard/publications: Publish the next stored whiteboard edit at the playhead. */
+  publishClassroomWhiteboard(
+    input: PublishClassroomWhiteboardInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** GET /v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}: Read the exact initial or committed whiteboard frame. */
+  getClassroomWhiteboardFrame(
+    input: GetClassroomWhiteboardFrameInput,
+    options?: RequestOptions,
+  ): Promise<ClassroomWhiteboardFrame>;
   /** POST /v1/classroom-chats/{id}/progress: Confirm playback on the controlling page. */
   progressClassroomChat(
     input: ProgressClassroomChatInput,
@@ -5579,7 +5692,9 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
 /**
  * The frames of an open stream operation, parsed, until the stream ends or
  * the loop is left (which closes it). To go on after a lost connection, call
- * the operation again with `afterSeq` set to the last `seq` received.
+ * the operation again with `afterSeq` set to the last fully applied `seq`.
+ * A classroom chat stream can end normally before playback finishes. Do not
+ * automatically reconnect on EOF. See ClassroomChatStreamFrame.
  */
 export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
   if (!response.body) return;
