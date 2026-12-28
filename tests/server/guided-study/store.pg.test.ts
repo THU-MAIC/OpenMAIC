@@ -7,6 +7,7 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import type { AppScene } from '@/lib/types/stage';
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
+import { explicitAssessment } from '@/lib/pbl/v2/operations/kernel/proficiency';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import { pblSnapshotRecordPayload } from '@/lib/pbl/v2/runtime/record-payloads';
 import { GUIDED_KIND, GUIDED_PREFIX } from '@/lib/persistence/guided-study-log';
@@ -277,6 +278,30 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
     const fresh = await accept();
     expect(fresh.duplicate).toBe(false);
     expect(await accept()).toEqual({ ...fresh, duplicate: true });
+  });
+
+  it('rolls back the entire handoff when a snapshot loses only the second scene’s assessment', async () => {
+    const store = provider.runtimeStore;
+    const old = session();
+    await store.createSession(old);
+    const stale = previous(old.id);
+    stale.payload.learnerState = extractLearnerState(stripToDesignTemplate(lesson()));
+    const assessed = structuredClone(stale);
+    assessed.id = randomUUID();
+    assessed.payload.learnerState.proficiencyAssessment = explicitAssessment(
+      'advanced',
+      'self-report',
+    );
+    stale.payload.reason = 'self_heal';
+    await store.appendRecord(assessed);
+    await store.appendRecord(stale);
+
+    const sessions = await store.listSessions(course, owner);
+    const records = await store.listRecords(old.id);
+    await expect(open('first')).rejects.toThrow(GuidedHistoryConflict);
+    await expect(open('second')).rejects.toThrow(GuidedHistoryConflict);
+    expect(await store.listSessions(course, owner)).toEqual(sessions);
+    expect(await store.listRecords(old.id)).toEqual(records);
   });
 
   it('reports a history conflict without exposing embedded author progress', async () => {

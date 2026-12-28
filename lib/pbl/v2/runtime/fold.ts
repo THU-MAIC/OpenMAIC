@@ -37,10 +37,11 @@ export interface PBLFoldDiagnostics {
 export interface FoldPBLRuntimeArgs {
   designTemplate: PBLProjectV2;
   records: readonly RuntimeRecord[];
-  /** Inspect a replacement before normalization drops tasks missing from the current design. */
-  inspectSnapshot?: (
+  /** Handoff can inspect replacements before they overwrite earlier evidence.
+   * Ordinary browser hydration still replays the log without a policy. */
+  inspectRecord?: (
     previous: Readonly<PBLLearnerState>,
-    snapshot: PBLSnapshotRecordPayload,
+    payload: PBLSnapshotRecordPayload | PBLRuntimeEventRecordPayload,
   ) => void;
 }
 
@@ -328,7 +329,7 @@ function snapshotIsUsable(snapshot: PBLSnapshotRecordPayload, currentEpoch: numb
 export function foldPBLRuntime({
   designTemplate,
   records,
-  inspectSnapshot,
+  inspectRecord,
 }: FoldPBLRuntimeArgs): FoldPBLRuntimeResult {
   const baselineProject = stripToDesignTemplate(designTemplate);
   const baseline = extractLearnerState(baselineProject);
@@ -346,7 +347,7 @@ export function foldPBLRuntime({
 
     if (payload.kind === 'pbl_snapshot') {
       if (!snapshotIsUsable(payload, epoch)) continue;
-      inspectSnapshot?.(state, payload);
+      inspectRecord?.(state, payload);
       epoch = payload.epoch;
       state = clone(payload.learnerState);
       state.runtimeResetEpoch = payload.epoch === 0 ? state.runtimeResetEpoch : payload.epoch;
@@ -371,6 +372,7 @@ export function foldPBLRuntime({
     const key = eventKey('runtime', payload.event.id);
     if (seen.has(key)) continue;
     seen.add(key);
+    inspectRecord?.(state, payload);
     const result = applyRuntimeEvent(state, payload, record, gaps);
     if (result === 'reset') {
       const proficiencyAssessment = clone(state.proficiencyAssessment);

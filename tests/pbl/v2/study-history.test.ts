@@ -2,11 +2,25 @@ import { describe, expect, it } from 'vitest';
 import type { RuntimeRecord, RuntimeSession } from '@openmaic/dsl';
 
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
-import { resetProjectProgress } from '@/lib/pbl/v2/operations/kernel/progress';
+import { MAX_ENGAGEMENT_EVENTS, recordEvent } from '@/lib/pbl/v2/operations/kernel/engagement';
+import {
+  advanceMicrotask,
+  resetProjectProgress,
+  startMicrotask,
+} from '@/lib/pbl/v2/operations/kernel/progress';
+import { explicitAssessment } from '@/lib/pbl/v2/operations/kernel/proficiency';
+import {
+  applyProficiencyDirective,
+  tickTurnOnProject,
+  trackSubmissionScore,
+} from '@/lib/pbl/v2/operations/runtime/dynamic-signals';
 import { addEvaluation } from '@/lib/pbl/v2/operations/runtime/evaluation';
 import { addSubmission } from '@/lib/pbl/v2/operations/runtime/submission';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
-import { pblSnapshotRecordPayload } from '@/lib/pbl/v2/runtime/record-payloads';
+import {
+  enrichPBLRuntimeEvent,
+  pblSnapshotRecordPayload,
+} from '@/lib/pbl/v2/runtime/record-payloads';
 import { selectStudyHistory, type StudyHistoryInput } from '@/lib/pbl/v2/runtime/study-history';
 import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 
@@ -212,6 +226,173 @@ describe('read-only project study history', () => {
     project.milestones[1].microtasks[0].status = 'completed';
     expect(select({ records: [pending, snapshot(project, 1)] })).toMatchObject({
       source: 'runtime',
+    });
+  });
+
+  it.each(['internalAssessment', 'completionReason', 'engagement'] as const)(
+    'preserves task %s through snapshots and late status events until reset',
+    (field) => {
+      const project = structuredClone(design);
+      const task = project.milestones[0].microtasks[0];
+      expect(
+        advanceMicrotask(project, task.id, 'finished', { performance: 'independent' }).ok,
+      ).toBe(true);
+      const before = snapshot(project);
+      const stale = structuredClone(project);
+      delete stale.milestones[0].microtasks[0][field];
+      const completed = stale.runtimeEvents!.find(
+        (e) => e.kind === 'status_changed' && e.entityId === task.id && e.to === 'completed',
+      )!;
+      const late = { ...snapshot(stale, 1), payload: enrichPBLRuntimeEvent(stale, completed) };
+      for (const records of [
+        [before, snapshot(stale, 1)],
+        [before, late, snapshot(stale, 2)],
+      ]) {
+        expect(select({ records })).toEqual({ source: 'conflict', reason: 'regressed_snapshot' });
+        expect(
+          select({ records: [...records, snapshot(resetProjectProgress(project), 3)] }),
+        ).toMatchObject({ source: 'runtime', learnerState: { runtimeResetEpoch: 1 } });
+      }
+    },
+  );
+
+  it('allows a first assessment but refuses edits to recorded task or milestone evidence', () => {
+    const project = legacyProject();
+    const milestone = project.milestones[0];
+    const task = milestone.microtasks[0];
+    const unassessed = snapshot(project);
+    milestone.internalAssessment = { performance: 'independent' };
+    task.internalAssessment = { problems: 'iteration' };
+    expect(select({ records: [unassessed, snapshot(project, 1)] })).toMatchObject({
+      source: 'runtime',
+    });
+    const before = snapshot(project);
+    for (const target of [task, milestone]) {
+      const saved = target.internalAssessment;
+      target.internalAssessment = { performance: 'changed' };
+      expect(select({ records: [before, snapshot(project, 1)] })).toEqual({
+        source: 'conflict',
+        reason: 'regressed_snapshot',
+      });
+      target.internalAssessment = saved;
+    }
+  });
+
+  it('protects proficiency through late events and project resets, including a reset snapshot', () => {
+    const project = structuredClone(design);
+    project.proficiencyAssessment = explicitAssessment('beginner', 'self-report');
+    const stale = structuredClone(project);
+    applyProficiencyDirective(project, { kind: 'absolute', tier: 'advanced' });
+    applyProficiencyDirective(stale, { kind: 'absolute', tier: 'intermediate' });
+    const before = snapshot(project);
+    const late = {
+      ...snapshot(stale, 1),
+      payload: enrichPBLRuntimeEvent(
+        stale,
+        stale.runtimeEvents!.find((e) => e.kind === 'proficiency_updated')!,
+      ),
+    };
+    const reset = resetProjectProgress(project);
+    const resetEvent = {
+      ...snapshot(reset, 3),
+      payload: reset.runtimeEvents!.find((e) => e.kind === 'project_reset')!,
+    };
+    for (const records of [
+      [before, snapshot(design, 1)],
+      [before, snapshot(stale, 1)],
+      [before, late, snapshot(stale, 2)],
+      [before, snapshot(design, 1), resetEvent],
+      [before, snapshot(resetProjectProgress(design), 1)],
+    ]) {
+      expect(select({ records })).toEqual({ source: 'conflict', reason: 'regressed_snapshot' });
+    }
+    expect(select({ records: [before, resetEvent, snapshot(reset, 4)] })).toMatchObject({
+      source: 'runtime',
+      learnerState: { proficiencyAssessment: project.proficiencyAssessment },
+    });
+  });
+
+  it('accepts forward proficiency updates, including a lower tier, rolling signals and self-report', () => {
+    const project = structuredClone(design);
+    project.proficiencyAssessment = explicitAssessment('advanced', 'self-report');
+    const records = [snapshot(project)];
+    applyProficiencyDirective(project, { kind: 'absolute', tier: 'beginner' });
+    records.push(snapshot(project, 1));
+    tickTurnOnProject(project);
+    records.push(snapshot(project, 2));
+    for (let i = 0; i < 51; i++) {
+      trackSubmissionScore(project, 15);
+      records.push(snapshot(project, records.length));
+    }
+    expect(project.proficiencyAssessment.signals).toHaveLength(50);
+    const stale = records.at(-2)!;
+    expect(select({ records: [...records, { ...stale, seq: records.length }] })).toMatchObject({
+      source: 'conflict',
+      reason: 'regressed_snapshot',
+    });
+    applyProficiencyDirective(project, { kind: 'absolute', tier: 'beginner' });
+    records.push(snapshot(project, records.length));
+    expect(select({ records })).toMatchObject({
+      source: 'runtime',
+      learnerState: { proficiencyAssessment: project.proficiencyAssessment },
+    });
+  });
+
+  it('does not reopen completed tasks or import a late completion into a new attempt', () => {
+    const project = structuredClone(design);
+    const task = project.milestones[0].microtasks[0];
+    startMicrotask(project, task.id);
+    advanceMicrotask(project, task.id, 'finished', { performance: 'independent' });
+    const changes = project.runtimeEvents!.filter(
+      (event) => event.kind === 'status_changed' && event.entityId === task.id,
+    );
+    const late = (index: number) => ({
+      ...snapshot(project, 1),
+      payload: enrichPBLRuntimeEvent(project, changes[index]),
+    });
+    for (const records of [
+      [snapshot(project), late(0)],
+      [snapshot(resetProjectProgress(project)), late(1), snapshot(project, 2)],
+    ]) {
+      expect(select({ records })).toEqual({ source: 'conflict', reason: 'regressed_snapshot' });
+    }
+  });
+
+  it('preserves messages by thread and only evicts the oldest engagement evidence', () => {
+    const project = legacyProject();
+    const before = snapshot(project);
+    project.threads[0].messages[0].content = 'different answer';
+    expect(select({ records: [before, snapshot(project, 1)] })).toMatchObject({
+      reason: 'regressed_snapshot',
+    });
+    const rolling = structuredClone(design);
+    for (let i = 0; i < MAX_ENGAGEMENT_EVENTS; i++) recordEvent(rolling, 'learner_turn');
+    const older = snapshot(rolling);
+    recordEvent(rolling, 'learner_turn');
+    expect(select({ records: [older, snapshot(rolling, 1)] })).toMatchObject({ source: 'runtime' });
+    expect(select({ records: [snapshot(rolling), { ...older, seq: 1 }] })).toMatchObject({
+      reason: 'regressed_snapshot',
+    });
+  });
+
+  it('compares successive self-reports independently of the browser clock', () => {
+    const project = structuredClone(design);
+    const report = (ts: string) => {
+      const assessment = explicitAssessment('intermediate', 'self-report');
+      assessment.lastUpdatedAt = assessment.signals[0].ts = ts;
+      return assessment;
+    };
+    project.proficiencyAssessment = report(timestamp);
+    trackSubmissionScore(project, 90);
+    project.proficiencyAssessment.lastUpdatedAt = '2026-01-01T00:00:05.000Z';
+    const before = snapshot(project);
+    project.proficiencyAssessment = report('2026-01-01T00:00:03.000Z');
+    expect(select({ records: [before, snapshot(project, 1)] })).toMatchObject({
+      source: 'runtime',
+    });
+    project.proficiencyAssessment = report(timestamp);
+    expect(select({ records: [before, snapshot(project, 1)] })).toMatchObject({
+      reason: 'regressed_snapshot',
     });
   });
 
