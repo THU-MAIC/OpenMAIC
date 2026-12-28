@@ -115,6 +115,16 @@ export function startClassroomTurn(
   );
 }
 
+export async function classroomScope(provider: Provider, learnerKey: string, instanceId: string) {
+  const { rows } = await provider.pool.query<{ stage_id: string }>(
+    "SELECT stage_id FROM runtime_sessions WHERE id=$1 AND learner_key=$2 AND kind=$3 AND status='active'",
+    [NATIVE_CHAT_PREFIX + instanceId, learnerKey, NATIVE_CHAT_KIND],
+  );
+  const stageId = rows[0]?.stage_id;
+  if (!stageId) throw new Unavailable();
+  return { stageId, learnerKey, instanceId };
+}
+
 type Control =
   | Exclude<Command, { type: 'replace' }>
   | (Extract<Command, { type: 'replace' }> & { selection: Selection });
@@ -128,13 +138,8 @@ export async function controlClassroomTurn(
 ) {
   const command = structuredClone(input);
   const learnerKey = principal.ownerId;
-  const { rows } = await provider.pool.query<{ stage_id: string }>(
-    "SELECT stage_id FROM runtime_sessions WHERE id=$1 AND learner_key=$2 AND kind=$3 AND status='active'",
-    [NATIVE_CHAT_PREFIX + instanceId, learnerKey, NATIVE_CHAT_KIND],
-  );
-  const stageId = rows[0]?.stage_id;
-  if (!stageId) throw new Unavailable();
-  const scope = { stageId, learnerKey, instanceId };
+  const scope = await classroomScope(provider, learnerKey, instanceId);
+  const { stageId } = scope;
   if (command.type === 'replace') {
     const { selection, ...intent } = command;
     const selected = selectionOf(selection);

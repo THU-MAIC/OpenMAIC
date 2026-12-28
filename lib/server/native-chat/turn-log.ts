@@ -1,4 +1,5 @@
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { randomUUID } from 'node:crypto';
 import { PgRuntimeStore, type Queryable } from '@openmaic/storage/runtime/pg';
 import {
@@ -176,11 +177,15 @@ export async function lockCommandTurn(tx: Queryable, scope: Scope) {
   const { version, state } = tail.payload as { version: number; state?: State };
   if (version !== 1 || !state) throw new Unavailable();
   const now = Number(rows[0].ms);
-  const expired =
+  return { id, seq, state, now, expired: turnExpired(state, now, scope.learnerKey) };
+}
+
+export function turnExpired(state: State, now: number, learnerKey: string) {
+  return (
     state.status === 'running' &&
     (now - state.activeAt >= state.leaseMs ||
-      state.anonymous !== (principalFromStoredOwner(scope.learnerKey).kind === 'anonymous'));
-  return { id, seq, state, now, expired };
+      state.anonymous !== (principalFromStoredOwner(learnerKey).kind === 'anonymous'))
+  );
 }
 
 export type Locked = Awaited<ReturnType<typeof lockedTurn>>;
@@ -197,14 +202,23 @@ export function transactionStore(tx: Queryable) {
     },
   });
 }
-export async function appendLocked(tx: Queryable, turn: Locked, id: string, detail: object) {
+export async function appendLocked(
+  tx: Queryable,
+  turn: Locked,
+  id: string,
+  detail: { type: string; [key: string]: unknown },
+) {
   const record = bounded({
     id,
     sessionId: turn.id,
     createdAt: new Date(turn.now).toISOString(),
     payload: { version: 1, ...detail, controlSeq: turn.state.controlSeq, state: turn.state },
   });
-  return transactionStore(tx).appendRecord(record, { expectedLastSeq: turn.seq });
+  const saved = await transactionStore(tx).appendRecord(record, { expectedLastSeq: turn.seq });
+  if (detail.type !== 'heartbeat' && detail.type !== 'checkpoint') {
+    await notifyDurableAgentEvent(tx, { kind: 'classroom-chat', id: turn.id });
+  }
+  return saved;
 }
 
 export async function interrupt(tx: Queryable, turn: Locked) {
