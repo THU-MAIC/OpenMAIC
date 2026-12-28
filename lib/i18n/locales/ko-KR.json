@@ -928,6 +928,7 @@
   "pbl": {
     "emptyProject": "PBL 프로젝트가 아직 생성되지 않았습니다. 강좌 생성을 통해 만들어주세요.",
     "v2": {
+      "guidedHistoryConflict": "학습 기록을 통합하지 못했습니다. 기존 기록은 유지됩니다. 강의 지원팀에 문의하세요.",
       "hero": {
         "title": "프로젝트 기반 학습",
         "stage": "단계",
@@ -1048,6 +1049,10 @@
         "pdfNoText": "이 PDF에서 추출할 수 있는 텍스트를 찾지 못했습니다.",
         "imageUploadFailed": "이미지를 업로드하지 못했습니다. 나중에 다시 시도하세요.",
         "imageTooLargeNoStorage": "저장소가 설정되지 않아 이미지를 첨부하기에는 너무 큽니다(로컬 최대 2 MB).",
+        "revisionFirst": "다음 단계로 넘어가기 전에 잠시 멈춰 볼까요?",
+        "revisionSecond": "한 번 더 수정해야 해요.",
+        "revisionFurther": "조금 더 다듬어 주세요.",
+        "revisionNextSteps": "위의 과제 피드백을 참고해 다음 단계에 가장 큰 영향을 주는 한두 가지를 수정해 주세요. 오른쪽에서 다시 제출하면 제가 다시 살펴볼게요.",
         "imageNeedsCaptionNoVision": "현재 모델은 이미지를 읽을 수 없습니다. 제출하기 전에 이미지 설명을 글로 추가하거나, 설정에서 이미지를 지원하는 모델로 바꾸세요.",
         "unsupportedFileType": "지원하지 않는 파일 형식입니다. 텍스트 파일(.txt, .md, .csv, .json, .py 등)과 PDF만 사용할 수 있습니다.",
         "pasteTab": "텍스트 / 이미지 붙여넣기",

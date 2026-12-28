@@ -92,6 +92,7 @@ export async function registerNode(
         ['Course import runner', workers.courseImportRunner],
         ['Course export runner', workers.courseExportRunner],
         ['Learning lifecycle', workers.learningLifecycle],
+        ['Guided project recovery', workers.guidedRecovery],
       ] as const;
       const drainListeners = () =>
         closeRequestListeners().catch((error) =>

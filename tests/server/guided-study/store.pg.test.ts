@@ -32,6 +32,7 @@ import {
   isGuidedScene,
   listPendingGuidedStudies,
   openGuidedStudyIn,
+  previewGuidedStudy,
   saveGuidedStudyIn,
 } from '@/lib/server/guided-study/store';
 import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
@@ -172,6 +173,10 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
       }
       await browserSave(account, lesson());
       await claimOwner(owner, account, { provider });
+      const preview = () => previewGuidedStudy(db, account, account, course, 'second');
+      const card = await preview();
+      expect(card?.id).toBeNull();
+      expect(card?.project.threads[0].messages).toHaveLength(2);
       await open('first', account);
       const study = await open('second', account);
       expect(study.project.threads[0].messages).toHaveLength(2);
@@ -180,6 +185,7 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
         account,
       );
       expect(await getGuidedRevision(db, account, study.id)).toBe(saved.seq);
+      expect((await preview())?.id).toBe(study.id);
       expect((await open('second', account)).id).toBe(study.id);
       expect(await listPendingGuidedStudies(db, 10)).toContainEqual({
         ownerId: account,
@@ -280,6 +286,9 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
       await browserSave(owner, mode === 'restart' ? resetProjectProgress(cover) : cover);
       await browserSave(account, lesson());
       await claimOwner(owner, account, { provider });
+      await expect(previewGuidedStudy(db, account, account, course, 'second')).rejects.toThrow(
+        GuidedHistoryConflict,
+      );
       await expect(open('second', account)).rejects.toThrow(GuidedHistoryConflict);
     },
   );

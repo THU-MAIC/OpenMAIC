@@ -21,7 +21,7 @@ import { createLogger } from '@/lib/logger';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import type { DocumentActor } from '@/lib/server/persistence-hooks/types';
 
-import { fenceOwnerWrite } from './owner-merges';
+import { fenceOwnerWrite, forwardOwnerWrite } from './owner-merges';
 
 const log = createLogger('OwnerTransaction');
 
@@ -47,6 +47,8 @@ export interface OwnerTransaction {
 }
 
 export interface OwnerTransactionOptions {
+  /** A background job that can continue after sign-in must use tx.actor.ownerId throughout. */
+  followClaims?: boolean;
   /** Checked after the identity lock and again before COMMIT: an agent run's lease. */
   fence?: (db: Queryable) => Promise<void>;
   /** The course a refusal of a retired owner names. */
@@ -88,13 +90,17 @@ export async function runOwnerTransaction<T>(
   source: TransactionSource,
   actor: DocumentActor,
   body: (tx: OwnerTransaction) => Promise<T>,
-  { fence, courseId }: OwnerTransactionOptions = {},
+  { fence, courseId, followClaims }: OwnerTransactionOptions = {},
 ): Promise<T> {
   const tasks: (() => void | Promise<void>)[] = [];
   const result = await runTransaction(source, async (db) => {
     // First, before any row lock: the identity lock orders this write against
     // a claim of its owner, and a retired owner writes nothing.
-    await fenceOwnerWrite(db, actor.ownerId, courseId);
+    if (actor.source === 'background' && followClaims) {
+      actor = { ...actor, ownerId: await forwardOwnerWrite(db, actor.ownerId) };
+    } else {
+      await fenceOwnerWrite(db, actor.ownerId, courseId);
+    }
     await fence?.(db);
     const value = await body({ actor, db, afterCommit: (task) => void tasks.push(task) });
     // Wakes the owner's notification streams once this commits.
@@ -120,8 +126,9 @@ async function runCommitted(tasks: readonly (() => void | Promise<void>)[]): Pro
 export async function withOwnerTransaction<T>(
   actor: DocumentActor,
   body: (tx: OwnerTransaction) => Promise<T>,
+  options?: OwnerTransactionOptions,
 ): Promise<T> {
   const { getServerPersistenceProvider } = await import('./server-provider');
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
-  return runOwnerTransaction(pool as unknown as TransactionSource, actor, body);
+  return runOwnerTransaction(pool as unknown as TransactionSource, actor, body, options);
 }
