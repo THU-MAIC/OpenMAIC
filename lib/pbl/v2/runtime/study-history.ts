@@ -4,7 +4,7 @@ import { isEqual } from 'lodash';
 import { MAX_ENGAGEMENT_EVENTS } from '../operations/kernel/engagement';
 import type { PBLProjectV2 } from '../types';
 import { foldPBLRuntime } from './fold';
-import type { PBLRuntimeEventRecordPayload } from './record-payloads';
+import type { PBLRuntimeEventRecordPayload, PBLSnapshotRecordPayload } from './record-payloads';
 import {
   extractLearnerState,
   stripToDesignTemplate,
@@ -173,6 +173,67 @@ function losesEngagement(previous: PBLLearnerState, next: PBLLearnerState) {
   return false;
 }
 
+type Pending = PBLLearnerState['pendingTaskCompletion'];
+
+// Re-evaluation emits a new staging event, even when the task and creation
+// time are unchanged. Snapshots can only retain the decision or show its result.
+function losesPending(
+  pending: Pending,
+  cleared: Pending,
+  payload: PBLSnapshotRecordPayload | PBLRuntimeEventRecordPayload,
+  scenario: boolean,
+) {
+  const decision = pending ?? cleared;
+  if (!decision) return false;
+  let completed: Completion | undefined;
+  if (payload.kind === 'pbl_snapshot') {
+    const next = payload.learnerState;
+    if (next.pendingTaskCompletion?.microtaskId === decision.microtaskId)
+      return !isEqual(pending, next.pendingTaskCompletion);
+    completed = next.milestones
+      .find((m) => m.id === decision.milestoneId)
+      ?.microtasks.find((t) => t.id === decision.microtaskId && t.status === 'completed');
+    if (!completed) return !!pending;
+  } else {
+    const { event, attachment } = payload;
+    if (event.kind === 'task_completion_cleared')
+      return !!pending && !!event.microtaskId && event.microtaskId !== pending.microtaskId;
+    if (
+      event.kind !== 'status_changed' ||
+      event.entityType !== 'microtask' ||
+      event.entityId !== decision.microtaskId ||
+      event.to !== 'completed'
+    )
+      return false;
+    completed = attachment?.kind === 'status' ? attachment.microtask : undefined;
+  }
+  // Scenario actions can advance a stage independently of a submission.
+  if (scenario && completed?.completionReason && completed.completionReason !== decision.reason)
+    return false;
+  return (
+    decision.assessment !== undefined &&
+    losesCompletion(
+      { internalAssessment: decision.assessment, completionReason: decision.reason },
+      completed,
+    )
+  );
+}
+
+function losesHandover(previous: PBLLearnerState, after: PBLLearnerState['pendingHandover']) {
+  const before = previous.pendingHandover;
+  if (!before) return false;
+  if (!after) return true;
+  if (before.completedMilestoneId !== after.completedMilestoneId)
+    return previous.milestones.some(
+      (m) => m.id === after.nextMilestoneId && m.status === 'completed',
+    );
+  return (
+    before.nextMilestoneId !== after.nextMilestoneId ||
+    (before.nextTaskId !== undefined && before.nextTaskId !== after.nextTaskId) ||
+    (before.consumed === true && !after.consumed)
+  );
+}
+
 function losesProgress(previous: PBLLearnerState, next: PBLLearnerState): boolean {
   const threads = new Map(
     next.threads.map((t) => [t.agentId, new Map(t.messages.map((m) => [m.id, m]))]),
@@ -182,19 +243,7 @@ function losesProgress(previous: PBLLearnerState, next: PBLLearnerState): boolea
       t.messages.some((m) => !isEqual(m, threads.get(t.agentId)?.get(m.id))),
     ) ||
     losesEngagement(previous, next) ||
-    (previous.pendingHandover !== undefined &&
-      (!next.pendingHandover ||
-        (previous.pendingHandover.consumed === true &&
-          previous.pendingHandover.completedMilestoneId ===
-            next.pendingHandover.completedMilestoneId &&
-          !next.pendingHandover.consumed))) ||
-    (previous.pendingTaskCompletion !== undefined &&
-      previous.pendingTaskCompletion.microtaskId !== next.pendingTaskCompletion?.microtaskId &&
-      !next.milestones.some((m) =>
-        m.microtasks.some(
-          (t) => t.id === previous.pendingTaskCompletion?.microtaskId && t.status === 'completed',
-        ),
-      )) ||
+    losesHandover(previous, next.pendingHandover) ||
     (previous.status === 'completed' && next.status !== 'completed') ||
     previous.milestones.some(
       (m, i) =>
@@ -241,28 +290,46 @@ function replay(
   // A reset clears task progress, but retains the learner's proficiency.
   // Only conflicts scoped to an earlier attempt can be superseded.
   let conflict: { reason: ConflictReason; epoch?: number } | undefined;
+  // Confirmation emits a clear before the completing status carries the assessment.
+  let cleared: Pending;
   const { learnerState, diagnostics } = foldPBLRuntime({
     designTemplate: project,
     records,
     inspectRecord(previous, payload) {
       if (conflict && conflict.epoch === undefined) return;
       const priorEpoch = previous.runtimeResetEpoch ?? 0;
+      const sameAttempt = payload.kind === 'pbl_runtime_event' || payload.epoch === priorEpoch;
+      if (
+        sameAttempt &&
+        losesPending(previous.pendingTaskCompletion, cleared, payload, !!project.scenario)
+      )
+        conflict = { epoch: priorEpoch, reason: 'regressed_snapshot' };
       // A stale tab drains events before appending its snapshot. Checking only
       // the snapshot would compare two copies of the same overwritten value.
       if (payload.kind === 'pbl_runtime_event') {
         const { event, attachment } = payload;
+        if (event.kind === 'project_reset' || event.kind === 'task_completion_staged')
+          cleared = undefined;
+        if (event.kind === 'task_completion_cleared' && previous.pendingTaskCompletion)
+          cleared = previous.pendingTaskCompletion;
         if (
           event.kind === 'proficiency_updated' &&
           attachment?.kind === 'proficiency' &&
           losesProficiency(previous.proficiencyAssessment, attachment.assessment, true)
         ) {
           conflict = { reason: 'regressed_snapshot' };
-        } else if (losesStatus(previous, payload)) {
+        } else if (
+          losesStatus(previous, payload) ||
+          ((event.kind === 'handover_staged' || event.kind === 'handover_consumed') &&
+            attachment?.kind === 'handover' &&
+            losesHandover(previous, attachment.handover))
+        ) {
           conflict = { epoch: priorEpoch, reason: 'regressed_snapshot' };
         }
         return;
       }
       const { epoch, learnerState: next } = payload;
+      if (epoch !== priorEpoch) cleared = undefined;
       if ((next.runtimeResetEpoch ?? epoch) !== epoch) {
         conflict = { reason: 'incomplete_history' };
       } else if (losesProficiency(previous.proficiencyAssessment, next.proficiencyAssessment)) {

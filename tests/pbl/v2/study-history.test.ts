@@ -16,6 +16,7 @@ import {
 } from '@/lib/pbl/v2/operations/runtime/dynamic-signals';
 import { addEvaluation } from '@/lib/pbl/v2/operations/runtime/evaluation';
 import { addSubmission } from '@/lib/pbl/v2/operations/runtime/submission';
+import { setPendingTaskCompletion } from '@/lib/pbl/v2/operations/kernel/task-completion';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import {
   enrichPBLRuntimeEvent,
@@ -229,6 +230,134 @@ describe('read-only project study history', () => {
     });
   });
 
+  it('requires a new staging event to replace a pending assessment and its evidence', () => {
+    const project = structuredClone(design);
+    const milestone = project.milestones[0];
+    const task = milestone.microtasks[0];
+    const stage = (value: string, seq: number) => {
+      setPendingTaskCompletion(project, {
+        milestoneId: milestone.id,
+        microtaskId: task.id,
+        reason: value,
+        assessment: { performance: value },
+        evidence: { path: 'submission_passed', note: value },
+      });
+      return {
+        ...snapshot(project, seq),
+        payload: enrichPBLRuntimeEvent(project, project.runtimeEvents!.at(-1)!),
+      };
+    };
+    const first = stage('first', 0);
+    const stale = snapshot(project, 3);
+    const latest = stage('revised', 1);
+    const pending = snapshot(project, 2);
+    const records = [first, latest, pending];
+    expect(select({ records })).toMatchObject({
+      source: 'runtime',
+      learnerState: { pendingTaskCompletion: project.pendingTaskCompletion },
+    });
+    const incomplete = structuredClone(project);
+    delete incomplete.pendingTaskCompletion!.assessment;
+    const rewritten = structuredClone(project);
+    rewritten.pendingTaskCompletion!.assessment = { performance: 'old' };
+    const noEvidence = structuredClone(project);
+    delete noEvidence.pendingTaskCompletion!.evidence;
+    for (const old of [
+      stale,
+      snapshot(incomplete, 3),
+      snapshot(rewritten, 3),
+      snapshot(noEvidence, 3),
+    ]) {
+      expect(select({ records: [first, latest, old] })).toEqual({
+        source: 'conflict',
+        reason: 'regressed_snapshot',
+      });
+    }
+    const confirmation = project.pendingTaskCompletion!;
+    advanceMicrotask(project, task.id, confirmation.reason, confirmation.assessment!);
+    expect(select({ records: [...records, snapshot(project, 3)] })).toMatchObject({
+      source: 'runtime',
+    });
+    delete task.internalAssessment;
+    expect(select({ records: [...records, snapshot(project, 3)] })).toMatchObject({
+      reason: 'regressed_snapshot',
+    });
+  });
+
+  it('carries the staged assessment through the clear and completion records', () => {
+    const project = structuredClone(design);
+    const milestone = project.milestones[0];
+    const task = milestone.microtasks[0];
+    const decision = setPendingTaskCompletion(project, {
+      milestoneId: milestone.id,
+      microtaskId: task.id,
+      reason: 'passed',
+      assessment: { performance: 'revised' },
+    });
+    const pending = snapshot(project);
+    const start = project.runtimeEvents!.length;
+    advanceMicrotask(project, task.id, decision.reason, decision.assessment!);
+    const [clear, complete] = project.runtimeEvents!.slice(start);
+    const record = (event: typeof clear, seq: number) => ({
+      ...snapshot(project, seq),
+      payload: enrichPBLRuntimeEvent(project, event),
+    });
+    const other = record({ ...clear, microtaskId: 'other-task' }, 1);
+    expect(select({ records: [pending, other] })).toMatchObject({ reason: 'regressed_snapshot' });
+    const records = [pending, record(clear, 1)];
+    expect(select({ records })).toMatchObject({ source: 'runtime' });
+    expect(select({ records: [...records, { ...pending, seq: 2 }] })).toMatchObject({
+      reason: 'regressed_snapshot',
+    });
+    expect(
+      select({ records: [...records, record(complete, 2), snapshot(project, 3)] }),
+    ).toMatchObject({
+      source: 'runtime',
+    });
+    task.completionReason = 'old decision';
+    expect(select({ records: [...records, record(complete, 2)] })).toMatchObject({
+      reason: 'regressed_snapshot',
+    });
+    delete task.internalAssessment;
+    delete task.completionReason;
+    for (const last of [record(complete, 2), snapshot(project, 2)]) {
+      expect(select({ records: [...records, last] })).toEqual({
+        source: 'conflict',
+        reason: 'regressed_snapshot',
+      });
+    }
+    const reset = resetProjectProgress(project);
+    expect(select({ records: [...records, snapshot(reset, 2)] })).toMatchObject({
+      source: 'runtime',
+    });
+  });
+
+  it('allows a scenario action to advance independently of a pending submission', () => {
+    const project = structuredClone(design);
+    project.scenario = { setting: 'A garden', characters: [] };
+    const milestone = project.milestones[0];
+    milestone.scenarioStage = 'prep';
+    const task = milestone.microtasks[0];
+    setPendingTaskCompletion(project, {
+      milestoneId: milestone.id,
+      microtaskId: task.id,
+      reason: 'passed',
+      assessment: { performance: 'good' },
+    });
+    const pending = snapshot(project);
+    const start = project.runtimeEvents!.length;
+    advanceMicrotask(project, task.id, 'entered_scenario', {});
+    const events = project.runtimeEvents!.slice(start).map((event, index) => ({
+      ...snapshot(project, index + 1),
+      payload: enrichPBLRuntimeEvent(project, event),
+    }));
+    const records = [pending, ...events, snapshot(project, events.length + 1)];
+    expect(select({ records, project: stripToDesignTemplate(project) })).toMatchObject({
+      source: 'runtime',
+    });
+    expect(select({ records })).toMatchObject({ reason: 'regressed_snapshot' });
+  });
+
   it.each(['internalAssessment', 'completionReason', 'engagement'] as const)(
     'preserves task %s through snapshots and late status events until reset',
     (field) => {
@@ -426,6 +555,19 @@ describe('read-only project study history', () => {
       source: 'conflict',
       reason: 'regressed_snapshot',
     });
+    const stale = enrichPBLRuntimeEvent(project, {
+      kind: 'handover_staged',
+      id: 'old-card',
+      ts: timestamp,
+      actorType: 'system',
+      completedMilestoneId: project.pendingHandover.completedMilestoneId,
+      nextMilestoneId: project.pendingHandover.nextMilestoneId,
+    });
+    expect(
+      select({
+        records: [consumed, { ...snapshot(project, 1), payload: stale }, snapshot(project, 2)],
+      }),
+    ).toMatchObject({ reason: 'regressed_snapshot' });
     project.pendingHandover.consumed = true;
     expect(select({ records: [snapshot(legacyProject()), snapshot(project, 1)] })).toMatchObject({
       source: 'runtime',
