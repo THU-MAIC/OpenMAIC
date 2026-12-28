@@ -143,6 +143,26 @@ describe('the models of a saved provider', () => {
       expect(provider.lastHeaders()!.authorization).toBe('Bearer test-key');
     });
 
+    it('probes a preset without discovery when the provider uses a custom endpoint', async () => {
+      const provider = await answering(200, JSON.stringify({ data: [{ id: 'custom-chat' }] }));
+      setWorkspaceLayerLoaderForTests(async () => ({
+        source: 'workspace',
+        config: {
+          providers: {
+            mine: { preset: 'volcengine-ark', apiKey: 'ark-test', baseUrl: provider.origin },
+          },
+        },
+      }));
+
+      const res = await listModels('mine');
+
+      expect({ status: res.status, json: await res.json() }).toEqual({
+        status: 200,
+        json: { models: [{ id: 'custom-chat' }], total: 1, filtered: 0 },
+      });
+      expect(provider.lastUrl()).toBe('/v1/models');
+    });
+
     it('refuses a redirect with the redirect contract and never follows it', async () => {
       const target = await answering(200, '{"data":[{"id":"sink"}]}');
       const origin = await answering(302, 'redirect response body', {

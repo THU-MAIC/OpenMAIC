@@ -1218,6 +1218,35 @@ describe('review fixes', () => {
     expect((byText('settings.fetchModels') as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it.each([
+    { baseUrl: undefined, visible: false },
+    { baseUrl: 'https://gateway.example/v1', visible: true },
+  ])(
+    'only hides Fetch Models on a no-discovery preset when its built-in endpoint is used (%j)',
+    ({ baseUrl, visible }) => {
+      const preset: PresetView = {
+        ...chatPreset,
+        id: 'volcengine-ark',
+        name: 'Ark Agent Plan',
+        kind: 'single',
+        capabilities: { chat: { ...chatPreset.capabilities.chat!, registryId: 'doubao' } },
+        recommended: {},
+        supportsModelDiscovery: false,
+      };
+      const view = makeView({
+        presets: [preset],
+        providers: [{ ...workspaceProvider('mine', preset), ...(baseUrl ? { baseUrl } : {}) }],
+      });
+      const entry = serviceEntries(view, 'chat', [])[0];
+      mount(createElement(ProviderConfigPanel, { view, apply: vi.fn(), entry }));
+
+      const button = [...document.body.querySelectorAll('button')].find((element) =>
+        element.textContent?.includes('settings.fetchModels'),
+      );
+      expect(Boolean(button)).toBe(visible);
+    },
+  );
+
   it("shows the provider's logo on the home picker and on every group and model", () => {
     const view = deploymentView();
     view.slots = view.slots.map((slot) =>

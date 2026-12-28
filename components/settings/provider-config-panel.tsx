@@ -77,6 +77,8 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
   const pinned = !!provider?.models?.length;
   // Only the workspace's own endpoint may be changed, and only for chat services.
   const endpointEditable = editable && !!entry.preset?.customEndpoint;
+  // A preset without a model list still allows it through a custom endpoint.
+  const discoveryDisabled = entry.preset?.supportsModelDiscovery === false && !provider?.baseUrl;
 
   const save = useCallback(
     (fields: ProviderFields) => saveServiceProvider(view, apply, entry, fields, t),
@@ -348,8 +350,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
                   {t('settings.reset')}
                 </Button>
               ) : null}
-              {registry?.supportsModelDiscovery !== false &&
-              entry.preset?.supportsModelDiscovery !== false ? (
+              {registry?.supportsModelDiscovery !== false && !discoveryDisabled ? (
                 <Button
                   variant="outline"
                   size="sm"

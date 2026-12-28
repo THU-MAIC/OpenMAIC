@@ -212,10 +212,16 @@ const NON_CHAT_PATTERN = /(tts|asr|whisper|embedding|rerank|mineru|image|video|v
  */
 export async function listSavedProviderModels(workspaceId: string | null, providerId: string) {
   const endpoint = savedChatEndpoint(workspaceId, savedProviderRef(providerId)!);
-  const { presetId, baseUrl, apiKey, registryId } = await usable(WHAT.chat, endpoint);
+  const { presetId, baseUrl, apiKey, registryId, customBaseUrl } = await usable(
+    WHAT.chat,
+    endpoint,
+  );
   const adapter = serverLanguageModelAdapter(registryId);
   if (adapter) return adapterModels(adapter);
-  if (getProviderPreset(presetId)?.capabilities.chat?.supportsModelDiscovery === false) {
+  if (
+    !customBaseUrl &&
+    getProviderPreset(presetId)?.capabilities.chat?.supportsModelDiscovery === false
+  ) {
     throw noModelList();
   }
 
