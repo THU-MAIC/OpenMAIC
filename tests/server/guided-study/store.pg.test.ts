@@ -7,6 +7,11 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import type { AppScene } from '@/lib/types/stage';
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
+import {
+  normalizeProjectRuntime,
+  resetProjectProgress,
+} from '@/lib/pbl/v2/operations/kernel/progress';
+import { synchronizePBLProjectRuntime } from '@/lib/pbl/v2/runtime/hydration';
 import { explicitAssessment } from '@/lib/pbl/v2/operations/kernel/proficiency';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import { pblSnapshotRecordPayload } from '@/lib/pbl/v2/runtime/record-payloads';
@@ -138,6 +143,88 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
       { poolFactory: () => db },
     );
   }
+
+  function browserSave(learnerKey: string, project = stripToDesignTemplate(lesson())) {
+    return synchronizePBLProjectRuntime({
+      stageId: course,
+      sceneId: 'second',
+      project,
+      learnerKey,
+      store: provider.runtimeStore,
+      kv: {
+        get: async () => null,
+        set: async () => {},
+        remove: async () => {},
+        keys: async () => [],
+      },
+    });
+  }
+
+  it.each(['save', 'cover', 'save then cover'])(
+    'keeps real work over a claimed browser %s, including on later reads',
+    async (mode) => {
+      const account = 'user:' + randomUUID();
+      const cover = stripToDesignTemplate(lesson());
+      if (mode !== 'cover') await browserSave(owner, cover);
+      if (mode !== 'save') {
+        normalizeProjectRuntime(cover);
+        await browserSave(owner, cover);
+      }
+      await browserSave(account, lesson());
+      await claimOwner(owner, account, { provider });
+      await open('first', account);
+      const study = await open('second', account);
+      expect(study.project.threads[0].messages).toHaveLength(2);
+      const saved = await run(
+        (tx) => saveGuidedStudyIn(tx, { ...study, work: { status: 'pending' } }),
+        account,
+      );
+      expect(await getGuidedRevision(db, account, study.id)).toBe(saved.seq);
+      expect((await open('second', account)).id).toBe(study.id);
+      expect(await listPendingGuidedStudies(db, 10)).toContainEqual({
+        ownerId: account,
+        id: study.id,
+      });
+      expect(
+        (await provider.runtimeStore.listSessions(course, account)).filter((s) => s.kind === 'pbl'),
+      ).toHaveLength(2);
+    },
+  );
+
+  it('leaves an automatically saved page unbound and preserves a managed study on sign-in', async () => {
+    const account = 'user:' + randomUUID();
+    const empty = stripToDesignTemplate(lesson());
+    empty.threads = [];
+    await browserSave(owner, empty);
+    await open();
+    expect(
+      (await provider.runtimeStore.listSessions(course, owner)).filter(
+        (s) => s.kind === GUIDED_KIND,
+      ),
+    ).toHaveLength(1);
+    const study = await open('second', account);
+    await run((tx) => saveGuidedStudyIn(tx, { ...study, project: lesson() }), account);
+    await claimOwner(owner, account, { provider });
+    const resumed = await open('second', account);
+    expect(resumed.id).toBe(study.id);
+    expect(resumed.project.threads[0].messages).toHaveLength(2);
+  });
+
+  it.each(['restart', 'waiting for opener', 'self-report'])(
+    'protects a browser %s even without a submission',
+    async (mode) => {
+      const account = 'user:' + randomUUID();
+      const cover = stripToDesignTemplate(lesson());
+      normalizeProjectRuntime(cover);
+      if (mode === 'waiting for opener') cover.uiPhase = 'workspace';
+      if (mode === 'self-report')
+        cover.proficiencyAssessment = explicitAssessment('advanced', 'self-report');
+      await browserSave(owner, mode === 'restart' ? resetProjectProgress(cover) : cover);
+      await browserSave(account, lesson());
+      await claimOwner(owner, account, { provider });
+      await expect(open('second', account)).rejects.toThrow(GuidedHistoryConflict);
+    },
+  );
 
   it('binds all existing histories once and does not copy the author into shared studies', async () => {
     const old = session();

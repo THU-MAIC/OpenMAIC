@@ -18,7 +18,11 @@ import {
   extractLearnerState,
   stripToDesignTemplate,
 } from '@/lib/pbl/v2/runtime/learner-state';
-import { selectStudyHistory } from '@/lib/pbl/v2/runtime/study-history';
+import {
+  hasBrowserWork,
+  hasEmbeddedWork,
+  selectStudyHistory,
+} from '@/lib/pbl/v2/runtime/study-history';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { GUIDED_KIND, GUIDED_PREFIX, lockProjectHistory } from '@/lib/persistence/guided-study-log';
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
@@ -164,24 +168,7 @@ export async function openGuidedStudyIn(
   const missing = () => new DocumentNotFoundError(courseId, 'Project unavailable');
   if (!meta.rows[0]) throw missing();
 
-  const sessions = await db.query<{
-    scene_id: string;
-    id: string;
-    status: string;
-    shadowed: boolean;
-  }>(
-    `SELECT first.scene_id,s.id,s.status,${shadowed} AS shadowed FROM runtime_sessions s
-       LEFT JOIN runtime_records first ON first.session_id=s.id AND first.seq=0
-      WHERE s.stage_id=$1 AND s.learner_key=$2 AND s.kind=$3`,
-    [courseId, ownerId, GUIDED_KIND],
-  );
-  if (
-    sessions.rows.some(
-      (s) => !s.scene_id || !s.id.startsWith(GUIDED_PREFIX) || s.status !== 'active',
-    )
-  )
-    throw new GuidedStudyConflict();
-  const bindings = sessions.rows.filter((s) => !s.shadowed);
+  const bindings = await guidedBindings(db, courseId, ownerId);
   const existing = bindings.find((s) => s.scene_id === sceneId);
   if (existing) {
     // The read checks for competing histories of this scene after a claim.
@@ -243,12 +230,7 @@ export async function openGuidedStudyIn(
         // A reader may later sign in as the author. A visit must never hide
         // earlier work that only the author was entitled to see.
         skippedEmbedded:
-          (meta.rows[0].owner_id !== ownerId &&
-            !isEqual(
-              extractLearnerState(project),
-              extractLearnerState(stripToDesignTemplate(project)),
-            )) ||
-          undefined,
+          (meta.rows[0].owner_id !== ownerId && hasEmbeddedWork(project)) || undefined,
       },
     );
     if (scene.id === sceneId) opened = initial;
@@ -275,9 +257,6 @@ const untouched = (record: 'first' | 'r') => `(
   AND NOT EXISTS (SELECT 1 FROM runtime_records later
                    WHERE later.session_id=${record}.session_id AND later.seq>0))`;
 
-// A claim can also bring in a browser session for this scene. The session
-// recorded at handoff is already accounted for and fenced against new writes.
-// Check other sessions by (session_id, scene_id) without replaying their logs.
 const ambiguous = `(EXISTS (
     SELECT 1 FROM runtime_sessions other
     JOIN runtime_records r ON r.session_id=other.id AND r.seq=0
@@ -285,29 +264,62 @@ const ambiguous = `(EXISTS (
       AND other.kind=s.kind AND other.id<>s.id AND other.status='active'
       AND r.scene_id=first.scene_id
       AND (NOT ${untouched('r')} OR (other.id<s.id AND ${untouched('first')}))
-  ) OR EXISTS (
-    SELECT 1 FROM runtime_sessions legacy
-    WHERE legacy.stage_id=s.stage_id AND legacy.learner_key=s.learner_key
-      AND legacy.kind='pbl'
-      AND legacy.id IS DISTINCT FROM (first.data#>>'{payload,origin,sessionId}')
-      AND EXISTS (SELECT 1 FROM runtime_records r
-                   WHERE r.session_id=legacy.id AND r.scene_id=first.scene_id)
   ) OR (
     first.data @> '{"payload":{"origin":{"skippedEmbedded":true}}}'
     AND EXISTS (SELECT 1 FROM stage_meta author
                 WHERE author.stage_id=s.stage_id AND author.owner_id=s.learner_key)
   ))`;
 
-// Real histories always take precedence. Only two untouched visits need
-// an arbitrary stable ID so both clients reopen the same study.
-const shadowed = `(${untouched('first')} AND ${ambiguous})`;
+// Only fetch records from other browser sessions for this one scene.
+// The source log already checked at handoff is fenced against later writes.
+const browserCandidates = `(
+  SELECT json_build_object('design',first.data#>'{payload,design}', 'records',json_agg(r.data))
+    FROM runtime_sessions legacy JOIN runtime_records r ON r.session_id=legacy.id
+   WHERE legacy.stage_id=s.stage_id AND legacy.learner_key=s.learner_key AND legacy.kind='pbl'
+     AND legacy.id IS DISTINCT FROM (first.data#>>'{payload,origin,sessionId}')
+     AND r.scene_id=first.scene_id
+  HAVING count(*)>0)`;
+
+type BrowserCandidates = { design: PBLProjectV2; records: RuntimeRecord[] } | null;
+function competingBrowserWork(candidates: BrowserCandidates) {
+  if (!candidates) return false;
+  const { design, records } = candidates;
+  return (
+    !design ||
+    records.some((r) => !validateRuntimeRecord(r).valid) ||
+    hasBrowserWork(design, records)
+  );
+}
+
+// An untouched binding can yield to a claimed history. Recheck the same
+// candidates on direct reads and worker recovery, including after sign-in.
+async function guidedBindings(db: Queryable, courseId: string, ownerId: string) {
+  const { rows } = await db.query<{
+    scene_id: string;
+    id: string;
+    status: string;
+    untouched: boolean;
+    conflict: boolean;
+    browser: BrowserCandidates;
+  }>(
+    `SELECT first.scene_id,s.id,s.status,${untouched('first')} AS untouched,
+        ${ambiguous} AS conflict, ${browserCandidates} AS browser FROM runtime_sessions s
+       LEFT JOIN runtime_records first ON first.session_id=s.id AND first.seq=0
+      WHERE s.stage_id=$1 AND s.learner_key=$2 AND s.kind=$3`,
+    [courseId, ownerId, GUIDED_KIND],
+  );
+  if (rows.some((s) => !s.scene_id || !s.id.startsWith(GUIDED_PREFIX) || s.status !== 'active'))
+    throw new GuidedStudyConflict();
+  return rows.filter((s) => !s.untouched || (!s.conflict && !competingBrowserWork(s.browser)));
+}
 
 export async function getGuidedRevision(db: Queryable, ownerId: string, id: string) {
-  const { rows } = await db.query<{ seq: string; conflict: boolean }>(
-    `SELECT tail.seq,${ambiguous} AS conflict ${visible}`,
+  const { rows } = await db.query<{ seq: string; conflict: boolean; browser: BrowserCandidates }>(
+    `SELECT tail.seq,${ambiguous} AS conflict, ${browserCandidates} AS browser ${visible}`,
     [GUIDED_PREFIX + id, ownerId, GUIDED_KIND],
   );
-  if (rows[0]?.conflict) throw new GuidedHistoryConflict();
+  if (rows[0] && (rows[0].conflict || competingBrowserWork(rows[0].browser)))
+    throw new GuidedHistoryConflict();
   return rows[0] ? Number(rows[0].seq) + 1 : undefined;
 }
 
@@ -334,11 +346,12 @@ export async function getGuidedStudy(
     scene_id: string;
     seq: string;
     conflict: boolean;
+    browser: BrowserCandidates;
     design: PBLProjectV2;
     progress: Progress;
     work: unknown;
   }>(
-    `SELECT s.stage_id,first.scene_id,tail.seq,${ambiguous} AS conflict,
+    `SELECT s.stage_id,first.scene_id,tail.seq,${ambiguous} AS conflict, ${browserCandidates} AS browser,
           first.data#>'{payload,design}' AS design,
           (SELECT data#>'{payload,progress}' FROM runtime_records
             WHERE session_id=s.id AND data->'payload' ? 'progress' ORDER BY seq DESC LIMIT 1) AS progress,
@@ -347,7 +360,8 @@ export async function getGuidedStudy(
   );
   const row = rows[0];
   if (!row) return;
-  if (row.conflict || !row.design || !row.progress) throw new GuidedHistoryConflict();
+  if (row.conflict || competingBrowserWork(row.browser) || !row.design || !row.progress)
+    throw new GuidedHistoryConflict();
   const { state, ...fields } = row.progress;
   return {
     id,
@@ -381,8 +395,12 @@ export async function saveGuidedStudyIn(
 }
 
 export async function listPendingGuidedStudies(db: Queryable, limit: number) {
-  const { rows } = await db.query<{ ownerId: string; id: string }>(
-    `SELECT s.learner_key AS "ownerId", substr(s.id,length($2)+1) AS id
+  const pending: { ownerId: string; id: string }[] = [];
+  // A claimed browser history can disqualify an otherwise runnable row.
+  // Do not let those rows permanently occupy the front of the queue.
+  for (let offset = 0; pending.length < limit; offset += limit) {
+    const { rows } = await db.query<{ ownerId: string; id: string; browser: BrowserCandidates }>(
+      `SELECT s.learner_key AS "ownerId", substr(s.id,length($2)+1) AS id, ${browserCandidates} AS browser
        FROM runtime_sessions s
        JOIN stage_meta m ON m.stage_id=s.stage_id AND m.deleted_at IS NULL
        JOIN runtime_records first ON first.session_id=s.id AND first.seq=0
@@ -393,8 +411,14 @@ export async function listPendingGuidedStudies(db: Queryable, limit: number) {
       WHERE s.kind=$1 AND starts_with(s.id,$2) AND s.status='active'
         AND tail.work->>'status'='pending' AND NOT ${ambiguous}
         AND COALESCE((tail.work->>'until')::bigint,0) <= $3
-      ORDER BY tail.created_at,s.id LIMIT $4`,
-    [GUIDED_KIND, GUIDED_PREFIX, Date.now(), limit],
-  );
-  return rows;
+      ORDER BY tail.created_at,s.id LIMIT $4 OFFSET $5`,
+      [GUIDED_KIND, GUIDED_PREFIX, Date.now(), limit, offset],
+    );
+    for (const { browser, ...row } of rows) {
+      if (!competingBrowserWork(browser)) pending.push(row);
+      if (pending.length === limit) break;
+    }
+    if (rows.length < limit) break;
+  }
+  return pending;
 }

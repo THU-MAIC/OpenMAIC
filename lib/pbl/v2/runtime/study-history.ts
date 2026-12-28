@@ -2,7 +2,9 @@ import type { RuntimeRecord, RuntimeSession } from '@openmaic/dsl';
 import { isEqual } from 'lodash';
 
 import { MAX_ENGAGEMENT_EVENTS } from '../operations/kernel/engagement';
+import { normalizeProjectRuntime } from '../operations/kernel/progress';
 import type { PBLProjectV2 } from '../types';
+import { enrichPBLRuntimeEvent } from './record-payloads';
 import { foldPBLRuntime } from './fold';
 import type { PBLRuntimeEventRecordPayload, PBLSnapshotRecordPayload } from './record-payloads';
 import {
@@ -358,6 +360,80 @@ function replay(
   };
 }
 
+function coverBaseline(project: PBLProjectV2) {
+  const cover = stripToDesignTemplate(project);
+  const template = extractLearnerState(cover);
+  normalizeProjectRuntime(cover);
+  const ready = extractLearnerState(cover);
+  const activation = cover.runtimeEvents?.[0];
+  const expected = activation && enrichPBLRuntimeEvent(cover, activation);
+
+  function matches(state: PBLLearnerState) {
+    // Normalization can add empty instructor and simulator threads.
+    const threads = state?.threads;
+    return (
+      Array.isArray(threads) &&
+      threads.every(
+        (t) => typeof t?.agentId === 'string' && isEqual(t, { agentId: t.agentId, messages: [] }),
+      ) &&
+      (isEqual(state, { ...template, threads }) || isEqual(state, { ...ready, threads }))
+    );
+  }
+  return { template, expected, matches };
+}
+
+// The browser saves every scene on a course save. Mounting a cover can
+// additionally activate the first task, before or after the initial save.
+// Match only those writes, never a blank tail of a session that did real work.
+function withWork(
+  { expected, matches }: ReturnType<typeof coverBaseline>,
+  records: RuntimeRecord[],
+) {
+  function onlyCover(group: RuntimeRecord[]) {
+    let snapshot = false;
+    let activated = false;
+    let anchored = false;
+    for (const record of group) {
+      const payload = record.payload as PBLRuntimeEventRecordPayload | PBLSnapshotRecordPayload;
+      if (
+        payload?.kind === 'pbl_runtime_event' &&
+        expected &&
+        typeof payload.event?.ts === 'string'
+      ) {
+        if (!isEqual(payload, { ...expected, event: { ...expected.event, ts: payload.event.ts } }))
+          return false;
+        activated = true;
+      } else if (
+        payload?.kind === 'pbl_snapshot' &&
+        payload.payloadVersion === 1 &&
+        payload.epoch === 0
+      ) {
+        if (!matches(payload.learnerState)) return false;
+        if (!isEqual(payload.anchor, {})) {
+          if (!expected || !isEqual(payload.anchor, { lastRuntimeEventId: expected.event.id }))
+            return false;
+          anchored = true;
+        }
+        if (payload.reason === 'write_cutover' || payload.reason === 'backfill') snapshot = true;
+        else if (payload.reason !== 'self_heal') return false;
+      } else return false;
+    }
+    return snapshot && (!anchored || activated);
+  }
+
+  return [...Map.groupBy(records, (r) => r.sessionId).values()]
+    .filter((group) => !onlyCover(group))
+    .flat();
+}
+
+export function hasBrowserWork(project: PBLProjectV2, records: RuntimeRecord[]) {
+  return withWork(coverBaseline(project), records).length > 0;
+}
+
+export function hasEmbeddedWork(project: PBLProjectV2) {
+  return !coverBaseline(project).matches(extractLearnerState(project));
+}
+
 /**
  * Read-only handoff. The caller supplies complete sessions and records from one
  * consistent read. A scene may belong to a different session after a learner
@@ -376,16 +452,20 @@ export function selectStudyHistory(input: StudyHistoryInput): StudyHistory {
       )
       .map((s) => s.id),
   );
-  const records = input.records.filter((r) => eligible.has(r.sessionId) && r.sceneId === sceneId);
+  const candidates = input.records.filter(
+    (r) => eligible.has(r.sessionId) && r.sceneId === sceneId,
+  );
+  const baseline = coverBaseline(project);
+  const records = boundSessionId === undefined ? withWork(baseline, candidates) : candidates;
   if (boundSessionId !== undefined && !records.length)
     return { source: 'conflict', reason: 'missing_binding' };
   if (records.some((r) => r.sessionId !== records[0].sessionId)) {
     return { source: 'conflict', reason: 'multiple_sessions' };
   }
 
-  const template = extractLearnerState(stripToDesignTemplate(project));
+  const { template } = baseline;
   const embedded = extractLearnerState(project);
-  const hasProgress = !isEqual(embedded, template);
+  const hasProgress = !baseline.matches(embedded);
   if (!records.length) {
     if (!hasProgress || (documentLearnerKey !== undefined && documentLearnerKey !== learnerKey)) {
       return { source: 'new', learnerState: template };

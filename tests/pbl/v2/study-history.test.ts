@@ -5,6 +5,7 @@ import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/
 import { MAX_ENGAGEMENT_EVENTS, recordEvent } from '@/lib/pbl/v2/operations/kernel/engagement';
 import {
   advanceMicrotask,
+  normalizeProjectRuntime,
   resetProjectProgress,
   startMicrotask,
 } from '@/lib/pbl/v2/operations/kernel/progress';
@@ -100,6 +101,35 @@ describe('read-only project study history', () => {
       learnerState: extractLearnerState(legacyProject()),
     });
     expect({ sessions, records }).toEqual(untouched);
+  });
+
+  it('recognizes a normalized cover without dropping a binding or thread summary', () => {
+    const project = structuredClone(design);
+    normalizeProjectRuntime(project);
+    const cover = snapshot(project);
+    const records = [
+      { ...cover, payload: { ...(cover.payload as object), reason: 'write_cutover' } },
+    ];
+    expect(select({ project, records })).toMatchObject({ source: 'new' });
+    expect(select({ project, records, boundSessionId: 'one' })).toMatchObject({
+      source: 'runtime',
+    });
+    project.threads[0].earlierSummary = 'Prior discussion';
+    expect(select({ project, records, documentLearnerKey: session.learnerKey })).toMatchObject({
+      source: 'document',
+    });
+    const sessions = [session, { ...session, id: 'two' }];
+    const damaged = {
+      ...cover,
+      payload: {
+        ...(cover.payload as object),
+        reason: 'write_cutover',
+        anchor: { lastRuntimeEventId: 'missing' },
+      },
+    };
+    expect(
+      select({ sessions, records: [damaged, snapshot(legacyProject(), 0, 'two')] }),
+    ).toMatchObject({ reason: 'multiple_sessions' });
   });
 
   it('never ranks competing sessions by tail or reset generation and rechecks a binding', () => {
