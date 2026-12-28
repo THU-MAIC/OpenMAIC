@@ -376,6 +376,7 @@
       "material": "{{count}} document"
     },
     "error": {
+      "materialNotFound": "Document introuvable",
       "materialExtraction": "L'extraction du document a échoué",
       "listMaterials": "Impossible de vérifier les documents",
       "readMaterial": "Impossible de lire le document",

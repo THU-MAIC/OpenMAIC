@@ -376,6 +376,7 @@
       "material": "{{count}} مادة"
     },
     "error": {
+      "materialNotFound": "لم يُعثر على المادة",
       "materialExtraction": "فشل تحليل المادة",
       "listMaterials": "تعذّر فحص المواد",
       "readMaterial": "تعذّرت قراءة المادة",

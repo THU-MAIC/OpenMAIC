@@ -376,6 +376,7 @@
       "material": "{{count}} 件の素材"
     },
     "error": {
+      "materialNotFound": "素材が見つかりません",
       "materialExtraction": "素材の解析に失敗しました",
       "listMaterials": "素材を確認できませんでした",
       "readMaterial": "素材を読めませんでした",

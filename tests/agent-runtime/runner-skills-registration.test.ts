@@ -304,6 +304,13 @@ async function runToBuildAgent(
 }
 
 describe('skills runner registration', () => {
+  it('directs built-in Skill and file lookups to read before describing saved Skill edits', async () => {
+    const { options } = await runToBuildAgent();
+    const tool = options.tools.find((tool) => tool.name === 'read_skill')!;
+    expect(tool.description.split('.')[0]).toMatch(/use `read`.*built-in Skills.*path/i);
+    expect(tool.description).toContain('skillId');
+  });
+
   it('registers the skill tools and the skill-scoped read tool, with a matching allowlist and prompt block', async () => {
     const { options } = await runToBuildAgent();
 
