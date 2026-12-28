@@ -19,6 +19,14 @@ export function usesDate1904(node: SafeXmlNode): boolean {
   return !!flag && !['0', 'false'].includes(flag.getAttribute('val') ?? '1');
 }
 
+/** The date code of each token ('' for text), or null if the section shows a number or a text value. */
+function dateCodes(tokens: string[]): string[] | null {
+  const codes = tokens.map((token) =>
+    AM_PM.test(token) ? 'a' : (/^[ymdhs]/i.exec(token)?.[0].toLowerCase() ?? ''),
+  );
+  return tokens.some((token, i) => !codes[i] && NOT_A_DATE.test(token)) ? null : codes;
+}
+
 /**
  * Excel stores a date as a day number and shows it by a number format. Numbers with any
  * other format are returned unchanged. Names of months and weekdays are always English.
@@ -28,17 +36,23 @@ export function formatExcelSerialDate(raw: string, formatCode: string, date1904 
   // 2958465 is 31 December 9999, the last day Excel can show.
   if (raw.trim() === '' || !(serial >= 0 && serial < 2958466)) return raw;
 
-  // Only the first section: the others are for negative numbers, zero and text.
-  const all: string[] = formatCode.match(TOKENS) ?? [];
-  const tokens = all.includes(';') ? all.slice(0, all.indexOf(';')) : all;
-  const parts = tokens.map((token) =>
-    AM_PM.test(token) ? 'a' : (/^[ymdhs]/i.exec(token)?.[0].toLowerCase() ?? ''),
-  );
-  if (tokens.some((token, i) => !parts[i] && NOT_A_DATE.test(token))) {
+  const sections: string[][] = [[]];
+  for (const token of formatCode.match(TOKENS) ?? []) {
+    if (token === ';') sections.push([]);
+    else sections[sections.length - 1].push(token);
+  }
+  const codes = dateCodes(sections[0]);
+  if (!codes) {
     // A Chinese or Japanese date with an unsupported era or weekday keeps its month and day.
     return /m.*月.*d.*日/i.test(formatCode) ? formatExcelSerialDate(raw, 'm月d日', date1904) : raw;
   }
-  if (!parts.some(Boolean)) return raw;
+  if (!codes.some(Boolean)) return raw;
+
+  // Zero has a section of its own if there are three, often only a text such as "-".
+  const zero = serial === 0 && !sections[2]?.includes('@') ? sections[2] : undefined;
+  const tokens = zero ?? sections[0];
+  const parts = zero ? dateCodes(zero) : codes;
+  if (!parts) return raw;
 
   const time = Math.round((serial + (date1904 ? 1462 : 0)) * DAY_MS);
   const day = Math.floor(time / DAY_MS);
@@ -47,7 +61,7 @@ export function formatExcelSerialDate(raw: string, formatCode: string, date1904 
   const isMinute = (i: number) =>
     parts.slice(0, i).filter(Boolean).at(-1) === 'h' || parts.slice(i + 1).find(Boolean) === 's';
 
-  return tokens
+  const text = tokens
     .map((token, i) => {
       const n = token.length;
       const pad = (value: number, digits = n) => String(value).padStart(Math.min(digits, 2), '0');
@@ -80,4 +94,6 @@ export function formatExcelSerialDate(raw: string, formatCode: string, date1904 
     })
     .join('')
     .trim();
+  // "m/d/yyyy;;" hides zero, but an empty label would move the labels after it.
+  return text || raw;
 }

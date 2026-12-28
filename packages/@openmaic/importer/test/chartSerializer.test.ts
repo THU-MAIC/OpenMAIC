@@ -318,6 +318,10 @@ it.each([
   // Excel has a 29 February 1900, and shows 1 to 7 as Sunday to Saturday.
   ['ddd d', '1', 'Sun 1'],
   ['m/d/yyyy', '61', '3/1/1900'],
+  // The third section is for zero, unless it is the one for text.
+  ['m/d/yyyy;;"-"', '0', '-'],
+  ['m/d/yyyy;;"-"', '46082', '3/1/2026'],
+  ['h:mm;;@', '0', '0:00'],
 ])('formats category dates as %s', (formatCode, value, expected) => {
   expect(categoryLabels(formatCode, [value])).toEqual([expected]);
 });
@@ -332,6 +336,9 @@ it.each([
   ['"Q"0', '1'],
   ['[Red]0;[Blue]0', '5'],
   ['[$DM-407] #,##0', '5'],
+  ['#,##0;-#,##0;"-"', '0'],
+  ['m/d/yyyy;;0', '0'],
+  ['m/d/yyyy;;', '0'],
   ['[h]:mm', '1.25'],
   ['[<1]m/d;0', '46023'],
   ['TT.MM.JJJJ', '46023'],
