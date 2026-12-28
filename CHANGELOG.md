@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Bug Fixes
 
+- Classroom on a phone: the message and Retry on a failed image or video are now large enough to read and tap, and stay within the picture. Where the picture is too small for both, Retry stays.
 - Workbench chat no longer shows an accepted message again as a failed send when the connection drops.
 - SVG images linked to another slide or a web page now display correctly in PowerPoint exports, including those in resource packs.
 - Workbench and project chats now show the full reply after a comparison such as `f<u<2f`, both while the reply streams and after it finishes.
