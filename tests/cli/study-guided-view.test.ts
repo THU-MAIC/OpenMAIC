@@ -149,18 +149,39 @@ it('combines the act briefs and names the speaker without exposing the character
   expect(text).toContain('studies finish-act study --revision 7');
 });
 
-it('shows the last milestone before and after the final report arrives', () => {
-  const last = { kind: 'milestone', stars: 4, feedback: 'Keep the soil moist.' };
+it('only shows feedback for the final milestone once its own review arrives', () => {
+  const milestones = [
+    { id: 'prepare', order: 0, status: 'completed' },
+    { id: 'plant', order: 2, status: 'completed' },
+    { id: 'plan', order: 1, status: 'completed' },
+  ];
+  const first = { kind: 'milestone', milestoneId: 'plan', stars: 3, feedback: 'Good plan.' };
+  const last = {
+    kind: 'milestone',
+    milestoneId: 'plant',
+    stars: 4,
+    feedback: 'Keep the soil moist.',
+  };
   const final = { kind: 'final', stars: 4.5, feedback: 'The garden is ready.' };
-  for (const evaluations of [[last], [last, final]]) {
+  for (const { phase, retryable, evaluations } of [
+    { phase: 'eval-milestone', retryable: false, evaluations: [first] },
+    { phase: 'eval-milestone', retryable: true, evaluations: [first] },
+    { phase: 'eval-final', retryable: false, evaluations: [first, last] },
+    { phase: 'eval-final', retryable: true, evaluations: [first, last] },
+    { phase: undefined, retryable: false, evaluations: [first, last, final] },
+  ]) {
     const text = guidedStudyText({
       ...view,
-      state: { ...view.state, status: 'completed' },
-      actions: [],
-      guided: { retryable: false, project: { evaluations } },
+      state: { status: 'completed', position: { ...view.state.position, milestoneId: null } },
+      busy: !!phase && !retryable,
+      actions: retryable ? ['resume', 'reset'] : phase ? [] : ['launch', 'reset'],
+      guided: { phase, retryable, project: { milestones, evaluations } },
     });
-    expect(text.match(/Keep the soil moist\./g)).toHaveLength(1);
-    expect(text.includes('The garden is ready.')).toBe(evaluations.includes(final));
+    expect(text).not.toContain('Good plan.');
+    expect(text.match(/Milestone review/g) ?? []).toHaveLength(evaluations.includes(last) ? 1 : 0);
+    expect(text.includes('Keep the soil moist.')).toBe(evaluations.includes(last));
+    expect(text.includes('The garden is ready.')).toBe(phase === undefined);
+    expect(text.includes('studies resume-step')).toBe(retryable);
   }
 });
 

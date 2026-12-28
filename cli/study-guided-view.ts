@@ -63,6 +63,11 @@ function controls({ actions, id, revision, guided, busy }: View) {
   ];
 }
 
+function milestoneReview(reviews: Fields[], milestoneId: unknown) {
+  if (!milestoneId) return;
+  return reviews.findLast((r) => r.kind === 'milestone' && r.milestoneId === milestoneId);
+}
+
 function currentReview({
   project,
   currentTaskId,
@@ -73,9 +78,7 @@ function currentReview({
   if (!currentTaskId) {
     const handover = fields(project.pendingHandover);
     if (handover.completedMilestoneId && !handover.consumed)
-      return reviews.findLast(
-        (r) => r.kind === 'milestone' && r.milestoneId === handover.completedMilestoneId,
-      );
+      return milestoneReview(reviews, handover.completedMilestoneId);
     return reviews.findLast((r) => r.kind === 'final');
   }
 
@@ -105,7 +108,8 @@ export function guidedStudyText(view: View): string {
   if (project.uiPhase === 'hero') return [...heading, ...controls(view)].filter(Boolean).join('\n');
   const scenario = fields(project.scenario);
   const characters = rows(scenario.characters);
-  const milestone = rows(project.milestones).find((m) => m.id === state.position.milestoneId);
+  const milestones = rows(project.milestones);
+  const milestone = milestones.find((m) => m.id === state.position.milestoneId);
   const tasks = rows(milestone?.microtasks);
   const task = tasks.find((t) => t.id === currentTaskId);
   // A role-play act has a single learner-facing brief across all its beats.
@@ -116,10 +120,13 @@ export function guidedStudyText(view: View): string {
     .sort((a, b) => plain(a.ts).localeCompare(plain(b.ts)));
   const handover = fields(project.pendingHandover);
   const review = currentReview(guided);
-  // The final milestone has no handover. Its feedback and the final report arrive separately.
+  // Completion precedes grading. The latest review may still belong to an earlier milestone.
   const lastMilestone =
     state.status === 'completed' &&
-    rows(project.evaluations).findLast((entry) => entry.kind === 'milestone');
+    milestoneReview(
+      rows(project.evaluations),
+      milestones.sort((a, b) => Number(a.order) - Number(b.order)).at(-1)?.id,
+    );
 
   return [
     ...heading,

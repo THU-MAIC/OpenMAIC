@@ -76,6 +76,14 @@ const at = (values: Values) => ({
 });
 const current = ([id]: string[], values: Values) => ({ id, body: at(values) });
 
+function submissionKind(values: Values) {
+  const ids = values.material as string[] | undefined;
+  if (!ids) return { kind: 'text' as const };
+  if (ids.length !== 1 || !ids[0].trim())
+    throw usage('studies submit accepts only one --material <id>');
+  return { kind: 'file' as const, materialId: ids[0] };
+}
+
 function expectedTurn(values: Values) {
   if (values.session === undefined && values.input === undefined) return;
   return { sessionId: required(values, 'session'), inputSeq: number(values, 'input') };
@@ -248,17 +256,10 @@ export const STUDY_COMMANDS: Record<string, Command> = {
   ),
   'studies submit': write(
     [...id, '<task>', '<text>'],
-    { ...progress, material: text },
+    { ...progress, material: { ...text, multiple: true } },
     ([id, microtaskId, content], v) => ({
       id,
-      body: {
-        ...at(v),
-        microtaskId,
-        content,
-        ...(v.material === undefined
-          ? { kind: 'text' as const }
-          : { kind: 'file' as const, materialId: required(v, 'material') }),
-      },
+      body: { ...at(v), microtaskId, content, ...submissionKind(v) },
     }),
     (c) => c.submitPblStudy,
   ),

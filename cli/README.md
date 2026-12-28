@@ -112,9 +112,10 @@ openmaic studies continue-milestone <id> --revision <n>
 
 To submit a PNG, JPEG, WebP or PDF (up to 5 MiB), upload it once with
 `openmaic materials upload <path>`. Pass the returned ID as `--material <id>`
-on `studies submit`. Supply a caption for an image or the text to assess for a
-PDF. If the host requires approval, check `materials show <id>` before
-submitting. The study retains the original even if you delete the library copy.
+on `studies submit`. Each submission accepts one file. Supply a caption for an
+image or the text to assess for a PDF. If the host requires approval, check
+`materials show <id>` before submitting. The study retains the original even if
+you delete the library copy.
 
 In a role-play, use `enter-scenario` after preparation, `message` to speak
 to the character and `finish-act` when you are done. Read the debrief and

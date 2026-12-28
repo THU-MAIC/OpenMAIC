@@ -506,6 +506,21 @@ it('replays a library submission with the original task, file, locale and key', 
   expect(seen).toEqual([seen[0], seen[0]]);
 });
 
+it('rejects multiple materials before sending a partial submission', async () => {
+  const files = ['--material', 'report', '--material', 'diagram'];
+  const result = await studies([
+    'submit',
+    id,
+    'map',
+    'My report and diagram',
+    ...revision,
+    ...files,
+  ]);
+  expect(result.code).toBe(EXIT.usage);
+  expect(result.stderr).toContain('--material');
+  expect(result.stderr).not.toContain('Request key:');
+});
+
 it('routes guided recovery and restart to separate revision-checked commands', async () => {
   const seen = await runtime();
   await studies(['resume-step', id, ...revision]);
