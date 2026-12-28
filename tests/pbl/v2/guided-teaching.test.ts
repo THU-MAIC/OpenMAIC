@@ -115,7 +115,19 @@ describe('Guided teaching', () => {
     const milestone = project.milestones[0];
     const note = 'Internal teaching note';
     milestone.microtasks[0].internalAssessment = { problems: note };
-    milestone.microtasks[0].engagement = { errorCount: 1, struggles: [note] };
+    project.roles[0].systemPrompt = note;
+    project.languageDirective = note;
+    milestone.completionCriteria = note;
+    milestone.microtasks[0].completionReason = note;
+    milestone.microtasks[0].engagement = {
+      errorCount: 1,
+      struggles: [note],
+      closingAnswer: note,
+      closingQuestion: 'Why?',
+      conceptsUnlocked: ['listening'],
+      conceptUnlockLabels: { listening: 'Listening' },
+    };
+    project.pendingTaskCompletion!.reason = note;
     project.threads[0].messages[0].toolCalls = [{ name: 'record_observation', args: { note } }];
     project.engagementEvents.push(
       { id: 'obs', kind: 'observation_error', ts: project.updatedAt, payload: { note } },
@@ -138,6 +150,7 @@ describe('Guided teaching', () => {
     const visible = snapshot.view.guided?.project;
     if (!isPBLProjectV2(visible)) throw new Error('Missing learner project');
     expect(visible.proficiencyAssessment).toBeUndefined();
+    expect(visible.proficiency).toBe('');
     expect(visible.pendingTaskCompletion?.assessment).toBeUndefined();
     expect(visible.pendingTaskCompletion?.evidence).toBeUndefined();
     expect(snapshot.view.actions).toContain('complete_pending_task');
@@ -350,6 +363,32 @@ describe('Guided teaching', () => {
       milestone(2, 'roleplay'),
       milestone(3, 'wrapup'),
     ];
+    lessonWithActs.scenario.characters[0].boundaries = 'Private character rules';
+    Object.assign(lessonWithActs.milestones[1].microtasks[0], {
+      characterObjective: 'Private motivation',
+      successWhen: 'Ask about work',
+      completionCriteria: 'Private superseded instruction',
+      skillFocus: 'Listening',
+      learnerBrief: 'Get to know Jo.',
+    });
+    lessonWithActs.milestones[2].microtasks[0].completionCriteria = 'Ask for a recommendation';
+    function visible(project: PBLProjectV2) {
+      const snapshot = guidedSnapshot({ id: 'id', sceneId: 's', courseId: 'c', seq: 1, project });
+      expect(JSON.stringify(snapshot)).not.toMatch(
+        /Private|characterObjective|successWhen|completionCriteria/,
+      );
+      const result = snapshot.view.guided?.project;
+      if (!isPBLProjectV2(result)) throw new Error('Missing learner project');
+      return result;
+    }
+    const before = structuredClone(lessonWithActs);
+    const preview = visible(lessonWithActs);
+    expect(preview.milestones[1].microtasks[0]).toMatchObject({
+      skillFocus: 'Listening',
+      learnerBrief: 'Get to know Jo.',
+    });
+    expect(JSON.stringify(preview)).not.toMatch(/Ask about work|Ask for a recommendation/);
+    expect(lessonWithActs).toEqual(before);
     const enter = prepareTeaching(lessonWithActs, { action: 'enter_scenario' });
     expect(enter.next).toMatchObject({ kind: 'simulator', phase: 'greeting' });
     // Imported work can contain only the old transition divider.
@@ -363,6 +402,7 @@ describe('Guided teaching', () => {
     const simulated = response.project.threads.find((t) => t.agentId === PBL_SIMULATOR_AGENT_ID);
     expect(simulated?.messages.map((m) => m.content)).toEqual(['Hi!', ask.text, 'I enjoy my job.']);
     expect(JSON.stringify(model.doStreamCalls[0].prompt).split(ask.text)).toHaveLength(2);
+    expect(JSON.stringify(model.doStreamCalls[0].prompt)).toContain('Private motivation');
     const act2 = await resume(prepareTeaching(response.project, finish));
     expect(() => prepareTeaching(act2.project, finish)).toThrow(GuidedActionError);
     const response2 = await resume(
@@ -378,6 +418,28 @@ describe('Guided teaching', () => {
     const report = await resume(debrief);
     expect(report.project.status).toBe('completed');
     expect(report.project.evaluations.map((e) => e.kind)).toEqual(['final']);
+    // A report without structured verdicts still shows the goals of both acts.
+    expect(computeCompletionStats(visible(report.project))).toEqual(
+      computeCompletionStats(report.project),
+    );
+    expect(computeCompletionStats(visible(report.project))).toMatchObject({
+      goalScaffold: [
+        { goals: [{ goal: 'Ask about work', skillFocus: 'Listening' }] },
+        { goals: [{ goal: 'Ask for a recommendation' }] },
+      ],
+    });
+    report.project.evaluations[0].actGoals = [
+      {
+        milestoneId: 'm1',
+        actTitle: 'Stage 1',
+        goals: [{ goal: 'Ask about work', status: 'achieved' }],
+      },
+    ];
+    const scored = visible(report.project);
+    expect(scored).not.toHaveProperty('goalScaffold');
+    expect(computeCompletionStats(scored)).toEqual(computeCompletionStats(report.project));
+    const fresh = prepareTeaching(report.project, { action: 'reset' }).project;
+    expect(JSON.stringify(visible(fresh))).not.toMatch(/Ask about work|Ask for a recommendation/);
   });
 
   it('cannot complete a role-play act by passing a file review instead of participating', async () => {

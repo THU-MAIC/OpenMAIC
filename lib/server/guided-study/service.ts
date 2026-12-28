@@ -34,6 +34,7 @@ import {
   teachingPhase,
   type GuidedAction,
 } from './teaching';
+import { learnerProject } from './learner-project';
 import { currentDraft, pendingWork, studyWork, wakeTeaching } from './worker';
 import { inspectSubmissionFile, retainSubmissionFile, releaseSubmissionFiles } from './attachments';
 
@@ -228,34 +229,6 @@ export function guidedSnapshot(study: GuidedStudy): PblStudy {
     current?.milestone.microtasks.findIndex((t) => t.id === current.microtask.id) ?? 0,
   );
   const rolePlay = current?.milestone.scenarioStage === 'roleplay';
-  // The client renders the current work, never private notes or tool traces.
-  const visible = structuredClone(project);
-  delete visible.runtimeEvents;
-  delete visible.proficiencyAssessment;
-  delete visible.pendingOpenTaskPriorQuizResults;
-  // The report reads the stage synthesis quality. Other events can include
-  // the instructor's private observations and tool arguments.
-  visible.engagementEvents = visible.engagementEvents
-    .filter((event) => event.kind === 'stage_synthesis_check')
-    .map((event) => ({ ...event, payload: { quality: event.payload?.quality } }));
-  for (const m of visible.milestones) {
-    delete m.internalAssessment;
-    for (const task of m.microtasks) {
-      delete task.internalAssessment;
-      if (task.engagement) {
-        delete task.engagement.errorSignatures;
-        delete task.engagement.struggles;
-      }
-    }
-  }
-  if (visible.pendingTaskCompletion) {
-    delete visible.pendingTaskCompletion.assessment;
-    delete visible.pendingTaskCompletion.evidence;
-  }
-  for (const thread of visible.threads) {
-    delete thread.earlierSummary;
-    for (const message of thread.messages) delete message.toolCalls;
-  }
   return {
     seq,
     view: {
@@ -275,7 +248,7 @@ export function guidedSnapshot(study: GuidedStudy): PblStudy {
       questions: [],
       decisions: [],
       guided: {
-        project: { ...visible },
+        project: learnerProject(project),
         currentTaskId: current?.microtask.id,
         phase: work ? teachingPhase(work.step) : undefined,
         retryable,

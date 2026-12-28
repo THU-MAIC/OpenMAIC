@@ -61,6 +61,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
         characters: [{ id: 'jo', name: 'Jo', persona: 'A gardener' }],
       };
       const prep = projectV2.milestones[0];
+      Object.assign(projectV2.milestones[1].microtasks[0], {
+        characterObjective: 'Private: hide the broken pump',
+        successWhen: 'Private: ask about the pump',
+        learnerBrief: 'Investigate the garden.',
+      });
       projectV2.milestones.push({
         ...prep,
         id: 'wrapup',
@@ -608,6 +613,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
 
   it('keeps a repaired scenario through the checkpoint used by the simulator', async () => {
     const { id, client } = await lesson({ scenario: true });
+    const initial = await client.getPblStudy({ id });
+    const stream = await client.streamPblStudyEvents({ id });
+    const [snapshot] = await framesUntil<PblStudyFrame>(stream, () => true);
+    expect(snapshot).toMatchObject({ type: 'snapshot', ...initial });
+    expect(JSON.stringify(initial)).not.toContain('Private:');
+    expect(JSON.stringify(initial)).toContain('Investigate the garden.');
     const observed: PblStudyFrame[] = [];
     const run = vi
       .spyOn(teaching, 'runTeachingStep')
@@ -657,7 +668,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     const [restored, step] = run.mock.calls[1];
     expect(step).toMatchObject({ kind: 'simulator', phase: 'greeting' });
     expect(restored.milestones.map((m) => m.scenarioStage)).toEqual(['prep', 'roleplay', 'wrapup']);
+    expect(restored.milestones[1].microtasks[0].characterObjective).toBe(
+      'Private: hide the broken pump',
+    );
     const active = await client.getPblStudy({ id });
+    expect(JSON.stringify(active)).not.toContain('Private:');
     expect(active.view.role).toBe('simulator');
     await client.messagePblStudy({
       id,
