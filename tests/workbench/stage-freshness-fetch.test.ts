@@ -177,6 +177,20 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     expect(pages.map((page) => page.id)).toEqual([ids[0], ids[200]]);
   });
 
+  it.each([{}, { scenes: null }, { scenes: {} }])(
+    'reports a malformed scene response as transient and keeps earlier pages (%j)',
+    async (malformed) => {
+      const { ids, byId } = seedScenes(2);
+      const first = byId.get(ids[0]!);
+      const onFailure = vi.fn();
+      const fetchMock = stubFetch(async () => okJson(malformed));
+      fetchMock.mockResolvedValueOnce(okJson(scenesBody([first], ids.slice(1))));
+
+      expect(await fetchScenesByIds('stage-a', ids, onFailure)).toEqual([first]);
+      expect(onFailure).toHaveBeenCalledOnce();
+    },
+  );
+
   it('distinguishes a transient failure from a missing scene for a generation run', async () => {
     const onFailure = vi.fn();
     stubFetch(async () => ({ ok: false, status: 503 }));

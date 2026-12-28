@@ -243,7 +243,10 @@ async function fetchSceneChunk(
       }
       return scenes;
     }
-    if (!Array.isArray(batch.scenes)) return scenes;
+    if (!Array.isArray(batch?.scenes)) {
+      onTransientFailure?.();
+      return scenes;
+    }
     scenes.push(...batch.scenes.map((scene) => scene.content as unknown as Scene));
     const remaining = batch.remaining ?? [];
     // Each part has to bring the end closer.
