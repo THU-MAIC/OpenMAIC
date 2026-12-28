@@ -96,7 +96,7 @@ import {
   type MaterialSeed,
 } from './compose-extras';
 import { insertSkillHandle, seedSlashQuery } from '@/lib/workbench/composer-skills';
-import { useComposerDraft, type UnsentMessage } from './use-composer-draft';
+import { useComposerDraft, useMenuDismissal, type UnsentMessage } from './use-composer-draft';
 import { useInlineMentions } from './use-inline-mentions';
 import {
   expandMentions,
@@ -416,6 +416,8 @@ export function WorkbenchChat({
     seededCourse,
     seededAsk,
   } = composer;
+  useMenuDismissal(draft, slashDismissed, setSlashDismissed);
+  useMenuDismissal(draft, mentionDismissed, setMentionDismissed);
   const reportCaret = useCallback(
     (next: number, besideChip: boolean) => {
       setCaret(next);

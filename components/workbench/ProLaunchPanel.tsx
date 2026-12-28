@@ -60,6 +60,7 @@ import {
   focusComposerWhenShown,
   type ComposerInputHandle,
 } from '@/components/workbench/composer-input';
+import { useMenuDismissal } from './use-composer-draft';
 import { useInlineMentions } from '@/components/workbench/use-inline-mentions';
 import {
   expandMentions,
@@ -205,6 +206,8 @@ export function ProLaunchPanel({
   }, []);
   /** Mirrors `mentionDismissed`: see `WorkbenchChat` for why a pick needs it. */
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  useMenuDismissal(prompt, slashDismissed, setSlashDismissed);
+  useMenuDismissal(prompt, mentionDismissed, setMentionDismissed);
   /**
    * Classrooms named for this first message.
    *
