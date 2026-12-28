@@ -205,6 +205,15 @@ describe('document MIME normalization', () => {
     ).toBe(true);
   });
 
+  it('offers the same format labels and file picker options for Olive and self-hosted MinerU', () => {
+    expect(getFormatLabelsForProviders(['olive-document'])).toEqual(
+      getFormatLabelsForProviders(['mineru']),
+    );
+    expect(getAcceptStringForProviders(['olive-document'])).toBe(
+      getAcceptStringForProviders(['mineru']),
+    );
+  });
+
   describe('media (audio/video) support', () => {
     it('accepts audio/video for a provider that handles media (AliDocMind)', () => {
       expect(
