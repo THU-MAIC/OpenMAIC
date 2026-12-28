@@ -59,13 +59,10 @@ ENV NEXT_PUBLIC_VIDEO_EXPORT_CTA_DESTINATION=$NEXT_PUBLIC_VIDEO_EXPORT_CTA_DESTI
 ENV NEXT_PUBLIC_WORKBENCH_ENABLED=$NEXT_PUBLIC_WORKBENCH_ENABLED
 ENV NEXT_PUBLIC_PRO_WORKBENCH_ENABLED=$NEXT_PUBLIC_PRO_WORKBENCH_ENABLED
 
-# Only the workspace sources and manifests are needed to compile packages.
-# The application build runs the asset and player scripts after COPY.
-# The explicit V8 old-space size makes the heap limit predictable instead of
-# derived from the container's memory limit; with it, this step completes under
-# a 1 GiB container limit. It bounds the JS heap only, not the step's total
-# memory, so it does not by itself prevent a host- or VM-level OOM.
-RUN NODE_OPTIONS=--max-old-space-size=1024 pnpm --recursive --workspace-concurrency=1 run build
+# Build packages in dependency order before app changes invalidate the cache.
+# Leave room for Rollup's minifier worker and native memory under a 1 GiB
+# container limit (#1526). V8 heap limits alone do not bound total memory.
+RUN NODE_OPTIONS="--max-old-space-size=768 --max-semi-space-size=4" pnpm --recursive --workspace-concurrency=1 run build
 
 # Keep locally generated package outputs from overwriting the compiled workspace.
 COPY --exclude=packages . .
