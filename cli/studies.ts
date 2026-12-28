@@ -70,10 +70,12 @@ const continued = (text: string) => text.replaceAll('\n', '\n  ');
 
 function conversation(entries: PblHistory['conversation']) {
   return entries
-    .map(
-      ({ speaker, parts }) =>
-        `${plain(speaker)}: ${continued(parts.map((p) => p.text ?? `[${p.kind}]`).join(''))}`,
-    )
+    .flatMap(({ speaker, parts }) => {
+      const body = parts
+        .flatMap((part) => (part.kind === 'text' && part.text?.trim() ? [part.text] : []))
+        .join('\n');
+      return body ? [`${plain(speaker)}: ${continued(body)}`] : [];
+    })
     .join('\n');
 }
 
@@ -232,8 +234,12 @@ export const STUDY_COMMANDS: Record<string, Command> = {
     }),
     (c) => c.getPblHistory,
     (page) =>
-      conversation(page.conversation) +
-      (page.nextBefore === null ? '' : `\nEarlier: --before ${page.nextBefore}`),
+      [
+        conversation(page.conversation),
+        page.nextBefore !== null && `Earlier: --before ${page.nextBefore}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
   ),
   'studies board': read(
     [...id, '<session>'],

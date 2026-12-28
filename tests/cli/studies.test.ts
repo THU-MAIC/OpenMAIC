@@ -138,10 +138,63 @@ it('reads a study without advancing it, and shows the choices and history cursor
   expect(stdout).toContain('py  Python');
   expect(stdout).toContain('role --through 12');
   expect(stdout).toContain('Missing a name');
+  expect(stdout).toContain('planner: Choose');
   expect(stdout).not.toContain('\u001b');
   expect(JSON.parse((await studies(['show', id, '--json'])).stdout)).toEqual(snapshot);
   expect(seen.map((r) => r.method)).toEqual(['GET', 'GET']);
   expect(seen[0].path).toBe(`${study}/snapshot`);
+});
+
+it('prints the conversation text in order and preserves all parts in JSON', async () => {
+  const conversation = [
+    { id: 'question', speaker: 'user', parts: [{ kind: 'text', text: 'What changed?' }] },
+    { id: 'empty', speaker: 'mentor', parts: [] },
+    { id: 'work', speaker: 'mentor', parts: [{ kind: 'tool' }, { kind: 'text', text: '  ' }] },
+    {
+      id: 'reply',
+      speaker: 'mentor',
+      parts: [
+        { kind: 'thinking', text: 'Internal notes' },
+        { kind: 'text', text: 'Read the file.' },
+        { kind: 'tool' },
+        { kind: 'text', text: 'Check the result.\n    print(value)' },
+      ],
+    },
+  ];
+  const current = { ...snapshot, view: { ...snapshot.view, conversation } };
+  const frame = { type: 'snapshot', ...current };
+  const page = { through: 12, nextBefore: 4, conversation };
+  await runtime((res, req) => {
+    if (req.path.includes('/events')) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify(frame)}\n\n`);
+    } else res.end(JSON.stringify(req.path.endsWith('/snapshot') ? current : page));
+  });
+  const history = ['history', id, 'role', '--through', '12'];
+  const transcript =
+    'user: What changed?\nmentor: Read the file.\n  Check the result.\n      print(value)';
+  expect((await studies(history)).stdout).toBe(`${transcript}\nEarlier: --before 4\n`);
+  const shown = await studies(['show', id]);
+  const followed = await studies(['follow', id], 'revision 7');
+  for (const { stdout } of [shown, followed]) {
+    expect(stdout).toContain(transcript);
+    expect(stdout).not.toMatch(/Internal notes|\[tool\]|planner: Choose/);
+  }
+  expect(JSON.parse((await studies([...history, '--json'])).stdout)).toEqual(page);
+  expect(JSON.parse((await studies(['show', id, '--json'])).stdout)).toEqual(current);
+  expect(JSON.parse((await studies(['follow', id, '--json'], 'snapshot')).stdout)).toEqual(frame);
+});
+
+it('keeps the cursor and skips stale messages when only a tool is present', async () => {
+  const conversation = [{ id: 'work', speaker: 'planner', parts: [{ kind: 'tool' }] }];
+  const current = { ...snapshot, view: { ...snapshot.view, conversation } };
+  const page = { through: 12, nextBefore: 4, conversation };
+  await runtime((res, req) =>
+    res.end(JSON.stringify(req.path.endsWith('/snapshot') ? current : page)),
+  );
+  expect((await studies(['show', id])).stdout).not.toContain('planner:');
+  const { stdout } = await studies(['history', id, 'role', '--through', '12']);
+  expect(stdout).toBe('Earlier: --before 4\n');
 });
 
 it.each([
