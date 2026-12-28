@@ -14,7 +14,10 @@ import {
 import { synchronizePBLProjectRuntime } from '@/lib/pbl/v2/runtime/hydration';
 import { explicitAssessment } from '@/lib/pbl/v2/operations/kernel/proficiency';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
-import { pblSnapshotRecordPayload } from '@/lib/pbl/v2/runtime/record-payloads';
+import {
+  enrichPBLRuntimeEvent,
+  pblSnapshotRecordPayload,
+} from '@/lib/pbl/v2/runtime/record-payloads';
 import { GUIDED_KIND, GUIDED_PREFIX } from '@/lib/persistence/guided-study-log';
 import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
 import { claimOwner } from '@/lib/persistence/owner-claims';
@@ -215,6 +218,31 @@ describe.skipIf(!connectionString)('guided study handoff on PostgreSQL', () => {
     const visitor = await open('second', reader);
     expect(visitor.project.milestones[0].microtasks[0].title).toBe(replacement.title);
     expect(visitor.project.submissions).toEqual([]);
+  });
+
+  it('lets the author and a reader follow edits after only an automatic browser visit', async () => {
+    const page = await documents.getScene(course, 'second');
+    if (page?.type !== 'pbl' || !page.content.projectV2) throw new Error('fixture');
+    const opened = structuredClone(page.content.projectV2);
+    normalizeProjectRuntime(opened);
+    const payload = enrichPBLRuntimeEvent(opened, opened.runtimeEvents![0]);
+    const visits = [session(), { ...session(), learnerKey: 'user:' + randomUUID() }];
+    for (const visit of visits) {
+      await provider.runtimeStore.createSession(visit);
+      await provider.runtimeStore.appendRecord({ ...previous(visit.id), payload });
+    }
+
+    page.content.projectV2.milestones[0].microtasks[0].id = 'replacement';
+    await documents.mutateScene(course, 'second', () => page);
+    for (const { id, learnerKey } of visits) {
+      const card = await previewGuidedStudy(db, learnerKey, owner, course, 'second');
+      expect(card?.id).toBeNull();
+      expect(card?.project.milestones[0].microtasks[0].id).toBe('replacement');
+      const study = await open('second', learnerKey);
+      expect(study.project.milestones[0].microtasks[0].id).toBe('replacement');
+      expect((await open('second', learnerKey)).id).toBe(study.id);
+      expect(await provider.runtimeStore.listRecords(id)).toMatchObject([{ payload }]);
+    }
   });
 
   it.each(['save', 'cover', 'save then cover'])(
