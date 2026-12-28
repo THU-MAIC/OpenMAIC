@@ -1604,8 +1604,11 @@ describe('read_material on images', () => {
   it.each(['idle', 'pending', 'running', 'failed'] as const)(
     'shows the image while its extraction is %s',
     async (status) => {
-      const { result, images, text } = await readImage([ownerImage({ status })]);
-      expect(images).toHaveLength(1);
+      const { result, images, text, readText } = await readImage([ownerImage({ status })]);
+      expect(images).toEqual([
+        { type: 'image', mimeType: 'image/png', data: (await picture()).toString('base64') },
+      ]);
+      expect(readText).not.toHaveBeenCalled();
       expect(text).toContain('No recognized text is available');
       expect(isErrorOf(result)).toBeUndefined();
     },
