@@ -31,7 +31,7 @@ export interface ImportedAsset {
 /** Whether the package holds a file with this path. */
 export type HasFile = (path: string) => boolean;
 
-/** Stores the file and answers the id the course refers to it by. */
+/** Returns the stored asset id or an inline image data URI for the course. */
 export type StoreImportedAsset = (asset: ImportedAsset) => Promise<string>;
 
 export interface ImportedMediaMappings {

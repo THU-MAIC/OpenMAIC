@@ -26,7 +26,6 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** Sentences of this screen, for the codes that have one here. */
 const SENTENCES: Record<string, string> = {
-  IMPORT_INVALID_PACKAGE: 'import.error.invalidZip',
   IMPORT_INVALID_COURSE: 'import.error.damaged',
   IMPORT_UNSUPPORTED_VERSION: 'import.error.newerVersion',
   IMPORT_INVALID_PPTX: 'import.error.invalidPptx',
@@ -37,8 +36,16 @@ const SENTENCES: Record<string, string> = {
   IMPORT_QUEUE_FULL: 'import.error.busy',
 };
 
-const failureText = (t: Translate, code: string | undefined) =>
-  errorText(t, code, (code && SENTENCES[code]) || 'import.error.failed');
+function failureText(t: Translate, code: string | undefined, name: string) {
+  if (code === 'IMPORT_INVALID_PACKAGE') {
+    return errorText(
+      t,
+      code,
+      /\.maic\.zip$/i.test(name) ? 'import.error.damaged' : 'import.error.invalidZip',
+    );
+  }
+  return errorText(t, code, (code && SENTENCES[code]) || 'import.error.failed');
+}
 
 const runtime = () => createRuntimeClient({ baseUrl: '/api' });
 
@@ -71,7 +78,7 @@ async function follow(id: string, t: Translate, toastId: string | number = `impo
       window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT));
       toast.success(t('import.success'), ended);
     } else if (job.status === 'cancelled') toast.dismiss(toastId);
-    else toast.error(failureText(t, job.errorCode), ended);
+    else toast.error(failureText(t, job.errorCode, job.name), ended);
   } catch (error) {
     log.warn('Following the import failed:', error);
     // It has expired, or belongs to who used this browser before.
@@ -138,7 +145,7 @@ export async function importClassroom(file: File, folderId: string | undefined, 
     const { status, code } = error instanceof RuntimeApiError ? error : {};
     // A proxy in front of the server answers 413 too.
     const tooLarge = /\.pptx$/i.test(name) ? 'IMPORT_PPTX_TOO_LARGE' : 'IMPORT_TOO_LARGE';
-    const text = failureText(t, status === 413 ? tooLarge : code);
+    const text = failureText(t, status === 413 ? tooLarge : code, name);
     toast.error(text, { id: toastId, action: undefined });
   }
 }

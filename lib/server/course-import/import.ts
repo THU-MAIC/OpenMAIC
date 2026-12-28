@@ -9,10 +9,16 @@
  * often the import is interrupted. Files stored for a course that never came
  * are referred to by nothing, and the asset collector takes them back.
  */
+import { slideMediaSlotDescriptors } from '@openmaic/dsl';
 import { nanoid } from 'nanoid';
 
-import { importPptxLocally, UnreadableFileError } from '@/lib/document/local-parser/run';
+import {
+  importPptxLocally,
+  MAX_EMBEDDED_MEDIA_BYTES,
+  UnreadableFileError,
+} from '@/lib/document/local-parser/run';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
+import { toDataUri } from '@/lib/export/inline-assets-shared';
 import {
   importedDocument,
   storeImportedAudio,
@@ -85,7 +91,7 @@ async function judge<T>(read: () => T | Promise<T>): Promise<T> {
 
 async function readManifest(archive: PackageArchive): Promise<ClassroomManifest> {
   if (!archive.files.has(MANIFEST_PATH)) {
-    throw new ImportFailure('IMPORT_INVALID_COURSE', `There is no ${MANIFEST_PATH}`);
+    throw new ImportFailure('IMPORT_INVALID_PACKAGE', `There is no ${MANIFEST_PATH}`);
   }
   const bytes = await archive.read(MANIFEST_PATH);
   return judge(() => {
@@ -116,19 +122,40 @@ async function buildCourse(
   });
 }
 
-/** Check the course the package would make, and answer how many bytes of files it uses. */
-async function rehearse(
-  archive: PackageArchive,
-  manifest: ClassroomManifest,
-  courseId: string,
-): Promise<number> {
+/** Check the course and measure both the files and the copies an inline SVG would add. */
+async function rehearse(archive: PackageArchive, manifest: ClassroomManifest, courseId: string) {
   const used = new Map<string, number>();
-  const course = await buildCourse(archive, manifest, courseId, async ({ path }) => {
-    used.set(path, archive.files.get(path)!);
-    return nanoid();
-  });
+  const svgPaths = new Map<string, string>();
+  const course = await buildCourse(
+    archive,
+    manifest,
+    courseId,
+    async ({ path, kind, mimeType }) => {
+      used.set(path, archive.files.get(path)!);
+      const id = nanoid();
+      if (kind === 'image' && mimeType === 'image/svg+xml') svgPaths.set(id, path);
+      return id;
+    },
+  );
   checkCourse(course);
-  return [...used.values()].reduce((total, bytes) => total + bytes, 0);
+
+  // The saved JSON repeats the data URI at every rewritten reference, even across slides.
+  const svgBytes = new Map<string, number>();
+  const count = (ref: string | undefined) => {
+    const path = ref && svgPaths.get(ref);
+    if (path) svgBytes.set(path, (svgBytes.get(path) ?? 0) + used.get(path)!);
+  };
+  if (svgPaths.size) {
+    for (const scene of course.scenes) {
+      const slides = scene.content.type === 'slide' ? [scene.content.canvas] : [];
+      for (const slide of [...slides, ...(scene.whiteboards ?? [])]) {
+        for (const slot of slideMediaSlotDescriptors(slide)) count(slot.ref);
+      }
+    }
+    for (const ref of Object.keys(course.stage.videoManifest ?? {})) count(ref);
+  }
+  const totalBytes = [...used.values()].reduce((total, bytes) => total + bytes, 0);
+  return { totalBytes, svgBytes };
 }
 
 /** File the new course in the folder it was imported into, if that is still there. */
@@ -195,17 +222,26 @@ async function packageCourse(claim: Claim, signal: AbortSignal): Promise<AppDocu
   const archive = await openPackageArchive(read, job.options!.bytes);
   const manifest = await readManifest(archive);
   const projects = await judge(() => readCourseProjects(archive, manifest));
-  const totalBytes = await judge(() => rehearse(archive, manifest, job.id));
+  const { totalBytes, svgBytes } = await judge(() => rehearse(archive, manifest, job.id));
 
   const storeFile = await fileStore(claim, signal);
   let storedBytes = 0;
+  let remaining = MAX_EMBEDDED_MEDIA_BYTES;
   const bound = await installCourseProjects(manifest, projects, (project) => {
     signal.throwIfAborted();
     return installProjectPackage(job.ownerId, project);
   });
-  return buildCourse(archive, bound, job.id, ({ path, ...file }) => {
+  return buildCourse(archive, bound, job.id, async ({ path, ...file }) => {
     storedBytes += archive.files.get(path)!;
     const progress = totalBytes > 0 ? storedBytes / totalBytes : 1;
+    // Like the editor and PowerPoint importer, keep SVGs inline. The asset server only
+    // offers them as downloads. Encoding the bytes needs no working SVG decoder.
+    const bytes = file.kind === 'image' ? svgBytes.get(path) : undefined;
+    if (bytes !== undefined && bytes <= remaining) {
+      remaining -= bytes;
+      signal.throwIfAborted();
+      return toDataUri(await archive.read(path), file.mimeType);
+    }
     return storeFile({ ...file, key: path, read: () => archive.read(path) }, progress);
   });
 }

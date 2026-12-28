@@ -243,7 +243,7 @@
     "success": "Đã nhập lớp học thành công",
     "error": {
       "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip hoặc .pptx.",
-      "damaged": "Tệp lớp học bị thiếu hoặc hỏng. Hãy xuất lại lớp học rồi nhập tệp mới.",
+      "damaged": "Tệp bị hỏng hoặc không đầy đủ. Hãy xuất hoặc tải lại tệp.",
       "newerVersion": "Lớp học này được xuất từ phiên bản OpenMAIC mới hơn. Hãy cập nhật OpenMAIC rồi nhập lại.",
       "tooLarge": "Lớp học này quá lớn. Tệp lớp học tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video trong đó tối đa 200 MB.",
       "storageFull": "Bộ nhớ của bạn đã đầy. Hãy xóa lớp học hoặc tài liệu không còn cần rồi thử lại.",

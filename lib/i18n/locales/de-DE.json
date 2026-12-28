@@ -243,7 +243,7 @@
     "success": "Kurs erfolgreich importiert",
     "error": {
       "invalidZip": "Ungültige Datei. Wähle eine .maic.zip- oder .pptx-Datei aus.",
-      "damaged": "Diese Kursdatei ist unvollständig oder beschädigt. Exportiere den Kurs erneut und importiere die neue Datei.",
+      "damaged": "Die Datei ist beschädigt oder unvollständig. Exportiere sie erneut oder lade sie noch einmal herunter.",
       "newerVersion": "Dieser Kurs wurde mit einer neueren Version von OpenMAIC exportiert. Aktualisiere OpenMAIC und importiere ihn dann erneut.",
       "tooLarge": "Dieser Kurs ist zu groß. Eine Kursdatei darf höchstens 1 GB groß sein, jedes Bild, Audio oder Video darin höchstens 200 MB.",
       "storageFull": "Dein Speicher ist voll. Lösche Kurse oder Materialien, die du nicht mehr brauchst, und versuche es erneut.",
