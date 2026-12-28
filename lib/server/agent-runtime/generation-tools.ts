@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { withoutImportedSizing } from '@/lib/edit/imported-slide';
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
+import { isRunnablePBLProjectV2 } from '@/lib/pbl/v2/types';
 import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
@@ -565,7 +567,9 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const built = buildCompleteScene(outline, content, actions, params.stageId, {
         sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
       });
-      if (!built) return result('Page assembly failed; nothing was written.', {}, true);
+      if (!built || (built.type === 'pbl' && !isRunnablePBLProjectV2(built.content.projectV2))) {
+        return result('Page assembly failed; nothing was written.', {}, true);
+      }
       let scene = withoutImportedSizing(built as Scene);
       const runtimeFeedback = await interactiveRuntimeFeedback(
         deps.checkInteractiveRuntime,
@@ -745,7 +749,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const now = Date.now();
       const actions = params.includeActions ? copiedActions(template.actions ?? [], id) : [];
       const created = {
-        ...withoutImportedSizing(structuredClone(template)),
+        ...projectDesignForCopy(withoutImportedSizing(structuredClone(template))),
         id,
         outlineId: id,
         stageId: params.stageId,

@@ -1,5 +1,7 @@
 'use client';
 
+import { useGuidedStudy } from './guided-study';
+
 /**
  * PBL v2 — Hero page.
  *
@@ -48,6 +50,7 @@ export function PBLV2Hero({
   onLaunchReady,
   instructorStreaming = false,
 }: Props) {
+  const guided = useGuidedStudy();
   const { locale } = useI18n();
 
   // Sync `project.language` (BCP-47 fallback locale) with the user's
@@ -57,7 +60,7 @@ export function PBLV2Hero({
   // authoritative content-language source and is never overwritten
   // here. Runs once on mount per scene; cheap idempotent.
   useEffect(() => {
-    if (!locale) return;
+    if (guided || !locale) return;
     if (project.language === locale) return;
     onProjectChange({ ...project, language: locale });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,6 +95,17 @@ export function PBLV2Hero({
   }, [sceneId]);
 
   const handleStart = async () => {
+    // The Runtime reads the signed-in learner's quiz history and starts
+    // the first turn. Only a standalone preview assembles a local snapshot.
+    if (guided) {
+      setLaunching(true);
+      try {
+        await guided.act({ action: 'launch' });
+      } finally {
+        setLaunching(false);
+      }
+      return;
+    }
     // Build a snapshot of the learner's prior-quiz results from
     // RuntimeStore so the server can fold quiz-accuracy into the
     // proficiency assessment before the Instructor's GREETING fires
@@ -121,7 +135,15 @@ export function PBLV2Hero({
   // the opener and is unnecessary), just re-enter the workspace with all
   // progress intact. Reuse the launch path so the 1.3s reveal plays, same
   // as a first entry.
-  const handleContinue = () => {
+  const handleContinue = async () => {
+    if (
+      guided &&
+      project.uiPhase === 'hero' &&
+      !guided.busy &&
+      !guided.retryable &&
+      !(await guided.act({ action: 'launch' }))
+    )
+      return;
     const ready = transitionProjectUiPhase(project, 'workspace');
     if (onLaunchReady) onLaunchReady(ready);
     else onProjectChange(ready);
@@ -131,10 +153,14 @@ export function PBLV2Hero({
   // Hero (`uiPhase: 'hero'`); the button flips back to "Start project" and
   // the next launch replays the full first-time journey.
   const handleReset = () => {
+    if (guided) {
+      void guided.act({ action: 'reset' });
+      return;
+    }
     onProjectChange(resetProjectProgress(project));
   };
 
-  const started = hasStartedProject(project);
+  const started = hasStartedProject(project) || !!guided?.busy || !!guided?.retryable;
 
   return (
     <ProjectHero

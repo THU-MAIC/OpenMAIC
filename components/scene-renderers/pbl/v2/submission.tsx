@@ -1,5 +1,7 @@
 'use client';
 
+import { useGuidedStudy } from './guided-study';
+
 /**
  * PBL v2 — Submission side panel.
  *
@@ -8,27 +10,12 @@
  * upload a small file). Existing submissions for the task are
  * listed so the learner can see what they have already submitted.
  *
- * Architecture note (intentional difference from the v1 Python repo):
- *   v2 is client-truth — the project lives in the Stage store, and
- *   the PBL routes are stateless. So submission goes through
- *   `addSubmission` directly on a project clone, and we publish via
- *   `onProjectChange`. NO server route. The submission rides along
- *   on the next `/api/pbl/v2/instructor` or `/api/pbl/v2/evaluate`
- *   POST body (the route reads from the project parameter).
- *
- *   Trade-off: a learner could lose a draft if they close the tab
- *   before publishing. We mitigate by writing to project state on
- *   every "Submit" click — once it's in the Stage store it's
- *   persisted to IndexedDB by the OpenMAIC stage layer. The Modal's
- *   in-progress text remains in component state and is intentionally
- *   ephemeral.
- *
- *   File handling: we read the file via `file.text()` (small text
- *   files only) per the 5MB cap. Binary parsing (PDF, image OCR) is
- *   explicitly out of scope per the PR 6 D2-A decision.
+ * Guided studies submit text and an optional owner-scoped asset ID to
+ * the Runtime. Browser-only projects still update the local project.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import {
   CheckCircle2,
   Download,
@@ -43,14 +30,20 @@ import {
 
 import {
   addSubmission,
+  buildRevisionGuidanceMessage,
   listSubmissionsForMicrotask,
 } from '@/lib/pbl/v2/operations/runtime/submission';
 import {
+  SUBMISSION_FILE_BYTES,
   TEXT_PDF_IMAGE_ACCEPT,
   isImageFile,
   isPdfFile,
   isValidTextFile,
+  submissionImageMimeType,
 } from '@/lib/pbl/v2/operations/runtime/file-validation';
+import { putAsset } from '@/lib/media/asset-pool';
+import { useAssetUrlLease, withAssetUrl } from '@/lib/media/use-asset-url';
+import { learnerTurn } from '@/lib/runtime/learner-key';
 import { uploadBlobToStorage } from '@/lib/storage/client';
 import type {
   PBLChatMessage,
@@ -131,16 +124,7 @@ export interface SubmissionEvaluationStatus {
   readonly startedAt: string;
 }
 
-/** 5 MB cap. Larger than the v1 repo's 1 MB because v2 stores
- *  through IndexedDB which handles bigger blobs fine, and one
- *  good-size code file (500+ lines) can blow past 1 MB easily.
- *  Hard cap; if you raise this, also bump the corresponding
- *  validation copy below so the user sees the right number. */
-const FILE_BYTES_CAP = 5 * 1024 * 1024;
-// When object storage is unconfigured (e.g. local dev) an image falls back to
-// an inline base64 data URL stored on the project. Cap that fallback so a big
-// image can't bloat the project JSON / IndexedDB. With storage configured the
-// image goes to OSS (a small URL) and this cap doesn't apply.
+// Only browser-only classrooms fall back to inline data when storage is unavailable.
 const IMAGE_BASE64_CAP = 2 * 1024 * 1024;
 
 /** Read a Blob as a base64 data URL (image fallback when OSS is unconfigured). */
@@ -251,47 +235,26 @@ export function taskEvaluationCanAdvance(evaluation: PBLEvaluation | undefined):
   return taskEvaluationCanComplete(evaluation);
 }
 
-export function buildRevisionGuidanceMessage(args: {
-  evaluation: PBLEvaluation;
-  instructorId?: string;
-  microtaskId: string;
-  language?: string;
-  revisionAttempt?: number;
-}): PBLChatMessage | null {
-  if (!args.instructorId) return null;
-  const zh = args.language === 'zh-CN' || args.language === 'zh-TW';
-  const attempt = Math.max(1, args.revisionAttempt ?? 1);
-  const zhOpening =
-    attempt <= 1
-      ? '这版先别急着往下走。'
-      : attempt === 2
-        ? '这次还需要再补一轮。'
-        : '还需要继续改一下。';
-  const enOpening =
-    attempt <= 1
-      ? "Let's pause here before moving on."
-      : attempt === 2
-        ? 'This still needs one more revision pass.'
-        : 'Please keep revising this before we move on.';
-  const content = zh
-    ? [
-        zhOpening,
-        '',
-        '先参照上面的任务点评，把最影响下一步的一两处改稳。改好后在右侧重新提交，我再帮你看。',
-      ].join('\n')
-    : [
-        enOpening,
-        '',
-        "Use the task review above to tighten the one or two points that most affect the next step. Submit the revision on the right, and I'll review it again.",
-      ].join('\n');
-  return {
-    id: 'msg_' + Date.now().toString(16) + Math.random().toString(16).slice(2, 6),
-    agentId: args.instructorId,
-    roleType: 'instructor',
-    content,
-    ts: new Date().toISOString(),
-    microtaskId: args.microtaskId,
-  };
+export { buildRevisionGuidanceMessage };
+
+function saveFile(url: string, filename: string, external = false) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  if (external) {
+    link.target = '_blank';
+    link.rel = 'noopener';
+  }
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+// Accepted work is appended. An old browser clock may run ahead of the server.
+function newestFirst(submissions: PBLSubmission[], guided: boolean) {
+  return guided
+    ? submissions.slice().reverse()
+    : submissions.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export function PBLV2SubmissionPanel({
@@ -302,6 +265,7 @@ export function PBLV2SubmissionPanel({
   onInstructorStreamingChange,
   instructorStreaming,
 }: Props) {
+  const guided = useGuidedStudy();
   const { t } = useI18n();
   const current = useMemo(() => {
     const ms = project.milestones.find((m) => m.status === 'active');
@@ -311,9 +275,11 @@ export function PBLV2SubmissionPanel({
     return { milestone: ms, task };
   }, [project.milestones]);
 
+  const runtime = !!guided;
   const existing = useMemo(
-    () => (current ? listSubmissionsForMicrotask(project, current.task.id) : []),
-    [project, current],
+    () =>
+      current ? newestFirst(listSubmissionsForMicrotask(project, current.task.id), runtime) : [],
+    [project, current, runtime],
   );
 
   // ACT MODEL: under a roleplay act the right panel shows the WHOLE act, not a
@@ -347,8 +313,8 @@ export function PBLV2SubmissionPanel({
   // display only; task evaluation still reads the latest submission via
   // summarizeLatestSubmissionForMicrotask on the server, untouched here.
   const allSubmissions = useMemo(
-    () => project.submissions.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [project.submissions],
+    () => newestFirst(project.submissions, runtime),
+    [project.submissions, runtime],
   );
   const taskTitleById = useMemo(() => {
     const map = new Map<string, string>();
@@ -358,55 +324,65 @@ export function PBLV2SubmissionPanel({
     return map;
   }, [project.milestones]);
 
-  const [modalOpen, setModalOpen] = useState(false);
+  // A second window can advance the task while the learner is editing.
+  // Keep the draft, but require confirmation before using updated progress.
+  const [editing, setEditing] = useState<{
+    taskId: string;
+    title: string;
+    milestoneId: string;
+    revision?: number;
+  }>();
+  const stale =
+    !!editing && (current?.task.id !== editing.taskId || guided?.revision !== editing.revision);
   const [evaluating, setEvaluating] = useState(false);
   const [viewer, setViewer] = useState<PBLSubmission | null>(null);
   // Lock submitting while any stream is feeding the chat (instructor reply /
   // task eval / stage card) or this panel's own eval is running.
-  const submitLocked = isSubmitLockedDuringStream({ instructorStreaming, evaluating });
+  const submitLocked =
+    !!guided?.retryable || isSubmitLockedDuringStream({ instructorStreaming, evaluating });
   // Surfaced when the post-submit evaluation stream fails (HTTP non-2xx /
   // no body / SSE error), so the learner isn't left with a silent "已提交"
   // and no evaluation, guidance or progress.
   const [evalError, setEvalError] = useState<unknown>(null);
 
-  // Download the original uploaded file. Non-text uploads (PDF) keep the
-  // original at `fileUrl` (object storage) — download straight from there.
-  // Text uploads store their full text in `content`, so a Blob from
-  // content + filename + mimeType is a byte-faithful copy.
-  const downloadSubmission = useCallback((s: PBLSubmission) => {
-    if (typeof window === 'undefined') return;
-    if (s.fileUrl) {
-      const a = document.createElement('a');
-      a.href = s.fileUrl;
-      a.download = s.filename || 'submission';
-      a.target = '_blank';
-      a.rel = 'noopener';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      return;
-    }
-    // No stored original → `content` holds TEXT (raw text for text uploads, or
-    // a PDF's parsed text). Always download as plain text so we never emit a
-    // corrupt binary (e.g. a `.pdf` whose bytes are actually extracted text).
-    const textLike =
-      !s.mimeType ||
-      s.mimeType.startsWith('text/') ||
-      s.mimeType === 'application/json' ||
-      s.mimeType === 'application/xml';
-    const name = textLike
-      ? s.filename || 'submission.txt'
-      : `${(s.filename || 'submission').replace(/\.[^.]+$/, '')}.txt`;
-    const blob = new Blob([s.content ?? ''], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  }, []);
+  const downloadSubmission = useCallback(
+    async (s: PBLSubmission) => {
+      const filename = s.filename || 'submission';
+      if (s.fileAssetId) {
+        const turn = learnerTurn();
+        try {
+          await withAssetUrl(s.fileAssetId, (url) => {
+            if (turn !== learnerTurn()) return;
+            if (url) saveFile(url, filename);
+            else toast.error(t('pbl.v2.submission.readFileFailed'));
+          });
+        } catch {
+          if (turn === learnerTurn()) toast.error(t('pbl.v2.submission.readFileFailed'));
+        }
+        return;
+      }
+      if (s.fileUrl) {
+        saveFile(s.fileUrl, filename, true);
+        return;
+      }
+      // No stored original → `content` holds TEXT (raw text for text uploads, or
+      // a PDF's parsed text). Always download as plain text so we never emit a
+      // corrupt binary (e.g. a `.pdf` whose bytes are actually extracted text).
+      const textLike =
+        !s.mimeType ||
+        s.mimeType.startsWith('text/') ||
+        s.mimeType === 'application/json' ||
+        s.mimeType === 'application/xml';
+      const name = textLike
+        ? s.filename || 'submission.txt'
+        : `${(s.filename || 'submission').replace(/\.[^.]+$/, '')}.txt`;
+      const blob = new Blob([s.content ?? ''], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      saveFile(url, name);
+      URL.revokeObjectURL(url);
+    },
+    [t],
+  );
 
   const runImmediateTaskEval = async (
     snapshot: PBLProjectV2,
@@ -578,7 +554,12 @@ export function PBLV2SubmissionPanel({
         evaluation,
         instructorId,
         microtaskId,
-        language: guidanceProject.language,
+        copy: {
+          revisionFirst: t('pbl.v2.submission.revisionFirst'),
+          revisionSecond: t('pbl.v2.submission.revisionSecond'),
+          revisionFurther: t('pbl.v2.submission.revisionFurther'),
+          revisionNextSteps: t('pbl.v2.submission.revisionNextSteps'),
+        },
         revisionAttempt,
       });
       if (!guidance) return;
@@ -655,7 +636,13 @@ export function PBLV2SubmissionPanel({
             <button
               type="button"
               onClick={() => {
-                if (!submitLocked) setModalOpen(true);
+                if (!submitLocked && current)
+                  setEditing({
+                    taskId: current.task.id,
+                    title: current.task.title,
+                    milestoneId: current.milestone.id,
+                    revision: guided?.revision,
+                  });
               }}
               disabled={submitLocked}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-[0_0_28px_rgba(155,124,255,0.26)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
@@ -679,6 +666,12 @@ export function PBLV2SubmissionPanel({
                 {t('pbl.v2.submission.submittedCount', { count: existing.length })}
               </div>
             )}
+            {current.milestone.scenarioStage === 'roleplay' &&
+              guided?.failureCode === 'IMAGE_NEEDS_CAPTION' && (
+                <div role="alert" className="mt-2 text-xs text-amber-200">
+                  {t('pbl.v2.submission.imageNeedsCaptionNoVision')}
+                </div>
+              )}
             {evalError != null && (
               <div
                 role="alert"
@@ -704,16 +697,29 @@ export function PBLV2SubmissionPanel({
         />
       )}
 
-      {modalOpen && current && (
+      {editing && (
         <SubmissionModal
           project={project}
-          microtaskId={current.task.id}
-          milestoneId={current.milestone.id}
-          microtaskTitle={current.task.title}
-          existing={existing}
+          microtaskId={editing.taskId}
+          milestoneId={editing.milestoneId}
+          microtaskTitle={editing.title}
+          existing={current?.task.id === editing.taskId ? existing : []}
           submitLocked={submitLocked}
-          onClose={() => setModalOpen(false)}
-          onSubmit={(args) => {
+          stale={stale}
+          onRefresh={
+            guided && current?.task.id === editing.taskId
+              ? () => setEditing({ ...editing, revision: guided.revision })
+              : undefined
+          }
+          onClose={() => setEditing(undefined)}
+          onSubmit={async (args) => {
+            if (!current || stale || submitLocked) return;
+            if (guided) {
+              const { milestoneId: _, ...submission } = args;
+              if (await guided.act({ action: 'submit', submission })) setEditing(undefined);
+              else return t('sandbox.requestFailed');
+              return;
+            }
             // Apply the submission to a clone so React picks up the
             // change; addSubmission mutates the project, so we clone
             // first to keep render semantics clean.
@@ -722,7 +728,7 @@ export function PBLV2SubmissionPanel({
             appendSubmissionReceiptMessage(next, sub);
             onProjectChange(next);
             onSubmissionAdded?.(sub, args.microtaskId);
-            setModalOpen(false);
+            setEditing(undefined);
             void runImmediateTaskEval(next, args.milestoneId, args.microtaskId, current.task.title);
           }}
         />
@@ -826,6 +832,13 @@ function SubmissionViewer({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  const isImage = submission.mimeType?.startsWith('image/');
+  const preview = useAssetUrlLease(isImage ? submission.fileAssetId : undefined);
+  const imageUrl = submission.fileAssetId
+    ? preview.status === 'resolved'
+      ? preview.url
+      : undefined
+    : submission.fileUrl;
   const title =
     submission.kind === 'file' && submission.filename
       ? submission.filename
@@ -863,13 +876,21 @@ function SubmissionViewer({
           </button>
         </div>
         <div className="pbl-v2-scroll-fade flex-1 overflow-y-auto px-5 py-4">
-          {submission.mimeType?.startsWith('image/') && submission.fileUrl ? (
+          {isImage && (submission.fileAssetId || submission.fileUrl) ? (
             <div className="space-y-3">
-              <img
-                src={submission.fileUrl}
-                alt={submission.filename || 'submission'}
-                className="mx-auto max-h-[60vh] rounded-lg border border-cyan-100/[0.14] object-contain"
-              />
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt={submission.filename || 'submission'}
+                  className="mx-auto max-h-[60vh] rounded-lg border border-cyan-100/[0.14] object-contain"
+                />
+              ) : (
+                <span role="status">
+                  {preview.status === 'missing'
+                    ? t('pbl.v2.submission.readFileFailed')
+                    : t('common.loading')}
+                </span>
+              )}
               {trimmedPBLText(submission.content) && (
                 <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground/90">
                   {submission.content}
@@ -896,6 +917,8 @@ interface SubmissionModalProps {
   /** True when a chat stream started while the modal is open — block submit so
    *  it can't interleave with the instructor's in-flight response. */
   submitLocked?: boolean;
+  stale: boolean;
+  onRefresh?: () => void;
   onClose: () => void;
   onSubmit: (args: {
     microtaskId: string;
@@ -905,7 +928,8 @@ interface SubmissionModalProps {
     filename?: string;
     mimeType?: string;
     fileUrl?: string;
-  }) => void;
+    fileAssetId?: string;
+  }) => Promise<void | string>;
 }
 
 function SubmissionModal({
@@ -915,9 +939,18 @@ function SubmissionModal({
   microtaskTitle,
   existing,
   submitLocked,
+  stale,
+  onRefresh,
   onClose,
   onSubmit,
 }: SubmissionModalProps) {
+  // An upload may outlive the revision it started on. Recheck against
+  // the latest rendered task before handing an asset to the Runtime.
+  const submit = useRef(onSubmit);
+  useLayoutEffect(() => {
+    submit.current = onSubmit;
+  }, [onSubmit]);
+  const guided = useGuidedStudy();
   const { t } = useI18n();
   // Whether the model the evaluation runs on (the workspace's classroom slot)
   // can read images, using the same model capabilities as the evaluator.
@@ -931,14 +964,26 @@ function SubmissionModal({
   const [filename, setFilename] = useState('');
   const [mimeType, setMimeType] = useState('');
   const [fileUrl, setFileUrl] = useState<string | undefined>(undefined);
+  // Keep guided originals local until submit. Reuse the same asset when
+  // retrying a rejected command, and drop both together on replacement.
+  const [attachment, setAttachment] = useState<{ file: File; assetId?: string }>();
+  const original = attachment?.file;
+  const previewRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = previewRef.current;
+    if (!image || !original) return;
+    const url = URL.createObjectURL(original);
+    image.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [original]);
+
   const [parsing, setParsing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Aborts the in-flight file parse / upload so it doesn't keep running in the
-  // background after the modal is closed (which would otherwise occupy the
-  // (serialized) parse backend and stall the next upload).
+  // Abort the parser and legacy upload on close. A storage write may
+  // still finish, but its result must never submit a discarded draft.
   const abortRef = useRef<AbortController | null>(null);
   // Tracks whether the current `text` came from a file (text upload / parsed
   // PDF) rather than being a caption the learner typed. Lets us clear stale
@@ -946,7 +991,6 @@ function SubmissionModal({
   // image caption.
   const textFromFileRef = useRef(false);
 
-  // Confirm before discarding an in-flight parse/upload, then actually abort it.
   const handleClose = useCallback(() => {
     if (parsing || uploading) {
       if (!window.confirm(t('pbl.v2.submission.cancelProcessingConfirm'))) return;
@@ -964,8 +1008,6 @@ function SubmissionModal({
     }
   }, [mode]);
 
-  // Abort any in-flight parse/upload when the modal unmounts so it never
-  // continues in the background after close.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // Esc-to-close as a soft affordance. Click-outside is handled by
@@ -983,6 +1025,8 @@ function SubmissionModal({
   // leave the prior file silently staged for submit. A caption the learner
   // typed by hand is kept; only file-derived text is cleared.
   const resetAttachment = () => {
+    setError(null);
+    setAttachment(undefined);
     setFileUrl(undefined);
     setFilename('');
     setMimeType('');
@@ -993,22 +1037,22 @@ function SubmissionModal({
   };
 
   const handleFile = async (file: File) => {
-    setError(null);
+    abortRef.current?.abort();
     resetAttachment();
-    if (file.size > FILE_BYTES_CAP) {
+    if (file.size > SUBMISSION_FILE_BYTES) {
       setError(t('pbl.v2.submission.fileTooLarge'));
       return;
     }
-    // Cancel any prior in-flight parse/upload, then scope this run to a fresh
-    // controller so closing the modal (or starting a replacement) can abort it.
-    abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
-    // Image / screenshot: store via OpenMAIC's existing object storage
-    // (reused, not modified); fall back to an inline base64 data URL only when
-    // storage is unconfigured (capped to avoid bloating the project). The image
-    // itself is the submission and is fed to a vision-capable evaluator.
-    if (isImageFile(file)) {
+    const imageMime = guided ? submissionImageMimeType(file) : undefined;
+    if (imageMime) {
+      setAttachment({ file });
+      setFilename(file.name);
+      setMimeType(imageMime);
+      return;
+    }
+    if (!guided && isImageFile(file)) {
       setUploading(true);
       try {
         let src = await uploadBlobToStorage(file, 'media', ac.signal);
@@ -1034,10 +1078,7 @@ function SubmissionModal({
       }
       return;
     }
-    // PDF: parse to text via OpenMAIC's existing /api/parse-pdf (reused, not
-    // modified), so the parsed text flows through the unchanged text-based
-    // evaluator. The original PDF is kept at `fileUrl` (object storage,
-    // best-effort) for download/view.
+    // The evaluator reads editable PDF text. Downloads retain the original file.
     if (isPdfFile(file)) {
       setParsing(true);
       try {
@@ -1062,6 +1103,10 @@ function SubmissionModal({
         textFromFileRef.current = true;
         setFilename(file.name);
         setMimeType('application/pdf');
+        if (guided) {
+          setAttachment({ file });
+          return;
+        }
         const url = await uploadBlobToStorage(file, 'media', ac.signal);
         if (ac.signal.aborted) return;
         setFileUrl(url ?? undefined);
@@ -1075,25 +1120,31 @@ function SubmissionModal({
       return;
     }
     if (!isValidTextFile(file)) {
-      setError(t('pbl.v2.submission.unsupportedFileType'));
+      setError(guided ? t('edit.asset.invalidType') : t('pbl.v2.submission.unsupportedFileType'));
       return;
     }
+    // Text and code files submit the learner's final edits.
+    setUploading(true);
     try {
       const content = await file.text();
+      if (ac.signal.aborted) return;
       setText(content);
       textFromFileRef.current = true;
       setFilename(file.name);
       setMimeType(file.type || '');
       setFileUrl(undefined);
     } catch (e) {
+      if (ac.signal.aborted) return;
       console.error('[PBL v2] readFileFailed:', e);
       setError(t('pbl.v2.submission.readFileFailed'));
+    } finally {
+      if (!ac.signal.aborted) setUploading(false);
     }
   };
 
   // Paste a screenshot / image straight from the clipboard.
   const handlePaste = (e: React.ClipboardEvent) => {
-    if (parsing || uploading) return;
+    if (busy || parsing || uploading) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const it of Array.from(items)) {
@@ -1112,7 +1163,16 @@ function SubmissionModal({
 
   // An image submission is the picture itself; the textarea is an optional
   // caption, so it may be submitted with no text.
-  const hasImage = !!fileUrl && mimeType.startsWith('image/');
+  const hasImage = !!(original || fileUrl) && mimeType.startsWith('image/');
+  // Switching tabs must never hide an original that will still be submitted.
+  const hasFile = guided ? !!(original || filename) : !!fileUrl || mode === 'file';
+  const fileLabel =
+    !filename || hasImage
+      ? filename
+      : t('pbl.v2.submission.fileRead', {
+          filename,
+          size: ((original?.size ?? text.length) / 1024).toFixed(1),
+        });
   // On a non-vision model the evaluator can't see the picture, so a pure-image
   // submission needs a text caption to grade against.
   const captionRequired = imageRequiresCaption({
@@ -1121,14 +1181,8 @@ function SubmissionModal({
     hasCaption: !!text.trim(),
   });
 
-  const clearImage = () => {
-    setFileUrl(undefined);
-    setFilename('');
-    setMimeType('');
-    setError(null);
-  };
-
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (stale || submitLocked) return;
     if (!text.trim() && !hasImage) {
       setError(t('pbl.v2.submission.contentRequired'));
       return;
@@ -1139,27 +1193,42 @@ function SubmissionModal({
     }
     setBusy(true);
     setError(null);
-    // addSubmission is synchronous; the only "async-ish" thing here
-    // is the upstream onProjectChange + downstream evaluator
-    // invocation (in PR 6.6). Wrapping in a microtask ensures the
-    // disabled button state is rendered before we re-enter.
-    queueMicrotask(() => {
-      try {
-        onSubmit({
-          microtaskId,
-          milestoneId,
-          kind: fileUrl || mode === 'file' ? 'file' : 'text',
-          content: text,
-          filename: filename || undefined,
-          mimeType: mimeType || undefined,
-          fileUrl: fileUrl || undefined,
-        });
-      } catch (e) {
-        console.error('[PBL v2] submitFailed:', e);
-        setError(t('pbl.v2.submission.submitFailed'));
-        setBusy(false);
+    // Keep the original text and attachment available until admission succeeds.
+    try {
+      let fileAssetId = attachment?.assetId;
+      if (attachment && !fileAssetId) {
+        const turn = learnerTurn();
+        const signal = abortRef.current?.signal;
+        setUploading(true);
+        try {
+          fileAssetId = await putAsset(attachment.file, { contentType: mimeType });
+          if (signal?.aborted || turn !== learnerTurn()) return;
+          setAttachment({ file: attachment.file, assetId: fileAssetId });
+        } catch {
+          if (!signal?.aborted && turn === learnerTurn())
+            setError(t('upload.materialUploadFailed', { name: filename }));
+          return;
+        } finally {
+          setUploading(false);
+        }
       }
-    });
+      const failure = await submit.current({
+        microtaskId,
+        milestoneId,
+        kind: hasFile ? 'file' : 'text',
+        content: text,
+        filename: filename || undefined,
+        mimeType: mimeType || undefined,
+        fileUrl,
+        fileAssetId,
+      });
+      if (failure) setError(failure);
+    } catch (error) {
+      console.error('[PBL v2] submitFailed:', error);
+      setError(t('pbl.v2.submission.submitFailed'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -1223,9 +1292,10 @@ function SubmissionModal({
                 type="file"
                 accept={TEXT_PDF_IMAGE_ACCEPT}
                 className="hidden"
-                disabled={parsing || uploading}
+                disabled={busy || parsing || uploading}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
+                  e.target.value = '';
                   if (f) void handleFile(f);
                 }}
               />
@@ -1237,32 +1307,35 @@ function SubmissionModal({
                 <span className="text-foreground">
                   {t('pbl.v2.submission.imageSelectedReplace')}
                 </span>
-              ) : filename ? (
-                <span className="text-foreground">
-                  {t('pbl.v2.submission.fileRead', {
-                    filename,
-                    size: (text.length / 1024).toFixed(1),
-                  })}
-                </span>
+              ) : filename && !guided ? (
+                <span className="text-foreground">{fileLabel}</span>
               ) : (
                 <span>{t('pbl.v2.submission.selectFileHint')}</span>
               )}
             </label>
           )}
 
-          {hasImage && (
+          {(hasImage || (guided && hasFile)) && (
             <div className="flex items-center gap-2.5 rounded-xl border border-cyan-100/[0.14] bg-slate-700/[0.24] p-2">
-              <img
-                src={fileUrl}
-                alt={filename}
-                className="h-14 w-14 shrink-0 rounded-md border border-cyan-100/[0.14] object-cover"
-              />
-              <span className="min-w-0 flex-1 truncate text-xs text-foreground">{filename}</span>
+              {hasImage ? (
+                <img
+                  ref={previewRef}
+                  src={fileUrl}
+                  alt={filename}
+                  className="h-14 w-14 shrink-0 rounded-md border border-cyan-100/[0.14] object-cover"
+                />
+              ) : (
+                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+              )}
+              <span className="min-w-0 flex-1 truncate text-xs text-foreground">{fileLabel}</span>
               <button
                 type="button"
-                onClick={clearImage}
+                onClick={resetAttachment}
+                disabled={busy}
                 className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-slate-700/[0.4] hover:text-foreground"
-                aria-label={t('pbl.v2.submission.removeImage')}
+                aria-label={
+                  hasImage ? t('pbl.v2.submission.removeImage') : t('toolbar.removeCourseMaterial')
+                }
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1277,6 +1350,7 @@ function SubmissionModal({
 
           <textarea
             ref={textareaRef}
+            disabled={busy || parsing || uploading}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -1295,13 +1369,32 @@ function SubmissionModal({
             }`}
           />
 
-          {error && (
-            <div
-              role="alert"
-              className="text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30"
-            >
-              {error}
+          {stale ? (
+            <div role="alert" className="flex items-center gap-2 text-xs text-amber-200">
+              {t('sandbox.errors.progressChanged')}
+              {onRefresh && (
+                <button
+                  type="button"
+                  className="underline"
+                  disabled={busy || submitLocked}
+                  onClick={() => {
+                    setError(null);
+                    onRefresh();
+                  }}
+                >
+                  {t('pblV3.refresh')}
+                </button>
+              )}
             </div>
+          ) : (
+            error && (
+              <div
+                role="alert"
+                className="text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30"
+              >
+                {error}
+              </div>
+            )
           )}
 
           {existing.length > 0 && (
@@ -1310,47 +1403,44 @@ function SubmissionModal({
                 {t('pbl.v2.submission.submittedBadge', { count: existing.length })}
               </div>
               <ul className="space-y-2">
-                {existing
-                  .slice()
-                  .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-                  .map((s) => (
-                    <li
-                      key={s.id}
-                      className="rounded-lg border border-cyan-100/[0.12] bg-slate-700/[0.32] px-2.5 py-2 text-[11px] leading-snug"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        {s.mimeType?.startsWith('image/') ? (
-                          <>
-                            <ImageIcon className="w-3 h-3 shrink-0 text-muted-foreground" />
-                            <span className="min-w-0 truncate font-medium">
-                              {s.filename || t('pbl.v2.submission.textSubmission')}
-                            </span>
-                          </>
-                        ) : s.kind === 'file' && s.filename ? (
-                          <>
-                            <Paperclip className="w-3 h-3 shrink-0 text-muted-foreground" />
-                            <span className="min-w-0 truncate font-medium">{s.filename}</span>
-                          </>
-                        ) : (
-                          <>
-                            <FileText className="w-3 h-3 shrink-0 text-muted-foreground" />
-                            <span className="font-medium">
-                              {t('pbl.v2.submission.textSubmission')}
-                            </span>
-                          </>
-                        )}
-                        <span className="text-[10px] text-muted-foreground ml-auto shrink-0">
-                          {new Date(s.createdAt).toLocaleString()}
-                        </span>
-                      </div>
-                      {trimmedPBLText(s.content) && (
-                        <p className="mt-1 text-muted-foreground/90 line-clamp-2">
-                          {(s.content ?? '').slice(0, 200)}
-                          {(s.content ?? '').length > 200 ? '…' : ''}
-                        </p>
+                {existing.map((s) => (
+                  <li
+                    key={s.id}
+                    className="rounded-lg border border-cyan-100/[0.12] bg-slate-700/[0.32] px-2.5 py-2 text-[11px] leading-snug"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {s.mimeType?.startsWith('image/') ? (
+                        <>
+                          <ImageIcon className="w-3 h-3 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 truncate font-medium">
+                            {s.filename || t('pbl.v2.submission.textSubmission')}
+                          </span>
+                        </>
+                      ) : s.kind === 'file' && s.filename ? (
+                        <>
+                          <Paperclip className="w-3 h-3 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 truncate font-medium">{s.filename}</span>
+                        </>
+                      ) : (
+                        <>
+                          <FileText className="w-3 h-3 shrink-0 text-muted-foreground" />
+                          <span className="font-medium">
+                            {t('pbl.v2.submission.textSubmission')}
+                          </span>
+                        </>
                       )}
-                    </li>
-                  ))}
+                      <span className="text-[10px] text-muted-foreground ml-auto shrink-0">
+                        {new Date(s.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    {trimmedPBLText(s.content) && (
+                      <p className="mt-1 text-muted-foreground/90 line-clamp-2">
+                        {(s.content ?? '').slice(0, 200)}
+                        {(s.content ?? '').length > 200 ? '…' : ''}
+                      </p>
+                    )}
+                  </li>
+                ))}
               </ul>
             </div>
           )}
@@ -1378,6 +1468,7 @@ function SubmissionModal({
               parsing ||
               uploading ||
               submitLocked ||
+              stale ||
               (!text.trim() && !hasImage) ||
               captionRequired
             }

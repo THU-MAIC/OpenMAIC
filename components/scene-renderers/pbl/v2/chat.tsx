@@ -1,5 +1,7 @@
 'use client';
 
+import { useGuidedStudy } from './guided-study';
+
 /**
  * PBL v2 — Workspace chat panel.
  *
@@ -51,6 +53,7 @@ import { cn } from '@/lib/utils/cn';
 import { useInstructorStream, type StreamDisplayState } from './use-instructor-stream';
 import { instructorIntroText } from './instructor-intro';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { MarkdownText } from './markdown-text';
 import { TaskEvaluationCard } from './eval-cards/task-evaluation-card';
 import { MilestoneCard } from './eval-cards/milestone-card';
@@ -136,6 +139,7 @@ export function PBLV2Chat({
   onInstructorStreamingChange,
   externalStream,
 }: Props) {
+  const guided = useGuidedStudy();
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
@@ -183,7 +187,7 @@ export function PBLV2Chat({
     hasExternalDraft: !!visibleExternalStream,
     submissionEvaluationActive: !!submissionEvaluationStatus,
   });
-  const chatBusy = streamActive || !!submissionEvaluationStatus;
+  const chatBusy = streamActive || !!submissionEvaluationStatus || !!guided?.retryable;
   const projectCompleted = project.status === 'completed';
   // A milestone finished and the learner must click "Continue to Next
   // Stage" before the next milestone's first microtask activates. While
@@ -215,6 +219,10 @@ export function PBLV2Chat({
    */
   const handleContinueHandover = async () => {
     if (chatBusy) return;
+    if (guided) {
+      await guided.act({ action: 'continue_handover' });
+      return;
+    }
     try {
       const res = await fetch('/api/pbl/v2/task/update', {
         method: 'POST',
@@ -370,7 +378,7 @@ export function PBLV2Chat({
   // own scene opener exactly once. Ordinary projects only ever hit the
   // instructor branch (isRoleplay is always false without a scenario).
   useEffect(() => {
-    if (project.uiPhase !== 'workspace') return;
+    if (guided || project.uiPhase !== 'workspace') return;
     if (!activeAgentId) return;
     // `instructorStreaming` (ref-counted in the renderer) also guards a
     // run in flight from another instance, so we never double-open.
@@ -399,6 +407,7 @@ export function PBLV2Chat({
       initialProject,
     });
   }, [
+    guided,
     project.uiPhase,
     project.createdAt,
     project,
@@ -423,7 +432,7 @@ export function PBLV2Chat({
   // dividers excluded), fire it exactly once. Strictly gated on `project.scenario`
   // so ordinary projects never reach it.
   useEffect(() => {
-    if (!project.scenario || project.uiPhase !== 'workspace') return;
+    if (guided || !project.scenario || project.uiPhase !== 'workspace') return;
     if (draftAssistant || streaming || instructorStreaming) return;
     const active = project.milestones.find((m) => m.status === 'active');
     const stage = active?.scenarioStage;
@@ -448,7 +457,7 @@ export function PBLV2Chat({
         ? { endpoint: '/api/pbl/v2/simulator', body: { phase: 'greeting' } }
         : { endpoint: '/api/pbl/v2/open-task', body: { phase: 'setup' } },
     );
-  }, [project, draftAssistant, streaming, instructorStreaming, instructorRole?.id, run]);
+  }, [guided, project, draftAssistant, streaming, instructorStreaming, instructorRole?.id, run]);
 
   // Interleave evaluations into the chat feed by timestamp. Task /
   // milestone evals are part of the conversation flow (each is a
@@ -478,11 +487,19 @@ export function PBLV2Chat({
   // Auto-scroll to bottom on new tokens / new messages.
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, draftAssistant, submissionEvaluationStatus]);
+  }, [messages, visibleDraftAssistant, guided?.previous?.text, submissionEvaluationStatus]);
 
   const handleSend = () => {
     const text = input.trim();
     if (!text || chatBusy || projectCompleted || handoverPending) return;
+    if (guided) {
+      const microtaskId = currentMicrotaskId(project);
+      if (microtaskId)
+        void guided.act({ action: 'message', microtaskId, text }).then((ok) => {
+          if (ok) setInput((current) => (current.trim() === text ? '' : current));
+        });
+      return;
+    }
     setInput('');
     // Optimistic local append — show the user's message immediately
     // so they don't feel like the chat froze while the LLM warms up.
@@ -611,6 +628,18 @@ export function PBLV2Chat({
           return null;
         })}
 
+        {/* An old classroom may have saved the handover just before closing,
+            without a review card to host the normal Continue button. */}
+        {guided && !chatBusy && needsStandaloneHandover(project) && (
+          <button
+            type="button"
+            className="rounded-lg bg-primary px-4 py-2 text-primary-foreground"
+            onClick={handleContinueHandover}
+          >
+            {t('pbl.v2.milestoneCard.continueToNext')}
+          </button>
+        )}
+
         {submissionEvaluationStatus && (
           <SubmissionEvaluationBubble
             status={submissionEvaluationStatus}
@@ -619,6 +648,17 @@ export function PBLV2Chat({
           />
         )}
 
+        {isRoleplay && guided?.previous && (
+          <MessageBubble
+            message={{
+              id: 'previous',
+              roleType: guided.previous.speaker === 'narration' ? 'system' : 'simulator',
+              content: guided.previous.text,
+            }}
+            agentName={displayName}
+            characters={scenarioCharacters}
+          />
+        )}
         {showStreamingDraft && (
           // When the stream belongs to THIS instance, show its live status +
           // tokens. When it's only a background stream resumed across a remount
@@ -637,10 +677,24 @@ export function PBLV2Chat({
             agentIntro={agentIntro}
             handover={project.pendingHandover}
             character={isRoleplay ? roleplayCharacter : undefined}
-            simPhase={simPhase}
+            simPhase={guided?.speaker ?? simPhase}
           />
         )}
 
+        {guided?.error}
+        {guided?.retryable && (
+          <div role="alert" className="flex items-center gap-3 text-sm">
+            {errorText(t, guided.failureCode, 'pblV3.run.unavailable')}
+            <button
+              type="button"
+              disabled={guided.busy}
+              className="underline"
+              onClick={() => void guided.act({ action: 'resume' })}
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        )}
         {error && (
           <div className="flex items-start justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-3 py-2 text-xs text-red-200">
             <span>{error}</span>
@@ -987,7 +1041,7 @@ function MessageBubble({
   typewriter = false,
   onTypewriterComplete,
 }: {
-  readonly message: PBLChatMessage;
+  readonly message: Pick<PBLChatMessage, 'id' | 'content' | 'characterId' | 'roleType'>;
   readonly agentName: string;
   readonly characters?: readonly PBLScenarioCharacter[];
   readonly agentIntro?: string;
@@ -1397,6 +1451,18 @@ export function shouldShowStreamingDraft({
   }
   if (streamCommittedOutput) return false;
   return instructorStreaming;
+}
+
+export function needsStandaloneHandover(
+  project: Pick<PBLProjectV2, 'scenario' | 'pendingHandover' | 'evaluations'>,
+) {
+  const handover = project.pendingHandover;
+  return (
+    !!handover &&
+    !handover.consumed &&
+    !project.scenario &&
+    !project.evaluations.some((ev) => handoverForMilestoneEvaluation(ev, handover))
+  );
 }
 
 export function handoverForMilestoneEvaluation(

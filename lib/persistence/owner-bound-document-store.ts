@@ -26,6 +26,8 @@ import type {
 } from '@openmaic/storage';
 import { DocumentNotFoundError, DocumentVersionError } from '@openmaic/storage';
 
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
+import type { AppScene } from '@/lib/types/stage';
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
@@ -113,6 +115,16 @@ function sanitizedDocument<TScene extends SceneLike, TStage extends Stage>(
     stage: sanitizeSceneContent(doc.stage),
     scenes: sanitizeSceneContent(doc.scenes),
   };
+}
+
+// Old courses may still embed the author's work in a project or its v1
+// mirror. A shared link grants the design only, including on single-page
+// reads and refreshes. Leave the stored source intact for the author's study.
+function sharedScene<T extends SceneLike>(scene: T): T {
+  const page = scene as T & AppScene;
+  if (page.content?.type !== 'pbl' || (!page.content.projectV2 && !page.content.projectConfig))
+    return scene;
+  return projectDesignForCopy(page) as typeof page;
 }
 
 type OwnershipMode = 'create' | 'mutate' | 'read' | 'delete' | 'library';
@@ -906,12 +918,20 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   async loadDocument(stageId: string): Promise<MaicDocument<TScene, TStage> | null> {
-    const doc = await this.readGated(stageId, () => this.inner.loadDocument(stageId));
+    const doc = await this.readGated(
+      stageId,
+      () => this.inner.loadDocument(stageId),
+      (document) => ({ ...document, scenes: document.scenes.map(sharedScene) }),
+    );
     return doc && sanitizedDocument(doc);
   }
 
   async getScene(stageId: string, sceneId: string): Promise<TScene | null> {
-    const scene = await this.readGated(stageId, () => this.inner.getScene(stageId, sceneId));
+    const scene = await this.readGated(
+      stageId,
+      () => this.inner.getScene(stageId, sceneId),
+      sharedScene,
+    );
     return scene && sanitizeSceneContent(scene);
   }
 
@@ -966,7 +986,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     { batchBytes, maxBytes }: SceneReadLimits,
   ): Promise<SceneBatch<TScene> | null> {
     if (UNSTORABLE_TEXT.test(stageId)) return null;
-    return this.readGated(stageId, () =>
+    const read = () =>
       // The gate shares the ownership row, which every write of the course
       // takes: the statements below read one state of it.
       this.runTransaction(async (queryable) => {
@@ -1009,8 +1029,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
           batch.push({ scene: sanitizeSceneContent(scene), rev: Number(stored.get(id)!.rev) });
         }
         return { scenes: batch, remaining: wanted.slice(picked.length) };
-      }),
-    );
+      });
+    return this.readGated<SceneBatch<TScene>>(stageId, read, (batch) => ({
+      ...batch,
+      scenes: batch.scenes.map(({ scene, rev }) => ({ scene: sharedScene(scene), rev })),
+    }));
   }
 
   /**
@@ -1018,7 +1041,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
    * The host is asked once the read's transaction ended, so a slow answer
    * holds neither its connection nor the course's row.
    */
-  private async readGated<T>(stageId: string, body: () => Promise<T>): Promise<T | null> {
+  private async readGated<T>(
+    stageId: string,
+    body: () => Promise<T>,
+    forGuest?: (value: NonNullable<T>) => T,
+  ): Promise<T | null> {
     const operation: PendingOperation = { stageId, mode: 'read' };
     let found: T;
     try {
@@ -1033,7 +1060,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
       courseId: stageId,
       ownerId: courseOwnerId,
     });
-    return allowed ? found : null;
+    if (!allowed) return null;
+    return forGuest && found != null && this.ownerId !== courseOwnerId ? forGuest(found) : found;
   }
 
   /**

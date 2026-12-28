@@ -2,6 +2,7 @@
  * The course as `ClassroomManifest` and the media files it names: what the
  * course package is made of, and the offline page reads.
  */
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { enumerateAssetManifest, isConcreteMediaAddress } from '@openmaic/dsl';
 import { createClassroomManifest } from '@openmaic/exporter/zip';
 
@@ -36,11 +37,12 @@ export interface SnapshotOptions {
 }
 
 export async function courseSnapshot(
-  { source: { stage, scenes }, signal }: ExportContext,
+  { source: { stage, scenes: sourceScenes }, signal }: ExportContext,
   course: CourseFiles,
   pages: InteractivePages,
   { playback }: SnapshotOptions,
 ): Promise<CourseSnapshot> {
+  const scenes = sourceScenes.map(projectDesignForCopy);
   const files = new Map<string, CourseFile>();
   const missing = new Set<string>();
   const mediaIndex: Record<string, MediaIndexEntry> = {};
