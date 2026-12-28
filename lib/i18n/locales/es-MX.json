@@ -1234,7 +1234,7 @@
     "fileTooLarge": "El archivo es demasiado grande. Comprímelo o divídelo e inténtalo de nuevo.",
     "courseMaterialCountLimit": "Puedes subir hasta 5 archivos de material del curso",
     "courseMaterialTotalSizeLimit": "Los materiales del curso pueden sumar hasta {{size}}.",
-    "unsupportedCourseMaterial": "{{parser}} no admite este tipo de archivo. Formatos admitidos: {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} no puede leer {{files}}. Formatos admitidos: {{formats}}",
     "unsupportedMaterialFormat": "El extractor actual no admite este formato. Cambia de extractor o elige otro archivo.",
     "materialQuotaExceeded": "Tu almacenamiento de materiales está lleno. Elimina algunos materiales e inténtalo de nuevo.",
     "materialUploadFailed": "No se pudo subir {{name}}. Inténtalo de nuevo.",

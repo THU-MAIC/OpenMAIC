@@ -1234,7 +1234,7 @@
     "fileTooLarge": "الملف كبير جدًا. اضغط الملف أو قسّمه ثم حاول مرة أخرى.",
     "courseMaterialCountLimit": "يمكنك رفع ما يصل إلى 5 ملفات لمواد المقرر",
     "courseMaterialTotalSizeLimit": "الحد الأقصى لإجمالي حجم مواد الدورة هو {{size}}.",
-    "unsupportedCourseMaterial": "لا يدعم {{parser}} نوع الملف هذا. الصيغ المدعومة: {{formats}}",
+    "unsupportedCourseMaterial": "يتعذر على {{parser}} قراءة {{files}}. الصيغ المدعومة: {{formats}}",
     "unsupportedMaterialFormat": "المستخرج الحالي لا يدعم هذه الصيغة. غيّر المستخرج أو اختر ملفًا آخر.",
     "materialQuotaExceeded": "مساحة تخزين المواد ممتلئة. احذف بعض المواد ثم حاول مرة أخرى.",
     "materialUploadFailed": "فشل رفع {{name}}. يرجى المحاولة مرة أخرى.",

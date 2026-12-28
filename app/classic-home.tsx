@@ -1,6 +1,14 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, useDeferredValue, useCallback } from 'react';
+import {
+  useState,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useDeferredValue,
+  useCallback,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -315,6 +323,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     }
   };
   const loadLibrary = () => Promise.all([loadClassrooms(), loadFolders()]);
+  const readLibrary = useEffectEvent(loadLibrary);
   useLibraryRecovery({
     failed: failedReads.courses || failedReads.folders,
     shown: coursesRead,
@@ -340,16 +349,26 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // Read sessionStorage on the client only (avoids SSR hydration mismatch).
     // Both reads resolve before flipping `hydrated`, so the hero layout does
     // not thrash as each lands independently.
-    void Promise.all([loadClassrooms(), loadFolders()]).finally(() => setHydrated(true));
+    void readLibrary().finally(() => setHydrated(true));
 
     // Courses can arrive in the background: an imported package, and what this
     // browser stored before persistence moved to the server.
-    const onLibraryChanged = () => {
-      void Promise.all([loadClassrooms(), loadFolders()]);
-    };
+    const onLibraryChanged = () => void readLibrary();
     window.addEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
 
+    // Returning to a tab can fire both events for the same visit.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onReturn = () => {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(onLibraryChanged, 200);
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+
     return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
       window.removeEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
     };
   }, [gateOpen]);
@@ -571,8 +590,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     if (preparingGenerate) return;
     const version = materialNoticeVersion.current;
     const refusal = await courseMaterials.add(files);
-    if (version === materialNoticeVersion.current) {
-      setMaterialNotice(refusal ? materialMessage(refusal) : null);
+    // A successful attachment can share a selection with refused files.
+    if (refusal && version === materialNoticeVersion.current) {
+      setMaterialNotice(materialMessage(refusal));
     }
   };
 

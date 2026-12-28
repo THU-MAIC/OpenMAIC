@@ -1234,7 +1234,7 @@
     "fileTooLarge": "Fichier trop volumineux. Compressez-le ou scindez-le, puis réessayez.",
     "courseMaterialCountLimit": "Vous pouvez envoyer jusqu’à 5 supports de cours",
     "courseMaterialTotalSizeLimit": "Les supports de cours peuvent totaliser jusqu’à {{size}}.",
-    "unsupportedCourseMaterial": "{{parser}} ne prend pas en charge ce type de fichier. Formats pris en charge : {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} ne peut pas lire {{files}}. Formats pris en charge : {{formats}}",
     "unsupportedMaterialFormat": "Ce format n’est pas pris en charge par l’extracteur actuel. Changez d’extracteur ou choisissez un autre fichier.",
     "materialQuotaExceeded": "Votre espace de stockage des supports est plein. Supprimez des supports et réessayez.",
     "materialUploadFailed": "Échec de l'envoi de {{name}}. Veuillez réessayer.",

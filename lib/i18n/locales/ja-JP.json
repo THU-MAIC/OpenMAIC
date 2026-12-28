@@ -1234,7 +1234,7 @@
     "fileTooLarge": "ファイルが大きすぎます。圧縮または分割して再試行してください。",
     "courseMaterialCountLimit": "教材ファイルは最大5件までアップロードできます",
     "courseMaterialTotalSizeLimit": "講座の教材は合計{{size}}までです。",
-    "unsupportedCourseMaterial": "{{parser}} はこのファイル形式に対応していません。対応形式：{{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} は {{files}} を読み取れません。対応形式：{{formats}}",
     "unsupportedMaterialFormat": "現在の解析器はこの形式に対応していません。解析器を切り替えるか、別のファイルを選択してください。",
     "materialQuotaExceeded": "資料の保存容量がいっぱいです。資料を削除してから再度お試しください。",
     "materialUploadFailed": "{{name}} のアップロードに失敗しました。再度お試しください。",

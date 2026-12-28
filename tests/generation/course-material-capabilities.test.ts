@@ -88,7 +88,7 @@ it('removes only incompatible attachments after a provider switch with no toolba
   expect(page.removed).toHaveBeenCalledExactlyOnceWith('lesson.docx');
   expect(page.host.textContent).toBe('notes.txt,slides.pdf,slides.pptx');
   expect(page.onError).toHaveBeenCalledExactlyOnceWith(
-    "unpdf can't read this file type. Supported: PDF, TXT, MD, PPTX",
+    "unpdf can't read lesson.docx. Supported: PDF, TXT, MD, PPTX",
   );
   await page.render(false);
   expect(page.onError).toHaveBeenCalledTimes(1);
