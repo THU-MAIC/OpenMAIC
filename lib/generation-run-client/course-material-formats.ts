@@ -16,9 +16,11 @@ export function unsupportedCourseMaterialMessage(
   t: Translate,
   extractorName: string,
   providerIds: readonly string[],
+  refused: readonly { name: string }[],
 ): string {
   return t('upload.unsupportedCourseMaterial', {
     parser: extractorName,
+    files: refused.map((file) => file.name).join(t('upload.formatListSeparator')),
     formats: courseMaterialFormatList(t, providerIds),
   });
 }

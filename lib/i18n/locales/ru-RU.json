@@ -1234,7 +1234,7 @@
     "fileTooLarge": "Файл слишком большой. Сожмите или разделите его и повторите попытку.",
     "courseMaterialCountLimit": "Можно загрузить до 5 файлов материалов курса",
     "courseMaterialTotalSizeLimit": "Общий размер материалов курса — до {{size}}.",
-    "unsupportedCourseMaterial": "{{parser}} не поддерживает этот тип файла. Поддерживаются: {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} не может прочитать {{files}}. Поддерживаются: {{formats}}",
     "unsupportedMaterialFormat": "Текущий парсер не поддерживает этот формат. Смените парсер или выберите другой файл.",
     "materialQuotaExceeded": "Хранилище материалов заполнено. Удалите часть материалов и повторите попытку.",
     "materialUploadFailed": "Не удалось загрузить {{name}}. Повторите попытку.",
