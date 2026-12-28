@@ -152,7 +152,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     const stageId = input.classroomId;
     const created = new RunCourseSceneSync(stageId, {
       fetchManifest: fetchStageManifest,
-      fetchScenes: (id, ids) => fetchScenesByIds(id, ids, { throwOnTransient: true }),
+      fetchScenes: fetchScenesByIds,
       knownSceneIds: () => useStageStore.getState().scenes.map((scene) => scene.id),
       apply: (scenes) => {
         const state = useStageStore.getState();
@@ -192,7 +192,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     if (!finished || reconciled || !sync) return;
     let cancelled = false;
     const onStalled = () => {
-      if (cancelled || viewRef.current?.state !== 'completed') return;
+      if (cancelled) return;
       const state = useStageStore.getState();
       if (state.stage?.id === input.classroomId && state.generatingOutlines.length > 0) {
         useStageStore.setState({ generationInterrupted: true });

@@ -78,7 +78,11 @@ export type ManifestRead =
 export interface SceneSyncDeps {
   fetchManifest: (stageId: string) => Promise<ManifestRead>;
   /** The scenes read (a scene that could not be read is left out). */
-  fetchScenes: (stageId: string, ids: readonly string[]) => Promise<Scene[]>;
+  fetchScenes: (
+    stageId: string,
+    ids: readonly string[],
+    onTransientFailure: () => void,
+  ) => Promise<Scene[]>;
   knownSceneIds: () => string[];
   apply: (scenes: Scene[]) => void;
   onWarn?: (message: string, error: unknown) => void;
@@ -151,7 +155,7 @@ export class RunCourseSceneSync {
   async reconcile(onStalled?: () => void): Promise<void> {
     this.markChanged(this.deps.knownSceneIds());
     let unreadable = 0;
-    let readFailures = 0;
+    let failedPasses = 0;
     while (!this.closed) {
       if (await this.sync()) return;
       // This loop owns the retry, including when it joined an in-flight read.
@@ -166,9 +170,8 @@ export class RunCourseSceneSync {
           );
           return;
         }
-      } else if (++readFailures === MAX_UNREADABLE_PASSES) {
-        onStalled?.();
       }
+      if (++failedPasses === MAX_UNREADABLE_PASSES) onStalled?.();
       await new Promise((resolve) => setTimeout(resolve, this.retryDelay()));
     }
   }
@@ -205,14 +208,17 @@ export class RunCourseSceneSync {
     for (const id of present) if (!known.has(id)) ids.add(id);
     if (ids.size === 0) return true;
     let scenes: Scene[];
+    let transient = false;
     try {
-      scenes = await this.deps.fetchScenes(this.stageId, [...ids]);
+      scenes = await this.deps.fetchScenes(this.stageId, [...ids], () => {
+        transient = true;
+      });
     } catch (error) {
       this.deps.onWarn?.('Reading the generated scenes failed', error);
       return false;
     }
     if (this.closed) return false;
-    this.scenesRead = true;
+    this.scenesRead = !transient;
     this.deps.apply(scenes);
     const read = new Set(scenes.map((scene) => scene.id));
     for (const id of read) this.wanted.delete(id);

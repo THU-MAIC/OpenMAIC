@@ -204,7 +204,7 @@ async function withReadTimeout<T>(read: (signal: AbortSignal) => Promise<T>): Pr
 export async function fetchScenesByIds(
   stageId: string,
   ids: readonly string[],
-  options: { throwOnTransient?: boolean } = {},
+  onTransientFailure?: () => void,
 ): Promise<Scene[]> {
   if (ids.length === 0) return [];
   const chunks: string[][] = [];
@@ -212,7 +212,7 @@ export async function fetchScenesByIds(
     chunks.push(ids.slice(i, i + SCENE_BATCH_CHUNK_IDS));
   }
   const perChunk = await Promise.all(
-    chunks.map((chunk) => fetchSceneChunk(stageId, chunk, options.throwOnTransient)),
+    chunks.map((chunk) => fetchSceneChunk(stageId, chunk, onTransientFailure)),
   );
   return perChunk.flat();
 }
@@ -221,7 +221,7 @@ export async function fetchScenesByIds(
 async function fetchSceneChunk(
   stageId: string,
   ids: readonly string[],
-  throwOnTransient = false,
+  onTransientFailure?: () => void,
 ): Promise<Scene[]> {
   const scenes: Scene[] = [];
   let wanted = ids;
@@ -233,14 +233,13 @@ async function fetchSceneChunk(
         runtime.getCourseScenes({ id: stageId, ids: encoded }, { signal }),
       );
     } catch (error) {
-      if (!(error instanceof RuntimeApiError)) throw error;
-      // Final reconciliation must distinguish an outage from a successful read
-      // that omitted a page. Other consumers keep their partial results.
-      if (
-        throwOnTransient &&
-        (error.status >= 500 || error.status === 408 || error.status === 429)
-      ) {
-        throw error;
+      // A run needs to tell an outage from an omitted page without losing
+      // successful chunks or earlier parts of this response.
+      if (!(error instanceof RuntimeApiError)) {
+        if (!onTransientFailure) throw error;
+        onTransientFailure();
+      } else if (error.status >= 500 || error.status === 408 || error.status === 429) {
+        onTransientFailure?.();
       }
       return scenes;
     }

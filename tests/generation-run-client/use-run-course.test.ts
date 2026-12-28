@@ -106,9 +106,7 @@ it('keeps the selected placeholder until the final read replaces it', async () =
 it('keeps waiting when completion overtakes a page read already in flight', async () => {
   const read = holdLastPage();
   await show('generating', 2);
-  expect(reads.fetchScenesByIds).toHaveBeenCalledWith(stageId, [last.id], {
-    throwOnTransient: true,
-  });
+  expect(reads.fetchScenesByIds).toHaveBeenCalledWith(stageId, [last.id], expect.any(Function));
   await show('completed', 2);
   expectPending();
   await act(async () => read.resolve([last]));
@@ -163,7 +161,12 @@ it.each(['manifest', 'scene'])(
           status: 'ok',
           manifest: { scenes: [first, last] },
         });
-        reads.fetchScenesByIds.mockRejectedValue(new Error('Timed out'));
+        reads.fetchScenesByIds.mockImplementation(
+          async (_id, ids: string[], onFailure: () => void) => {
+            onFailure();
+            return ids.includes(first.id) ? [first] : [];
+          },
+        );
       }
       await show('completed', 2);
       expectPending();
@@ -179,7 +182,18 @@ it.each(['manifest', 'scene'])(
         status: 'ok',
         manifest: { scenes: [first, last] },
       });
-      reads.fetchScenesByIds.mockClear().mockResolvedValue([first, last]);
+      if (failure === 'scene') {
+        expect(reads.fetchScenesByIds.mock.calls.map(([, ids]) => ids)).toEqual([
+          [first.id, last.id],
+          [last.id],
+          [last.id],
+          [last.id],
+          [last.id],
+        ]);
+      }
+      reads.fetchScenesByIds
+        .mockClear()
+        .mockResolvedValue(failure === 'scene' ? [last] : [first, last]);
       await act(async () => vi.advanceTimersByTimeAsync(16_000));
       expect(useStageStore.getState()).toMatchObject({
         generationInterrupted: false,
