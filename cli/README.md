@@ -80,7 +80,7 @@ openmaic sessions delete <id> --yes
 - `new` and `send` take `--file <path>` and `--material <id>` as `generate` does,
   to attach files to the message.
 
-### Programming projects
+### Project studies
 
 The Runtime advertises `pbl-studies` when the agent is enabled. A study belongs
 to one learner and one scene of a course. The CLI uses the owner of this
@@ -95,6 +95,39 @@ openmaic studies open <course> <scene>                         # prints the stud
 openmaic studies show <id>                                     # revision and actions
 openmaic studies follow <id>                                   # Ctrl-C to detach
 ```
+
+#### Guided projects and role-plays
+
+Use `studies show` or `studies follow` to see the current task, messages,
+feedback and available commands. Copy the task ID and revision from the same
+snapshot. After each command, wait for the next prompt before acting again.
+
+```bash
+openmaic studies launch <id> --revision <n>
+openmaic studies message <id> <task> "What should I measure?" --revision <n>
+openmaic studies submit <id> <task> "I measured soil moisture." --revision <n>
+openmaic studies confirm-task <id> --revision <n>
+openmaic studies continue-milestone <id> --revision <n>
+```
+
+To submit a PNG, JPEG, WebP or PDF (up to 5 MiB), upload it once with
+`openmaic materials upload <path>`. Pass the returned ID as `--material <id>`
+on `studies submit`. Each submission accepts one file. Supply a caption for an
+image or the text to assess for a PDF. If the host requires approval, check
+`materials show <id>` before submitting. The study retains the original even if
+you delete the library copy.
+
+In a role-play, use `enter-scenario` after preparation, `message` to speak
+to the character and `finish-act` when you are done. Read the debrief and
+final report with `studies show` for either kind of study.
+
+If the connection closes, reopen the same study. If a command lost its
+receipt, repeat the original input, revision, locale and `--key`. If the Runtime
+offers `resume-step`, use it to retry the interrupted teaching step without
+submitting the work again. Only `studies restart <id> --revision <n> --yes`
+discards the progress of a guided project or role-play.
+
+#### Programming projects
 
 Pick an action offered at the current stage. Read the latest revision with
 `studies show` before submitting a new choice. The following commands illustrate

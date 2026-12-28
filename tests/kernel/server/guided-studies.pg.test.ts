@@ -6,6 +6,7 @@ import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import { Value } from 'typebox/value';
 import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
+import { run } from '@/cli/run';
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
 import { stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import { claimOwner } from '@/lib/persistence/owner-claims';
@@ -22,7 +23,7 @@ import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { courseDocument } from '@/tests/persistence/_stage-meta-tenancy-scenarios';
 import { operations } from '@/runtime/contract';
-import type { PblStudyFrame } from '@/runtime/contract/generated/sdk';
+import type { CommandReceipt, PblStudy, PblStudyFrame } from '@/runtime/contract/generated/sdk';
 import { bootKernel, framesUntil, type Kernel } from './_kernel';
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime SDK', () => {
@@ -32,6 +33,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     resetPersistenceHooksForTests();
   });
   afterAll(async () => {
@@ -222,29 +224,100 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     expect((await client.getPblStudy({ id })).view.guided?.project.uiPhase).toBe('hero');
   });
 
-  function evaluatorModel() {
+  function scriptedModel(delta = '{"feedback":"Good work.","score":82}') {
+    const usage = {
+      inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 0, text: 0, reasoning: 0 },
+    };
+    const finishReason = { unified: 'stop', raw: 'stop' } as const;
     return new MockLanguageModelV3({
+      doGenerate: { content: [{ type: 'text', text: 'NONE' }], finishReason, usage, warnings: [] },
       doStream: {
         stream: convertArrayToReadableStream([
           { type: 'stream-start', warnings: [] },
           { type: 'text-start', id: '1' },
-          { type: 'text-delta', id: '1', delta: '{"feedback":"Good work.","score":82}' },
+          { type: 'text-delta', id: '1', delta },
           { type: 'text-end', id: '1' },
-          {
-            type: 'finish',
-            finishReason: { unified: 'stop', raw: 'stop' },
-            usage: {
-              inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
-              outputTokens: { total: 0, text: 0, reasoning: 0 },
-            },
-          },
+          { type: 'finish', finishReason, usage },
         ]),
       },
     });
   }
 
+  async function studies(...args: string[]) {
+    let stdout = '';
+    let stderr = '';
+    const code = await run(['studies', ...args], {
+      env: { OPENMAIC_RUNTIME_CONNECTION_FILE: kernel.handle.connectionFile },
+      stdout: { write: (text) => (stdout += text) },
+      stderr: { write: (text) => (stderr += text) },
+      signal: new AbortController().signal,
+    });
+    expect(code, stderr).toBe(0);
+    return stdout;
+  }
+
+  it.each(['guided project', 'role-play'])('completes a %s entirely from the CLI', async (kind) => {
+    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+    const scenario = kind === 'role-play';
+    const { input, id: authorStudy } = await lesson({ scenario });
+    vi.spyOn(modelResolver, 'resolveModel');
+    vi.mocked(modelResolver.resolveModel, { partial: true }).mockImplementation(
+      async ({ stage }) => ({
+        model: scriptedModel(
+          stage === 'pbl-v2-runtime:evaluate'
+            ? '{"feedback":"Good plan.","score":82,"stars":4}'
+            : 'Check the dry plots.',
+        ),
+      }),
+    );
+
+    const { courseId, sceneId } = input.body;
+    const opened: CommandReceipt = JSON.parse(await studies('open', courseId, sceneId, '--json'));
+    const { id } = opened.resource;
+    expect(id).not.toBe(authorStudy);
+    let revision = opened.seq;
+    async function act(command: string, ...args: string[]) {
+      const receipt = await studies(command, id, ...args, '--revision', String(revision), '--json');
+      expect(JSON.parse(receipt)).toMatchObject({
+        resource: { id },
+        seq: revision + 1,
+        duplicate: false,
+      });
+      const { view } = await vi.waitFor(
+        async () => {
+          const study: PblStudy = JSON.parse(await studies('show', id, '--json'));
+          expect(study.view.busy).toBe(false);
+          return study;
+        },
+        { timeout: 5000 },
+      );
+      revision = view.revision;
+      return view;
+    }
+
+    let view = await act('launch');
+    if (scenario) {
+      view = await act('enter-scenario');
+      view = await act('message', view.guided!.currentTaskId!, 'Where do you need water?');
+      expect(view.actions).toContain('complete_act');
+      view = await act('finish-act');
+    } else {
+      await act('submit', view.guided!.currentTaskId!, 'Measure soil moisture.');
+      await act('confirm-task');
+      view = await act('continue-milestone');
+      await act('submit', view.guided!.currentTaskId!, 'Water the driest plot first.');
+      view = await act('confirm-task');
+    }
+    expect(view.state.status).toBe('completed');
+    expect(view.guided?.project.evaluations).toContainEqual(
+      expect.objectContaining({ kind: 'final', feedback: 'Good plan.' }),
+    );
+    expect(await studies('show', id)).toContain('Good plan.');
+  });
+
   function interruptedEvaluator() {
-    const model = evaluatorModel();
+    const model = scriptedModel();
     vi.spyOn(modelResolver, 'resolveModel');
     const resolve = vi.mocked(modelResolver.resolveModel, { partial: true });
     resolve.mockRejectedValueOnce(new Error('interrupted')).mockResolvedValue({
@@ -459,7 +532,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     const { id, client } = study;
     vi.spyOn(teaching, 'runTeachingStep').mockImplementationOnce(async (project) => ({ project }));
     const { ready } = await launchForSubmission(study);
-    const model = evaluatorModel();
+    const model = scriptedModel();
     vi.spyOn(modelResolver, 'resolveModel');
     const resolve = vi.mocked(modelResolver.resolveModel, { partial: true });
     resolve.mockImplementation(async () => {
