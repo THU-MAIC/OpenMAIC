@@ -10,7 +10,7 @@ import {
 } from '@/lib/i18n/workbench';
 import { supportedLocales } from '@/lib/i18n/locales';
 import { MATERIAL_EXTRACTION_REASON_CODES } from '@/lib/types/material-extraction-failure';
-import { skillDisplayLabel, skillTitle } from '@/lib/workbench/agent-skills';
+import { skillDescription, skillDisplayLabel, skillTitle } from '@/lib/workbench/agent-skills';
 
 const en = createWorkbenchTranslator('en-US');
 
@@ -220,7 +220,7 @@ describe('workbench copy covers every supported locale', () => {
  * catches it — the same shape as the allowlist check in
  * `tool-presentation.test.ts`.
  */
-describe('built-in skill names', () => {
+describe('built-in skill names and descriptions', () => {
   const skillsDir = path.join(process.cwd(), 'skills', 'agent-runtime');
   const handles = fs
     .readdirSync(skillsDir, { withFileTypes: true })
@@ -241,6 +241,37 @@ describe('built-in skill names', () => {
       expect(title, `${handle} has no ${locale.code} title`).toBeTruthy();
       expect(title, `${handle} renders its ${locale.code} copy key`).not.toMatch(/^workbench\./);
     }
+  });
+
+  it.each(supportedLocales)('describes every built-in skill in $code', ({ code }) => {
+    const copy =
+      code === 'en-US'
+        ? workbenchEn
+        : code === 'zh-CN'
+          ? workbenchZh
+          : JSON.parse(
+              fs.readFileSync(
+                path.join(process.cwd(), 'lib/i18n/workbench-locales', `${code}.json`),
+                'utf8',
+              ),
+            );
+    const t = createWorkbenchTranslator(code);
+    for (const name of handles) {
+      const description = copy.skill.description?.[name];
+      expect(description?.trim(), name).toBeTruthy();
+      expect(skillDescription({ name, source: 'builtin', description: 'For the model' }, t)).toBe(
+        description,
+      );
+    }
+  });
+
+  it('preserves authored descriptions and falls back for unknown built-ins', () => {
+    expect(
+      skillDescription({ name: 'stage-design', source: 'user', description: 'My lesson' }, en),
+    ).toBe('My lesson');
+    expect(
+      skillDescription({ name: 'new-skill', source: 'builtin', description: 'New skill' }, en),
+    ).toBe('New skill');
   });
 
   it('keeps the handle beside the name, and falls back to it for a user Skill', () => {
