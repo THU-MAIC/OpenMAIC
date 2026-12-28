@@ -528,6 +528,7 @@ describe.skipIf(!url)('Native classroom context', () => {
       expect(log.filter((e) => e.type.startsWith('whiteboard_'))).toEqual([
         {
           type: 'whiteboard_base',
+          basePin: null,
           sessionId: null,
           lastSeq: null,
           digest: await sha256Canonical(null),
@@ -954,6 +955,7 @@ describe.skipIf(!url)('Native classroom context', () => {
           expect.objectContaining({ lastSeq: null }),
           {
             type: 'whiteboard_base',
+            basePin: expect.any(String),
             sessionId: state.sessionId,
             lastSeq: 0,
             digest: await sha256Canonical(state.whiteboard),

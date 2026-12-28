@@ -107,6 +107,7 @@ async function lookup(
 async function prepare(provider: Provider, scope: Scope, candidate: Candidate) {
   const { turn, source, edit, previous } = candidate;
   let base: BoardBase | undefined = previous && {
+    basePin: previous.framePin,
     sessionId: previous.sessionId,
     lastSeq: previous.boardSeq,
     digest: previous.digest,
@@ -145,7 +146,7 @@ async function prepare(provider: Provider, scope: Scope, candidate: Candidate) {
   if (!base) throw new TurnConflict();
   const ready = await prepareBoardEdit(provider, scope, base, edit.payload);
   // Equal drawings do not prove that a dependent edit still targets the same board.
-  if (previous && previous.framePin !== ready.pin) throw new TurnConflict();
+  if (base.basePin !== ready.pin) throw new TurnConflict();
   return ready;
 }
 

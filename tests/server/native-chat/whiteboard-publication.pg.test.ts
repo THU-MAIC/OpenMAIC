@@ -8,6 +8,7 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import * as courses from '@/lib/server/courses/access';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import { controlClassroomTurn, startClassroomTurn } from '@/lib/server/native-chat/admission';
+import { boardPrefix } from '@/lib/server/native-chat/publication-board';
 import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
 import {
@@ -92,8 +93,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
       store: provider.runtimeStore,
       resolveLearnerKey: () => principal.ownerId,
     });
-  const createBoard = async (id: string) => {
-    const now = new Date().toISOString();
+  const createBoard = async (id: string, now = new Date().toISOString()) => {
     await provider.runtimeStore.createSession({
       id,
       stageId,
@@ -146,6 +146,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     const base = {
       type: 'whiteboard_base',
       sessionId: now.sessionId,
+      basePin: now.sessionId === null ? null : await boardPrefix(db, now.sessionId),
       lastSeq: now.lastSeq,
       digest: await sha256Canonical(now.whiteboard),
     };
@@ -506,6 +507,32 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     await expect(send(stale)).rejects.toThrow(TurnConflict);
     expect(await tally(id, stale.commandId)).toEqual(NOTHING);
   });
+
+  it.each(['empty', 'drawn'])(
+    'refuses a first stroke on a recreated %s board identical to the rehearsal base',
+    async (kind) => {
+      const sessionId = whiteboardRuntimeSessionId(stageId, principal.ownerId);
+      const createdAt = new Date(0).toISOString();
+      await createBoard(sessionId, createdAt);
+      if (kind === 'drawn') await externalEdit(null);
+      const original = await board().read(stageId);
+      const { id } = await start();
+      const [edit] = await rehearse(id, added('A'));
+
+      await provider.runtimeStore.deleteSession(sessionId);
+      // Only the record prefix changes for a drawn board, only the creation time for an empty one.
+      await createBoard(sessionId, kind === 'drawn' ? createdAt : undefined);
+      if (kind === 'drawn') await externalEdit(null);
+      expect(await board().read(stageId)).toEqual(original);
+      const r = await request(edit);
+      await expect(send(r)).rejects.toThrow(TurnConflict);
+      expect(await tally(id, r.commandId)).toEqual({
+        ...NOTHING,
+        boards: 1,
+        lastSeq: original.lastSeq,
+      });
+    },
+  );
 
   it('rejects a different board recreated with the same ID and sequence before preparation', async () => {
     const original = await externalEdit(null);

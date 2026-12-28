@@ -81,6 +81,7 @@ export type TurnEvent =
   | ReturnType<typeof attemptEvent>
   | {
       type: 'whiteboard_base';
+      basePin: string | null;
       sessionId: string | null;
       lastSeq: number | null;
       digest: Sha256Digest;

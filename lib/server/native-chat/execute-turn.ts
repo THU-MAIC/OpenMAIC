@@ -34,6 +34,7 @@ export type PreparedTurn = Pick<
       stageId: string;
       sessionId: string;
       base: FoldedWhiteboardRuntimeState;
+      basePin: string | null;
       preview?: DirectorOptions['whiteboardPreview'];
     };
     session: Pick<
@@ -252,6 +253,7 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
       const { sessionId, lastSeq, whiteboard } = board.base;
       await record({
         type: 'whiteboard_base',
+        basePin: board.basePin,
         sessionId,
         lastSeq,
         digest: await sha256Canonical(whiteboard),
