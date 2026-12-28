@@ -6771,19 +6771,37 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await generateLearningReport(principal, row.id, signal, () => {});
     await recoverLearningReport();
     expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    // A workspace checkpoint moves the revision, but the completed work is unchanged.
+    const checkpoint = await store.transaction((db) =>
+      store.commit(db, row, { state: row.state, events: [] }),
+    );
+    expect(checkpoint.revision).toBeGreaterThan(row.revision);
     const {
       rows: [saved],
     } = await pool.query(
-      "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1 RETURNING document",
+      "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1 RETURNING document,attempt",
       [row.id],
     );
+    expect(saved.document.revision).toBe(checkpoint.revision);
     expect((await learningReport(principal, row.id)).analysis?.status).toBe('generating');
     expect(mocked.reportAnalysis).not.toHaveBeenCalled();
     await Promise.all([recoverLearningReport(), recoverLearningReport()]);
     await recoverLearningReport();
     expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
     expect(mocked.reportAnalysis.mock.calls[0][1]).toEqual(saved.document);
-    expect(caller).toEqual({ ownerId: principal.ownerId, courseId: row.stage_id });
+    const {
+      rows: [recovered],
+    } = await pool.query('SELECT attempt FROM pbl_v3_reports WHERE study_id=$1', [row.id]);
+    expect(recovered.attempt).not.toBe(saved.attempt);
+    expect(caller).toEqual({
+      ownerId: principal.ownerId,
+      courseId: row.stage_id,
+      pbl: {
+        studyId: row.id,
+        stepId: `report:${row.state.lastSequence}`,
+        attemptId: recovered.attempt,
+      },
+    });
     expect((await learningReport(principal, row.id)).analysis?.status).toBe('ready');
   });
 
@@ -6791,10 +6809,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const { pblReportHandlers } = await import('@/runtime/handlers/pbl-report');
     await ensureRuntimeCommandSchema(pool);
     const row = await completedStudyWithoutSandbox();
-    mocked.reportAnalysis
-      .mockReset()
-      .mockRejectedValueOnce(new Error('Unavailable'))
-      .mockResolvedValueOnce({ findings: [], omitted: false });
+    const attempts: ServiceCaller[] = [];
+    mocked.reportAnalysis.mockReset().mockImplementation(async () => {
+      attempts.push(callerScope()!.caller);
+      if (attempts.length === 1) throw new Error('Unavailable');
+      return { findings: [], omitted: false };
+    });
     const key = randomUUID();
     const context = {
       caller: { principal, channel: 'local' as const },
@@ -6834,6 +6854,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
     await submit(randomUUID());
     await vi.waitFor(async () => expect(await status()).toBe('ready'));
+    expect(attempts).toHaveLength(2);
+    for (const caller of attempts) {
+      expect(caller.pbl).toEqual({
+        studyId: row.id,
+        stepId: `report:${row.state.lastSequence}`,
+        attemptId: expect.any(String),
+      });
+    }
+    expect(attempts[0].pbl!.attemptId).not.toBe(attempts[1].pbl!.attemptId);
     await pool.query('UPDATE stage_meta SET deleted_at=now() WHERE stage_id=$1', [row.stage_id]);
     expect(await read()).toMatchObject({ status: 404 });
     expect(await submit(key)).toMatchObject({ status: 404 });
