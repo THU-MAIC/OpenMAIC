@@ -1719,6 +1719,32 @@ describe('a conversation that is gone from the server', () => {
   });
 });
 
+describe('My courses', () => {
+  it('refreshes once per visit, including after browsing a course', async () => {
+    await render();
+    const reload = mocks.courses!.reload;
+    expect(reload).not.toHaveBeenCalled();
+    const page = await openMyCourses();
+    await render();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    await act(async () => (page.onOpenCourse as (id: string) => void)('stage-1'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    await openMyCourses();
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the initial discovery load serve a direct visit', async () => {
+    mocks.searchParams = new URLSearchParams('view=courses');
+    mocks.courses!.state = 'loading';
+    await render();
+    expect(mocks.coursesPageProps).not.toBeNull();
+    mocks.courses!.state = 'ready';
+    await render();
+    expect(mocks.courses!.reload).not.toHaveBeenCalled();
+  });
+});
+
 describe('the knowledge base page', () => {
   const libraryShown = () =>
     container?.querySelector('[data-testid="pro-workspace-library"]') !== null;
@@ -1900,6 +1926,16 @@ describe('the knowledge base page', () => {
       mocks.searchParams = new URLSearchParams('session=session-1');
       mocks.store.sessionId = 'session-1';
       mocks.sessionRows = [{ id: 'session-1', stageId: 'stage-1', updatedAt: 9 }];
+    });
+
+    it('refreshes My courses when Back returns from the knowledge base', async () => {
+      await render();
+      await openMyCourses();
+      await openLibrary();
+      vi.mocked(mocks.courses!.reload as () => Promise<void>).mockClear();
+      await travel('back');
+      expect(mocks.railProps?.activeView).toBe('courses');
+      expect(mocks.courses!.reload).toHaveBeenCalledTimes(1);
     });
 
     it('goes Back and Forward across the page after the agent created a course under it', async () => {
