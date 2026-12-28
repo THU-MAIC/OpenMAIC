@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     scenes: [] as unknown[],
     generatingOutlines: [] as unknown[],
     failedOutlines: [] as unknown[],
+    courseGenerating: false,
   },
 }));
 
@@ -131,6 +132,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 import { HeaderControls } from '@/components/stage/header-controls';
 import { exportCourse } from '@/lib/export/export-course';
 import { useCourseExports } from '@/lib/store/course-exports';
+import { useStageStore as useCourseStore } from '@/lib/store/stage';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 
 describe('HeaderControls Copy to my courses UI', () => {
   let container: HTMLDivElement;
@@ -498,5 +501,109 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     expect(mocks.toastError).toHaveBeenCalledWith('This identity was merged into an account.');
+  });
+});
+
+describe('HeaderControls hint on the unavailable edit control', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const onToggleEditMode = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    onToggleEditMode.mockClear();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    mocks.stageState.courseGenerating = false;
+    useCourseStore.setState({ outlineProducerRef: null });
+    useRunningSessions.setState({ ids: new Set() });
+  });
+
+  const render = (workbenchControls: boolean, canEdit = false) =>
+    act(() => {
+      root.render(createElement(HeaderControls, { canEdit, onToggleEditMode, workbenchControls }));
+    });
+  const control = (workbenchControls: boolean) =>
+    container.querySelector<HTMLButtonElement>(
+      workbenchControls ? '[data-testid="workbench-mode-editing"]' : '[role="switch"]',
+    )!;
+  const frame = (workbenchControls: boolean) =>
+    control(workbenchControls).closest<HTMLElement>('[role="group"][tabindex="0"]');
+  const bubble = () => document.querySelector('[role="tooltip"]')?.textContent;
+  const tabTo = (element: HTMLElement) =>
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      element.focus();
+    });
+  const hover = (element: HTMLElement) =>
+    act(async () => {
+      element.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+  describe.each([true, false])('workbench: %s', (workbenchControls) => {
+    it('says the course is generating while a run produces it', async () => {
+      mocks.stageState.courseGenerating = true;
+      render(workbenchControls);
+      expect(bubble()).toBeUndefined();
+      await hover(frame(workbenchControls)!);
+      expect(bubble()).toBe('workspace.editingUnavailableGenerating');
+    });
+
+    it('says the course is generating while a conversation writes it', async () => {
+      useCourseStore.setState({ outlineProducerRef: 'session-1' });
+      useRunningSessions.setState({ ids: new Set(['session-1']) });
+      render(workbenchControls);
+      await hover(frame(workbenchControls)!);
+      expect(bubble()).toBe('workspace.editingUnavailableGenerating');
+    });
+
+    it('points to a course page when nothing is being written', async () => {
+      render(workbenchControls);
+      await hover(frame(workbenchControls)!);
+      expect(bubble()).toBe('stage.editDisabledHint');
+    });
+
+    it('gives the reason to the keyboard and a screen reader, at one stop', () => {
+      mocks.stageState.courseGenerating = true;
+      render(workbenchControls);
+      const stop = frame(workbenchControls)!;
+      tabTo(stop);
+      expect(bubble()).toBe('workspace.editingUnavailableGenerating');
+      const description = document.getElementById(stop.getAttribute('aria-describedby')!);
+      expect(description?.textContent).toBe('workspace.editingUnavailableGenerating');
+      expect(control(workbenchControls).disabled).toBe(true);
+      // The bubble is the only one: no title of the browser's own.
+      expect(stop.closest('[title]')).toBeNull();
+      expect(stop.querySelector('[title]')).toBeNull();
+      act(() => control(workbenchControls).click());
+      expect(onToggleEditMode).not.toHaveBeenCalled();
+    });
+
+    it('drops the bubble and works once the course is done', () => {
+      mocks.stageState.courseGenerating = true;
+      render(workbenchControls);
+      tabTo(frame(workbenchControls)!);
+      mocks.stageState.courseGenerating = false;
+      render(workbenchControls, true);
+      expect(bubble()).toBeUndefined();
+      expect(frame(workbenchControls)).toBeNull();
+      act(() => control(workbenchControls).click());
+      expect(onToggleEditMode).toHaveBeenCalledOnce();
+    });
   });
 });
