@@ -6,11 +6,13 @@ import { learningFrames, studySnapshot } from '@/lib/server/pbl-v3/event-stream'
 import { learningView } from '@/lib/server/pbl-v3/runtime';
 import { authorizeStudy } from '@/lib/server/pbl-v3/study-access';
 import {
+  completeOnboardingOnce,
   createSample,
   openStudyOnce,
   projectOverview,
   readStudyBoard,
   readStudyFile,
+  recordActivityOnce,
   resetStudyOnce,
   submitStudyAction,
 } from '@/lib/server/pbl-v3/study-service';
@@ -113,6 +115,28 @@ export const pblStudyHandlers = {
       () => openStudyOnce(caller.principal, body.courseId, body.sceneId, key),
       pblRefusal,
     ),
+  completePblOnboarding: async ({ caller, params, idempotencyKey: key }) =>
+    ownerCommand(
+      'pbl_study',
+      key,
+      () => completeOnboardingOnce(caller.principal, params.id!, key),
+      pblRefusal,
+    ),
+  async recordPblActivity({ caller, body, idempotencyKey: key }) {
+    let result: { recorded: boolean } | undefined;
+    const receipt = await ownerCommand(
+      'course',
+      key,
+      async () => {
+        const accepted = await recordActivityOnce(caller.principal, body, key);
+        result = accepted.result;
+        return accepted.receipt;
+      },
+      pblRefusal,
+    );
+    if (receipt.kind === 'error') return receipt;
+    return json<'recordPblActivity'>(202, { ...receipt.body, result });
+  },
   getPblStudy: pblRead<'getPblStudy'>(async ({ caller, params }) => {
     const id = params.id!;
     await authorizeStudy(caller.principal, id);

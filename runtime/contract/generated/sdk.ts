@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.36.0';
+export const CONTRACT_VERSION = '0.37.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -320,7 +320,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, materials, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, pbl-studies, materials, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -2568,6 +2568,20 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
+  recordPblActivity: {
+    method: 'POST',
+    path: '/v1/pbl-studies/activity',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  completePblOnboarding: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/onboarding',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   getPblStudy: {
     method: 'GET',
     path: '/v1/pbl-studies/{id}/snapshot',
@@ -3577,6 +3591,18 @@ export type OpenPblStudyInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: PblScene;
+};
+
+export type RecordPblActivityInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PblScene;
+};
+
+export type CompletePblOnboardingInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
 };
 
 export type GetPblStudyInput = {
@@ -4602,6 +4628,30 @@ export interface RuntimeClient {
   getPblProject(input: GetPblProjectInput, options?: RequestOptions): Promise<PblProject>;
   /** POST /v1/pbl-studies: Open or resume the caller’s study of this scene. */
   openPblStudy(input: OpenPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/activity: Record learner activity without starting a study. */
+  recordPblActivity(
+    input: RecordPblActivityInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      recorded: boolean;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/onboarding: Acknowledge the study introduction. */
+  completePblOnboarding(
+    input: CompletePblOnboardingInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
   /** GET /v1/pbl-studies/{id}/snapshot: Read the current study. */
   getPblStudy(input: GetPblStudyInput, options?: RequestOptions): Promise<PblStudy>;
   /** GET /v1/pbl-studies/{id}/events: Follow the current study. Each frame's data is a PblStudyFrame. */

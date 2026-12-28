@@ -13,7 +13,7 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'courses',
   'folders',
   // Only where the agent is enabled: nobody would answer or follow them otherwise.
-  ...(isAgentRuntimeConfigured() ? (['sessions', 'skills'] as const) : []),
+  ...(isAgentRuntimeConfigured() ? (['sessions', 'skills', 'pbl-studies'] as const) : []),
   'materials',
   'imports',
   'exports',

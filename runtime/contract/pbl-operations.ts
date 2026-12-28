@@ -89,6 +89,27 @@ export const pblStudyOperations = {
     body: PblScene,
     maxBodyBytes: 256_000,
   },
+  recordPblActivity: {
+    ...command,
+    path: root + '/activity',
+    summary: 'Record learner activity without starting a study',
+    body: PblScene,
+    maxBodyBytes: 4096,
+    response: {
+      ...command.response,
+      schema: Type.Object({
+        ...CommandReceipt.properties,
+        result: Type.Optional(Type.Object({ recorded: Type.Boolean() })),
+      }),
+      description: 'The course receipt and, on first acceptance, whether a study was active',
+    },
+  },
+  completePblOnboarding: {
+    ...command,
+    path: study + '/onboarding',
+    params,
+    summary: 'Acknowledge the study introduction',
+  },
   getPblStudy: { ...read(study + '/snapshot', 'Read the current study', PblStudy), params },
   streamPblStudyEvents: {
     method: 'GET',
