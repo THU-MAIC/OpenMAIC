@@ -14,6 +14,7 @@
  *
  * Field sets mirror `@openmaic/dsl` `slides.ts` exactly (the 10-element union).
  */
+import { hasUnitViewBoxMismatch } from '@openmaic/generation';
 import { validateShapeGeometry, shapeGeometryChanged } from '@openmaic/geometry';
 import type { Slide, PPTShapeElement } from '@openmaic/dsl';
 import { Type, type TSchema } from 'typebox';
@@ -948,7 +949,14 @@ function projectUnchangedHistoricalGeometry(canvas: unknown, previous?: Slide): 
 
 function shapeGeometryIssues(shape: PPTShapeElement, prefix: string): string[] {
   const result = validateShapeGeometry(shape);
-  if (result.ok) return [];
+  if (result.ok) {
+    if (result.bounds && hasUnitViewBoxMismatch(shape.viewBox, result.bounds)) {
+      return [
+        `${prefix}/viewBox: [1, 1] is for normalized paths. Set viewBox to the pixel dimensions used by the path or normalize the path.`,
+      ];
+    }
+    return [];
+  }
   const { field, position, message } = result.error;
   return [`${prefix}/${field}${position === undefined ? '' : ` at ${position}`}: ${message}`];
 }
