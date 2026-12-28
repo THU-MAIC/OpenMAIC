@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 import { useAnimate } from 'motion/react';
 import { SlideCanvas, SlideRendererProvider, type SlideEffects } from '@openmaic/renderer';
@@ -13,11 +21,121 @@ import { useResolvedSlideMedia, type ResolvedSlideMediaEntry } from '../use-reso
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { createLogger } from '@/lib/logger';
+import { cn } from '@/lib/utils';
 import { mediaFailureNotice } from '@/lib/media/media-failure';
 import { mediaResolutionCanRetry, type MediaResolution } from '@/lib/media/resolve-media-ref';
 import { SCREEN_ELEMENT_ID_PREFIX } from '../element-dom';
 
 const log = createLogger('RendererScreenCanvas');
+
+const PHONE_RETRY_HEIGHT = 40;
+const PHONE_NOTICE_LINE_HEIGHT = 16;
+const PHONE_NOTICE_MIN_WIDTH = 96;
+
+/**
+ * The card in place of a failed image or video. The page stays light in dark
+ * mode, so the card does too.
+ */
+function FailedMediaCard({
+  element,
+  notice,
+  retryLabel,
+  onRetry,
+  className,
+}: {
+  readonly element: PPTImageElement | PPTVideoElement;
+  readonly notice: string | undefined;
+  readonly retryLabel: string;
+  readonly onRetry: (() => void) | undefined;
+  readonly className?: string;
+}) {
+  const mobile = useMobileLayout();
+  const scale = useCanvasStore.use.canvasScale() || 1;
+  const retryProps = {
+    onClick: (event: MouseEvent) => {
+      event.stopPropagation();
+      onRetry?.();
+    },
+    onPointerDown: (event: PointerEvent) => event.stopPropagation(),
+  };
+
+  if (mobile) {
+    // The slide is scaled down to about a third on a phone. Undo that for the
+    // content and lay it out in the screen pixels of the media frame: Retry
+    // first, then as many whole lines of the notice as the rest has room for.
+    const width = element.width * scale;
+    const height = element.height * scale;
+    const retryHeight = Math.min(PHONE_RETRY_HEIGHT, height);
+    const noticeHeight = height - 8 - (onRetry ? retryHeight + 4 : 0);
+    const noticeLines =
+      width < PHONE_NOTICE_MIN_WIDTH
+        ? 0
+        : Math.max(0, Math.floor(noticeHeight / PHONE_NOTICE_LINE_HEIGHT));
+    return (
+      <div
+        className={cn('relative h-full w-full overflow-hidden bg-red-50', className)}
+        data-media-state="failed"
+      >
+        <div
+          className="absolute left-0 top-0 flex origin-top-left flex-col items-center justify-center gap-1"
+          style={{ width, height, transform: `scale(${1 / scale})` }}
+        >
+          {notice && noticeLines === 0 && onRetry ? (
+            <span className="sr-only">{notice}</span>
+          ) : notice ? (
+            <div className="flex max-w-full items-center gap-1 px-2 text-xs font-medium text-amber-700">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span
+                className={noticeLines > 0 ? 'line-clamp-1 break-words' : 'sr-only'}
+                style={{ WebkitLineClamp: noticeLines || undefined }}
+              >
+                {notice}
+              </span>
+            </div>
+          ) : null}
+          {onRetry ? (
+            // A label too wide for the frame wraps out of the one visible row,
+            // which leaves the icon.
+            <button
+              {...retryProps}
+              className="flex max-w-full shrink-0 flex-wrap content-start justify-center gap-x-1 overflow-hidden rounded bg-red-100 px-[min(0.75rem,10%)] text-xs font-medium text-red-700"
+              style={{ height: retryHeight }}
+            >
+              <RotateCcw className="h-full w-3.5 shrink-0" />
+              <span className="flex h-full items-center whitespace-nowrap">{retryLabel}</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'flex h-full w-full flex-col items-center justify-center gap-1.5 bg-red-50',
+        className,
+      )}
+      data-media-state="failed"
+    >
+      {notice ? (
+        <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600">
+          <ShieldAlert className="h-3 w-3 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+      {onRetry ? (
+        <button
+          {...retryProps}
+          className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200"
+        >
+          <RotateCcw className="h-3 w-3" />
+          {retryLabel}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 export function PlaybackVideoContent({
   element,
@@ -101,32 +219,23 @@ export function PlaybackVideoContent({
     );
   }
 
-  // The page stays light in dark mode, so its failed image and video cards do too.
   if (showError && media?.resolution.kind === 'failed') {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded bg-red-50">
-        {failureNotice ? (
-          <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600">
-            <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>{failureNotice}</span>
-          </div>
-        ) : null}
-        {canRetry ? (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              if (mediaRef) {
-                retryMediaTask(mediaRef, { elementId: element.id, sceneId, slideId });
+      <FailedMediaCard
+        element={element}
+        notice={failureNotice}
+        retryLabel={t('settings.mediaRetry')}
+        onRetry={
+          canRetry
+            ? () => {
+                if (media.ref) {
+                  retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId });
+                }
               }
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200"
-          >
-            <RotateCcw className="h-3 w-3" />
-            {t('settings.mediaRetry')}
-          </button>
-        ) : null}
-      </div>
+            : undefined
+        }
+        className="rounded"
+      />
     );
   }
 
@@ -243,32 +352,20 @@ export function PlaybackImageContent({
 
   if (state === 'failed' && media?.resolution.kind === 'failed') {
     return (
-      <div
-        className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-red-50"
-        data-media-state="failed"
-      >
-        {failureNotice ? (
-          <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600">
-            <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>{failureNotice}</span>
-          </div>
-        ) : null}
-        {canRetry ? (
-          <button
-            onClick={(event) => {
-              event.stopPropagation();
-              if (media?.ref) {
-                retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId });
+      <FailedMediaCard
+        element={element}
+        notice={failureNotice}
+        retryLabel={t('settings.mediaRetry')}
+        onRetry={
+          canRetry
+            ? () => {
+                if (media.ref) {
+                  retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId });
+                }
               }
-            }}
-            onPointerDown={(event) => event.stopPropagation()}
-            className="flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-medium text-red-600 transition-colors hover:bg-red-200"
-          >
-            <RotateCcw className="h-3 w-3" />
-            {t('settings.mediaRetry')}
-          </button>
-        ) : null}
-      </div>
+            : undefined
+        }
+      />
     );
   }
 
