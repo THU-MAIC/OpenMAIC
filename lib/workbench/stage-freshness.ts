@@ -201,18 +201,28 @@ async function withReadTimeout<T>(read: (signal: AbortSignal) => Promise<T>): Pr
  * D3-F3). A response where EVERY chunk failed resolves `[]`, which the caller
  * must treat as "could not fetch, do not advance the baseline" (cr D3-F1).
  */
-export async function fetchScenesByIds(stageId: string, ids: readonly string[]): Promise<Scene[]> {
+export async function fetchScenesByIds(
+  stageId: string,
+  ids: readonly string[],
+  options: { throwOnTransient?: boolean } = {},
+): Promise<Scene[]> {
   if (ids.length === 0) return [];
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += SCENE_BATCH_CHUNK_IDS) {
     chunks.push(ids.slice(i, i + SCENE_BATCH_CHUNK_IDS));
   }
-  const perChunk = await Promise.all(chunks.map((chunk) => fetchSceneChunk(stageId, chunk)));
+  const perChunk = await Promise.all(
+    chunks.map((chunk) => fetchSceneChunk(stageId, chunk, options.throwOnTransient)),
+  );
   return perChunk.flat();
 }
 
 /** One chunk, which the server may answer in several parts: large scenes do not fit in one. */
-async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise<Scene[]> {
+async function fetchSceneChunk(
+  stageId: string,
+  ids: readonly string[],
+  throwOnTransient = false,
+): Promise<Scene[]> {
   const scenes: Scene[] = [];
   let wanted = ids;
   while (wanted.length > 0) {
@@ -223,8 +233,16 @@ async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise
         runtime.getCourseScenes({ id: stageId, ids: encoded }, { signal }),
       );
     } catch (error) {
-      if (error instanceof RuntimeApiError) return scenes;
-      throw error;
+      if (!(error instanceof RuntimeApiError)) throw error;
+      // Final reconciliation must distinguish an outage from a successful read
+      // that omitted a page. Other consumers keep their partial results.
+      if (
+        throwOnTransient &&
+        (error.status >= 500 || error.status === 408 || error.status === 429)
+      ) {
+        throw error;
+      }
+      return scenes;
     }
     if (!Array.isArray(batch.scenes)) return scenes;
     scenes.push(...batch.scenes.map((scene) => scene.content as unknown as Scene));

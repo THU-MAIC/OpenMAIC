@@ -152,7 +152,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     const stageId = input.classroomId;
     const created = new RunCourseSceneSync(stageId, {
       fetchManifest: fetchStageManifest,
-      fetchScenes: fetchScenesByIds,
+      fetchScenes: (id, ids) => fetchScenesByIds(id, ids, { throwOnTransient: true }),
       knownSceneIds: () => useStageStore.getState().scenes.map((scene) => scene.id),
       apply: (scenes) => {
         const state = useStageStore.getState();

@@ -164,6 +164,16 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     expect(later).toHaveBeenCalledTimes(2);
   });
 
+  it('distinguishes a transient failure from a missing scene for a generation run', async () => {
+    const options = { throwOnTransient: true };
+    stubFetch(async () => ({ ok: false, status: 503 }));
+    await expect(fetchScenesByIds('stage-a', ['s1'], options)).rejects.toMatchObject({
+      status: 503,
+    });
+    stubFetch(async () => okJson(scenesBody([])));
+    expect(await fetchScenesByIds('stage-a', ['s1'], options)).toEqual([]);
+  });
+
   it('sends an id with a comma as one id', async () => {
     const fetchMock = stubFetch(async () => okJson(scenesBody([])));
     await fetchScenesByIds('stage-a', ['a,b', 'c']);

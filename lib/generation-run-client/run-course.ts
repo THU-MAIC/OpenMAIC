@@ -86,7 +86,7 @@ export interface SceneSyncDeps {
 }
 
 const MAX_RETRY_MS = 30_000;
-/** Failed reads before giving up on a scene or reporting a stalled manifest. */
+/** Failed reads before giving up on a scene or reporting a stalled read. */
 const MAX_UNREADABLE_PASSES = 5;
 
 /**
@@ -101,8 +101,8 @@ export class RunCourseSceneSync {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   private closed = false;
-  /** Whether the last pass read the manifest (its scenes may still have failed). */
-  private manifestRead = false;
+  /** Only a successful scene response can establish that a page was omitted. */
+  private scenesRead = false;
 
   constructor(
     private readonly stageId: string,
@@ -144,21 +144,20 @@ export class RunCourseSceneSync {
 
   /**
    * Read every scene again until it succeeds: the run's last writes. A scene
-   * the manifest names but that never reads (after a few tries with the
-   * manifest read fine) is given up on, so the course is not read-only for
-   * good over it. Without a manifest we must keep the write fence, but
+   * the manifest names but successful responses repeatedly omit is given
+   * up on. During a read outage we must keep the write fence, but
    * the classroom can stop showing a spinner while we retry.
    */
   async reconcile(onStalled?: () => void): Promise<void> {
     this.markChanged(this.deps.knownSceneIds());
     let unreadable = 0;
-    let manifestFailures = 0;
+    let readFailures = 0;
     while (!this.closed) {
       if (await this.sync()) return;
       // This loop owns the retry, including when it joined an in-flight read.
       this.cancelRetry();
       if (this.closed) return;
-      if (this.manifestRead) {
+      if (this.scenesRead) {
         unreadable += 1;
         if (unreadable >= MAX_UNREADABLE_PASSES) {
           this.deps.onWarn?.(
@@ -167,7 +166,7 @@ export class RunCourseSceneSync {
           );
           return;
         }
-      } else if (++manifestFailures === MAX_UNREADABLE_PASSES) {
+      } else if (++readFailures === MAX_UNREADABLE_PASSES) {
         onStalled?.();
       }
       await new Promise((resolve) => setTimeout(resolve, this.retryDelay()));
@@ -188,7 +187,7 @@ export class RunCourseSceneSync {
   }
 
   private async pass(): Promise<boolean> {
-    this.manifestRead = false;
+    this.scenesRead = false;
     let manifest: ManifestRead;
     try {
       manifest = await this.deps.fetchManifest(this.stageId);
@@ -198,7 +197,6 @@ export class RunCourseSceneSync {
     }
     if (manifest.status === 'missing') return true;
     if (manifest.status !== 'ok') return false;
-    this.manifestRead = true;
     const present = new Set(manifest.manifest.scenes.map((scene) => scene.id));
     const known = new Set(this.deps.knownSceneIds());
     // Scenes the course no longer has are not wanted any more.
@@ -214,6 +212,7 @@ export class RunCourseSceneSync {
       return false;
     }
     if (this.closed) return false;
+    this.scenesRead = true;
     this.deps.apply(scenes);
     const read = new Set(scenes.map((scene) => scene.id));
     for (const id of read) this.wanted.delete(id);

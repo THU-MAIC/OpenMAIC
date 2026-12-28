@@ -106,7 +106,9 @@ it('keeps the selected placeholder until the final read replaces it', async () =
 it('keeps waiting when completion overtakes a page read already in flight', async () => {
   const read = holdLastPage();
   await show('generating', 2);
-  expect(reads.fetchScenesByIds).toHaveBeenCalledWith(stageId, [last.id]);
+  expect(reads.fetchScenesByIds).toHaveBeenCalledWith(stageId, [last.id], {
+    throwOnTransient: true,
+  });
   await show('completed', 2);
   expectPending();
   await act(async () => read.resolve([last]));
@@ -149,34 +151,45 @@ it('retires the placeholder if the final read has no new page', async () => {
   });
 });
 
-it('stops the spinner on repeated manifest failures and resumes without unlocking edits early', async () => {
-  vi.useFakeTimers();
-  try {
-    reads.fetchStageManifest.mockResolvedValue({ status: 'transient' });
-    await show('completed', 2);
-    expectPending();
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
-    expect(useStageStore.getState()).toMatchObject({
-      generationInterrupted: true,
-      courseGenerating: true,
-      currentSceneId: PENDING_SCENE_ID,
-    });
-    // One initial manifest, then failed attempts at 0, 1, 3, 7 and 15 seconds.
-    expect(reads.fetchStageManifest).toHaveBeenCalledTimes(6);
-    reads.fetchStageManifest.mockResolvedValue({
-      status: 'ok',
-      manifest: { scenes: [first, last] },
-    });
-    reads.fetchScenesByIds.mockResolvedValue([first, last]);
-    await act(async () => vi.advanceTimersByTimeAsync(16_000));
-    expect(useStageStore.getState()).toMatchObject({
-      generationInterrupted: false,
-      generationComplete: true,
-      courseGenerating: false,
-      currentSceneId: last.id,
-    });
-    expect(reads.fetchScenesByIds).toHaveBeenCalledTimes(1);
-  } finally {
-    vi.useRealTimers();
-  }
-});
+it.each(['manifest', 'scene'])(
+  'recovers after repeated %s read failures without unlocking edits early',
+  async (failure) => {
+    vi.useFakeTimers();
+    try {
+      if (failure === 'manifest') {
+        reads.fetchStageManifest.mockResolvedValue({ status: 'transient' });
+      } else {
+        reads.fetchStageManifest.mockResolvedValue({
+          status: 'ok',
+          manifest: { scenes: [first, last] },
+        });
+        reads.fetchScenesByIds.mockRejectedValue(new Error('Timed out'));
+      }
+      await show('completed', 2);
+      expectPending();
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(useStageStore.getState()).toMatchObject({
+        generationInterrupted: true,
+        courseGenerating: true,
+        currentSceneId: PENDING_SCENE_ID,
+      });
+      // One initial manifest, then failed attempts at 0, 1, 3, 7 and 15 seconds.
+      expect(reads.fetchStageManifest).toHaveBeenCalledTimes(6);
+      reads.fetchStageManifest.mockResolvedValue({
+        status: 'ok',
+        manifest: { scenes: [first, last] },
+      });
+      reads.fetchScenesByIds.mockClear().mockResolvedValue([first, last]);
+      await act(async () => vi.advanceTimersByTimeAsync(16_000));
+      expect(useStageStore.getState()).toMatchObject({
+        generationInterrupted: false,
+        generationComplete: true,
+        courseGenerating: false,
+        currentSceneId: last.id,
+      });
+      expect(reads.fetchScenesByIds).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

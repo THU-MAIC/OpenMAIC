@@ -647,7 +647,7 @@ interface StageState {
   courseGenerating: boolean;
   /**
    * Show pending outlines as interrupted when the producer is gone or the
-   * run's final manifest repeatedly fails to load. A successful final sync
+   * run's final reads repeatedly fail. A successful final sync
    * clears the interruption.
    */
   generationInterrupted: boolean;
