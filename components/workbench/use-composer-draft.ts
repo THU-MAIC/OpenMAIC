@@ -16,6 +16,17 @@ export interface UnsentMessage extends Omit<OutgoingMessage, 'materials'> {
   readonly errorCode?: string;
 }
 
+/** Escape lasts until the first edit, even if a later edit restores the same text. */
+export function useMenuDismissal(
+  draft: string,
+  dismissedOn: string | null,
+  setDismissed: (text: string | null) => void,
+) {
+  useLayoutEffect(() => {
+    if (dismissedOn !== null && dismissedOn !== draft) setDismissed(null);
+  }, [draft, dismissedOn, setDismissed]);
+}
+
 let nextDraftId = 0;
 
 // Keep the same object through promotion so pending callbacks still address
