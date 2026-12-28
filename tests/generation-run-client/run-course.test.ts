@@ -154,7 +154,7 @@ describe('reading the run course', () => {
 describe('completing a run while the last scene read is still in flight (#2912)', () => {
   it('waits for reconciliation before marking generation complete', () => {
     expect(courseGenerationComplete({ view: null, reconciled: false })).toBe(false);
-    expect(courseGenerationComplete({ view: { state: 'running' }, reconciled: true })).toBe(false);
+    expect(courseGenerationComplete({ view: { state: 'generating' }, reconciled: true })).toBe(false);
     expect(courseGenerationComplete({ view: { state: 'completed' }, reconciled: false })).toBe(
       false,
     );
