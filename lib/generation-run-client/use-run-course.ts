@@ -27,7 +27,12 @@ import type { SceneOutline } from '@/lib/types/generation';
 import { RunApiError, runErrorText } from './api';
 import { retryPausedRun, retryRunMedia } from './commands';
 import { applyRunMedia, registerRunMediaRetry, type RunMediaSlots } from './run-media';
-import { courseFenced, mergeServerScenes, RunCourseSceneSync } from './run-course';
+import {
+  courseFenced,
+  courseGenerationComplete,
+  mergeServerScenes,
+  RunCourseSceneSync,
+} from './run-course';
 import { isFinishedRunState, type RunView } from './types';
 import { useGenerationRun } from './use-generation-run';
 import { runIdOfCourse } from './run-id';
@@ -243,15 +248,19 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     if (!view) return;
     const store = useStageStore.getState();
     const outlines = view.outline?.outlines ?? store.outlines;
-    const completed = view.state === 'completed';
+    const completed = courseGenerationComplete({ view, reconciled });
     useStageStore.setState({
-      generationStatus: generationStatusOfRun(view.state),
+      generationStatus: completed
+        ? 'completed'
+        : view.state === 'completed'
+          ? 'generating'
+          : generationStatusOfRun(view.state),
       failedOutlines: signedOut
         ? store.generatingOutlines.slice(0, 1)
         : failedOutlinesOfRun(view, outlines),
       ...(completed ? { generationComplete: true, generatingOutlines: [] } : {}),
     });
-  }, [view?.state, view?.error, view?.skippedScenes, view?.outline, signedOut]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view?.state, view?.error, view?.skippedScenes, view?.outline, signedOut, reconciled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Media Retry is the run's command while this classroom follows the run.
   useEffect(() => {

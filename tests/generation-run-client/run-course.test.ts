@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   courseFenced,
+  courseGenerationComplete,
   mergeServerScenes,
   RunCourseSceneSync,
   type ManifestRead,
@@ -147,5 +148,102 @@ describe('reading the run course', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(done).toBe(true);
     s.close();
+  });
+});
+
+describe('completing a run while the last scene read is still in flight (#2912)', () => {
+  it('waits for reconciliation before marking generation complete', () => {
+    expect(courseGenerationComplete({ view: null, reconciled: false })).toBe(false);
+    expect(courseGenerationComplete({ view: { state: 'running' }, reconciled: true })).toBe(false);
+    expect(courseGenerationComplete({ view: { state: 'completed' }, reconciled: false })).toBe(
+      false,
+    );
+    expect(courseGenerationComplete({ view: { state: 'completed' }, reconciled: true })).toBe(true);
+  });
+
+  it('keeps the pending placeholder until the delayed final scene arrives, then selects it', async () => {
+    let releaseScene2!: () => void;
+    const scene2Gate = new Promise<void>((resolve) => {
+      releaseScene2 = resolve;
+    });
+
+    let state = {
+      scenes: [scene('s1', 1)],
+      outlines: [outline(1), outline(2)],
+      generatingOutlines: [outline(2)],
+      currentSceneId: PENDING_SCENE_ID as string | null,
+      generationComplete: false,
+    };
+
+    const sync = new RunCourseSceneSync('stage-1', {
+      fetchManifest: async () => ({
+        status: 'ok' as const,
+        manifest: { scenes: [{ id: 's1' }, { id: 's2' }] },
+      }),
+      fetchScenes: async (_stageId, ids) => {
+        await scene2Gate;
+        const all = [scene('s1', 1), scene('s2', 2)];
+        return all.filter((s) => ids.includes(s.id));
+      },
+      knownSceneIds: () => state.scenes.map((s) => s.id),
+      apply: (fetched) => {
+        const merged = mergeServerScenes(
+          {
+            scenes: state.scenes,
+            outlines: state.outlines,
+            currentSceneId: state.currentSceneId,
+            generationComplete: state.generationComplete,
+          },
+          fetched,
+          'stage-1',
+          () => false,
+        );
+        if (merged) {
+          state = {
+            ...state,
+            scenes: merged.scenes,
+            currentSceneId: merged.currentSceneId,
+            generatingOutlines: merged.generatingOutlines,
+          };
+        }
+      },
+    });
+
+    // Run emits completed while scene 2 is still in flight.
+    let reconciled = false;
+    const reconcilePromise = sync.reconcile().then(() => {
+      reconciled = true;
+    });
+
+    // Before reconciliation finishes, pending outlines must remain so playback does not jump back.
+    expect(courseGenerationComplete({ view: { state: 'completed' }, reconciled })).toBe(false);
+    expect(state.generatingOutlines).toEqual([outline(2)]);
+    expect(state.currentSceneId).toBe(PENDING_SCENE_ID);
+
+    // Release delayed scene 2 response and finish reconciliation.
+    releaseScene2();
+    await reconcilePromise;
+
+    expect(courseGenerationComplete({ view: { state: 'completed' }, reconciled })).toBe(true);
+    expect(state.scenes.map((s) => s.id)).toEqual(['s1', 's2']);
+    expect(state.currentSceneId).toBe('s2');
+    expect(state.generatingOutlines).toEqual([]);
+  });
+
+  it('preserves page 1 if the learner deliberately navigated back before page 2 arrived', () => {
+    const merged = mergeServerScenes(
+      {
+        scenes: [scene('s1', 1)],
+        outlines: [outline(1), outline(2)],
+        currentSceneId: 's1',
+        generationComplete: false,
+      },
+      [scene('s2', 2)],
+      'stage-1',
+      () => false,
+    )!;
+    expect(merged.scenes.map((s) => s.id)).toEqual(['s1', 's2']);
+    expect(merged.currentSceneId).toBe('s1');
+    expect(merged.generatingOutlines).toEqual([]);
   });
 });

@@ -70,6 +70,18 @@ export function courseFenced(input: {
   return !(isFinishedRunState(input.view.state) && input.reconciled);
 }
 
+/**
+ * Whether a completed run has finished reconciling its final scenes into the
+ * classroom. Clearing pending outlines before reconciliation completes drops
+ * the loading placeholder while the last scene read can still be in flight.
+ */
+export function courseGenerationComplete(input: {
+  view: Pick<RunView, 'state'> | null;
+  reconciled: boolean;
+}): boolean {
+  return input.view?.state === 'completed' && input.reconciled;
+}
+
 export type ManifestRead =
   | { status: 'ok'; manifest: { scenes: Array<{ id: string }> } }
   | { status: 'missing' }
