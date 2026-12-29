@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
 
 describe('patchHtmlForIframe', () => {
-  it('resyncs thumbnail layout after a zero or provisional viewport without a resize loop', () => {
+  it('resyncs frame layout after a zero or provisional viewport without a resize loop', () => {
     const html = '<html><head></head><body></body></html>';
-    expect(patchHtmlForIframe(html)).not.toContain('data-thumbnail-resize');
-    const preview = patchHtmlForIframe(html, undefined, { thumbnail: true });
-    const shim = preview.match(/<script data-thumbnail-resize>([\s\S]*?)<\/script>/)?.[1];
+    expect(patchHtmlForIframe(html)).not.toContain('data-viewport-resize');
+    const preview = patchHtmlForIframe(html, undefined, { syncViewport: true });
+    const shim = preview.match(/<script data-viewport-resize>([\s\S]*?)<\/script>/)?.[1];
     expect(shim).toBeTruthy();
 
     const doc = Object.assign(new EventTarget(), { documentElement: {} });
