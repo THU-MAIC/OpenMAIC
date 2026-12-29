@@ -20,7 +20,12 @@ import {
 } from '@openmaic/dsl';
 import { type AST, toAST } from './html-parser/index.js';
 import { type SvgPoints, toPoints, getSvgPathRange } from './svg-path-parser.js';
-import { decodeHtmlEntities, inlineMathSource, proseToPlainText } from './pptx-rich-text.js';
+import {
+  chartSeriesName,
+  decodeHtmlEntities,
+  inlineMathSource,
+  proseToPlainText,
+} from './pptx-rich-text.js';
 import { toDataUri } from './inline-assets-shared.js';
 import { qrPngDataUrl } from './qr-png.js';
 import { placeholderStyleFor, renderScenePlaceholder } from './pptx-placeholder.js';
@@ -874,7 +879,7 @@ export async function exportPptx(
         for (let i = 0; i < el.data.series.length; i++) {
           const item = el.data.series[i];
           chartData.push({
-            name: `Series ${i + 1}`,
+            name: chartSeriesName(el.data.legends?.[i], i),
             labels: el.data.labels,
             values: item,
           });
