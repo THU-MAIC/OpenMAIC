@@ -382,6 +382,7 @@
       "material": "{{count}} 份材料"
     },
     "error": {
+      "materialNotFound": "找不到材料",
       "materialExtraction": "材料解析失敗",
       "listMaterials": "檢查材料失敗",
       "readMaterial": "讀取材料失敗",

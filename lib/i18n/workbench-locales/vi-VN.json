@@ -376,6 +376,7 @@
       "material": "{{count}} tài liệu"
     },
     "error": {
+      "materialNotFound": "Không tìm thấy tài liệu",
       "materialExtraction": "Bóc tách tài liệu thất bại",
       "listMaterials": "Không kiểm tra được tài liệu",
       "readMaterial": "Không đọc được tài liệu",

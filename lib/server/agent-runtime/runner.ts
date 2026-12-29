@@ -919,9 +919,9 @@ export function composeFollowUpText(message: FollowUpMessage): string {
   if (message.materials?.length) {
     const list = message.materials
       .map((material) => {
-        const id = material.materialId ?? 'attached material';
+        const id = material.materialId ? ` [materialId: ${material.materialId}]` : '';
         const mime = material.mime ?? 'unknown mime';
-        return `"${material.originalName ?? id}" (${mime}, ${material.bytes ?? 0} bytes)`;
+        return `"${material.originalName ?? 'attached material'}" (${mime}, ${material.bytes ?? 0} bytes)${id}`;
       })
       .join(', ');
     blocks.push(

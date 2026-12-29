@@ -376,6 +376,7 @@
       "material": "{{count}} material"
     },
     "error": {
+      "materialNotFound": "Material no encontrado",
       "materialExtraction": "Falló el procesamiento del material",
       "listMaterials": "No se pudieron revisar los materiales",
       "readMaterial": "No se pudo leer el material",

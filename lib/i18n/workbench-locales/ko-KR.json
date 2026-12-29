@@ -376,6 +376,7 @@
       "material": "자료 {{count}}개"
     },
     "error": {
+      "materialNotFound": "자료를 찾을 수 없습니다",
       "materialExtraction": "자료 분석에 실패했습니다",
       "listMaterials": "자료를 확인하지 못했습니다",
       "readMaterial": "자료를 읽지 못했습니다",

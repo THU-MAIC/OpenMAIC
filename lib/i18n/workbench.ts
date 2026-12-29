@@ -462,6 +462,7 @@ export const workbenchEn = {
     },
     error: {
       interrupted: 'Tool call interrupted',
+      materialNotFound: 'Material not found',
       materialExtraction: 'Material extraction failed',
       listMaterials: 'Could not check materials',
       listMaterialFolders: 'Could not check knowledge base folders',
@@ -934,6 +935,7 @@ export const workbenchZh = {
     },
     error: {
       interrupted: '工具调用已中断',
+      materialNotFound: '找不到材料',
       materialExtraction: '材料解析失败',
       listMaterials: '检查材料失败',
       listMaterialFolders: '没能查看知识库文件夹',
