@@ -2,13 +2,20 @@
 export function createSemaphore(size: number) {
   const max = Math.max(1, Math.floor(size));
   let active = 0;
+  let pumping = false;
   const queue: Array<() => void> = [];
 
   const pump = () => {
-    while (active < max && queue.length > 0) {
-      active += 1;
-      const start = queue.shift()!;
-      start();
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (active < max && queue.length > 0) {
+        active += 1;
+        const start = queue.shift()!;
+        start();
+      }
+    } finally {
+      pumping = false;
     }
   };
 
@@ -16,12 +23,19 @@ export function createSemaphore(size: number) {
     run<R>(fn: () => Promise<R>): Promise<R> {
       return new Promise<R>((resolve, reject) => {
         queue.push(() => {
-          fn()
-            .then(resolve, reject)
-            .finally(() => {
-              active -= 1;
-              pump();
-            });
+          let result: Promise<R>;
+          try {
+            result = Promise.resolve(fn());
+          } catch (error) {
+            reject(error);
+            active -= 1;
+            pump();
+            return;
+          }
+          result.then(resolve, reject).finally(() => {
+            active -= 1;
+            pump();
+          });
         });
         pump();
       });

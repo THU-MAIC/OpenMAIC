@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { lazyBoundedMap, mapWithConcurrency } from '@/lib/utils/concurrency';
+import { createSemaphore, lazyBoundedMap, mapWithConcurrency } from '@/lib/utils/concurrency';
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -118,5 +118,46 @@ describe('lazyBoundedMap', () => {
     );
     expect(ran).toEqual([1, 2]); // fn ran only twice
     expect(out).toEqual([1, 2, undefined, undefined, undefined]); // skipped → undefined
+  });
+});
+
+describe('createSemaphore', () => {
+  it('releases the slot when fn throws synchronously while a slot is free', async () => {
+    const sem = createSemaphore(1);
+
+    await expect(
+      sem.run(() => {
+        throw new Error('sync boom');
+      }),
+    ).rejects.toThrow('sync boom');
+
+    const result = await Promise.race([
+      sem.run(async () => 'recovered'),
+      tick(150).then(() => 'DEADLOCKED'),
+    ]);
+    expect(result).toBe('recovered');
+  });
+
+  it('rejects and continues draining when a queued fn throws synchronously', async () => {
+    const sem = createSemaphore(1);
+    let releaseFirst!: () => void;
+    const first = sem.run(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseFirst = () => resolve('first');
+        }),
+    );
+
+    const second = sem.run(() => {
+      throw new Error('queued sync boom');
+    });
+    const third = sem.run(async () => 'third');
+
+    releaseFirst();
+    await expect(first).resolves.toBe('first');
+    await expect(Promise.race([second, tick(150).then(() => 'HUNG')])).rejects.toThrow(
+      'queued sync boom',
+    );
+    await expect(Promise.race([third, tick(150).then(() => 'DEADLOCKED')])).resolves.toBe('third');
   });
 });
