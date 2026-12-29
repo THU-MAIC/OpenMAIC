@@ -185,13 +185,23 @@ function isCloudMetadataAddress(value: string): boolean {
 
 /**
  * True when an IP literal (URL host or DNS answer) is in the fake-ip block
- * 198.18.0.0/15, directly or as IPv4-mapped IPv6. See {@link FAKE_IP_RANGE}.
+ * 198.18.0.0/15, directly, as IPv4-mapped IPv6, or embedded through a tunnel
+ * prefix. See {@link FAKE_IP_RANGE}.
  */
 function isFakeIpRange(value: string): boolean {
   const canonical = canonicalizeIp(value);
   if (canonical === null) return false;
   const address = ipaddr.parse(canonical);
-  return address.kind() === 'ipv4' && address.match(FAKE_IP_RANGE);
+  if (address.kind() === 'ipv4' && address.match(FAKE_IP_RANGE)) return true;
+  return tunnelEmbeddedIPv4(canonical).some((embedded) =>
+    ipaddr.IPv4.parse(embedded).match(FAKE_IP_RANGE),
+  );
+}
+
+function isNeverAllowedSingle(address: ipaddr.IPv4 | ipaddr.IPv6): boolean {
+  if (address.kind() === 'ipv4' && address.match(FAKE_IP_RANGE)) return false;
+  const range = address.range();
+  return range === 'reserved' || range === 'multicast' || range === 'broadcast';
 }
 
 /**
@@ -211,9 +221,10 @@ function isFakeIpRange(value: string): boolean {
 function isNeverAllowedRange(value: string): boolean {
   const canonical = canonicalizeIp(value);
   if (canonical === null) return false;
-  if (isFakeIpRange(canonical)) return false;
-  const range = ipaddr.parse(canonical).range();
-  return range === 'reserved' || range === 'multicast' || range === 'broadcast';
+  if (isNeverAllowedSingle(ipaddr.parse(canonical))) return true;
+  return tunnelEmbeddedIPv4(canonical).some((embedded) =>
+    isNeverAllowedSingle(ipaddr.IPv4.parse(embedded)),
+  );
 }
 
 /**
@@ -226,7 +237,12 @@ function isNeverAllowedRange(value: string): boolean {
 function isOptInGovernedRange(value: string): boolean {
   const canonical = canonicalizeIp(value);
   if (canonical === null) return false;
-  return isPrivateIP(canonical) || ipaddr.parse(canonical).range() === 'carrierGradeNat';
+  if (isPrivateIP(canonical) || ipaddr.parse(canonical).range() === 'carrierGradeNat') {
+    return true;
+  }
+  return tunnelEmbeddedIPv4(canonical).some(
+    (embedded) => ipaddr.IPv4.parse(embedded).range() === 'carrierGradeNat',
+  );
 }
 
 /** dns.lookup bounded by a timer; resolves to null on timeout so the caller decides. */
@@ -259,7 +275,10 @@ export function assertSafeIp(value: string): void {
   if (
     isCloudMetadataAddress(canonical) ||
     isPrivateIP(canonical) ||
-    ipaddr.parse(canonical).range() !== 'unicast'
+    ipaddr.parse(canonical).range() !== 'unicast' ||
+    tunnelEmbeddedIPv4(canonical).some(
+      (embedded) => ipaddr.IPv4.parse(embedded).range() !== 'unicast',
+    )
   ) {
     throw new UnsafeNetworkTargetError('Local/private/reserved network URLs are not allowed');
   }

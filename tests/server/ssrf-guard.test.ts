@@ -985,3 +985,122 @@ describe('fake-ip range (198.18.0.0/15)', () => {
     }
   });
 });
+
+describe('IPv6 tunnel/transition embedded range classification', () => {
+  const FAKE_IP_BLOCK_MESSAGE =
+    'The target resolved to 198.18.0.0/15, which usually means a TUN/fake-ip proxy (Clash, Surge, Shadowrocket, ...) answered the DNS lookup. Exclude the provider domain from fake-ip (for example fake-ip-filter or always-real-ip), or set ALLOW_LOCAL_NETWORKS=true to allow this range for server-configured providers.';
+  const CLIENT_SUPPLIED_FAKE_IP_BLOCK_MESSAGE =
+    'The target resolved to 198.18.0.0/15, which usually means a TUN/fake-ip proxy (Clash, Surge, Shadowrocket, ...) answered the DNS lookup. Exclude the provider domain from fake-ip (for example fake-ip-filter or always-real-ip). ALLOW_LOCAL_NETWORKS does not apply to a client-supplied endpoint.';
+
+  beforeEach(() => {
+    vi.resetModules();
+    lookupMock.mockReset();
+    delete process.env.ALLOW_LOCAL_NETWORKS;
+  });
+
+  afterEach(() => {
+    if (originalAllowLocalNetworks === undefined) {
+      delete process.env.ALLOW_LOCAL_NETWORKS;
+    } else {
+      process.env.ALLOW_LOCAL_NETWORKS = originalAllowLocalNetworks;
+    }
+  });
+
+  it('governs tunnel-embedded CGNAT (100.64.0.0/10) across URL, public, connect, and strict guards', async () => {
+    const {
+      assertSafeIp,
+      connectionAddressBlockReason,
+      validatePublicUrlForSSRF,
+      validateUrlForSSRF,
+    } = await import('@/lib/server/ssrf-guard');
+
+    const cgnatTunnels = [
+      '64:ff9b::100.64.0.1',
+      '64:ff9b:1::100.64.0.1',
+      '2002:6440:0001::',
+      '2001:4860:0:1:0:5efe:100.64.0.1',
+      '::ffff:0:6440:1',
+      '::6440:1',
+    ];
+
+    for (const addr of cgnatTunnels) {
+      await expect(validateUrlForSSRF(`http://[${addr}]/`)).resolves.toBe(
+        PRIVATE_NETWORK_BLOCK_MESSAGE,
+      );
+      await expect(validatePublicUrlForSSRF(`http://[${addr}]/`)).resolves.toBe(
+        CLIENT_SUPPLIED_LOCAL_NETWORK_BLOCK_MESSAGE,
+      );
+      expect(connectionAddressBlockReason(addr, false)).toBe(PRIVATE_NETWORK_BLOCK_MESSAGE);
+      expect(connectionAddressBlockReason(addr, true)).toBeNull();
+      expect(() => assertSafeIp(addr)).toThrow(STRICT_BLOCK_MESSAGE);
+    }
+
+    // Opt-in unlocks tunnel-embedded CGNAT on validateUrlForSSRF, matching direct 100.64.0.1.
+    process.env.ALLOW_LOCAL_NETWORKS = 'true';
+    await expect(validateUrlForSSRF('http://[64:ff9b::100.64.0.1]/')).resolves.toBeNull();
+    // Public IPv4 inside a tunnel remains allowed.
+    delete process.env.ALLOW_LOCAL_NETWORKS;
+    await expect(validateUrlForSSRF('http://[64:ff9b::8.8.8.8]/')).resolves.toBeNull();
+    expect(() => assertSafeIp('2001:4860:0:1:0:5efe:8.8.8.8')).not.toThrow();
+  });
+
+  it('blocks tunnel-embedded reserved, multicast, and broadcast ranges even with ALLOW_LOCAL_NETWORKS=true', async () => {
+    const { assertSafeIp, connectionAddressBlockReason, validateUrlForSSRF } =
+      await import('@/lib/server/ssrf-guard');
+
+    const neverAllowedTunnels = [
+      '64:ff9b::240.0.0.1',
+      '64:ff9b::224.0.0.1',
+      '64:ff9b::255.255.255.255',
+      '2002:f000:0001::',
+      '2001:4860:0:1:0:5efe:240.0.0.1',
+      '::f000:1',
+    ];
+
+    for (const addr of neverAllowedTunnels) {
+      await expect(validateUrlForSSRF(`http://[${addr}]/`)).resolves.toBe(
+        PRIVATE_NETWORK_BLOCK_MESSAGE,
+      );
+      expect(connectionAddressBlockReason(addr, false)).toBe(PRIVATE_NETWORK_BLOCK_MESSAGE);
+      expect(connectionAddressBlockReason(addr, true)).toBe(PRIVATE_NETWORK_BLOCK_MESSAGE);
+      expect(() => assertSafeIp(addr)).toThrow(STRICT_BLOCK_MESSAGE);
+    }
+
+    process.env.ALLOW_LOCAL_NETWORKS = 'true';
+    for (const addr of neverAllowedTunnels) {
+      await expect(validateUrlForSSRF(`http://[${addr}]/`)).resolves.toBe(
+        PRIVATE_NETWORK_BLOCK_MESSAGE,
+      );
+    }
+  });
+
+  it('classifies tunnel-embedded fake-ip (198.18.0.0/15) without letting it bypass reserved outer prefixes', async () => {
+    const {
+      assertSafeIp,
+      connectionAddressBlockReason,
+      validatePublicUrlForSSRF,
+      validateUrlForSSRF,
+    } = await import('@/lib/server/ssrf-guard');
+
+    const fakeIpTunnels = ['64:ff9b::198.18.0.1', '2002:c612:0001::', '::c612:1'];
+
+    for (const addr of fakeIpTunnels) {
+      await expect(validateUrlForSSRF(`http://[${addr}]/`)).resolves.toBe(FAKE_IP_BLOCK_MESSAGE);
+      await expect(validatePublicUrlForSSRF(`http://[${addr}]/`)).resolves.toBe(
+        CLIENT_SUPPLIED_FAKE_IP_BLOCK_MESSAGE,
+      );
+      expect(connectionAddressBlockReason(addr, false)).toBe(FAKE_IP_BLOCK_MESSAGE);
+      expect(connectionAddressBlockReason(addr, true)).toBeNull();
+      expect(() => assertSafeIp(addr)).toThrow(STRICT_BLOCK_MESSAGE);
+    }
+
+    // An outer reserved IPv6 prefix (2001:db8::/32) embedding 198.18.0.1 stays never-allowed.
+    process.env.ALLOW_LOCAL_NETWORKS = 'true';
+    await expect(validateUrlForSSRF('http://[2001:db8::5efe:198.18.0.1]/')).resolves.toBe(
+      PRIVATE_NETWORK_BLOCK_MESSAGE,
+    );
+    expect(connectionAddressBlockReason('2001:db8::5efe:198.18.0.1', true)).toBe(
+      PRIVATE_NETWORK_BLOCK_MESSAGE,
+    );
+  });
+});
