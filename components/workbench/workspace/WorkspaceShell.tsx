@@ -56,6 +56,7 @@ import {
   type CSSProperties,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -483,6 +484,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       }),
     [homeView, panes, collapse.value, draftCourseId, playbackOn],
   );
+
+  // Browsing a course can leave its conversation before the final page count
+  // arrives. Check readiness only on entry so the initial load serves a deep link.
+  const refreshMyCourses = useEffectEvent(() => {
+    if (courses.state === 'ready') void courses.reload();
+  });
+  useEffect(() => {
+    if (render.view === WORKSPACE_COURSES_VIEW) refreshMyCourses();
+  }, [render.view]);
 
   /**
    * The viewport override, applied on top of the resolved render so the pure
