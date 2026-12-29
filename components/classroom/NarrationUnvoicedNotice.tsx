@@ -7,6 +7,33 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCourseIssues } from '@/lib/edit/use-course-issues';
 import { useAgentFix } from '@/lib/workbench/agent-fix-handoff';
 
+export interface NarrationUnvoicedNoticeGate {
+  readonly isPresenting: boolean;
+  readonly courseId: string | undefined;
+  /** True only when stage-meta positively confirmed `ownership === 'owner'`. */
+  readonly ownershipConfirmed: boolean;
+  readonly readOnly: boolean;
+  readonly sceneCount: number;
+  readonly generatingOutlineCount: number;
+  readonly courseGenerating: boolean;
+  readonly agentBuilding: boolean;
+}
+
+export function shouldShowNarrationUnvoicedNotice(
+  gate: NarrationUnvoicedNoticeGate,
+): gate is NarrationUnvoicedNoticeGate & { readonly courseId: string } {
+  return (
+    !gate.isPresenting &&
+    Boolean(gate.courseId) &&
+    gate.ownershipConfirmed &&
+    !gate.readOnly &&
+    gate.sceneCount > 0 &&
+    gate.generatingOutlineCount === 0 &&
+    !gate.courseGenerating &&
+    !gate.agentBuilding
+  );
+}
+
 export interface NarrationUnvoicedNoticeProps {
   readonly courseId: string;
 }

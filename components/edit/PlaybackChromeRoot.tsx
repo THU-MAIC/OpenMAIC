@@ -55,7 +55,11 @@ import { isSignedOut } from '@/lib/i18n/error-text';
 import { SceneSidebar } from '@/components/stage/scene-sidebar';
 import { isTextEntryTarget } from '@/components/stage/page-rail';
 import { Header } from '@/components/header';
-import { NarrationUnvoicedNotice } from '@/components/classroom/NarrationUnvoicedNotice';
+import {
+  NarrationUnvoicedNotice,
+  shouldShowNarrationUnvoicedNotice,
+} from '@/components/classroom/NarrationUnvoicedNotice';
+import { useMayGenerateForStage } from '@/lib/classroom/generation-permission';
 import { CanvasArea } from '@/components/canvas/canvas-area';
 import { Roundtable } from '@/components/roundtable';
 import { PlaybackEngine, computePlaybackView, shouldAutoResumeLecture } from '@/lib/playback';
@@ -215,7 +219,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const generationInterrupted = useStageStore.use.generationInterrupted();
     // The workspace's agent run is writing this very course: its pages keep landing.
     const agentBuilding = useAgentBuildingCourse(stage?.id);
-    const isOwner = useStageStore((s) => s.isOwner);
+    const mayGenerate = useMayGenerateForStage(stage?.id);
     const readOnly = useStageStore((s) => s.readOnly);
     const courseGenerating = useStageStore((s) => s.courseGenerating);
     const { courseEndSection } = useWorkbenchShellExtensions();
@@ -2074,14 +2078,17 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             />
           )}
 
-          {!isPresenting &&
-          stage?.id &&
-          isOwner &&
-          !readOnly &&
-          scenes.length > 0 &&
-          generatingOutlines.length === 0 &&
-          !courseGenerating &&
-          !agentBuilding ? (
+          {stage?.id &&
+          shouldShowNarrationUnvoicedNotice({
+            isPresenting,
+            courseId: stage.id,
+            ownershipConfirmed: mayGenerate,
+            readOnly,
+            sceneCount: scenes.length,
+            generatingOutlineCount: generatingOutlines.length,
+            courseGenerating,
+            agentBuilding,
+          }) ? (
             <NarrationUnvoicedNotice key={stage.id} courseId={stage.id} />
           ) : null}
 

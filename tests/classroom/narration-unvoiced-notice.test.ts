@@ -8,7 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collectCourseIssues, type CourseIssueScene } from '@openmaic/dsl';
 import { db } from '@/lib/device-storage/database';
 import { useStageStore } from '@/lib/store/stage';
-import { NarrationUnvoicedNotice } from '@/components/classroom/NarrationUnvoicedNotice';
+import {
+  NarrationUnvoicedNotice,
+  shouldShowNarrationUnvoicedNotice,
+} from '@/components/classroom/NarrationUnvoicedNotice';
+import {
+  mayGenerateForStage,
+  noteStageGenerationOwnership,
+  resetGenerationPermissionsForTests,
+} from '@/lib/classroom/generation-permission';
 import {
   AgentFixContext,
   type AgentFixAccess,
@@ -128,6 +136,7 @@ afterEach(async () => {
   root = null;
   container = null;
   await db.audioFiles.clear();
+  resetGenerationPermissionsForTests();
   useStageStore.setState(useStageStore.getInitialState());
 });
 
@@ -254,18 +263,67 @@ describe('NarrationUnvoicedNotice', () => {
     expect(notice()).toBeNull();
   });
 
-  it('is gated in PlaybackChromeRoot by ownership and build-completion guards', () => {
+  it('fails closed until stage ownership is positively resolved, and respects build/presentation guards', () => {
+    // Store defaults are optimistic (`isOwner: true`, `readOnly: false`) when `stage-meta`
+    // has not answered yet or failed (`unavailable`).
+    expect(useStageStore.getState().isOwner).toBe(true);
+    expect(useStageStore.getState().readOnly).toBe(false);
+
+    const checkGate = (
+      overrides: {
+        isPresenting?: boolean;
+        courseId?: string | undefined;
+        sceneCount?: number;
+        generatingOutlineCount?: number;
+        courseGenerating?: boolean;
+        agentBuilding?: boolean;
+        readOnly?: boolean;
+      } = {},
+    ) => {
+      const courseId = 'courseId' in overrides ? overrides.courseId : 'course-1';
+      return shouldShowNarrationUnvoicedNotice({
+        isPresenting: overrides.isPresenting ?? false,
+        courseId,
+        ownershipConfirmed: mayGenerateForStage(courseId),
+        readOnly: overrides.readOnly ?? useStageStore.getState().readOnly,
+        sceneCount: overrides.sceneCount ?? 1,
+        generatingOutlineCount: overrides.generatingOutlineCount ?? 0,
+        courseGenerating: overrides.courseGenerating ?? false,
+        agentBuilding: overrides.agentBuilding ?? false,
+      });
+    };
+
+    expect(mayGenerateForStage('course-1')).toBe(false);
+    expect(checkGate()).toBe(false);
+
+    noteStageGenerationOwnership('course-1', 'not-owner');
+    expect(checkGate()).toBe(false);
+
+    noteStageGenerationOwnership('course-1', 'ownerless');
+    expect(checkGate()).toBe(false);
+
+    noteStageGenerationOwnership('course-1', 'unresolved');
+    expect(checkGate()).toBe(false);
+
+    noteStageGenerationOwnership('course-1', 'owner');
+    expect(checkGate()).toBe(true);
+    expect(checkGate({ isPresenting: true })).toBe(false);
+    expect(checkGate({ readOnly: true })).toBe(false);
+    expect(checkGate({ sceneCount: 0 })).toBe(false);
+    expect(checkGate({ generatingOutlineCount: 1 })).toBe(false);
+    expect(checkGate({ courseGenerating: true })).toBe(false);
+    expect(checkGate({ agentBuilding: true })).toBe(false);
+  });
+
+  it('is gated in PlaybackChromeRoot by confirmed stage ownership and build-completion guards', () => {
     const source = readFileSync(
       resolve(process.cwd(), 'components/edit/PlaybackChromeRoot.tsx'),
       'utf8',
     );
+    expect(source).toContain('useMayGenerateForStage(stage?.id)');
+    expect(source).toContain('shouldShowNarrationUnvoicedNotice(');
+    expect(source).toContain('ownershipConfirmed: mayGenerate');
     expect(source).toContain('<NarrationUnvoicedNotice');
-    expect(source).toContain('!isPresenting');
-    expect(source).toContain('isOwner');
-    expect(source).toContain('!readOnly');
-    expect(source).toContain('scenes.length > 0');
-    expect(source).toContain('generatingOutlines.length === 0');
-    expect(source).toContain('!courseGenerating');
-    expect(source).toContain('!agentBuilding');
+    expect(source).not.toContain('useStageStore((s) => s.isOwner)');
   });
 });
