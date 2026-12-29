@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { RuntimeRecord } from '@openmaic/dsl';
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
@@ -9,6 +10,7 @@ import { WHITEBOARD_RUNTIME_KIND } from '@/lib/whiteboard/runtime/types';
 import { sha256Canonical } from '@/lib/whiteboard/runtime/validate';
 import { boardPrefix } from './publication-board';
 import type { Published } from './publish-whiteboard';
+import type { Entry } from './revealed-history';
 import {
   at,
   clock,
@@ -29,7 +31,32 @@ export type FrameConfirmation = {
   digest: string;
 };
 
-async function publication(tx: Queryable, scope: Scope, seq: number, lock: boolean) {
+function reference(record: RuntimeRecord) {
+  const entry = record.payload as Entry;
+  if (entry.type === 'whiteboard_published') {
+    const { sessionId, boardSeq, framePin, digest, operationId, source } =
+      record.payload as Published;
+    if (!sessionId || !Number.isSafeInteger(boardSeq) || boardSeq < 0) throw new TurnConflict();
+    return {
+      kind: 'publication' as const,
+      sessionId,
+      boardSeq,
+      framePin,
+      digest,
+      operationId,
+      source,
+    };
+  }
+  // The public address contains only a sequence. Never choose between two bases.
+  if (entry.type !== 'output') throw new TurnConflict();
+  const bases = entry.events.filter((e) => e.type === 'whiteboard_base');
+  if (bases.length !== 1) throw new TurnConflict();
+  const { sessionId, lastSeq, basePin, digest } = bases[0];
+  if (lastSeq !== null && (!Number.isSafeInteger(lastSeq) || lastSeq < 0)) throw new TurnConflict();
+  return { kind: 'base' as const, sessionId, boardSeq: lastSeq, framePin: basePin, digest };
+}
+
+async function frameAt(tx: Queryable, scope: Scope, seq: number, lock: boolean) {
   const chatId = NATIVE_CHAT_PREFIX + scope.instanceId;
   // Confirmation already holds the active chat lock with a server-owned sequence.
   if (!lock) {
@@ -41,14 +68,22 @@ async function publication(tx: Queryable, scope: Scope, seq: number, lock: boole
     if (!chat.rows.length) throw new Unavailable();
   }
   const record = await at(tx, scope, chatId, seq);
-  const frame = record.payload as Published;
-  if (frame.type !== 'whiteboard_published') throw new TurnConflict();
+  const frame = reference(record);
+  // An absent board stays null even after the first publication. A real empty
+  // session still has an identity: its prefix ends before record zero.
+  if (frame.sessionId === null) {
+    if (frame.boardSeq !== null || frame.framePin !== null) throw new TurnConflict();
+    return { id: record.id, frame };
+  }
   const { rows } = await tx.query(
     `SELECT 1 FROM runtime_sessions WHERE id=$1 AND stage_id=$2 AND learner_key=$3
        AND kind=$4 AND status='active' ${lock ? 'FOR SHARE' : ''}`,
     [frame.sessionId, scope.stageId, scope.learnerKey, WHITEBOARD_RUNTIME_KIND],
   );
-  if (!rows.length || (await boardPrefix(tx, frame.sessionId, frame.boardSeq)) !== frame.framePin)
+  if (
+    !rows.length ||
+    (await boardPrefix(tx, frame.sessionId, frame.boardSeq ?? -1)) !== frame.framePin
+  )
     throw new TurnConflict();
   return { id: record.id, frame };
 }
@@ -68,27 +103,32 @@ export async function confirmFrame(
     (state.status !== 'running' && state.status !== 'generated')
   )
     throw new TurnConflict();
-  const { frame } = await publication(tx, scope, seq, true);
-  if (frame.digest !== confirmation.digest || turnExpired(state, await clock(tx), scope.learnerKey))
+  const { frame } = await frameAt(tx, scope, seq, true);
+  if (
+    frame.kind !== 'publication' ||
+    frame.digest !== confirmation.digest ||
+    turnExpired(state, await clock(tx), scope.learnerKey)
+  )
     throw new TurnConflict();
   state.confirmedEdit = frame.source;
   delete state.pendingDisplay;
 }
 
-export async function readPublishedWhiteboard(
+export async function readWhiteboardFrame(
   provider: Provider,
   principal: OwnerPrincipal,
-  input: { stageId: string; instanceId: string; publicationSeq: number },
+  input: { stageId: string; instanceId: string; frameSeq: number },
 ) {
-  const { stageId, instanceId, publicationSeq } = input;
-  if (!Number.isSafeInteger(publicationSeq) || publicationSeq < 2) throw new Unavailable();
+  const { stageId, instanceId, frameSeq } = input;
+  if (!Number.isSafeInteger(frameSeq) || frameSeq < 1) throw new Unavailable();
   const scope = { stageId, instanceId, learnerKey: principal.ownerId };
-  const seq = publicationSeq - 1;
+  const seq = frameSeq - 1;
   const authorize = () => authorizeCourseRead(provider.pool, principal, stageId);
   await authorize();
   const snapshot = await provider.withTransaction(async (tx) => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    const { id, frame } = await publication(tx, scope, seq, false);
+    const { id, frame } = await frameAt(tx, scope, seq, false);
+    if (frame.boardSeq === null) return { id, frame, records: [] };
     const { rows } = await tx.query<{ data: RuntimeRecord }>(
       'SELECT data FROM runtime_records WHERE session_id=$1 AND seq <= $2 ORDER BY seq',
       [frame.sessionId, frame.boardSeq],
@@ -96,23 +136,23 @@ export async function readPublishedWhiteboard(
     return { id, frame, records: rows.map((r) => r.data) };
   });
   const { frame, records } = snapshot;
-  const { whiteboard, lastSeq } = await foldWhiteboardRuntimeRecords(frame.sessionId, records);
-  if (
-    !whiteboard ||
-    lastSeq !== frame.boardSeq ||
-    records.at(-1)?.id !== frame.operationId ||
-    (await sha256Canonical(whiteboard)) !== frame.digest
-  )
+  const { whiteboard, lastSeq } =
+    frame.sessionId === null
+      ? { whiteboard: null, lastSeq: null }
+      : await foldWhiteboardRuntimeRecords(frame.sessionId, records);
+  if (lastSeq !== frame.boardSeq || (await sha256Canonical(whiteboard)) !== frame.digest)
     throw new TurnConflict();
 
   // Recheck the same immutable prefix after folding, allowing later appends.
   await authorize();
   await provider.withTransaction(async (tx) => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    const current = await publication(tx, scope, seq, false);
-    if (current.id !== snapshot.id || current.frame.framePin !== frame.framePin)
+    const current = await frameAt(tx, scope, seq, false);
+    if (current.id !== snapshot.id || !isDeepStrictEqual(current.frame, frame))
       throw new TurnConflict();
     if (await isOwnerRetired(tx, scope.learnerKey)) throw new Unavailable();
   });
-  return { whiteboard, digest: frame.digest };
+  if (frame.kind === 'base') return { kind: frame.kind, whiteboard, digest: frame.digest };
+  if (!whiteboard || records.at(-1)?.id !== frame.operationId) throw new TurnConflict();
+  return { kind: frame.kind, whiteboard, digest: frame.digest };
 }

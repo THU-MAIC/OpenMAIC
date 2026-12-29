@@ -150,6 +150,7 @@ jobs:
             tests/kernel/server/classroom-list.pg.test.ts \
             tests/kernel/server/classroom-list-identity.pg.test.ts \
             tests/kernel/server/classroom-read.pg.test.ts \
+            tests/kernel/server/classroom-whiteboard.pg.test.ts \
             tests/kernel/server/classroom-write.pg.test.ts \
             tests/kernel/server/classroom-write-errors.pg.test.ts \
             tests/kernel/server/generations.pg.test.ts \

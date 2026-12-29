@@ -1,4 +1,5 @@
 import type {
+  ClassroomChatAction,
   ClassroomChatEvent,
   ClassroomChatFragment,
   ClassroomChatSnapshot,
@@ -56,21 +57,50 @@ function opening(
   };
 }
 
-function fragments(entry: Entry, seq: number) {
-  const visible: ClassroomChatFragment[] = [];
-  if (entry.type === 'output')
+// Publication and confirmation update the original action, not the SSE cursor
+// of that action. Never expose a tool payload or a private board identifier.
+function project(entry: Entry, seq: number) {
+  const fragments: ClassroomChatFragment[] = [];
+  const actions: ClassroomChatAction[] = [];
+  if (entry.type === 'output') {
     entry.events.forEach((e, event) => {
-      if (e.type !== 'text') return;
-      if (!e.agentId) throw new Unavailable();
-      visible.push({
-        seq: seq + 1,
-        event,
-        messageId: e.messageId,
-        agentId: e.agentId,
-        text: e.text,
-      });
+      const source = { seq: seq + 1, event };
+      if (e.type === 'whiteboard_base' || e.type === 'whiteboard_edit')
+        actions.push({ ...source, kind: e.type });
+      if (e.type === 'whiteboard_panel')
+        actions.push({ ...source, kind: e.type, effect: e.effect });
+      if (e.type === 'text') {
+        if (!e.agentId) throw new Unavailable();
+        fragments.push({ ...source, messageId: e.messageId, agentId: e.agentId, text: e.text });
+      }
     });
-  return visible;
+  } else if (entry.type === 'whiteboard_published') {
+    const { seq: record, event } = entry.source;
+    actions.push({
+      kind: 'whiteboard_edit',
+      seq: record + 1,
+      event,
+      publication: { publicationSeq: seq + 1 },
+    });
+  } else if (entry.type === 'progress' && entry.command.frame) {
+    const source = entry.state.confirmedEdit;
+    if (!source) throw new Unavailable();
+    const { publicationSeq, kind: confirmation } = entry.command.frame;
+    actions.push({
+      kind: 'whiteboard_edit',
+      seq: source.seq + 1,
+      event: source.event,
+      publication: { publicationSeq, confirmation },
+    });
+  }
+  return { fragments, actions };
+}
+
+function retain(action: ClassroomChatAction, keepBase: boolean) {
+  return (
+    (action.kind === 'whiteboard_edit' && !!action.publication) ||
+    (keepBase && action.kind === 'whiteboard_base')
+  );
 }
 
 // Apply a confirmed display boundary in place. Offsets count UTF-16 code units.
@@ -118,16 +148,28 @@ export function classroomReader(provider: Provider, scope: Scope) {
     const { state, seq } = tail;
     let content: ReturnType<typeof topic> | undefined;
     const text: ClassroomChatFragment[] = [];
+    const bySource = new Map<string, ClassroomChatAction>();
+    const clip = (keepBase: boolean) => {
+      for (const [key, action] of bySource) if (!retain(action, keepBase)) bySource.delete(key);
+    };
     let previous: State['status'] | undefined;
     for await (const item of records(db, scope, sessionId, state.turnSeq, seq, signal)) {
       const { entry } = item;
       if (!content) content = topic(entry);
-      if (entry.type === 'continue' && previous === 'interrupted') trim(text, entry.state.position);
-      text.push(...fragments(entry, item.seq));
+      if (entry.type === 'continue' && previous === 'interrupted') {
+        trim(text, entry.state.position);
+        clip(false);
+      }
+      const { fragments, actions } = project(entry, item.seq);
+      text.push(...fragments);
+      for (const action of actions) bySource.set(action.seq + ':' + action.event, action);
       previous = entry.state.status;
     }
     if (!content) throw new Unavailable();
-    if (state.status === 'stopped') trim(text, state.position);
+    if (state.status === 'stopped') {
+      trim(text, state.position);
+      clip(true);
+    }
     return {
       id,
       courseId: stageId,
@@ -137,6 +179,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
       status: state.status,
       position: position(state.position),
       fragments: text,
+      ...(bySource.size ? { actions: [...bySource.values()] } : {}),
     };
   }
 
@@ -160,15 +203,12 @@ export function classroomReader(provider: Provider, scope: Scope) {
         const base = { id, seq: seq + 1, ...versions(state), phase } as const;
         if (type === 'accepted' || type === 'replace') {
           if (!emit({ frame: opening(entry, base) })) return;
-        } else if (
-          type !== 'heartbeat' &&
-          type !== 'checkpoint' &&
-          type !== 'whiteboard_published'
-        ) {
-          const text = fragments(entry, seq);
+        } else if (type !== 'heartbeat' && type !== 'checkpoint') {
+          const { fragments: text, actions } = project(entry, seq);
           if (
             type !== 'output' ||
             text.length ||
+            actions.length ||
             entry.events.some((e) => e.type === 'generated')
           ) {
             const frame: Output = {
@@ -177,6 +217,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
               status: state.status,
               position: position(state.position),
               fragments: text,
+              ...(actions.length ? { actions } : {}),
             };
             if (!emit({ frame, executionId: state.executionId })) return;
           }
@@ -195,7 +236,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
 
   // Pending output can be overtaken by a stop, replacement or resumed
   // execution while a slow socket drains. Only the first such cutoff matters.
-  let boundary: { through: number; position?: Position | null } | undefined;
+  let boundary: { through: number; keepBase?: boolean; position?: Position | null } | undefined;
   async function deliver(
     { frame, executionId }: Delivery,
     signal: AbortSignal,
@@ -203,15 +244,13 @@ export function classroomReader(provider: Provider, scope: Scope) {
     retry = true,
   ): Promise<{ frame: ClassroomChatStreamFrame; done: boolean }> {
     const tail = await head();
-    // Only trailing private publications may overtake the last public frame
-    // without producing another frame to close the stream.
-    const { publication } = tail.state;
-    const through = publication?.seq === tail.seq ? publication.after : tail.seq;
+    // A trailing publication is now a public update, even after generation.
     const done =
       (frame.type === 'caught_up' || ('phase' in frame && frame.phase === 'live')) &&
-      frame.seq >= through + 1 &&
+      frame.seq === tail.seq + 1 &&
       tail.state.status !== 'running';
-    if (frame.type !== 'turn' || !frame.fragments.length) return { frame, done };
+    if (frame.type !== 'turn' || (!frame.fragments.length && !frame.actions?.length))
+      return { frame, done };
     if (
       !boundary ||
       boundary.through < frame.seq ||
@@ -230,6 +269,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
         ) {
           boundary = {
             through: seq,
+            keepBase: entry.type === 'stop' || entry.type === 'leave',
             position: entry.type === 'replace' ? entry.command.position : entry.state.position,
           };
           break;
@@ -243,7 +283,14 @@ export function classroomReader(provider: Provider, scope: Scope) {
         return deliver({ frame, executionId }, signal, check, false);
       }
     }
-    if (boundary.position !== undefined) trim(frame.fragments, boundary.position);
+    if (boundary.position !== undefined) {
+      trim(frame.fragments, boundary.position);
+      if (frame.actions) {
+        const keepBase = !!boundary.keepBase;
+        frame.actions = frame.actions.filter((a) => retain(a, keepBase));
+        if (!frame.actions.length) delete frame.actions;
+      }
+    }
     return { frame, done };
   }
   return { current, head, snapshot, follow, deliver, sessionId };
