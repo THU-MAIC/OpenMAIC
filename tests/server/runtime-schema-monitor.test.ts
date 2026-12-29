@@ -15,6 +15,7 @@ const runtime = vi.hoisted(() => ({
   courseImportStop: vi.fn(async () => {}),
   courseExportStop: vi.fn(async () => {}),
   agentStart: vi.fn(),
+  classroomStop: vi.fn(async () => {}),
   poolEnd: vi.fn(async () => {}),
   exit: vi.fn(async () => {}),
   terminate: undefined as (() => void) | undefined,
@@ -23,6 +24,9 @@ const runtime = vi.hoisted(() => ({
 vi.mock('@/lib/persistence/schema-boot-check', () => ({
   startSchemaBootCheck: vi.fn(),
   startRuntimeSchemaMonitor: runtime.monitorStart,
+}));
+vi.mock('@/lib/server/native-chat/classroom-host', () => ({
+  closeClassroomHosts: runtime.classroomStop,
 }));
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({ pool: { end: runtime.poolEnd } }),
@@ -324,6 +328,24 @@ it('leaves the exit to a schema-refusal retirement under way when a signal arriv
   } finally {
     release.resolve();
   }
+});
+
+it('waits for classroom hosts before closing the shared pool on SIGTERM', async () => {
+  const release = Promise.withResolvers<void>();
+  runtime.classroomStop.mockReturnValueOnce(release.promise);
+  await registerNode('standalone');
+  const terminate = runtime.terminate!;
+  runtime.terminate = undefined;
+  const closing = signalAndExit(terminate, 143);
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(runtime.classroomStop).toHaveBeenCalledOnce();
+    expect(runtime.poolEnd).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    await closing;
+  }
+  expect(runtime.poolEnd).toHaveBeenCalledOnce();
 });
 
 it('stops generation and sandbox maintenance from claiming while a busy material worker drains', async () => {

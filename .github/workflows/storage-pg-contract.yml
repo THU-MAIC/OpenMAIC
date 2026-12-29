@@ -117,6 +117,8 @@ jobs:
             tests/persistence/native-chat-log.pg.test.ts \
             tests/server/native-chat/admission.pg.test.ts \
             tests/server/native-chat/classroom-context.pg.test.ts \
+            tests/server/native-chat/classroom-host.pg.test.ts \
+            tests/server/native-chat/execution-access.pg.test.ts \
             tests/server/native-chat/first-turn.pg.test.ts \
             tests/server/native-chat/revealed-history.pg.test.ts \
             tests/server/native-chat/turn-control.pg.test.ts \
@@ -138,6 +140,7 @@ jobs:
             tests/server/generation-runs.pg.test.ts \
             tests/server/generation-run-hooks.pg.test.ts \
             tests/kernel/server/agents.pg.test.ts \
+            tests/kernel/server/classroom-shutdown.pg.test.ts \
             tests/kernel/server/course-add.pg.test.ts \
             tests/kernel/server/course-edit.pg.test.ts \
             tests/kernel/server/course-generation.pg.test.ts \

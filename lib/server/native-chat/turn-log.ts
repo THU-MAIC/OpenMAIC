@@ -16,6 +16,8 @@ import { acceptCommandIn, type KeyedCommand } from '@/lib/persistence/runtime-co
 export type Provider = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction'> & {
   // Host reservations must use this transaction and roll back with the command.
   reserveGeneration?: (tx: Queryable, executionId: string) => Promise<void>;
+  // Local fast path only. Remote writers still observe the durable fence.
+  cancelExecution?: (executionId: string) => void;
 };
 export interface Scope {
   stageId: string;
