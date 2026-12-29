@@ -50,7 +50,7 @@ export function ThumbnailInteractive({
   const patchedHtml = useMemo(
     () =>
       isVisible && content.html
-        ? patchHtmlForIframe(content.html, undefined, { thumbnail: true })
+        ? patchHtmlForIframe(content.html, undefined, { syncViewport: true })
         : undefined,
     [isVisible, content.html],
   );
