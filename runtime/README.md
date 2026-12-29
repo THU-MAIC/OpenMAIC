@@ -67,9 +67,10 @@ What the forwarder does:
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
-  `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
-  and the registration of an upload it passes the same without `cookie`, for
-  `authorizeSessionTurn` and `authorizeUpload`.
+  `content-encoding`, `accept-encoding`, `expect`). For messages to the agent,
+  project commands that can start teaching and upload registrations it passes
+  the same without `cookie`, for `authorizeSessionTurn`, `authorizePblTeaching`
+  and `authorizeUpload`.
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
@@ -192,7 +193,8 @@ the service key. Everything else a host adds is a hook it registers at startup:
 - the [generation run hooks](../packages/docs/content/docs/hosting.mdx#generation-run-hooks)
   admit a start (`authorizeStart`), surround every execution (`wrapExecution`)
   and hear how a run went (`onRunEvent`). The session (`authorizeSessionTurn`),
-  upload (`authorizeUpload`) and material (`authorizeMaterial`) hooks are
+  project teaching (`authorizePblTeaching`), upload (`authorizeUpload`)
+  and material (`authorizeMaterial`) hooks are
   registered with them;
 - the [persistence hooks](../packages/docs/content/docs/hosting.mdx#host-extension-hooks)
   admit the creation of a course and hear of it (`courses`), add to the library
@@ -207,7 +209,8 @@ back to work. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
 `authorizeSessionTurn` is asked before each message to the agent,
-`authorizeUpload` before an upload is registered. Hooks are
+`authorizePblTeaching` before a learner queues new teaching in a guided project
+or role-play and `authorizeUpload` before an upload is registered. Hooks are
 registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
 says which process asks which hook.
 

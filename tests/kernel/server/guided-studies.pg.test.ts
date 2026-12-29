@@ -18,6 +18,11 @@ import { claimOwner } from '@/lib/persistence/owner-claims';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
+import {
+  configureGenerationRunHooks,
+  type GenerationRunHooks,
+} from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
 import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import { callerScope, withServiceCaller } from '@/lib/server/service-calls/scope';
@@ -39,11 +44,21 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    resetGenerationRunHooksForTests();
     resetPersistenceHooksForTests();
   });
   afterAll(async () => {
     await kernel?.close();
   });
+
+  function teachingHost() {
+    resetGenerationRunHooksForTests();
+    const ask = vi
+      .fn<NonNullable<GenerationRunHooks['authorizePblTeaching']>>()
+      .mockResolvedValue({ allow: true });
+    configureGenerationRunHooks({ name: 'test-host', authorizePblTeaching: ask });
+    return ask;
+  }
 
   async function lesson({
     interrupted = false,
@@ -318,6 +333,28 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     expect(await client.getPblStudy({ id })).toEqual(study);
   });
 
+  it('returns the receipt if the same command was accepted while the host was deciding', async () => {
+    const ask = teachingHost();
+    const { id, client } = await lesson();
+    const run = vi
+      .spyOn(teaching, 'runTeachingStep')
+      .mockImplementation(async (project) => ({ project }));
+    const { seq } = await client.getPblStudy({ id });
+    const launch = { id, body: { revision: seq }, idempotencyKey: randomUUID() };
+    let accepted: CommandReceipt | undefined;
+    ask.mockImplementationOnce(async () => {
+      // The first request must have released the key and study lock.
+      accepted = await client.launchPblStudy(launch);
+      return { allow: false, status: 429, code: 'TRY_LATER', message: 'Try later.' };
+    });
+    const slow = await client.launchPblStudy(launch);
+    expect(accepted?.duplicate).toBe(false);
+    expect(slow).toEqual({ ...accepted, duplicate: true });
+    await vi.waitFor(async () => expect((await client.getPblStudy({ id })).view.busy).toBe(false));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('recovers accepted input without a client, fences a concurrent worker and retries the failed step only', async () => {
     const { id, client, owner, input } = await lesson();
     const wake = vi.spyOn(worker, 'wakeTeaching').mockResolvedValue(undefined);
@@ -337,6 +374,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     expect([one.duplicate, two.duplicate].sort()).toEqual([false, true]);
     expect(wake).toHaveBeenCalledTimes(1);
     wake.mockRestore();
+    const ask = teachingHost();
     await withServiceCaller({ ownerId: 'unrelated' }, () =>
       Promise.all([worker.recoverTeaching(), worker.recoverTeaching()]),
     );
@@ -359,12 +397,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     await expect(
       client.launchPblStudy({ ...launch, idempotencyKey: randomUUID() }),
     ).rejects.toMatchObject({ status: 409 });
+    expect(ask).not.toHaveBeenCalled();
     const retry = await client.resumePblStep({
       id,
       body: { revision: failed.seq },
       idempotencyKey: randomUUID(),
     });
     await vi.waitFor(async () => expect((await client.getPblStudy({ id })).view.busy).toBe(false));
+    expect(ask).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledTimes(2);
     expect(callers).toHaveBeenNthCalledWith(2, {
       ...caller,
@@ -407,6 +447,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     ).rejects.toMatchObject({ status: 409 });
     const reset = await client.getPblStudy({ id });
     expect(reset.view.guided?.project.uiPhase).toBe('hero');
+    expect(ask).toHaveBeenCalledTimes(2); // Only the explicit retry and the new message.
     await client.launchPblStudy({
       id,
       body: { revision: reset.seq },
@@ -574,8 +615,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     return { ready, settled };
   }
 
-  it('retains a library original for the study even after removal from the library', async () => {
-    const study = await lesson();
+  it('retains a library original only on admission and replays the receipt after removal', async () => {
+    const ask = teachingHost();
+    const study = await lesson({ owner: 'anon:' + randomUUID() });
     const { id, client } = study;
     const bytes = await (await PDFDocument.create()).save();
     const upload = async (owner: typeof client) => {
@@ -589,7 +631,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     };
     const materialId = await upload(client);
     const foreign = await upload(kernel.as('other-' + randomUUID()));
-    vi.spyOn(teaching, 'runTeachingStep').mockImplementation(async (project) => ({ project }));
+    const run = vi
+      .spyOn(teaching, 'runTeachingStep')
+      .mockImplementation(async (project) => ({ project }));
     const { ready, settled } = await launchForSubmission(study);
     const body = {
       revision: ready.seq,
@@ -604,10 +648,52 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
         client.submitPblStudy({ ...command, body: { ...body, ...change } }),
       ).rejects.toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
     }
+    expect(ask).toHaveBeenCalledTimes(1); // Only the opening.
+    ask.mockResolvedValueOnce({
+      allow: false,
+      status: 429,
+      code: 'TRY_LATER',
+      message: 'Try later.',
+      headers: { 'retry-after': '30' },
+    });
+    const refused = await kernel.fetch(study.owner, `/v1/pbl-studies/${id}/submit`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'idempotency-key': command.idempotencyKey,
+        'x-client-channel': 'desktop',
+        cookie: 'private=value',
+      },
+      body: JSON.stringify(body),
+    });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('30');
+    expect(await refused.json()).toEqual({ error: { code: 'TRY_LATER', message: 'Try later.' } });
+    const [context] = ask.mock.calls[1];
+    expect(context).toEqual({
+      principal: expect.objectContaining({ ownerId: study.owner }),
+      courseId: study.input.body.courseId,
+      studyId: id,
+      headers: expect.any(Headers),
+    });
+    expect(context.headers.get('x-client-channel')).toBe('desktop');
+    for (const name of ['cookie', 'authorization', 'x-openmaic-principal']) {
+      expect(context.headers.has(name)).toBe(false);
+    }
+    expect(await client.getPblStudy({ id })).toEqual(ready);
+    expect(await roots(id)).toEqual([]);
+    expect(run).toHaveBeenCalledTimes(1);
     await client.submitPblStudy(command);
     const saved = await settled();
     await client.deleteMaterial({ id: materialId, idempotencyKey: randomUUID() });
     expect(await client.submitPblStudy(command)).toMatchObject({ duplicate: true });
+    await client.launchPblStudy({
+      id,
+      body: { revision: saved.seq },
+      idempotencyKey: randomUUID(),
+    });
+    expect(ask).toHaveBeenCalledTimes(3); // Opening, refused submission, accepted retry.
+    expect(run).toHaveBeenCalledTimes(2);
     const [root] = await roots(id);
     expect(saved.view.guided?.project.submissions).toMatchObject([
       { filename: 'Garden.pdf', mimeType: 'application/pdf', fileAssetId: root.asset_id },
@@ -895,6 +981,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
   });
 
   it('keeps a repaired scenario through the checkpoint used by the simulator', async () => {
+    const ask = teachingHost();
     const { id, client } = await lesson({ scenario: true });
     const initial = await client.getPblStudy({ id });
     const stream = await client.streamPblStudyEvents({ id });
@@ -967,6 +1054,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
       },
     });
     await vi.waitFor(async () => expect((await client.getPblStudy({ id })).view.busy).toBe(false));
+    expect(ask).toHaveBeenCalledTimes(3); // Launch, enter the scenario and speak to the character.
     expect(observed).toMatchObject([
       {
         draft: {

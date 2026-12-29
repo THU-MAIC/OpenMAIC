@@ -1,7 +1,6 @@
 /**
- * How a host is asked before something is accepted: a message to the agent
- * (`./session-turn.ts`) and an upload (`./upload.ts`). Neither what is asked
- * nor what is logged holds anything the owner wrote.
+ * How a host is asked before accepting a message, an upload or a teaching
+ * step. Neither what is asked nor what is logged holds anything the owner wrote.
  */
 import { PRINCIPAL_HEADER } from '@/runtime/contract';
 import { createLogger } from '@/lib/logger';

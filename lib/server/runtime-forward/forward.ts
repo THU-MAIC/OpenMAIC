@@ -116,6 +116,16 @@ const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
   'answerSessionQuestion',
   'registerMaterial',
   'registerImport',
+  // `authorizePblTeaching` needs the caller's headers only on commands
+  // that can start a new teaching step.
+  'launchPblStudy',
+  'messagePblStudy',
+  'submitPblStudy',
+  'confirmPblTask',
+  'continuePblMilestone',
+  'enterPblScenario',
+  'finishPblAct',
+  'resumePblStep',
   // The service call hook, for a call made while the page waits.
   'checkProvider',
   'synthesizeSpeech',

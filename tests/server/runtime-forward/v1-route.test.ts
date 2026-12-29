@@ -564,6 +564,31 @@ it('keeps project reads and commands behind the same-origin browser boundary', a
   expect(received[0]?.url).toBe('/v1' + path);
 });
 
+it('forwards caller headers without cookies only for project commands that can start teaching', async () => {
+  const path = '/pbl-studies/' + BROWSER_ID;
+  const headers = { 'x-openmaic-sandbox': '1', 'x-client-channel': 'browser' };
+  for (const action of [
+    'launch',
+    'message',
+    'submit',
+    'confirm-task',
+    'continue-milestone',
+    'enter-scenario',
+    'finish-act',
+    'resume-step',
+  ]) {
+    await command(`${path}/${action}`, { revision: 1 }, headers);
+    const sent = received.at(-1)!;
+    expect(sent.url).toBe(`/v1${path}/${action}`);
+    expect(sent.headers['x-client-channel']).toBe('browser');
+    expect(sent.headers.cookie).toBeUndefined();
+  }
+  for (const action of ['restart', 'prepare']) {
+    await command(`${path}/${action}`, { revision: 1 }, headers);
+    expect(received.at(-1)!.headers['x-client-channel']).toBeUndefined();
+  }
+});
+
 it('passes the checked page origin to application previews without the browser cookie', async () => {
   const origin = 'http://web.example';
   const response = await command(
