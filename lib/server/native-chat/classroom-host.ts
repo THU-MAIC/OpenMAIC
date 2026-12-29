@@ -50,6 +50,7 @@ export function createClassroomHost(graceMs: number) {
       const { receipt, run } = await admitClassroomCommand(
         {
           pool: provider.pool,
+          runtimeStore: provider.runtimeStore,
           withTransaction: provider.withTransaction.bind(provider),
           cancelExecution(id) {
             executions.get(id)?.abort();

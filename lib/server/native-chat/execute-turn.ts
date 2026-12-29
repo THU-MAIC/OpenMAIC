@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { abortable } from '@/lib/server/agent-runtime/abortable';
+import { getAgentToolAttemptKey } from '@/lib/agent/runtime/tool-observer';
 import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
-import { WHITEBOARD_ACTIONS } from '@/lib/orchestration/registry/types';
+import {
+  hasNativeWhiteboardAction,
+  RehearsalTooLarge,
+} from '@/lib/chat/pi/tools/native-whiteboard';
+import { abortable } from '@/lib/server/agent-runtime/abortable';
 import type { StatelessChatRequest } from '@/lib/types/chat';
+import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
+import { sha256Canonical } from '@/lib/whiteboard/runtime/validate';
+import { createWhiteboardRehearsal } from './whiteboard-rehearsal';
 import { attemptEvent, type TurnEvent } from './events';
 
 type DirectorOptions = Parameters<typeof runPiDirectorLoop>[0];
@@ -19,9 +26,16 @@ export type PreparedTurn = Pick<
   | 'confirmedSummary'
   | 'contextWindow'
   | 'maxOutputTokens'
+  | 'supportsToolImages'
 > &
   Pick<StatelessChatRequest, 'storeState' | 'messages'> & {
     agents: DirectorOptions['agentConfigs'];
+    whiteboard?: {
+      stageId: string;
+      sessionId: string;
+      base: FoldedWhiteboardRuntimeState;
+      preview?: DirectorOptions['whiteboardPreview'];
+    };
     session: Pick<
       StatelessChatRequest['config'],
       'sessionType' | 'discussionTopic' | 'discussionPrompt' | 'triggerAgentId'
@@ -30,9 +44,8 @@ export type PreparedTurn = Pick<
 
 function directorInput(turn: PreparedTurn): StatelessChatRequest {
   if (
-    turn.agents.some((agent) =>
-      agent.allowedActions.some((name) => WHITEBOARD_ACTIONS.includes(name)),
-    )
+    !turn.whiteboard &&
+    turn.agents.some((agent) => hasNativeWhiteboardAction(agent.allowedActions))
   ) {
     throw new Error('Whiteboard execution requires staged publication');
   }
@@ -143,7 +156,10 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
     signal.throwIfAborted();
     const json = JSON.stringify(event);
     const size = Buffer.byteLength(json) + 1;
-    if (size + 2 > GROUP_BYTES) throw new Error('Native event too large');
+    if (size + 2 > GROUP_BYTES) {
+      if (event.type === 'whiteboard_edit') throw new RehearsalTooLarge(size - 1, GROUP_BYTES - 3);
+      throw new Error('Native event too large');
+    }
     if (bytes + size > GROUP_BYTES) flush();
     // Snapshot now, including omission of optional undefined fields.
     pending.push(JSON.parse(json));
@@ -154,7 +170,7 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
   function observe(event: Parameters<typeof attemptEvent>[0]) {
     if (signal.aborted) return;
     try {
-      collect(attemptEvent(event));
+      collect(attemptEvent(event, !!turn.whiteboard));
     } catch (error) {
       controller.abort(error);
     }
@@ -167,7 +183,13 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
       switch (event.type) {
         case 'thinking':
           return;
-        case 'whiteboard':
+        case 'whiteboard': {
+          const effect = event.data.kind;
+          if (!turn.whiteboard || (effect !== 'open' && effect !== 'close'))
+            throw new Error('Unexpected whiteboard projection');
+          await record({ type: 'whiteboard_panel', attempt: attempt(), effect });
+          break;
+        }
         case 'error':
           throw new Error('Unsupported Native output: ' + event.type);
         case 'agent_start':
@@ -207,7 +229,42 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
     }
   };
 
+  function attempt() {
+    const key = getAgentToolAttemptKey();
+    if (!key) {
+      const error = new Error('Missing whiteboard tool attempt');
+      controller.abort(error);
+      throw error;
+    }
+    return key;
+  }
+
+  // Fence the model on the writer acknowledgement, not the projection.
+  async function record(event: TurnEvent) {
+    collect(event);
+    await flush();
+    signal.throwIfAborted();
+  }
+
   try {
+    const board = turn.whiteboard;
+    if (board) {
+      const { sessionId, lastSeq, whiteboard } = board.base;
+      await record({
+        type: 'whiteboard_base',
+        sessionId,
+        lastSeq,
+        digest: await sha256Canonical(whiteboard),
+      });
+    }
+    const service =
+      board &&
+      createWhiteboardRehearsal({
+        stageId: board.stageId,
+        sessionId: board.sessionId,
+        base: board.base,
+        record: (payload) => record({ type: 'whiteboard_edit', attempt: attempt(), payload }),
+      });
     await abortable(
       runPiDirectorLoop({
         body,
@@ -224,7 +281,11 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
         signal,
         abortSignal: signal,
         childRuntimeMode: 'native',
-        enableWhiteboardTools: false,
+        enableWhiteboardTools: !!service,
+        nativeWhiteboardService: service,
+        nativeWhiteboardStageId: board?.stageId,
+        whiteboardPreview: board?.preview,
+        supportsToolImages: turn.supportsToolImages,
         onToolEvent: observe,
         onLifecycleEvent: observe,
         send,
