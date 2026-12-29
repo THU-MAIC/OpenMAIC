@@ -301,8 +301,9 @@ export async function teachingRunnerConfig(input: {
       ...(planner &&
         (name === 'read_file' || name === 'write_file') && {
           prepareArguments(args: unknown) {
-            if ((args as { path?: unknown } | null)?.path !== 'PLAN.md')
-              throw sandboxInvalid(planScope);
+            // Leave missing paths and malformed JSON to the SDK's argument diagnostics.
+            const path = (args as { path?: unknown } | null)?.path;
+            if (typeof path === 'string' && path !== 'PLAN.md') throw sandboxInvalid(planScope);
             return args;
           },
         }),
