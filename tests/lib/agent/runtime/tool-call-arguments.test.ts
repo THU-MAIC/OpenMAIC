@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { simulateReadableStream } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import { Type } from 'typebox';
 import { validateToolArguments, type AssistantMessage, type ToolCall } from '@earendil-works/pi-ai';
 import {
@@ -6,7 +8,13 @@ import {
   toolCallArguments,
   TOOL_ARGUMENTS_ERROR_KEY,
 } from '@/lib/agent/runtime/tool-call-arguments';
-import { createPartMapper, toModelMessages } from '@/lib/agent/runtime/stream-fn';
+import { buildCourseAudioAndDeckTools } from '@/lib/server/agent-runtime/course-edit/tools';
+import { buildDslCourseTools } from '@/lib/server/agent-runtime/dsl-tools';
+import {
+  createCallLlmStreamFn,
+  createPartMapper,
+  toModelMessages,
+} from '@/lib/agent/runtime/stream-fn';
 import { buildAskUserTool } from '@/lib/server/agent-runtime/ask-user';
 
 function emptyPartial(): AssistantMessage {
@@ -139,6 +147,11 @@ describe('stream-fn tool-call arguments', () => {
     },
   );
 
+  it('keeps the original diagnosis without a registered course schema', () => {
+    const raw = '{"stageId":"s","op":"insert"}}';
+    expect(mapCall(raw, 'edit_deck', true).arguments).toEqual(toolCallArguments(raw));
+  });
+
   it('still requires the ask_user schema after recovery', () => {
     const call = mapCall('{"options":[]}}', 'ask_user', true);
     expect(call.arguments).toEqual({ options: [] });
@@ -184,5 +197,142 @@ describe('stream-fn tool-call arguments', () => {
     const replayed = toModelMessages([partial]);
     const part = (replayed[0] as { content: Array<Record<string, unknown>> }).content[0]!;
     expect(part.input).toEqual({ stageId: 's1' });
+  });
+});
+
+describe('course tool arguments from the AI SDK', () => {
+  // Only the registered schemas are used. The stream adapter never executes a tool.
+  const tools = [...buildCourseAudioAndDeckTools({} as never), ...buildDslCourseTools({} as never)];
+  const deck = {
+    stageId: 's',
+    op: 'insert',
+    title: 'Print "}, \"order\": ["',
+    content: { elements: [], viewportSize: 1200 },
+  };
+  const patch = {
+    stageId: 's',
+    target: '/scenes/1',
+    intent: 'Edit',
+    ops: [{ op: 'remove', path: '/actions/0' }],
+  };
+
+  async function receive(
+    toolName: string,
+    input: string,
+    finish: 'tool-calls' | 'length' = 'tool-calls',
+  ) {
+    const languageModel = new MockLanguageModelV3({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: 'tool-call', toolCallId: 'c', toolName, input },
+            {
+              type: 'finish',
+              finishReason: { unified: finish, raw: finish },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            },
+          ],
+        }),
+      }),
+    });
+    const stream = await createCallLlmStreamFn({ languageModel })({} as never, {
+      messages: [{ role: 'user', content: 'Edit', timestamp: 0 }],
+      tools,
+    });
+    const message = await stream.result();
+    expect(message.stopReason).toBe(finish === 'length' ? 'length' : 'toolUse');
+    return message.content.find((c) => c.type === 'toolCall');
+  }
+
+  it.each([
+    ['edit_deck', deck],
+    ['patch_stage', patch],
+  ] as const)(
+    'recovers one extra brace for %s only with declared top-level keys',
+    async (name, args) => {
+      const raw = JSON.stringify(args) + '}\n';
+      const call = await receive(name, raw);
+      expect(call?.arguments).toEqual(args);
+      expect(validateToolArguments(tools.find((t) => t.name === name)!, call!)).toEqual(args);
+      expect(replayToolCallArguments(raw)).toEqual({});
+      const extra = { ...args, viewportSize: 1200 };
+      expect((await receive(name, JSON.stringify(extra)))?.arguments).toEqual(extra);
+      const misplaced = JSON.stringify(extra) + '}';
+      expect((await receive(name, misplaced))?.arguments).toEqual(toolCallArguments(misplaced));
+      expect((await receive(name, JSON.stringify(raw)))?.arguments).toEqual(toolCallArguments(raw));
+    },
+  );
+
+  it.each([
+    ['edit_deck', '{"stageId":"s","op":"delete","order":1,"order":2}}'],
+    ['edit_deck', '{"stageId":"s","op":"delete","order":1,"ord\\u0065r":2}}'],
+    ['patch_stage', JSON.stringify(patch).slice(0, -1) + ',"target":"/scenes/2"}}'],
+    [
+      'patch_stage',
+      '{"stageId":"s","target":"/scenes/1","intent":"Edit","ops":[{"op":"remove","path":"/actions/0","path":"/actions/1"}]}}',
+    ],
+  ])('preserves the parse error for duplicate keys in %s', async (name, raw) => {
+    expect((await receive(name, raw))?.arguments).toEqual(toolCallArguments(raw));
+  });
+
+  it('does not lift speedBonus out of game scoring on insert', async () => {
+    const game = {
+      stageId: 's',
+      op: 'insert',
+      type: 'interactive',
+      content: {
+        html: 'Demo',
+        widgetType: 'game',
+        widgetConfig: {
+          type: 'game',
+          gameType: 'quiz',
+          description: 'Demo',
+          scoring: { correctPoints: 10, speedBonus: 5 },
+        },
+      },
+    };
+    const valid = JSON.stringify(game);
+    const shifted = valid.replace('10,', '10},');
+    expect((await receive('edit_deck', shifted))?.arguments).toEqual(toolCallArguments(shifted));
+    expect((await receive('edit_deck', valid + '}'))?.arguments).toEqual(game);
+  });
+
+  it('leaves valid sibling fields alone but skips ambiguous recovery', async () => {
+    const args = { ...deck, atOrder: 2 };
+    const valid = JSON.stringify(args);
+    expect((await receive('edit_deck', valid))?.arguments).toEqual(args);
+    expect((await receive('edit_deck', valid + '}'))?.arguments).toEqual(
+      toolCallArguments(valid + '}'),
+    );
+  });
+
+  it('allows independent keys and sibling objects inside the ops array', async () => {
+    const args = { ...patch, ops: [...patch.ops, { op: 'remove', path: '/actions/1' }] };
+    expect((await receive('patch_stage', JSON.stringify(args) + '}'))?.arguments).toEqual(args);
+  });
+
+  it('keeps incomplete, ambiguous and length-limited calls out of recovery', async () => {
+    for (const raw of [
+      '{"stageId":"s","op":"delete","order":1',
+      '{"op":"insert"}}}',
+      '{"op":"insert"}{}',
+      '{"op":"insert"}x}',
+      '[]}',
+      '{"constructor":1}}',
+    ]) {
+      expect((await receive('edit_deck', raw))?.arguments).toEqual(toolCallArguments(raw));
+    }
+    expect(await receive('edit_deck', JSON.stringify(deck) + '}', 'length')).toBeUndefined();
+  });
+
+  it('still requires the patch operations after recovery', async () => {
+    const call = await receive('patch_stage', '{"stageId":"s"}}');
+    expect(call?.arguments).toEqual({ stageId: 's' });
+    expect(() =>
+      validateToolArguments(tools.find((t) => t.name === 'patch_stage')!, call!),
+    ).toThrow(/ops/);
   });
 });
