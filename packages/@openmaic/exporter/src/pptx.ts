@@ -20,7 +20,7 @@ import {
 } from '@openmaic/dsl';
 import { type AST, toAST } from './html-parser/index.js';
 import { type SvgPoints, toPoints, getSvgPathRange } from './svg-path-parser.js';
-import { inlineMathSource, proseToPlainText } from './pptx-rich-text.js';
+import { decodeHtmlEntities, inlineMathSource, proseToPlainText } from './pptx-rich-text.js';
 import { toDataUri } from './inline-assets-shared.js';
 import { qrPngDataUrl } from './qr-png.js';
 import { placeholderStyleFor, renderScenePlaceholder } from './pptx-placeholder.js';
@@ -107,20 +107,14 @@ function formatHTML(html: string, ratioPx2Pt: number, slideNumbers: ReadonlyMap<
 
       // An inline formula is one run holding its LaTeX source, never the
       // text of its rendered KaTeX tree.
-      const mathSource = inlineMathSource(item);
+      const text =
+        item.type === 'text'
+          ? decodeHtmlEntities(item.content.replace(/\n/g, ''))
+          : inlineMathSource(item);
 
       if ('tagName' in item && item.tagName === 'br') {
         slices.push({ text: '', options: { breakLine: true } });
-      } else if ('content' in item || mathSource !== null) {
-        const text =
-          mathSource !== null
-            ? mathSource
-            : (item as { content: string }).content
-                .replace(/&nbsp;/g, ' ')
-                .replace(/&gt;/g, '>')
-                .replace(/&lt;/g, '<')
-                .replace(/&amp;/g, '&')
-                .replace(/\n/g, '');
+      } else if (text !== null) {
         const options: pptxgen.TextPropsOptions = {};
 
         if (styleObj['font-size']) {
