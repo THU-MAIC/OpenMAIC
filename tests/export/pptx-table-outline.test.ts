@@ -28,7 +28,7 @@ function tableSlide(table: Record<string, unknown>): Slide {
         colWidths: [0.5, 0.5],
         data: [
           [
-            { id: 'c1', colspan: 1, rowspan: 1, text: 'Para.' },
+            { id: 'c1', colspan: 1, rowspan: 1, text: 'Para.', style: { fontname: 'A & B' } },
             { id: 'c2', colspan: 1, rowspan: 1, text: 'Topic sentence' },
           ],
           [
@@ -54,6 +54,7 @@ describe('PPTX table export', () => {
     const blob = await exportPptx([slide]);
     const xml = await slideXml(blob);
 
+    expect(xml).toContain('typeface="A &amp; B"');
     expect(xml).toContain('Topic sentence');
     expect(xml).toContain('Welcome to senior high.');
   });
