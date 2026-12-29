@@ -377,10 +377,10 @@ const ELEMENT_PICKER_SHIM = `<script data-iframe-element-picker-shim>
 })();
 </script>`;
 
-// Sandboxed previews can start with a zero or provisional viewport and miss
+// Sandboxed frames can start with a zero or provisional viewport and miss
 // the native resize when layout settles. Re-run authored resize handlers from
 // inside the frame, once per usable viewport (not per content size change).
-const THUMBNAIL_RESIZE_SHIM = `<script data-thumbnail-resize>
+const VIEWPORT_RESIZE_SHIM = `<script data-viewport-resize>
 document.addEventListener('DOMContentLoaded', function () {
   var width, height;
   function sync() {
@@ -416,7 +416,7 @@ document.addEventListener('DOMContentLoaded', function () {
 export function patchHtmlForIframe(
   html: string,
   observation?: ObservationIdentity,
-  options?: { processed?: boolean; mediaId?: string; thumbnail?: boolean },
+  options?: { processed?: boolean; mediaId?: string; syncViewport?: boolean },
 ): string {
   if (!options?.processed) html = postProcessInteractiveHtml(html);
   const iframeCss = `<style data-iframe-patch>
@@ -445,7 +445,7 @@ export function patchHtmlForIframe(
     '\n' +
     STORAGE_SHIM +
     '\n' +
-    (options?.thumbnail ? THUMBNAIL_RESIZE_SHIM : '') +
+    (options?.syncViewport ? VIEWPORT_RESIZE_SHIM : '') +
     (options?.mediaId ? mediaBridgeScript(options.mediaId) : '') +
     '\n' +
     iframeCss;
