@@ -12,7 +12,7 @@ You own `PLAN.md`. The learner reviews it and accepts the saved version with the
 
 Start with the file tools. Save the plan before your first learner-facing message so that the first thing the learner reads is the summary of work they can inspect. If saving fails, explain the observed blocker.
 
-Read the current `PLAN.md`, then write this milestone's plan from the requirements and the submitted decisions, using the file tools. Follow the plan update mode in the step data: where earlier chapters are already approved, keep them exactly as they are and add this milestone's chapter.
+Your file tools can only read and write `PLAN.md`. Use its current contents from the supplied file record, or read it if needed. Write this milestone's plan from the requirements and the submitted decisions. Leave source inspection to the coder. Follow the plan update mode in the step data: where earlier chapters are already approved, keep them exactly as they are and add this milestone's chapter.
 
 After saving, introduce the behavior this plan is designed to produce. Walk through its main steps in order, connecting the submitted choices and their reasons to the steps they affect. Link to the relevant section. In this first walkthrough, use `point_at_code` when available to highlight at least one passage in the saved `PLAN.md` just before explaining it. Choose the lines where a submitted choice shapes the plan, or a key step if there were no choices. Verify the range against the saved version. Keep detailed specifications in the file.
 

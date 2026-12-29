@@ -943,6 +943,34 @@ describe('what the host records when a teaching turn ends', () => {
     const path = 'src/greeting.py';
     const source = '# heading\n'.repeat(12) + WRITTEN_CODE;
 
+    it('advertises the plan as the only planner file and rejects source reads before sandbox access', async () => {
+      const config = await turn(PLAN, 'learner', true);
+      const read = config.tools.find((tool) => tool.name === 'read_file')!;
+      const request: ToolCall = {
+        type: 'toolCall',
+        id: 'read',
+        name: read.name,
+        arguments: { path },
+      };
+      expect(read.description).toContain('PLAN.md');
+      for (const name of ['read_file', 'write_file']) {
+        const tool = config.tools.find((candidate) => candidate.name === name)!;
+        expect(tool.parameters).toMatchObject({ properties: { path: { const: 'PLAN.md' } } });
+        expect(() => tool.prepareArguments?.(request.arguments)).toThrow(/planning.*PLAN\.md/i);
+      }
+      expect(() => validateToolArguments(read, request)).toThrow();
+      mocks.sandbox.readText.mockClear();
+      await expect(callTool(config, read.name, { path })).rejects.toThrow(/planning.*PLAN\.md/i);
+      expect(mocks.sandbox.readText).not.toHaveBeenCalled();
+
+      const plan = { path: 'PLAN.md', startLine: 1, endLine: 2 };
+      expect(validateToolArguments(read, { ...request, arguments: plan })).toEqual(plan);
+      expect(await callTool(config, read.name, plan)).toMatchObject({ path: plan.path });
+      const coder = await turn(CODE, 'learner', true);
+      const sourceRead = coder.tools.find((tool) => tool.name === read.name)!;
+      expect(validateToolArguments(sourceRead, request)).toEqual({ path });
+    });
+
     it('edits only the observed occurrence and keeps subsequent edits scoped to it', async () => {
       const header = '# heading\r\n';
       saved[path] = header.repeat(2) + WRITTEN_CODE;

@@ -4052,7 +4052,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         ]);
         // The planner reads and writes the plan, and nothing else in the project.
         await expect(invoke(config, 'read_file', { path: 'greeting.py' })).rejects.toThrow(
-          'outside the learning project',
+          /planning.*PLAN\.md/i,
         );
         await expect(
           invoke(config, 'write_file', {
