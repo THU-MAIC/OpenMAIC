@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.38.0",
+    "version": "0.39.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5785,12 +5785,169 @@
         }
       }
     },
+    "/v1/classroom-chats/{id}/whiteboard/publications": {
+      "post": {
+        "operationId": "publishClassroomWhiteboard",
+        "tags": ["classroom-chats"],
+        "summary": "Publish the next stored whiteboard edit at the playhead",
+        "description": "Only the current controller can publish a new edit on a running or generated turn. Save preceding text first and submit the original action coordinates in playback order. The receipt seq identifies the committed frame. It neither advances the stream cursor nor confirms display. On conflict, pause dependent playback and reload the snapshot.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PublishClassroomWhiteboardBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}": {
+      "get": {
+        "operationId": "getClassroomWhiteboardFrame",
+        "tags": ["classroom-chats"],
+        "summary": "Read the exact initial or committed whiteboard frame",
+        "description": "Requires chat ownership and current course access. Each whiteboard_base starts a new sequence of edits. After resolving any inherited pending frame, restore the last publication at the playhead after that base, or the base itself if none. A null base means an empty board. If restoration fails, pause dependent playback and never substitute the latest shared board. Reading does not take control. Malformed frame paths return 404. Honor Retry-After on 503 when present.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "frameSeq",
+            "in": "path",
+            "required": true,
+            "description": "One-based chat sequence of a base action or publication receipt, as a decimal safe integer. For a published edit use publicationSeq, never its source seq.",
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exact frame and its canonical digest",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ClassroomWhiteboardFrame" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/classroom-chats/{id}/progress": {
       "post": {
         "operationId": "progressClassroomChat",
         "tags": ["classroom-chats"],
         "summary": "Confirm playback on the controlling page",
-        "description": "Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. A stopped turn cannot advance.",
+        "description": "Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. Confirm the pending publication on a running or generated turn with the exact frame digest and outcome, keeping the saved text position unchanged (including null). A base cannot be confirmed. A stopped turn cannot advance.",
         "parameters": [
           {
             "name": "id",
@@ -5878,7 +6035,7 @@
         "operationId": "stopClassroomChat",
         "tags": ["classroom-chats"],
         "summary": "Stop at the displayed position",
-        "description": "Only the controlling page can stop. Commit the cutoff and advance controlSeq without changing turnSeq.",
+        "description": "Only the controlling page can stop. Advance controlSeq without changing turnSeq. If the requested cutoff crosses an unconfirmed edit, the server keeps the saved position. Use the returned state from the stream or snapshot to determine the cutoff.",
         "parameters": [
           {
             "name": "id",
@@ -5966,7 +6123,7 @@
         "operationId": "resumeClassroomChat",
         "tags": ["classroom-chats"],
         "summary": "Explicitly take control of the current turn",
-        "description": "Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered text. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. A stopped turn cannot resume.",
+        "description": "Read a fresh snapshot before takeover. Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered output. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. After resuming, resolve any inherited pending frame before playing the new execution. Use its own base, never a prior base. A stopped turn cannot resume.",
         "parameters": [
           {
             "name": "id",
@@ -6054,7 +6211,7 @@
         "operationId": "getClassroomChatSnapshot",
         "tags": ["classroom-chats"],
         "summary": "Read the current turn at one sequence number",
-        "description": "Reading requires chat ownership and current course read access. It never grants control.",
+        "description": "Requires chat ownership and current course read access. Reading never grants control. Replace local turn state through seq, then follow changes after seq. All classroom chat clients must process whiteboard actions in order, publish at the playhead and confirm frames separately. A 503 during access checks or control changes includes Retry-After.",
         "parameters": [
           {
             "name": "id",
@@ -6089,6 +6246,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
             }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
           }
         }
       }
@@ -6098,7 +6261,7 @@
         "operationId": "streamClassroomChatEvents",
         "tags": ["classroom-chats"],
         "summary": "Follow changes strictly after afterSeq without taking control",
-        "description": "Requires chat ownership and current course read access. Start at zero or the last applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the preceding turn to previousPosition before opening the new turn. On stopped or a transition from interrupted to running, discard text beyond position. A control change alone preserves buffered text. A null cutoff retains no answer text. On resync read a fresh snapshot. Disconnecting does not stop generation.",
+        "description": "Requires chat ownership and current course read access. Start at zero or the last fully applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the prior turn to previousPosition. On stopped or a transition from interrupted to running, trim text to position. A null cutoff retains no answer text. At these cutoffs discard unpublished edits and stale panel effects, retaining committed frames without implying display. On continuation retire the previous base. A control change alone preserves buffered output. On resync read a fresh snapshot. Before streaming, an unavailable access check returns 503 with Retry-After. After opening, loss of access may end the stream without an error frame. Disconnecting never stops generation.",
         "parameters": [
           {
             "name": "id",
@@ -6148,6 +6311,12 @@
             }
           },
           "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
             "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
@@ -12382,6 +12551,170 @@
         },
         "additionalProperties": false
       },
+      "ClassroomChatAction": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["seq", "event", "kind"],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "event": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Zero-based event index in the original record at seq. Filtering private events leaves gaps."
+              },
+              "kind": { "type": "string", "const": "whiteboard_base" }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["seq", "event", "kind", "effect"],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "event": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Zero-based event index in the original record at seq. Filtering private events leaves gaps."
+              },
+              "kind": { "type": "string", "const": "whiteboard_panel" },
+              "effect": {
+                "anyOf": [
+                  { "type": "string", "const": "open" },
+                  { "type": "string", "const": "close" }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["seq", "event", "kind"],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "event": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Zero-based event index in the original record at seq. Filtering private events leaves gaps."
+              },
+              "kind": { "type": "string", "const": "whiteboard_edit" },
+              "publication": {
+                "type": "object",
+                "required": ["publicationSeq"],
+                "properties": {
+                  "publicationSeq": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "minimum": 2,
+                    "description": "One-based publication receipt sequence in this chat."
+                  },
+                  "confirmation": {
+                    "anyOf": [
+                      { "type": "string", "const": "displayed" },
+                      { "type": "string", "const": "prepared" }
+                    ],
+                    "description": "Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ClassroomWhiteboardFrame": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["kind", "whiteboard", "digest"],
+            "properties": {
+              "kind": { "type": "string", "const": "base" },
+              "whiteboard": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "patternProperties": { "^.*$": {} },
+                    "description": "The OpenMAIC Whiteboard document at this exact revision."
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["kind", "whiteboard", "digest"],
+            "properties": {
+              "kind": { "type": "string", "const": "publication" },
+              "whiteboard": {
+                "type": "object",
+                "patternProperties": { "^.*$": {} },
+                "description": "The OpenMAIC Whiteboard document at this exact revision."
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication."
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "PublishClassroomWhiteboardBody": {
+        "type": "object",
+        "required": ["turnSeq", "controlSeq", "controllerToken", "source"],
+        "properties": {
+          "turnSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence that opened this turn. Resuming preserves it."
+          },
+          "controlSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
+          },
+          "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
+          "source": {
+            "type": "object",
+            "required": ["seq", "event"],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "event": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Zero-based event index in the original record at seq. Filtering private events leaves gaps."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
       "ClassroomChatControllerToken": {
         "type": "string",
         "pattern": "^[A-Za-z0-9_-]{32,128}$",
@@ -12498,7 +12831,7 @@
           "controlSeq": {
             "type": "integer",
             "minimum": 1,
-            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+            "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
           },
           "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
           "position": {
@@ -12522,12 +12855,37 @@
           "controlSeq": {
             "type": "integer",
             "minimum": 1,
-            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+            "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
           },
           "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
           "position": {
             "anyOf": [{ "$ref": "#/components/schemas/ClassroomChatPosition" }, { "type": "null" }],
             "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+          },
+          "frame": {
+            "type": "object",
+            "required": ["publicationSeq", "digest", "kind"],
+            "properties": {
+              "publicationSeq": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "minimum": 2,
+                "description": "One-based publication receipt sequence in this chat."
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "description": "Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication."
+              },
+              "kind": {
+                "anyOf": [
+                  { "type": "string", "const": "displayed" },
+                  { "type": "string", "const": "prepared" }
+                ],
+                "description": "Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies."
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false,
@@ -12545,7 +12903,7 @@
           "controlSeq": {
             "type": "integer",
             "minimum": 1,
-            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+            "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
           },
           "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
           "position": {
@@ -12567,7 +12925,7 @@
           "controlSeq": {
             "type": "integer",
             "minimum": 1,
-            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+            "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
           },
           "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" }
         },
@@ -12614,6 +12972,11 @@
               "question"
             ],
             "properties": {
+              "actions": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/ClassroomChatAction" },
+                "description": "Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page."
+              },
               "id": { "type": "string", "minLength": 1 },
               "seq": {
                 "type": "integer",
@@ -12628,7 +12991,7 @@
               "controlSeq": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+                "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
               },
               "status": {
                 "anyOf": [
@@ -12649,7 +13012,7 @@
               "fragments": {
                 "type": "array",
                 "items": { "$ref": "#/components/schemas/ClassroomChatFragment" },
-                "description": "Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text."
+                "description": "Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution."
               },
               "kind": { "type": "string", "const": "question" },
               "question": { "type": "string", "pattern": "\\S" }
@@ -12672,6 +13035,11 @@
               "discussionActionId"
             ],
             "properties": {
+              "actions": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/ClassroomChatAction" },
+                "description": "Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page."
+              },
               "id": { "type": "string", "minLength": 1 },
               "seq": {
                 "type": "integer",
@@ -12686,7 +13054,7 @@
               "controlSeq": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+                "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
               },
               "status": {
                 "anyOf": [
@@ -12707,7 +13075,7 @@
               "fragments": {
                 "type": "array",
                 "items": { "$ref": "#/components/schemas/ClassroomChatFragment" },
-                "description": "Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text."
+                "description": "Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution."
               },
               "kind": { "type": "string", "const": "discussion" },
               "sceneId": { "type": "string", "minLength": 1 },
@@ -12719,7 +13087,8 @@
             },
             "additionalProperties": false
           }
-        ]
+        ],
+        "description": "On stop or continuation after interruption, omit discarded text, unpublished edits and stale panel actions from the prior execution. Keep committed edits with their actual confirmation state. Only include the current execution’s base. After continuation resolve an inherited unconfirmed publication before using the new base. Without a new base, never reuse a previous one."
       },
       "ClassroomChatEvent": {
         "anyOf": [
@@ -12758,7 +13127,7 @@
               "controlSeq": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+                "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
               },
               "kind": { "type": "string", "const": "question" },
               "question": { "type": "string", "pattern": "\\S" },
@@ -12808,7 +13177,7 @@
               "controlSeq": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+                "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
               },
               "kind": { "type": "string", "const": "discussion" },
               "sceneId": { "type": "string", "minLength": 1 },
@@ -12835,6 +13204,11 @@
               "fragments"
             ],
             "properties": {
+              "actions": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/ClassroomChatAction" },
+                "description": "Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page."
+              },
               "id": { "type": "string", "minLength": 1 },
               "seq": {
                 "type": "integer",
@@ -12849,7 +13223,7 @@
               "controlSeq": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+                "description": "Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it."
               },
               "status": {
                 "anyOf": [
@@ -12888,7 +13262,8 @@
           { "$ref": "#/components/schemas/ClassroomChatEvent" },
           { "$ref": "#/components/schemas/CaughtUpFrame" },
           { "$ref": "#/components/schemas/ResyncFrame" }
-        ]
+        ],
+        "description": "A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. Reconcile later commands with a fresh snapshot as needed and open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and retry from the last fully applied cursor. Neither a receipt nor end of stream confirms playback."
       },
       "ErrorBody": {
         "type": "object",

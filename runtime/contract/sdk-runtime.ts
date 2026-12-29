@@ -83,7 +83,9 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
 /**
  * The frames of an open stream operation, parsed, until the stream ends or
  * the loop is left (which closes it). To go on after a lost connection, call
- * the operation again with `afterSeq` set to the last `seq` received.
+ * the operation again with `afterSeq` set to the last fully applied `seq`.
+ * A classroom chat stream can end normally before playback finishes. Do not
+ * automatically reconnect on EOF. See ClassroomChatStreamFrame.
  */
 export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
   if (!response.body) return;

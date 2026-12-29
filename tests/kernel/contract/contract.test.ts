@@ -154,6 +154,87 @@ describe('runtime contract', () => {
     ).toBe(false);
   });
 
+  it('publishes a stored edit by source and confirms only exact publication frames', () => {
+    const page = { ...control, controllerToken };
+    const source = { seq: 3, event: 0 };
+    const publish = operations.publishClassroomWhiteboard.body;
+    expect(Value.Check(publish, { ...page, source })).toBe(true);
+    expect(Value.Check(publish, { ...control, source })).toBe(false);
+    for (const invalid of [{ seq: 0 }, { seq: 1.5 }, { event: -1 }, { event: 0.5 }])
+      expect(Value.Check(publish, { ...page, source: { ...source, ...invalid } })).toBe(false);
+    for (const extra of [{ payload: {} }, { sessionId: 's' }, { basePin: 'pin' }]) {
+      expect(Value.Check(publish, { ...page, source, ...extra })).toBe(false);
+      expect(Value.Check(publish, { ...page, source: { ...source, ...extra } })).toBe(false);
+    }
+    const digest = 'sha256:' + 'a'.repeat(64);
+    const {
+      params,
+      response: { schema: response },
+    } = operations.getClassroomWhiteboardFrame;
+    expect(Value.Check(params, { id: 'chat', frameSeq: '3' })).toBe(true);
+    for (const frameSeq of ['0', '03', '-1', '1e2', '2.5'])
+      expect(Value.Check(params, { id: 'chat', frameSeq })).toBe(false);
+    const empty = { whiteboard: null, digest };
+    expect(Value.Check(response, { ...empty, kind: 'base' })).toBe(true);
+    expect(Value.Check(response, { ...empty, kind: 'publication' })).toBe(false);
+    expect(Value.Check(response, { kind: 'publication', whiteboard: {}, digest })).toBe(true);
+    const accepts = (frame: object) =>
+      Value.Check(operations.progressClassroomChat.body, { ...page, position: null, frame });
+    expect(Value.Check(operations.progressClassroomChat.body, { ...page, position })).toBe(true);
+    const ack = { publicationSeq: 4, digest, kind: 'prepared' };
+    expect(accepts(ack)).toBe(true);
+    expect(accepts({ ...ack, kind: 'displayed' })).toBe(true);
+    for (const extra of [
+      { digest: 'bad' },
+      { kind: 'hidden' },
+      { publicationSeq: 1 },
+      { publicationSeq: Number.MAX_SAFE_INTEGER + 1 },
+      { visible: false },
+    ])
+      expect(accepts({ ...ack, ...extra })).toBe(false);
+  });
+
+  it('carries ordered public actions and later updates without exposing the rehearsal', () => {
+    const state = { ...control, id: 'chat', seq: 6, status: 'generated', position: null };
+    const snapshot = { ...state, courseId: 'course', kind: 'question', question: 'Why?' };
+    const turn = { ...state, type: 'turn', phase: 'live' };
+    const base = { kind: 'whiteboard_base', seq: 2, event: 0 };
+    const panel = { kind: 'whiteboard_panel', seq: 3, event: 0, effect: 'open' };
+    const edit = { kind: 'whiteboard_edit', seq: 3, event: 3 };
+    const publication = { publicationSeq: 5 };
+    const fragment = { seq: 3, event: 2, messageId: 'm', agentId: 'teacher', text: 'Here' };
+    const stream = operations.streamClassroomChatEvents.response.frame;
+    expect(
+      Value.Check(stream, {
+        ...turn,
+        phase: 'backlog',
+        fragments: [fragment],
+        actions: [base, panel, edit],
+      }),
+    ).toBe(true);
+    for (const [schema, body] of [
+      [operations.getClassroomChatSnapshot.response.schema, snapshot],
+      [stream, turn],
+    ] as const) {
+      const accepts = (...actions: object[]) =>
+        Value.Check(schema, { ...body, fragments: [], actions });
+      expect(accepts(base, panel, edit)).toBe(true);
+      expect(accepts({ ...panel, effect: 'close' })).toBe(true);
+      expect(accepts({ ...edit, publication })).toBe(true);
+      for (const confirmation of ['displayed', 'prepared'])
+        expect(accepts({ ...edit, publication: { ...publication, confirmation } })).toBe(true);
+      expect(accepts({ ...base, basePin: 'private' })).toBe(false);
+      expect(accepts({ ...panel, effect: 'hidden' })).toBe(false);
+      expect(accepts({ ...edit, payload: {} })).toBe(false);
+      expect(accepts({ ...edit, publication: { confirmation: 'prepared' } })).toBe(false);
+    }
+  });
+
+  it('documents temporary failures before a classroom snapshot or stream opens', () => {
+    expect(operations.getClassroomChatSnapshot.errors).toContain(503);
+    expect(operations.streamClassroomChatEvents.errors).toContain(503);
+  });
+
   it('requires a speaker on every fragment in snapshots and streamed turns', () => {
     const state = { ...control, id: 'chat', seq: 3, status: 'running', position: null };
     const snapshot = {
@@ -190,6 +271,7 @@ describe('runtime contract', () => {
       previousPosition: null,
     };
     const opening = { ...first, kind: 'question', question: 'Why?' };
+    expect(Value.Check(stream, { ...opening, actions: [] })).toBe(false);
     const next = {
       ...opening,
       phase: 'live',
@@ -245,7 +327,7 @@ describe('runtime contract', () => {
     const commands = Object.values(operations).filter(
       (op) => op.tag === 'classroom-chats' && op.method === 'POST',
     );
-    expect(commands).toHaveLength(5);
+    expect(commands).toHaveLength(6);
     for (const op of commands) {
       expect(op.errors).toContain(503);
       for (const shape of 'anyOf' in op.body ? op.body.anyOf : [op.body]) {

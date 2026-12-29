@@ -43,7 +43,7 @@ const expected = {
   controlSeq: Type.Integer({
     minimum: 1,
     description:
-      'Sequence of the latest control change. Output, heartbeats and progress do not advance it.',
+      'Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it.',
   }),
 };
 
@@ -156,8 +156,48 @@ export const AskClassroomChatBody = Type.Object(
   closed,
 );
 export type AskClassroomChatBody = Static<typeof AskClassroomChatBody>;
+
+const publicationSeq = Type.Integer({
+  maximum: Number.MAX_SAFE_INTEGER,
+  minimum: 2,
+  description: 'One-based publication receipt sequence in this chat.',
+});
+const digest = Type.String({
+  pattern: '^sha256:[0-9a-f]{64}$',
+  description:
+    'Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication.',
+});
+const outcome = Type.Union([Type.Literal('displayed'), Type.Literal('prepared')], {
+  description:
+    'Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies.',
+});
+export const PublishClassroomWhiteboardBody = Type.Object(
+  {
+    ...control,
+    source: Type.Object(source, closed),
+  },
+  closed,
+);
+export type PublishClassroomWhiteboardBody = Static<typeof PublishClassroomWhiteboardBody>;
+
+const board = Type.Record(Type.String(), Type.Unknown(), {
+  description: 'The OpenMAIC Whiteboard document at this exact revision.',
+});
+export const ClassroomWhiteboardFrame = Type.Union([
+  Type.Object(
+    { kind: Type.Literal('base'), whiteboard: Type.Union([board, Type.Null()]), digest },
+    closed,
+  ),
+  Type.Object({ kind: Type.Literal('publication'), whiteboard: board, digest }, closed),
+]);
+export type ClassroomWhiteboardFrame = Static<typeof ClassroomWhiteboardFrame>;
+
 export const ProgressClassroomChatBody = Type.Object(
-  { ...control, position },
+  {
+    ...control,
+    position,
+    frame: Type.Optional(Type.Object({ publicationSeq, digest, kind: outcome }, closed)),
+  },
   { ...closed, description: 'A playback checkpoint without a control change.' },
 );
 export type ProgressClassroomChatBody = Static<typeof ProgressClassroomChatBody>;
@@ -177,7 +217,36 @@ export const ClassroomChatFragment = Type.Object(
 );
 export type ClassroomChatFragment = Static<typeof ClassroomChatFragment>;
 
+export const ClassroomChatAction = Type.Union([
+  Type.Object({ ...source, kind: Type.Literal('whiteboard_base') }, closed),
+  Type.Object(
+    {
+      ...source,
+      kind: Type.Literal('whiteboard_panel'),
+      effect: Type.Union([Type.Literal('open'), Type.Literal('close')]),
+    },
+    closed,
+  ),
+  Type.Object(
+    {
+      ...source,
+      kind: Type.Literal('whiteboard_edit'),
+      publication: Type.Optional(
+        Type.Object({ publicationSeq, confirmation: Type.Optional(outcome) }, closed),
+      ),
+    },
+    closed,
+  ),
+]);
+export type ClassroomChatAction = Static<typeof ClassroomChatAction>;
+
 const state = {
+  actions: Type.Optional(
+    Type.Array(ClassroomChatAction, {
+      description:
+        'Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page.',
+    }),
+  ),
   id: ClassroomChatId,
   seq: revision,
   ...expected,
@@ -195,13 +264,19 @@ const snapshot = {
   courseId: CourseId,
   fragments: Type.Array(ClassroomChatFragment, {
     description:
-      'Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text.',
+      'Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution.',
   }),
 };
-export const ClassroomChatSnapshot = Type.Union([
-  Type.Object({ ...snapshot, ...learnerQuestion }, closed),
-  Type.Object({ ...snapshot, ...discussion }, closed),
-]);
+export const ClassroomChatSnapshot = Type.Union(
+  [
+    Type.Object({ ...snapshot, ...learnerQuestion }, closed),
+    Type.Object({ ...snapshot, ...discussion }, closed),
+  ],
+  {
+    description:
+      'On stop or continuation after interruption, omit discarded text, unpublished edits and stale panel actions from the prior execution. Keep committed edits with their actual confirmation state. Only include the current execution’s base. After continuation resolve an inherited unconfirmed publication before using the new base. Without a new base, never reuse a previous one.',
+  },
+);
 export type ClassroomChatSnapshot = Static<typeof ClassroomChatSnapshot>;
 
 const phase = Type.Union([Type.Literal('backlog'), Type.Literal('live')]);
@@ -241,9 +316,11 @@ export const ClassroomChatEvent = Type.Union([
 ]);
 export type ClassroomChatEvent = Static<typeof ClassroomChatEvent>;
 
-export const ClassroomChatStreamFrame = Type.Union([
-  ClassroomChatEvent,
-  CaughtUpFrame,
-  ResyncFrame,
-]);
+export const ClassroomChatStreamFrame = Type.Union(
+  [ClassroomChatEvent, CaughtUpFrame, ResyncFrame],
+  {
+    description:
+      'A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. Reconcile later commands with a fresh snapshot as needed and open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and retry from the last fully applied cursor. Neither a receipt nor end of stream confirms playback.',
+  },
+);
 export type ClassroomChatStreamFrame = Static<typeof ClassroomChatStreamFrame>;
