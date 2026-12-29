@@ -120,6 +120,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
     expect(after.seq).toBe(seq);
   });
 
+  it('ignores repeated editor saves without advancing the revision or blocking unsequenced edits', async () => {
+    const saveOrder = { writer: 'a'.repeat(21), sequence: 2 };
+    const body = { saveOrder, scenes: [change('a', { title: 'Latest' })] };
+    const receipt = await edit(body);
+    expect(await edit(body)).toEqual(receipt);
+    expect(await pages()).toEqual(['a@1:2', 'b@2:1', 'c@3:1']);
+    const legacy = await edit({ scenes: [change('a', { title: 'Manual' })] });
+    expect(await edit(body)).toEqual(legacy);
+    expect(await titleOf('a')).toBe('Manual');
+  });
+
   it('applies nothing of an edit that fails', async () => {
     const before = await client.getCourseSnapshot({ id });
     const failing = write('b', 2, { title: 'Late', content: { type: 'quiz' } });

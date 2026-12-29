@@ -169,6 +169,18 @@ const EditedPageId = Type.String({ minLength: 1 });
 
 export const EditCourseBody = Type.Object(
   {
+    saveOrder: Type.Optional(
+      Type.Object(
+        {
+          writer: Type.String({ pattern: '^[A-Za-z0-9_-]{21}$' }),
+          sequence: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+        },
+        {
+          description:
+            'Order within one open editor for this course. A retry reuses its sequence. An edit that overtakes earlier saves must include their outstanding changes. Equal or older sequences leave the course unchanged.',
+        },
+      ),
+    ),
     scenes: Type.Optional(
       Type.Array(
         Type.Object({

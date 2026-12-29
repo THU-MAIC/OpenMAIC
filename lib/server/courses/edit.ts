@@ -6,8 +6,8 @@
  * is stored at that moment, under the course's ownership row, which every writer
  * of the course takes (`owner-bound-document-store.ts`). So edits of different
  * pages, or of different fields of a page, both stay; of the same field the last
- * edit to arrive stands. Sent again after a lost answer, it says the same again,
- * so it needs no idempotency key.
+ * edit to arrive stands across editors. Within one editor, an older save or
+ * retry must never overtake a newer snapshot.
  */
 import { encodeJson } from '@openmaic/storage/pg-json';
 
@@ -18,6 +18,7 @@ import {
   type CourseEdit,
   type FieldPatch,
 } from '@/lib/persistence/owner-bound-document-store';
+import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { withOwnerDocuments } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { AppScene } from '@/lib/types/stage';
@@ -97,7 +98,23 @@ export function editCourse(
   const edit = checkCourseEdit(courseId, body);
   return withOwnerDocuments(principal, async (documents, tx) => {
     await authorizeCourseWriteIn(tx, courseId);
-    await documents.editDocument(courseId, edit);
+    // The ownership row serializes the check with the edit. Roll back both
+    // on failure. Keep one watermark per editor, never a copy of the text.
+    const order = body.saveOrder;
+    const apply =
+      !order ||
+      (
+        await tx.db.query(
+          `INSERT INTO resource_revisions AS r (owner_id, resource_type, resource_id, seq)
+       VALUES ($1, 'course-editor', $2, $3)
+       ON CONFLICT (owner_id, resource_type, resource_id)
+       DO UPDATE SET seq = EXCLUDED.seq, updated_at = now()
+       WHERE r.seq < EXCLUDED.seq
+       RETURNING seq`,
+          [tx.actor.ownerId, hashRequest([courseId, order.writer]), order.sequence],
+        )
+      ).rows.length > 0;
+    if (apply) await documents.editDocument(courseId, edit);
     const { rows } = await tx.db.query<{ rev: string }>(
       'SELECT rev FROM document_stage_revision WHERE stage_id = $1',
       [courseId],
