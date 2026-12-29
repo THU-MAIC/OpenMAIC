@@ -377,21 +377,17 @@ function hasNativeWhiteboardMutation(actions: readonly string[]): boolean {
   return actions.some((action) => NATIVE_WHITEBOARD_MUTATION_ACTION_SET.has(action));
 }
 
-function isArgumentRecord(
-  args: unknown,
-  keys: ReadonlySet<string>,
-): args is Record<string, unknown> {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
-  const prototype = Object.getPrototypeOf(args);
-  return (
-    (prototype === Object.prototype || prototype === null) &&
-    Reflect.ownKeys(args).every((key) => typeof key === 'string' && keys.has(key))
-  );
-}
-
 function strictArguments<T>(schema: TSchema, args: unknown, keys: ReadonlySet<string>): T {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    throw new Error('Native whiteboard arguments must match the strict schema.');
+  }
   try {
-    if (!isArgumentRecord(args, keys) || !Value.Check(schema, args)) {
+    const prototype = Object.getPrototypeOf(args);
+    if (
+      (prototype !== Object.prototype && prototype !== null) ||
+      !Reflect.ownKeys(args).every((key) => typeof key === 'string' && keys.has(key)) ||
+      !Value.Check(schema, args)
+    ) {
       throw new Error('invalid');
     }
   } catch {
@@ -405,20 +401,11 @@ function prepareCodeEditArguments(args: unknown): NativeWhiteboardEditCodeParams
   try {
     if (typeof args === 'object' && args !== null && 'operation' in args)
       operation = args.operation;
-    // Check the original keys before copying. A delete must never discard a supplied content field.
-    if (!isArgumentRecord(args, EDIT_CODE_KEYS)) throw new Error('invalid');
-    let prepared = args;
-    if (
-      (operation === 'replace_lines' || operation === 'delete_lines') &&
-      typeof args.lineId === 'string' &&
-      !Object.hasOwn(args, 'lineIds') &&
-      !(operation === 'delete_lines' && Object.hasOwn(args, 'content'))
-    ) {
-      const { lineId, ...rest } = args;
-      prepared = { ...rest, lineIds: [lineId] };
-    }
-    if (!Value.Check(NativeWhiteboardEditCodeParams, prepared)) throw new Error('invalid');
-    return prepared;
+    return strictArguments<NativeWhiteboardEditCodeParams>(
+      NativeWhiteboardEditCodeParams,
+      args,
+      EDIT_CODE_KEYS,
+    );
   } catch {
     let hint = 'Use operation insert_before, insert_after, replace_lines or delete_lines.';
     if (operation === 'replace_lines' || operation === 'delete_lines') {

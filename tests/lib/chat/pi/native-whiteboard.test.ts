@@ -1062,57 +1062,55 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(runtime.append).not.toHaveBeenCalled();
   });
 
-  it.each(['replace_lines', 'delete_lines'])('accepts a lone lineId for %s', (operation) => {
-    const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
-    const base = {
-      elementId: 'code-1',
-      operation,
-      ...(operation === 'replace_lines' ? { content: 'x = 2' } : {}),
-    };
-    for (const lineId of ['L1', '']) {
-      const input = Object.freeze({ ...base, lineId });
-      expect(edit.prepareArguments!(input)).toStrictEqual({ ...base, lineIds: [lineId] });
-    }
-    const multi = { ...base, lineIds: ['L1', 'L2'] };
-    expect(edit.prepareArguments!(multi)).toBe(multi);
-
-    for (const ids of [
-      {},
-      { lineId: 1 },
-      { lineIds: [] },
-      { lineId: 'L1', lineIds: ['L1'] },
-      { lineId: 'L1', lineIds: ['L2'] },
-      { lineId: 'L1', lineIds: null },
-      { lineId: 'L1', lineIds: undefined },
-      { lineId: 'L1', lineIds: ['L2'], expectedLastSeq: 0 },
-    ]) {
-      expect(() => edit.prepareArguments!({ ...base, ...ids })).toThrow(
-        new RegExp(operation + '.*lineIds: string\\[\\].*lineId\\b'),
+  it.each(['replace_lines', 'delete_lines'])(
+    'requires lineIds even for one line in %s',
+    (operation) => {
+      const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+      const base = {
+        elementId: 'code-1',
+        operation,
+        ...(operation === 'replace_lines' ? { content: 'x = 2' } : {}),
+      };
+      for (const ids of [
+        { lineId: 'L1' },
+        { lineId: '' },
+        { lineId: 'L1', lineIds: ['L1'] },
+        { lineId: 'L1', lineIds: ['L2'] },
+        { lineIds: [] },
+        {},
+      ]) {
+        expect(() => edit.prepareArguments!({ ...base, ...ids })).toThrow(
+          `${operation} requires lineIds: string[] (non-empty, unique). Omit lineId.`,
+        );
+      }
+      const corrected = { ...base, lineIds: ['L1'] };
+      expect(edit.prepareArguments!(corrected)).toBe(corrected);
+      expect(() => edit.prepareArguments!({ ...corrected, content: '' })).toThrow(
+        operation === 'replace_lines' ? 'Supply non-empty content.' : 'Omit content.',
       );
-    }
-  });
+      expect(() => edit.prepareArguments!({ ...corrected, expectedLastSeq: 1 })).toThrow(
+        'no extra fields',
+      );
+    },
+  );
 
-  it('keeps code edits strict when correcting a single line target', () => {
+  it.each(['insert_before', 'insert_after'])(
+    'explains the single line target for %s',
+    (operation) => {
+      const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+      const input = { elementId: 'code-1', operation, lineIds: ['L1'], content: 'x' };
+      expect(() => edit.prepareArguments!(input)).toThrow(
+        `${operation} requires lineId: string and non-empty content. Omit lineIds.`,
+      );
+    },
+  );
+
+  it('lists the supported code edits for a missing or unknown operation', () => {
     const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
-    const input = { elementId: 'code-1', operation: 'replace_lines', lineId: 'L1', content: 'x' };
-    for (const invalid of [
-      { ...input, expectedLastSeq: 1 },
-      { ...input, elementId: '' },
-      { ...input, content: '' },
-      { ...input, operation: 'delete_lines' },
-      Object.create(input),
-      Object.defineProperty(
-        { operation: 'delete_lines', elementId: 'code-1', lineId: 'L1' },
-        'content',
-        { value: 'x' },
-      ),
-      Object.defineProperty({ ...input }, 'boardId', { value: 'other' }),
-    ]) {
-      expect(() => edit.prepareArguments!(invalid)).toThrow('strict schema');
-    }
-    for (const operation of ['insert_before', 'insert_after']) {
-      const insert = { elementId: 'code-1', operation, lineIds: ['L1'], content: 'x' };
-      expect(() => edit.prepareArguments!(insert)).toThrow(/lineId: string\b.*lineIds/);
+    for (const input of [{}, { operation: 'edit' }]) {
+      expect(() => edit.prepareArguments!(input)).toThrow(
+        'insert_before, insert_after, replace_lines or delete_lines',
+      );
     }
   });
 
