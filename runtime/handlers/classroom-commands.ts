@@ -3,6 +3,7 @@ import { createLogger } from '@/lib/logger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { isQueryableStageId } from '@/lib/persistence/runtime-tombstone-guard';
 import { classroomScope } from '@/lib/server/native-chat/admission';
+import { PublicationConflict } from '@/lib/server/native-chat/publication-board';
 import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
 import { readWhiteboardFrame } from '@/lib/server/native-chat/whiteboard-frame';
 import type { createClassroomHost } from '@/lib/server/native-chat/classroom-host';
@@ -31,8 +32,11 @@ type Write =
   | 'resumeClassroomChat';
 
 function refusal(error: unknown) {
-  if (error instanceof TurnConflict)
-    return refuse(409, 'RUN_STATE_CONFLICT', 'Classroom state or selection changed');
+  if (error instanceof TurnConflict) {
+    const result = refuse(409, 'RUN_STATE_CONFLICT', 'Classroom state or selection changed');
+    if (error instanceof PublicationConflict) result.error.reason = error.reason;
+    return result;
+  }
   if (error instanceof Unavailable) return notFound();
   if (error instanceof NativeRecordTooLarge)
     return refuse(413, 'INVALID_REQUEST', 'Classroom command record too large');

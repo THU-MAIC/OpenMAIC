@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.39.0';
+export const CONTRACT_VERSION = '0.40.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -48,6 +48,16 @@ export type ClassroomChatAction =
       seq: number;
       /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
       event: number;
+      kind: 'spotlight';
+      sceneId: string;
+      elementId: string;
+      dimOpacity?: number;
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
       kind: 'whiteboard_base';
     }
   | {
@@ -72,6 +82,44 @@ export type ClassroomChatAction =
       };
     };
 
+/** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+export type ClassroomChatOutcome =
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'wait';
+      fromAgentId?: string;
+      options?: string[];
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'soft_close';
+      endReason?: 'user_goodbye' | 'user_done' | 'back_to_lesson' | 'lesson_complete';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'no_response';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'completed';
+    };
+
 export type ClassroomWhiteboardFrame =
   | {
       kind: 'base';
@@ -87,6 +135,7 @@ export type ClassroomWhiteboardFrame =
       digest: string;
     };
 
+/** On RUN_STATE_CONFLICT pause dependent playback. For reason board_base_changed preserve concurrent edits and let the learner stop or ask from the last safe position. Taking control cannot repair the base. For stale_control stop sending commands and refresh the snapshot before any deliberate takeover. For unknown or missing reasons refresh without automatically retrying. */
 export type PublishClassroomWhiteboardBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
@@ -209,7 +258,9 @@ export type ClassroomChatFragment = {
 /** On stop or continuation after interruption, omit discarded text, unpublished edits and stale panel actions from the prior execution. Keep committed edits with their actual confirmation state. Only include the current execution’s base. After continuation resolve an inherited unconfirmed publication before using the new base. Without a new base, never reuse a previous one. */
 export type ClassroomChatSnapshot =
   | {
-      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
       actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
@@ -228,7 +279,9 @@ export type ClassroomChatSnapshot =
       question: string;
     }
   | {
-      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
       actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
@@ -282,7 +335,9 @@ export type ClassroomChatEvent =
       previousPosition: null;
     }
   | {
-      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
       actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
@@ -300,7 +355,7 @@ export type ClassroomChatEvent =
       fragments: ClassroomChatFragment[];
     };
 
-/** A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. Reconcile later commands with a fresh snapshot as needed and open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and retry from the last fully applied cursor. Neither a receipt nor end of stream confirms playback. */
+/** A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. A closed stream cannot report later changes on another page. Reconcile with a fresh snapshot as needed. Open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and resume from the last fully applied cursor only if its playback state is still available. Otherwise fetch a fresh snapshot. Neither a receipt nor end of stream confirms playback. */
 export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | ResyncFrame;
 
 /** Every non-2xx answer. */

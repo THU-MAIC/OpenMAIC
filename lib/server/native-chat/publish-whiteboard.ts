@@ -4,7 +4,12 @@ import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { withRuntimeStorageSharedLock } from '@/lib/utils/chat-storage-lock';
-import { commitBoardEdit, prepareBoardEdit, type BoardBase } from './publication-board';
+import {
+  commitBoardEdit,
+  prepareBoardEdit,
+  PublicationConflict,
+  type BoardBase,
+} from './publication-board';
 import type { TurnEvent } from './events';
 import { records, type Entry } from './revealed-history';
 import {
@@ -144,10 +149,7 @@ async function prepare(provider: Provider, scope: Scope, candidate: Candidate) {
     if (!previous && base && reachedText) break;
   }
   if (!base) throw new TurnConflict();
-  const ready = await prepareBoardEdit(provider, scope, base, edit.payload);
-  // Equal drawings do not prove that a dependent edit still targets the same board.
-  if (base.basePin !== ready.pin) throw new TurnConflict();
-  return ready;
+  return prepareBoardEdit(provider, scope, base, edit.payload);
 }
 
 // Internal publication only. A committed edit identifies a frame, not a
@@ -176,19 +178,18 @@ export async function publishWhiteboardEdit(
   const authorize = () => authorizeCourseRead(provider.pool, principal, stageId);
   const need = new Error('Prepare whiteboard outside the write transaction');
   let candidate: Candidate | undefined;
-  let ready: Awaited<ReturnType<typeof prepare>> | undefined;
+  let ready: Awaited<ReturnType<typeof prepare>> | TurnConflict | undefined;
 
   async function apply(tx: Queryable) {
     const turn = await lockCommandTurn(tx, scope);
     const { state } = turn;
     if (
-      turn.expired ||
-      !['running', 'generated'].includes(state.status) ||
       state.controllerId !== controllerId ||
       state.controlSeq !== controlSeq ||
       state.turnSeq !== turnSeq
     )
-      throw new TurnConflict();
+      throw new PublicationConflict('stale_control');
+    if (turn.expired || !['running', 'generated'].includes(state.status)) throw new TurnConflict();
     const item = await lookup(tx, scope, turn, source);
     if ('replay' in item) return { id: instanceId, seq: item.replay };
     if (!candidate) {
@@ -199,9 +200,10 @@ export async function publishWhiteboardEdit(
       !ready ||
       state.executionId !== candidate.turn.state.executionId ||
       state.publication?.seq !== candidate.turn.state.publication?.seq ||
-      item.edit.payload.operationId !== ready.payload.operationId
+      item.edit.payload.operationId !== candidate.edit.payload.operationId
     )
       throw new TurnConflict();
+    if (ready instanceof TurnConflict) throw ready;
     const result = await commitBoardEdit(tx, scope, ready);
     // The board lock can outlast a running writer's lease. Roll back both
     // effects if it expired while this transaction held the chat lock.
@@ -239,6 +241,8 @@ export async function publishWhiteboardEdit(
           ready = await prepare(provider, scope, candidate);
         } catch (cause) {
           if (!(cause instanceof TurnConflict)) throw cause;
+          // Report the original cause only if the same unpublished edit still wins the checks.
+          ready = cause;
         }
         continue;
       }

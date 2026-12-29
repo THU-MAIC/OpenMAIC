@@ -100,6 +100,7 @@ type SdkTypes = {
   ClassroomChatList: Sdk.ClassroomChatList;
   ClassroomChatPosition: Sdk.ClassroomChatPosition;
   ClassroomChatAction: Sdk.ClassroomChatAction;
+  ClassroomChatOutcome: Sdk.ClassroomChatOutcome;
   ClassroomWhiteboardFrame: Sdk.ClassroomWhiteboardFrame;
   PublishClassroomWhiteboardBody: Sdk.PublishClassroomWhiteboardBody;
   ClassroomChatControllerToken: Sdk.ClassroomChatControllerToken;

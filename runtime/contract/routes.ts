@@ -44,6 +44,7 @@ import {
   ListClassroomChatsQuery,
   ClassroomChatPosition,
   ClassroomChatAction,
+  ClassroomChatOutcome,
   ClassroomWhiteboardFrame,
   PublishClassroomWhiteboardBody,
   ClassroomChatControllerToken,
@@ -184,6 +185,7 @@ export const namedSchemas = {
   ClassroomChatList,
   ClassroomChatPosition,
   ClassroomChatAction,
+  ClassroomChatOutcome,
   ClassroomWhiteboardFrame,
   PublishClassroomWhiteboardBody,
   ClassroomChatControllerToken,
@@ -564,7 +566,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Publish the next stored whiteboard edit at the playhead',
     description:
-      'Only the current controller can publish a new edit on a running or generated turn. Save preceding text first and submit the original action coordinates in playback order. The receipt seq identifies the committed frame. It neither advances the stream cursor nor confirms display. On conflict, pause dependent playback and reload the snapshot.',
+      'Only the current controller can publish a new edit on a running or generated turn. Save preceding text first and submit the original action coordinates in playback order. The receipt seq identifies the committed frame. It neither advances the stream cursor nor confirms display. On RUN_STATE_CONFLICT pause dependent playback. With reason board_base_changed preserve the board and let the learner stop or ask at the last safe position. With stale_control stop writing and refresh before explicit takeover. Otherwise reload the snapshot without automatically retrying.',
     params: ClassroomChatParams,
     body: PublishClassroomWhiteboardBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -643,7 +645,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Read the current turn at one sequence number',
     description:
-      'Requires chat ownership and current course read access. Reading never grants control. Replace local turn state through seq, then follow changes after seq. All classroom chat clients must process whiteboard actions in order, publish at the playhead and confirm frames separately. A 503 during access checks or control changes includes Retry-After.',
+      'Requires chat ownership and current course read access. Reading never grants control. Replace local turn state including the playback outcome through seq, then follow changes after seq. All classroom chat clients must process whiteboard actions in order, publish at the playhead and confirm frames separately. A 503 during access checks or control changes includes Retry-After.',
     params: ClassroomChatParams,
     response: {
       kind: 'json',
@@ -659,7 +661,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Follow changes strictly after afterSeq without taking control',
     description:
-      'Requires chat ownership and current course read access. Start at zero or the last fully applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the prior turn to previousPosition. On stopped or a transition from interrupted to running, trim text to position. A null cutoff retains no answer text. At these cutoffs discard unpublished edits and stale panel effects, retaining committed frames without implying display. On continuation retire the previous base. A control change alone preserves buffered output. On resync read a fresh snapshot. Before streaming, an unavailable access check returns 503 with Retry-After. After opening, loss of access may end the stream without an error frame. Disconnecting never stops generation.',
+      'Requires chat ownership and current course read access. Start at zero or the last fully applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the prior turn to previousPosition. On stopped or a transition from interrupted to running, trim text to position. A null cutoff retains no answer text. At these cutoffs discard the prior outcome, spotlight effects, unpublished edits and stale panel effects, retaining committed frames without implying display. On continuation retire the previous base. Apply the outcome from the generation marker only after playback drains. A control change alone preserves buffered output and outcome. After the stream closes, apply these same rules when later changes are observed in a fresh snapshot or a replay. On resync read a fresh snapshot. Before streaming, an unavailable access check returns 503 with Retry-After. After opening, loss of access may end the stream without an error frame. Disconnecting never stops generation.',
     params: ClassroomChatParams,
     query: AfterSeqQuery,
     response: {

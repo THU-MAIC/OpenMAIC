@@ -432,6 +432,46 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
     60000,
   );
 
+  it('keeps unbound legacy actions private and does not invent a cue for older completions', async () => {
+    const { writer, stream, snapshot } = await start();
+    await append(
+      writer,
+      {
+        type: 'action',
+        data: {
+          agentId: first,
+          actionId: 'old',
+          actionName: 'spotlight',
+          params: { elementId: 'PRIVATE' },
+        },
+      },
+      { type: 'cue_user', data: { prompt: 'PRIVATE' } },
+      { type: 'generated', sessionClosed: false, teachingAgentFailedOrEmpty: false },
+    );
+    const state = await snapshot();
+    expect(state.status).toBe('generated');
+    expect(state.outcome).toBeUndefined();
+    expect(state.actions).toBeUndefined();
+    const frames = await throughEnd(await stream());
+    expect(JSON.stringify(frames)).not.toMatch(/PRIVATE|spotlight|outcome/);
+  });
+
+  it('distinguishes normal completion from waiting even when the marker shares a text batch', async () => {
+    const { writer, stream, snapshot } = await start();
+    await append(writer, open(), say('Done'), {
+      type: 'generated',
+      sessionClosed: false,
+      teachingAgentFailedOrEmpty: false,
+      agentHadContent: true,
+    });
+    const outcome = { seq: 2, event: 2, kind: 'completed', teachingAgentFailedOrEmpty: false };
+    expect((await snapshot()).outcome).toEqual(outcome);
+    expect((await throughEnd(await stream(1)))[0]).toMatchObject({
+      outcome,
+      fragments: [{ text: 'Done' }],
+    });
+  });
+
   it('resumes a torn UTF-8 frame after the last complete SDK event', async () => {
     const { writer, stream } = await start();
     await append(writer, open(), say('🍎'));

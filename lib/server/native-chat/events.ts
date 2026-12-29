@@ -88,6 +88,15 @@ export type TurnEvent =
     }
   | { type: 'whiteboard_edit'; attempt: AgentToolAttemptKey; payload: WhiteboardRuntimePayloadV1 }
   | { type: 'whiteboard_panel'; attempt: AgentToolAttemptKey; effect: 'open' | 'close' }
-  | Extract<StatelessEvent, { type: 'agent_start' | 'agent_end' | 'action' | 'cue_user' }>
+  | Extract<StatelessEvent, { type: 'agent_start' | 'agent_end' | 'cue_user' }>
+  | (Extract<StatelessEvent, { type: 'action' }> & { sceneId?: string })
   | { type: 'text'; agentId?: string; messageId: string; offset: number; text: string }
-  | { type: 'generated'; sessionClosed: boolean; teachingAgentFailedOrEmpty: boolean };
+  | {
+      type: 'generated';
+      sessionClosed: boolean;
+      teachingAgentFailedOrEmpty: boolean;
+      // Older records predate playback outcomes. An empty cue still invites a reply.
+      agentHadContent?: boolean;
+      cue?: { fromAgentId?: string; options?: string[] };
+      endReason?: string;
+    };
