@@ -377,23 +377,61 @@ function hasNativeWhiteboardMutation(actions: readonly string[]): boolean {
   return actions.some((action) => NATIVE_WHITEBOARD_MUTATION_ACTION_SET.has(action));
 }
 
+function isArgumentRecord(
+  args: unknown,
+  keys: ReadonlySet<string>,
+): args is Record<string, unknown> {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
+  const prototype = Object.getPrototypeOf(args);
+  return (
+    (prototype === Object.prototype || prototype === null) &&
+    Reflect.ownKeys(args).every((key) => typeof key === 'string' && keys.has(key))
+  );
+}
+
 function strictArguments<T>(schema: TSchema, args: unknown, keys: ReadonlySet<string>): T {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
-    throw new Error('Native whiteboard arguments must match the strict schema.');
-  }
   try {
-    const prototype = Object.getPrototypeOf(args);
-    if (
-      (prototype !== Object.prototype && prototype !== null) ||
-      !Reflect.ownKeys(args).every((key) => typeof key === 'string' && keys.has(key)) ||
-      !Value.Check(schema, args)
-    ) {
+    if (!isArgumentRecord(args, keys) || !Value.Check(schema, args)) {
       throw new Error('invalid');
     }
   } catch {
     throw new Error('Native whiteboard arguments must match the strict schema.');
   }
   return args as T;
+}
+
+function prepareCodeEditArguments(args: unknown): NativeWhiteboardEditCodeParams {
+  let operation: unknown;
+  try {
+    if (typeof args === 'object' && args !== null && 'operation' in args)
+      operation = args.operation;
+    // Check the original keys before copying. A delete must never discard a supplied content field.
+    if (!isArgumentRecord(args, EDIT_CODE_KEYS)) throw new Error('invalid');
+    let prepared = args;
+    if (
+      (operation === 'replace_lines' || operation === 'delete_lines') &&
+      typeof args.lineId === 'string' &&
+      !Object.hasOwn(args, 'lineIds') &&
+      !(operation === 'delete_lines' && Object.hasOwn(args, 'content'))
+    ) {
+      const { lineId, ...rest } = args;
+      prepared = { ...rest, lineIds: [lineId] };
+    }
+    if (!Value.Check(NativeWhiteboardEditCodeParams, prepared)) throw new Error('invalid');
+    return prepared;
+  } catch {
+    let hint = 'Use operation insert_before, insert_after, replace_lines or delete_lines.';
+    if (operation === 'replace_lines' || operation === 'delete_lines') {
+      hint =
+        `${operation} requires lineIds: string[] (non-empty, unique). Omit lineId. ` +
+        (operation === 'replace_lines' ? 'Supply non-empty content.' : 'Omit content.');
+    } else if (operation === 'insert_before' || operation === 'insert_after') {
+      hint = `${operation} requires lineId: string and non-empty content. Omit lineIds.`;
+    }
+    throw new Error(
+      `wb_edit_code arguments must match the strict schema. ${hint} Use a valid elementId and no extra fields.`,
+    );
+  }
 }
 
 function escapeText(value: string): string {
@@ -1183,15 +1221,10 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_edit_code',
       label: 'Edit whiteboard code lines',
       description:
-        'Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Content may contain blank lines. This durable mutation works while closed and never changes visibility.',
+        'Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Use lineId for insert_before/insert_after and lineIds (an array even for one line) for replace_lines/delete_lines. Never send both. Content may contain blank lines. This durable mutation works while closed and never changes visibility.',
       parameters: NativeWhiteboardEditCodeParams,
       executionMode: 'sequential',
-      prepareArguments: (args) =>
-        strictArguments<NativeWhiteboardEditCodeParams>(
-          NativeWhiteboardEditCodeParams,
-          args,
-          EDIT_CODE_KEYS,
-        ),
+      prepareArguments: prepareCodeEditArguments,
       execute: async (toolCallId, rawParams, signal) => {
         if (signal?.aborted) throw abortReason(signal);
         const params = rawParams as NativeWhiteboardEditCodeParams;

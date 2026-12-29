@@ -1062,6 +1062,60 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(runtime.append).not.toHaveBeenCalled();
   });
 
+  it.each(['replace_lines', 'delete_lines'])('accepts a lone lineId for %s', (operation) => {
+    const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+    const base = {
+      elementId: 'code-1',
+      operation,
+      ...(operation === 'replace_lines' ? { content: 'x = 2' } : {}),
+    };
+    for (const lineId of ['L1', '']) {
+      const input = Object.freeze({ ...base, lineId });
+      expect(edit.prepareArguments!(input)).toStrictEqual({ ...base, lineIds: [lineId] });
+    }
+    const multi = { ...base, lineIds: ['L1', 'L2'] };
+    expect(edit.prepareArguments!(multi)).toBe(multi);
+
+    for (const ids of [
+      {},
+      { lineId: 1 },
+      { lineIds: [] },
+      { lineId: 'L1', lineIds: ['L1'] },
+      { lineId: 'L1', lineIds: ['L2'] },
+      { lineId: 'L1', lineIds: null },
+      { lineId: 'L1', lineIds: undefined },
+      { lineId: 'L1', lineIds: ['L2'], expectedLastSeq: 0 },
+    ]) {
+      expect(() => edit.prepareArguments!({ ...base, ...ids })).toThrow(
+        new RegExp(operation + '.*lineIds: string\\[\\].*lineId\\b'),
+      );
+    }
+  });
+
+  it('keeps code edits strict when correcting a single line target', () => {
+    const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+    const input = { elementId: 'code-1', operation: 'replace_lines', lineId: 'L1', content: 'x' };
+    for (const invalid of [
+      { ...input, expectedLastSeq: 1 },
+      { ...input, elementId: '' },
+      { ...input, content: '' },
+      { ...input, operation: 'delete_lines' },
+      Object.create(input),
+      Object.defineProperty(
+        { operation: 'delete_lines', elementId: 'code-1', lineId: 'L1' },
+        'content',
+        { value: 'x' },
+      ),
+      Object.defineProperty({ ...input }, 'boardId', { value: 'other' }),
+    ]) {
+      expect(() => edit.prepareArguments!(invalid)).toThrow('strict schema');
+    }
+    for (const operation of ['insert_before', 'insert_after']) {
+      const insert = { elementId: 'code-1', operation, lineIds: ['L1'], content: 'x' };
+      expect(() => edit.prepareArguments!(insert)).toThrow(/lineId: string\b.*lineIds/);
+    }
+  });
+
   it('edits a readable legacy code block whose persisted line IDs are empty', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     try {
