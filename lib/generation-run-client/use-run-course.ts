@@ -150,10 +150,16 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     viewRef.current = view;
   }, [view]);
 
+  const reconciliationKey = runId ? `${input.classroomId}:${runId}` : null;
+
   // The scene reads, for this course while it follows a run.
-  const [sync, setSync] = useState<RunCourseSceneSync | null>(null);
+  const [syncEntry, setSyncEntry] = useState<{
+    key: string;
+    sync: RunCourseSceneSync;
+  } | null>(null);
+  const sync = syncEntry?.key === reconciliationKey ? syncEntry.sync : null;
   useEffect(() => {
-    if (!runId) return;
+    if (!runId || !reconciliationKey) return;
     const stageId = input.classroomId;
     const created = new RunCourseSceneSync(stageId, {
       fetchManifest: fetchStageManifest,
@@ -179,29 +185,30 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
       },
       onWarn: (message, error) => log.warn(`${message}:`, error),
     });
-    setSync(created);
+    setSyncEntry({ key: reconciliationKey, sync: created });
     return () => {
       created.close();
-      setSync(null);
+      setSyncEntry((current) => (current?.sync === created ? null : current));
     };
-  }, [runId, input.classroomId]);
+  }, [runId, input.classroomId, reconciliationKey]);
 
   // The course is read-only while its run is not over, or not known to be; a
   // finished run lifts it once the classroom holds the run's last writes. The
   // document was loaded before the run was read, so even a run that was over
   // when the classroom opened is read once more first.
-  const [reconciled, setReconciled] = useState(false);
+  const [reconciledKey, setReconciledKey] = useState<string | null>(null);
+  const reconciled = reconciliationKey !== null && reconciledKey === reconciliationKey;
   const finished = !!view && isFinishedRunState(view.state);
   useEffect(() => {
-    if (!finished || reconciled || !sync) return;
+    if (!finished || reconciled || !sync || !reconciliationKey) return;
     let cancelled = false;
     void sync.reconcile().then(() => {
-      if (!cancelled) setReconciled(true);
+      if (!cancelled) setReconciledKey(reconciliationKey);
     });
     return () => {
       cancelled = true;
     };
-  }, [finished, reconciled, sync]);
+  }, [finished, reconciled, sync, reconciliationKey]);
 
   const fenced = courseFenced({ runId, status, view, reconciled });
   useEffect(() => {
