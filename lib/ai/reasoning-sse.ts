@@ -138,16 +138,16 @@ export function createReasoningContentRewriter() {
 
   return function rewrite<T extends ChatChunkLike>(chunk: T): T {
     const choice = chunk.choices?.[0];
+    if (choice?.finish_reason === '') {
+      choice.finish_reason = null;
+    }
     const delta = choice?.delta;
     if (!delta) return chunk;
 
     const rc = delta.reasoning_content;
     const reasoning = typeof rc === 'string' ? rc : '';
     const hasToolCall = Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
-    const finishing =
-      typeof choice?.finish_reason === 'string'
-        ? choice.finish_reason !== ''
-        : choice?.finish_reason != null;
+    const finishing = choice?.finish_reason != null;
 
     if (reasoning !== '' && !closed) {
       // Reasoning delta: open the block on the first one (prefix `<think>`), then

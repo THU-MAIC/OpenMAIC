@@ -108,10 +108,11 @@ describe('createReasoningContentRewriter', () => {
     expect(() => rw(c)).not.toThrow();
   });
 
-  it('does not treat empty-string finish_reason as stream completion', () => {
+  it('normalizes empty-string finish_reason to null so neither the rewriter nor downstream SDK terminates early', () => {
     const rw = createReasoningContentRewriter();
     const first = rw(chunk({ reasoning_content: 'Step 1. ' }, ''));
     const keepalive = rw(chunk({ reasoning_content: '' }, ''));
+    const noDelta = rw({ choices: [{ finish_reason: '' }] });
     const second = rw(chunk({ reasoning_content: 'Step 2.' }, ''));
     const answer = rw(chunk({ content: '42' }, ''));
     expect(contentOf(first)).toBe('<think>Step 1. ');
@@ -119,6 +120,11 @@ describe('createReasoningContentRewriter', () => {
     expect(contentOf(second)).toBe('Step 2.');
     expect(contentOf(answer)).toBe('</think>42');
     expect(hasRC(second)).toBe(false);
+    expect(first.choices?.[0]?.finish_reason).toBeNull();
+    expect(keepalive.choices?.[0]?.finish_reason).toBeNull();
+    expect(noDelta.choices?.[0]?.finish_reason).toBeNull();
+    expect(second.choices?.[0]?.finish_reason).toBeNull();
+    expect(answer.choices?.[0]?.finish_reason).toBeNull();
   });
 
   it('closes the block when the final reasoning chunk also carries finish_reason or tool_calls', () => {
@@ -196,6 +202,9 @@ describe('wrapResponseWithReasoning', () => {
     );
     expect(res.headers.has('content-length')).toBe(false);
     const text = await readAll(res);
+    expect(text).not.toContain('"finish_reason":""');
+    expect(text).toContain('"finish_reason":null');
+    expect(text).toContain('"finish_reason":"stop"');
     const contents = [...text.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map((m) =>
       JSON.parse(`"${m[1]}"`),
     );
