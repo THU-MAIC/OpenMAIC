@@ -12,7 +12,6 @@ export {
   generateSceneActions,
   generateSceneContent,
   generateWidgetContent,
-  hasUnitViewBoxMismatch,
   PBLGenerationError,
   resolveImageIds,
 } from './scene-generator.js';

@@ -15,49 +15,6 @@ import {
 } from './scene-fixtures.js';
 
 describe('scene generation primitives', () => {
-  it('repairs mismatched unit viewBoxes using positive path extents', async () => {
-    const card = {
-      type: 'shape',
-      left: 20,
-      top: 30,
-      width: 400,
-      height: 100,
-      viewBox: [1, 1],
-      path: 'M0 12 Q0 0 12 0 H388 Q400 0 400 12 V88 Q400 100 388 100 H12 Q0 100 0 88 Z',
-      fill: '#123456',
-      fixedRatio: false,
-    };
-    const bar = { ...card, width: 6, height: 205, path: 'M0 12 Q0 0 6 0 V200 H0 Z' };
-    const overshoot = { ...card, path: 'M-0.1 0 L1.1 0 L1 1 Z' };
-    const scaled = { ...card, viewBox: [100, 50], path: 'M0 0 H100 V50 Z' };
-    const content = await generateSceneContent(slideOutline(), async () =>
-      JSON.stringify({
-        elements: [
-          card,
-          bar,
-          overshoot,
-          scaled,
-          { ...card, width: 200, height: 60 },
-          { ...card, path: 'M0 0 H100 V100 H0 Z' },
-          { ...card, path: 'M-20 0 H0 V100 Z', text: { content: '<p>Keep label</p>' } },
-          { ...bar, path: 'M-20 0 H6 V205 Z' },
-        ],
-      }),
-    );
-    expect(content).toMatchObject({
-      elements: [
-        { ...card, viewBox: [400, 100] },
-        { ...bar, viewBox: [6, 200] },
-        overshoot,
-        scaled,
-        { ...card, width: 200, height: 60, viewBox: [400, 100] },
-        { ...card, path: 'M0 0 H100 V100 H0 Z', viewBox: [100, 100] },
-        { type: 'text', content: '<p>Keep label</p>' },
-        { ...bar, path: 'M-20 0 H6 V205 Z', viewBox: [6, 205] },
-      ],
-    });
-  });
-
   it('recovers malformed required geometry types before normalization can discard a valid label', async () => {
     const content = await generateSceneContent(slideOutline(), async () =>
       JSON.stringify({

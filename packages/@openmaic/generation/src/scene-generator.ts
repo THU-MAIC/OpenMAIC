@@ -5,7 +5,7 @@
  * from scene outlines.
  */
 
-import { validateShapeGeometry, shapeToTextFallback, type PathBounds } from '@openmaic/geometry';
+import { validateShapeGeometry, shapeToTextFallback } from '@openmaic/geometry';
 import { nanoid } from 'nanoid';
 import katex from 'katex';
 import type {
@@ -485,18 +485,6 @@ function normalizeGeneratedVideoRefs(
     .filter((el): el is NonNullable<typeof el> => el !== null);
 }
 
-/** Model output only. Leave room for curves and control points outside the unit box. */
-export function hasUnitViewBoxMismatch(
-  viewBox: PPTShapeElement['viewBox'],
-  bounds: PathBounds,
-): boolean {
-  return (
-    viewBox[0] === 1 &&
-    viewBox[1] === 1 &&
-    Math.max(-bounds.minX, -bounds.minY, bounds.maxX, bounds.maxY) > 4
-  );
-}
-
 /**
  * Fill required element fields the model may have left off, plus image
  * aspect-ratio reconciliation.
@@ -557,13 +545,6 @@ function fixElementDefaults(
             `Invalid generated shape; using text fallback when a label exists: ${field}${position === undefined ? '' : ` at ${position}`}: ${message}`,
           );
           return shapeToTextFallback(normalized);
-        }
-        const { bounds } = validation;
-        if (bounds && hasUnitViewBoxMismatch(normalized.viewBox, bounds)) {
-          if (bounds.maxX <= 0 || bounds.maxY <= 0) {
-            return shapeToTextFallback(normalized);
-          }
-          normalized.viewBox = [bounds.maxX, bounds.maxY];
         }
       }
 

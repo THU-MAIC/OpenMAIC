@@ -161,34 +161,6 @@ describe('agent shape write validation', () => {
     },
   );
 
-  it('requires a matching viewBox for new pixel paths', () => {
-    const shape = {
-      ...createDefaultShapeElement('shape'),
-      path: 'M0 0 H6 V205 H0 Z',
-      viewBox: [1, 1],
-    };
-    Reflect.deleteProperty(shape, 'id');
-    expect(validateElementInput(shape)).toEqual([expect.stringMatching(/element\/viewBox.*path/)]);
-    expect(validateElementInput({ ...shape, viewBox: [6, 205] })).toEqual([]);
-    expect(validateElementInput({ ...shape, path: 'M0 0 H1.1 V1 Z' })).toEqual([]);
-  });
-
-  it('checks a changed viewBox but allows style changes on an existing mismatch', () => {
-    const slide = content();
-    const shape = slide.canvas.elements[0];
-    if (shape.type !== 'shape') throw new Error('expected shape');
-    shape.path = 'M0 0 H6 V205 H0 Z';
-    shape.viewBox = [6, 205];
-    const before = structuredClone(slide);
-    shape.viewBox = [1, 1];
-    expect(validateSlideCanvas(slide.canvas, before.canvas)).toEqual([
-      expect.stringMatching(/canvas\/elements\/0\/viewBox.*path/),
-    ]);
-    const next = structuredClone(slide);
-    next.canvas.elements[0] = { ...shape, fill: '#123456' };
-    expect(validateSlideCanvas(next.canvas, slide.canvas)).toEqual([]);
-  });
-
   it('rejects a JSON pointer geometry patch without changing the original', () => {
     const slide = content();
     const before = structuredClone(slide);
