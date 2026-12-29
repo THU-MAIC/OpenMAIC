@@ -103,12 +103,17 @@ function retain(action: ClassroomChatAction, keepBase: boolean) {
   );
 }
 
+// Projected sequences are one-based, stored positions are zero-based.
+function beforePosition(source: { seq: number; event: number }, p: Position) {
+  return source.seq < p.seq + 1 || (source.seq === p.seq + 1 && source.event < p.event);
+}
+
 // Apply a confirmed display boundary in place. Offsets count UTF-16 code units.
 function trim(text: ClassroomChatFragment[], p: Position | null) {
   while (text.length) {
     const f = text[text.length - 1]!;
     if (p) {
-      if (f.seq < p.seq + 1 || (f.seq === p.seq + 1 && f.event < p.event)) return;
+      if (beforePosition(f, p)) return;
       if (f.seq === p.seq + 1 && f.event === p.event && p.offset > 0) {
         f.text = f.text.slice(0, p.offset);
         return;
@@ -283,11 +288,17 @@ export function classroomReader(provider: Provider, scope: Scope) {
         return deliver({ frame, executionId }, signal, check, false);
       }
     }
-    if (boundary.position !== undefined) {
-      trim(frame.fragments, boundary.position);
+    const { position: cutoff, keepBase } = boundary;
+    if (cutoff !== undefined) {
+      trim(frame.fragments, cutoff);
       if (frame.actions) {
-        const keepBase = !!boundary.keepBase;
-        frame.actions = frame.actions.filter((a) => retain(a, keepBase));
+        // Advancing the text cutoff requires confirmation of preceding edits.
+        // Keep their coordinates in order, with publication and confirmation at their own cursors.
+        frame.actions = frame.actions.filter(
+          (a) =>
+            retain(a, !!keepBase) ||
+            (a.kind === 'whiteboard_edit' && cutoff !== null && beforePosition(a, cutoff)),
+        );
         if (!frame.actions.length) delete frame.actions;
       }
     }

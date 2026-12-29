@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as sse from '@/runtime/server/sse';
 import { A, B, control, owner, useClassroomWrite } from './classroom-write-fixture';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { startClassroomTurn } from '@/lib/server/native-chat/admission';
@@ -89,25 +90,35 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('classroom whiteboard over HTTP', 
       return saved.seq + 1;
     };
     const runId = randomUUID();
+    const attempt = (stepSeq: number, toolName: string) => ({
+      runId,
+      stepSeq,
+      attemptSeq: 0,
+      toolCallId: randomUUID(),
+      toolName,
+    });
+    const edit = (payload: WhiteboardRuntimePayloadV1, stepSeq: number): TurnEvent => ({
+      type: 'whiteboard_edit',
+      attempt: attempt(stepSeq, 'wb_draw_text'),
+      payload,
+    });
+
     const sources: Source[] = [];
     for (const [stepSeq, payload] of payloads.entries()) {
-      const attempt = {
-        runId,
-        stepSeq,
-        attemptSeq: 0,
-        toolCallId: randomUUID(),
-        toolName: 'wb_draw_text',
-      };
-      const seq = await append(...(stepSeq ? [] : [base]), {
-        type: 'whiteboard_edit',
-        attempt,
-        payload,
-      });
+      const seq = await append(...(stepSeq ? [] : [base]), edit(payload, stepSeq));
       sources.push({ seq, event: stepSeq ? 0 : 1 });
     }
     if (finish)
       await append({ type: 'generated', sessionClosed: false, teachingAgentFailedOrEmpty: false });
-    return { id: writer.id, sources, interrupt: writer.interruptIfCurrent, append };
+    return {
+      id: writer.id,
+      sources,
+      base,
+      edit,
+      attempt,
+      interrupt: writer.interruptIfCurrent,
+      append,
+    };
   }
 
   const publish = (id: string, source: Source, page: Page) =>
@@ -139,6 +150,177 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('classroom whiteboard over HTTP', 
   }
   const actionsIn = (frames: Awaited<ReturnType<typeof readToEnd>>) =>
     frames.flatMap((frame) => (frame.type === 'turn' ? (frame.actions ?? []) : []));
+
+  // Pause after the opening frame (backlog) or caught_up (live). The controller
+  // can now seal the old output before the server delivers its first edit.
+  async function slowRead(id: string, from: number, advance: () => Promise<void>) {
+    const { sendSse } = sse;
+    const gate = Promise.withResolvers<void>();
+    const slow = vi.spyOn(sse, 'sendSse').mockImplementationOnce((res, frames, signal) => {
+      async function* paused() {
+        for await (const item of frames) {
+          yield item;
+          await gate.promise;
+        }
+      }
+      return sendSse(res, paused(), signal);
+    });
+    try {
+      const response = await app.peer.streamClassroomChatEvents(
+        { id, afterSeq: from },
+        { signal: AbortSignal.timeout(10000) },
+      );
+      const seen: ClassroomChatStreamFrame[] = [];
+      for await (const frame of readFrames<ClassroomChatStreamFrame>(response)) {
+        seen.push(frame);
+        if (seen.length === 1) {
+          expect(frame.type).toBe(from ? 'caught_up' : 'turn_started');
+          await advance();
+          gate.resolve();
+        }
+      }
+      return seen;
+    } finally {
+      gate.resolve();
+      slow.mockRestore();
+    }
+  }
+
+  describe.each(['backlog', 'live'] as const)('slow %s reader', (phase) => {
+    for (const kind of ['displayed', 'prepared'] as const) {
+      it.each(['stop', 'replace', 'restart', 'takeover'] as const)(
+        `keeps the edit before its text on %s (${kind})`,
+        async (change) => {
+          const { id, base, edit, attempt, append, interrupt } = await draw(false);
+          const from = await append(base);
+          const page = control(await snapshot(id));
+          const source = { seq: from + 1, event: 0 };
+          const position = { seq: from + 3, event: 0, offset: 'After X'.length };
+          const agentId = 'default-1';
+          const messageId = randomUUID();
+          async function output() {
+            await append(edit(added('X'), 0));
+            await append({
+              type: 'agent_start',
+              data: { agentId, agentName: 'Teacher', messageId },
+            });
+            await append(
+              { type: 'text', agentId, messageId, text: 'After X CUT', offset: 0 },
+              edit(added('Y'), 1),
+              { type: 'whiteboard_panel', effect: 'open', attempt: attempt(2, 'wb_open') },
+            );
+            if (change !== 'restart')
+              await append({
+                type: 'generated',
+                sessionClosed: false,
+                teachingAgentFailedOrEmpty: false,
+              });
+          }
+          if (phase === 'backlog') await output();
+          const initial = await snapshot(id);
+          const frames = await slowRead(id, phase === 'live' ? from : 0, async () => {
+            if (phase === 'live') await output();
+            const { seq: publicationSeq } = await publish(id, source, page);
+            const { digest } = await frameAt(id, publicationSeq);
+            await confirm(id, { publicationSeq, digest, kind }, page);
+            const input = { id, idempotencyKey: randomUUID(), body: { ...page, position } };
+            if (change === 'stop') await app.client.stopClassroomChat(input);
+            else if (change === 'replace')
+              await app.client.askClassroomChat({
+                ...input,
+                body: { ...input.body, selection, question: 'Next' },
+              });
+            else {
+              await app.client.progressClassroomChat(input);
+              if (change === 'restart') await interrupt();
+              await app.client.resumeClassroomChat({
+                id,
+                idempotencyKey: randomUUID(),
+                body: control(await snapshot(id), B),
+              });
+            }
+          });
+
+          const turns = frames.filter((f) => f.type === 'turn');
+          const raw = { kind: 'whiteboard_edit', ...source };
+          const takeover = change === 'takeover';
+          const publicationSeq = change === 'restart' ? 6 : 7;
+          const publication = { publicationSeq };
+          const confirmed = { ...raw, publication: { ...publication, confirmation: kind } };
+          expect(frames.filter((f) => f.type === 'caught_up')).toEqual([
+            { type: 'caught_up', from: phase === 'live' ? from : 0, seq: initial.seq },
+          ]);
+          const firstText = turns.findIndex((f) => f.fragments.length > 0);
+          expect(turns[firstText]).toMatchObject({
+            seq: position.seq,
+            phase,
+            fragments: [{ text: takeover ? 'After X CUT' : 'After X' }],
+          });
+          expect(turns.slice(0, firstText).find((f) => f.seq === source.seq)).toMatchObject({
+            phase,
+            actions: [raw],
+          });
+          const updates = turns.flatMap((f) =>
+            (f.actions ?? [])
+              .filter((a) => a.kind === 'whiteboard_edit' && a.seq === source.seq)
+              .map((action) => [f.seq, action]),
+          );
+          expect(updates).toEqual([
+            [source.seq, raw],
+            [publicationSeq, { ...raw, publication }],
+            [publicationSeq + 1, confirmed],
+          ]);
+          const tail = [
+            { kind: 'whiteboard_edit', seq: position.seq, event: 1 },
+            { kind: 'whiteboard_panel', seq: position.seq, event: 2, effect: 'open' },
+          ];
+          expect(actionsIn(frames).filter((a) => a.seq === position.seq)).toEqual(
+            takeover ? tail : [],
+          );
+          if (!takeover) expect(JSON.stringify(frames)).not.toContain('CUT');
+          const final = await snapshot(id);
+          expect(final.status).toBe(change === 'stop' ? 'stopped' : 'generated');
+          expect(frames.at(-1)).toMatchObject({ seq: final.seq, status: final.status });
+          if (change === 'replace') {
+            expect(final).toMatchObject({ kind: 'question', question: 'Next' });
+            expect(frames).toContainEqual(expect.objectContaining({ previousPosition: position }));
+          } else {
+            expect(final.position).toEqual(position);
+            expect(final.actions).toContainEqual(confirmed);
+          }
+        },
+      );
+    }
+  });
+
+  it('keeps only the edit before the text cutoff within one output batch', async () => {
+    const { id, base, append, edit } = await draw(false);
+    const from = await append(base);
+    const agentId = 'default-1';
+    const messageId = randomUUID();
+    const seq = await append(
+      { type: 'agent_start', data: { agentId, agentName: 'Teacher', messageId } },
+      edit(added('X'), 0),
+      { type: 'text', agentId, messageId, text: 'After X CUT', offset: 0 },
+      edit(added('Y'), 1),
+    );
+    const page = control(await snapshot(id));
+    const source = { seq, event: 1 };
+    const { seq: publicationSeq } = await publish(id, source, page);
+    const { digest } = await frameAt(id, publicationSeq);
+    await confirm(id, { publicationSeq, digest, kind: 'displayed' }, page);
+    await app.client.stopClassroomChat({
+      id,
+      idempotencyKey: randomUUID(),
+      body: { ...page, position: { seq, event: 2, offset: 'After X'.length } },
+    });
+    const frames = await readToEnd(id, from);
+    expect(frames[0]).toMatchObject({
+      seq,
+      fragments: [{ event: 2, text: 'After X' }],
+      actions: [{ kind: 'whiteboard_edit', ...source }],
+    });
+  });
 
   it('replays a publication and its confirmation after the generated stream has ended', async () => {
     await board().append({ stageId, expectedLastSeq: null, payload: added('Base') });
@@ -209,17 +391,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('classroom whiteboard over HTTP', 
       id,
       sources: [a],
       append,
+      attempt,
     } = await draw(false, added('A'), added('B'));
     await append({
       type: 'whiteboard_panel',
       effect: 'open',
-      attempt: {
-        runId: randomUUID(),
-        stepSeq: 2,
-        attemptSeq: 0,
-        toolCallId: randomUUID(),
-        toolName: 'wb_open',
-      },
+      attempt: attempt(2, 'wb_open'),
     });
     const page = control(await snapshot(id));
     const { seq: publicationSeq } = await publish(id, a, page);
