@@ -107,6 +107,36 @@ describe('createReasoningContentRewriter', () => {
     const c: Chunk = {};
     expect(() => rw(c)).not.toThrow();
   });
+
+  it('does not treat empty-string finish_reason as stream completion', () => {
+    const rw = createReasoningContentRewriter();
+    const first = rw(chunk({ reasoning_content: 'Step 1. ' }, ''));
+    const keepalive = rw(chunk({ reasoning_content: '' }, ''));
+    const second = rw(chunk({ reasoning_content: 'Step 2.' }, ''));
+    const answer = rw(chunk({ content: '42' }, ''));
+    expect(contentOf(first)).toBe('<think>Step 1. ');
+    expect(contentOf(keepalive)).toBeUndefined();
+    expect(contentOf(second)).toBe('Step 2.');
+    expect(contentOf(answer)).toBe('</think>42');
+    expect(hasRC(second)).toBe(false);
+  });
+
+  it('closes the block when the final reasoning chunk also carries finish_reason or tool_calls', () => {
+    const rwFinish = createReasoningContentRewriter();
+    expect(contentOf(rwFinish(chunk({ reasoning_content: 'cutoff' }, 'length')))).toBe(
+      '<think>cutoff</think>',
+    );
+
+    const rwTool = createReasoningContentRewriter();
+    const toolChunk = rwTool(
+      chunk({
+        reasoning_content: 'plan',
+        tool_calls: [{ index: 0, function: { name: 'lookup', arguments: '{}' } }],
+      }),
+    );
+    expect(contentOf(toolChunk)).toBe('<think>plan</think>');
+    expect(hasRC(toolChunk)).toBe(false);
+  });
 });
 
 describe('wrapResponseWithReasoning', () => {
@@ -146,6 +176,30 @@ describe('wrapResponseWithReasoning', () => {
       JSON.parse(`"${m[1]}"`),
     );
     expect(contents.join('')).toBe('<think>hello</think>x');
+  });
+
+  it('strips stale content-length and preserves reasoning when intermediate chunks use empty finish_reason', async () => {
+    const payload = [
+      dataLine({ reasoning_content: 'part 1 ' }, ''),
+      dataLine({}, ''),
+      dataLine({ reasoning_content: 'part 2' }, ''),
+      dataLine({ content: 'done' }, 'stop'),
+      'data: [DONE]\n\n',
+    ].join('');
+    const res = wrapResponseWithReasoning(
+      new Response(payload, {
+        headers: {
+          'content-type': 'text/event-stream',
+          'content-length': String(new TextEncoder().encode(payload).byteLength),
+        },
+      }),
+    );
+    expect(res.headers.has('content-length')).toBe(false);
+    const text = await readAll(res);
+    const contents = [...text.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map((m) =>
+      JSON.parse(`"${m[1]}"`),
+    );
+    expect(contents.join('')).toBe('<think>part 1 part 2</think>done');
   });
 
   it('returns the response unchanged when it has no body', () => {

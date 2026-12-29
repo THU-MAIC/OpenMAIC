@@ -143,17 +143,25 @@ export function createReasoningContentRewriter() {
 
     const rc = delta.reasoning_content;
     const reasoning = typeof rc === 'string' ? rc : '';
+    const hasToolCall = Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
+    const finishing =
+      typeof choice?.finish_reason === 'string'
+        ? choice.finish_reason !== ''
+        : choice?.finish_reason != null;
 
     if (reasoning !== '' && !closed) {
       // Reasoning delta: open the block on the first one (prefix `<think>`), then
-      // append raw. If the SAME chunk also carries real answer `content`, close
-      // the block BEFORE it so the answer isn't absorbed into the reasoning
-      // (some providers send the reasoning→answer transition in one delta).
+      // append raw. If the SAME chunk also carries real answer `content`, tool calls,
+      // or a non-empty finish_reason, close the block right away so the answer isn't
+      // absorbed into the reasoning and single-chunk or truncated reasoning still closes.
       const origContent = typeof delta.content === 'string' ? delta.content : '';
       const prefix = open ? '' : '<think>';
       open = true;
       if (origContent !== '') {
         delta.content = prefix + reasoning + '</think>' + origContent;
+        closed = true;
+      } else if (hasToolCall || finishing) {
+        delta.content = prefix + reasoning + '</think>';
         closed = true;
       } else {
         delta.content = prefix + reasoning;
@@ -166,8 +174,6 @@ export function createReasoningContentRewriter() {
 
     if (open && !closed) {
       const hasContent = typeof delta.content === 'string' && delta.content !== '';
-      const hasToolCall = Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
-      const finishing = choice?.finish_reason != null;
       if (hasContent || hasToolCall || finishing) {
         delta.content = '</think>' + (typeof delta.content === 'string' ? delta.content : '');
         closed = true;
@@ -211,14 +217,17 @@ export function wrapResponseWithReasoning(response: Response): Response {
       for (const line of lines) controller.enqueue(encoder.encode(rewriteLine(line) + '\n'));
     },
     flush(controller) {
+      buffer += decoder.decode();
       if (buffer) controller.enqueue(encoder.encode(rewriteLine(buffer)));
     },
   });
 
+  const headers = new Headers(response.headers);
+  headers.delete('content-length');
   return new Response(response.body.pipeThrough(transform), {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers,
   });
 }
 
