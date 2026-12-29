@@ -32,6 +32,11 @@ const server = vi.hoisted(() => ({
   failNext: false,
 }));
 
+const cacheGate = vi.hoisted(() => ({
+  hold: false,
+  release: null as (() => void) | null,
+}));
+
 vi.mock('@/lib/edit/fetch-course-issues', () => ({
   fetchCourseIssues: async () => {
     if (server.failNext) {
@@ -45,6 +50,29 @@ vi.mock('@/lib/edit/fetch-course-issues', () => ({
     );
   },
 }));
+
+vi.mock('@/lib/device-storage/observe-legacy-speech-audio', async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import('@/lib/device-storage/observe-legacy-speech-audio')>();
+  return {
+    ...real,
+    observeLegacyCourseAudio: (...args: Parameters<typeof real.observeLegacyCourseAudio>) => {
+      if (!cacheGate.hold) return real.observeLegacyCourseAudio(...args);
+      let unsubscribe: (() => void) | null = null;
+      let cancelled = false;
+      cacheGate.release = () => {
+        cacheGate.hold = false;
+        cacheGate.release = null;
+        if (!cancelled) unsubscribe = real.observeLegacyCourseAudio(...args);
+      };
+      return () => {
+        cancelled = true;
+        cacheGate.release = null;
+        unsubscribe?.();
+      };
+    },
+  };
+});
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
@@ -85,15 +113,13 @@ const emptyPage = slide('scene-c', 3, []);
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
-async function render(element: ReactElement, waitForDeviceCache = true) {
+async function render(element: ReactElement) {
   container ??= document.createElement('div');
   if (!container.isConnected) document.body.appendChild(container);
   root ??= createRoot(container);
   await act(async () => {
     root?.render(element);
-    if (waitForDeviceCache) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
   });
 }
 
@@ -123,6 +149,8 @@ beforeEach(() => {
   server.saved = [unvoicedOne, unvoicedTwoWithCue, emptyPage];
   server.narrationEnabled = true;
   server.failNext = false;
+  cacheGate.hold = false;
+  cacheGate.release = null;
   useStageStore.setState({
     stage: { id: 'course-1', name: 'Course', createdAt: 1, updatedAt: 1 },
     scenes: [unvoicedOne, unvoicedTwoWithCue, emptyPage],
@@ -131,6 +159,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cacheGate.hold = false;
+  cacheGate.release = null;
   await act(async () => root?.unmount());
   container?.remove();
   root = null;
@@ -154,11 +184,16 @@ describe('NarrationUnvoicedNotice', () => {
   it('stays hidden while device cache is unchecked and hides when legacy audio exists in IndexedDB', async () => {
     server.saved = [unvoicedOne];
     useStageStore.setState({ scenes: [unvoicedOne] });
+    cacheGate.hold = true;
 
-    // Before the async server fetch and IndexedDB check settle, local-audio-unchecked items stay hidden.
-    await render(renderNotice(vi.fn()), false);
+    // Before the device cache answers, local-audio-unchecked items stay hidden regardless of fetch timing.
+    await render(renderNotice(vi.fn()));
     expect(notice()).toBeNull();
 
+    await act(async () => {
+      cacheGate.release?.();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     await settle(() => notice() !== null);
     expect(notice()?.textContent).toContain('classroom.narrationUnvoiced:1');
 
