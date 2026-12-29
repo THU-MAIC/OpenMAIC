@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/base';
-import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { gotoSettled, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
 import { SETTINGS_KV_KEY, createSettingsStorage } from '../fixtures/test-data/settings';
 
@@ -119,7 +119,7 @@ test('the home library gives a course its first scene for a cover, whatever the 
   page,
 }) => {
   const prefix = `Cover ${crypto.randomUUID().slice(0, 6)}`;
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   for (const type of OPENINGS) {
     await seedCourse(page, `${prefix} ${type}`, (stageId) => [
       openingScene(stageId, type),
@@ -203,7 +203,7 @@ test('a question with math in it is typeset in its cover, as the quiz page types
   page,
 }) => {
   const prefix = `Cover ${crypto.randomUUID().slice(0, 6)}`;
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   await seedCourse(page, `${prefix} maths`, (stageId) => [
     openingScene(stageId, 'quiz', 0, MATHS_QUESTION),
     laterSlide(stageId, 1),
