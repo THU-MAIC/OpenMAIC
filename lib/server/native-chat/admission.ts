@@ -1,11 +1,13 @@
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { createLogger } from '@/lib/logger';
 import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
+import { abortable } from '@/lib/server/agent-runtime/abortable';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { executionFailure } from './execution-failure';
 import { acceptFirstTurn } from './first-turn';
 import { controlTurn, type Command } from './turn-control';
-import { lockedTurn, interrupt, Unavailable, type Provider } from './turn-log';
+import { lockedTurn, interrupt, TurnConflict, Unavailable, type Provider } from './turn-log';
 import { prepareMaterial, selectionOf, type Selection } from './turn-material';
 
 const log = createLogger('NativeChatAdmission');
@@ -69,23 +71,29 @@ async function admit<T extends { id: string; duplicate: boolean }>(
       return false;
     });
 
-  // Library lookups run outside the transaction. A failure here cannot
+  // The final access check runs outside the transaction. Failure cannot
   // undo acceptance, and cleanup must not mask the original access error.
+  // Bound the check by the execution deadline even if it never settles.
   try {
-    await authorize();
+    if (execution && deadline) await abortable(authorize(), deadline);
+    else await authorize();
   } catch (error) {
     if (execution) {
       try {
         await canDeliver(false);
       } catch (cleanupError) {
         if (!(cleanupError instanceof Unavailable))
-          log.warn('Could not interrupt an undelivered turn. Lease recovery may be needed.');
+          log.warn(
+            'Could not interrupt an undelivered turn. Lease recovery may be needed.',
+            executionFailure(execution, cleanupError),
+          );
       }
     }
     throw error;
   }
   if (!execution || receipt.duplicate || !prepared) return { ...receipt, material: undefined };
-  if (!(await canDeliver(true))) throw new Unavailable();
+  // Committed, but this execution no longer owns the turn. Nothing rolled back.
+  if (!(await canDeliver(true))) throw new TurnConflict();
   return { ...receipt, material: prepared.material };
 }
 

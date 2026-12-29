@@ -100,7 +100,7 @@ export function createChildTailStateTransform(opts: {
         const elements = (state.whiteboard?.elements ?? []).map(summarizeChildElement);
         board = {
           status: 'ok',
-          source: 'learner_runtime_store',
+          source: opts.service.rehearsal ? 'private_rehearsal' : 'learner_runtime_store',
           stageId: opts.stageId,
           sessionId: state.sessionId,
           boardId: state.whiteboard?.id ?? null,

@@ -700,7 +700,6 @@ export async function generateLearningReport(
     return report;
   const store = await LearningStore.open(principal);
   const attempt = randomUUID();
-  let courseId = '';
   const claimed = await studyTransaction(store, admission, async (db) => {
     // Serialize only the short claim. No database lock is held during the model call.
     await db.query('SELECT id FROM pbl_v3_studies WHERE id=$1 AND owner_id=$2 FOR UPDATE', [
@@ -713,7 +712,6 @@ export async function generateLearningReport(
         'Progress changed. Refresh before requesting a report.',
         'PROGRESS_CHANGED',
       );
-    courseId = current.stage_id;
     const claim = await db.query(
       `INSERT INTO pbl_v3_reports(study_id,completion_revision,attempt,status,document) VALUES($1,$2,$3,'generating',$5)
      ON CONFLICT(study_id) DO UPDATE SET completion_revision=$2,attempt=$3,status='generating',document=$5,updated_at=now()
@@ -733,17 +731,14 @@ export async function generateLearningReport(
     // back both the claim and its command key before any model call.
     if (schedule && current.project_author && current.project_author !== current.owner_id)
       await authorizeStudyWorker(db, current.owner_id, current.stage_id);
-    return true;
+    return {
+      ownerId: principal.ownerId,
+      courseId: current.stage_id,
+      sequence: current.state.lastSequence,
+    };
   });
   if (!claimed) return learningReport(principal, id);
-  const run = () =>
-    runAnalysis(
-      store,
-      { ownerId: principal.ownerId, courseId },
-      attempt,
-      report,
-      schedule ? undefined : signal,
-    );
+  const run = () => runAnalysis(store, claimed, attempt, report, schedule ? undefined : signal);
   if (!schedule) {
     await run();
     return learningReport(principal, id);
@@ -767,7 +762,7 @@ export async function generateLearningReport(
  * checkpoint may have advanced its revision without changing the evidence. */
 async function runAnalysis(
   store: LearningStore,
-  { ownerId, courseId }: { ownerId: string; courseId: string },
+  { ownerId, courseId, sequence }: { ownerId: string; courseId: string; sequence: number },
   attempt: string,
   report: LearningReport,
   signal?: AbortSignal,
@@ -776,9 +771,11 @@ async function runAnalysis(
   const budget = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(90_000)]);
   let document: LearningReport | undefined;
   try {
+    // Restoring the workspace can advance the revision without a new learning event.
+    const pbl = { studyId: report.studyId, stepId: `report:${sequence}`, attemptId: attempt };
     // One budget covers model resolution and fallback, below the two-minute lease.
     const analysis = await abortable(
-      withServiceCaller({ ownerId, courseId }, () =>
+      withServiceCaller({ ownerId, courseId, pbl }, () =>
         analyzeLearningReport(ownerId, report, budget),
       ),
       budget,
@@ -830,9 +827,14 @@ export async function recoverLearningReport() {
   const attempt = randomUUID();
   const {
     rows: [claim],
-  } = await pool.query<{ owner_id: string; study_id: string; document: LearningReport }>(
+  } = await pool.query<{
+    owner_id: string;
+    study_id: string;
+    document: LearningReport;
+    sequence: number;
+  }>(
     `WITH expired AS (
-       SELECT r.study_id, s.owner_id FROM pbl_v3_reports r
+       SELECT r.study_id, s.owner_id, (s.state->>'lastSequence')::int AS sequence FROM pbl_v3_reports r
        JOIN pbl_v3_studies s ON s.id=r.study_id AND s.revision=r.completion_revision
        WHERE r.status='generating' AND r.document IS NOT NULL
          AND r.updated_at < now() - interval '2 minutes'
@@ -841,7 +843,7 @@ export async function recoverLearningReport() {
      )
      UPDATE pbl_v3_reports r SET attempt=$1,updated_at=now()
        FROM expired e WHERE r.study_id=e.study_id
-       RETURNING r.study_id, e.owner_id, r.document`,
+       RETURNING r.study_id, e.owner_id, r.document, e.sequence`,
     [attempt],
   );
   if (!claim) return;
@@ -859,5 +861,10 @@ export async function recoverLearningReport() {
     );
     return;
   }
-  await runAnalysis(store, { ownerId: claim.owner_id, courseId }, attempt, claim.document);
+  await runAnalysis(
+    store,
+    { ownerId: claim.owner_id, courseId, sequence: claim.sequence },
+    attempt,
+    claim.document,
+  );
 }

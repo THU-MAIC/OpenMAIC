@@ -99,6 +99,9 @@ type SdkTypes = {
   PblStudyReceipt: Sdk.PblStudyReceipt;
   ClassroomChatList: Sdk.ClassroomChatList;
   ClassroomChatPosition: Sdk.ClassroomChatPosition;
+  ClassroomChatAction: Sdk.ClassroomChatAction;
+  ClassroomWhiteboardFrame: Sdk.ClassroomWhiteboardFrame;
+  PublishClassroomWhiteboardBody: Sdk.PublishClassroomWhiteboardBody;
   ClassroomChatControllerToken: Sdk.ClassroomChatControllerToken;
   ClassroomChatSelection: Sdk.ClassroomChatSelection;
   ProgressClassroomChatBody: Sdk.ProgressClassroomChatBody;
@@ -301,6 +304,41 @@ describe('runtime SDK types', () => {
         // @ts-expect-error a course discussion has no learner question
         void turn.question;
       }
+    });
+    typeOnly(async () => {
+      const page = { turnSeq: 1, controlSeq: 1, controllerToken: 'a'.repeat(43) };
+      const source = { seq: 3, event: 0 };
+      const body = { ...page, source };
+      // @ts-expect-error a publication is an idempotent command
+      await client.publishClassroomWhiteboard({ id: 'chat', body });
+      const receipt = await client.publishClassroomWhiteboard({
+        id: 'chat',
+        idempotencyKey: 'publish',
+        body,
+      });
+      const frame = await client.getClassroomWhiteboardFrame({
+        id: 'chat',
+        frameSeq: String(receipt.seq),
+      });
+      expectTypeOf(frame).toEqualTypeOf<Sdk.ClassroomWhiteboardFrame>();
+      if (frame.kind === 'publication') {
+        await client.progressClassroomChat({
+          id: 'chat',
+          idempotencyKey: 'confirm',
+          body: {
+            ...page,
+            position: null,
+            frame: { publicationSeq: receipt.seq, digest: frame.digest, kind: 'prepared' },
+          },
+        });
+      }
+      // @ts-expect-error the exact frame must be identified
+      await client.getClassroomWhiteboardFrame({ id: 'chat' });
+      await client.progressClassroomChat({
+        id: 'chat',
+        idempotencyKey: 'text',
+        body: { ...page, position: null },
+      });
     });
     // @ts-expect-error a command needs its Idempotency-Key
     typeOnly(() => client.startGeneration({ body: { requirement: 'r' } }));

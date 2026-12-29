@@ -341,8 +341,15 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
       Promise.all([worker.recoverTeaching(), worker.recoverTeaching()]),
     );
     expect(run).toHaveBeenCalledTimes(1);
-    const expectedCaller = { ownerId: owner, courseId: input.body.courseId };
-    expect(callers).toHaveBeenNthCalledWith(1, expectedCaller);
+    const opening = {
+      studyId: id,
+      stepId: `instructor:greeting:${initial.view.guided!.currentTaskId}`,
+    };
+    const caller = { ownerId: owner, courseId: input.body.courseId };
+    expect(callers).toHaveBeenNthCalledWith(1, {
+      ...caller,
+      pbl: { ...opening, attemptId: String(one.seq + 1) },
+    });
     const failed = await client.getPblStudy({ id });
     expect(failed.view.guided).toMatchObject({
       retryable: true,
@@ -352,14 +359,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     await expect(
       client.launchPblStudy({ ...launch, idempotencyKey: randomUUID() }),
     ).rejects.toMatchObject({ status: 409 });
-    await client.resumePblStep({
+    const retry = await client.resumePblStep({
       id,
       body: { revision: failed.seq },
       idempotencyKey: randomUUID(),
     });
     await vi.waitFor(async () => expect((await client.getPblStudy({ id })).view.busy).toBe(false));
     expect(run).toHaveBeenCalledTimes(2);
-    expect(callers).toHaveBeenNthCalledWith(2, expectedCaller);
+    expect(callers).toHaveBeenNthCalledWith(2, {
+      ...caller,
+      pbl: { ...opening, attemptId: String(retry.seq + 1) },
+    });
     expect(run.mock.calls[1][1]).toEqual(run.mock.calls[0][1]);
     const ready = await client.getPblStudy({ id });
     expect(ready.view.guided?.failureCode).toBeUndefined();
@@ -383,6 +393,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     await vi.waitFor(async () => expect((await client.getPblStudy({ id })).view.busy).toBe(false));
     expect(run).toHaveBeenCalledTimes(3);
     const current = await client.getPblStudy({ id });
+    const sent = run.mock.calls[2][0].threads
+      .flatMap((thread) => thread.messages)
+      .find((item) => item.roleType === 'user')!;
+    expect(callers.mock.calls[2][0].pbl.stepId).toBe(`instructor:instructing:${sent.id}`);
     await client.restartPblProject({
       id,
       idempotencyKey: randomUUID(),
@@ -391,7 +405,18 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     await expect(
       client.messagePblStudy({ ...message, idempotencyKey: randomUUID() }),
     ).rejects.toMatchObject({ status: 409 });
-    expect((await client.getPblStudy({ id })).view.guided?.project.uiPhase).toBe('hero');
+    const reset = await client.getPblStudy({ id });
+    expect(reset.view.guided?.project.uiPhase).toBe('hero');
+    await client.launchPblStudy({
+      id,
+      body: { revision: reset.seq },
+      idempotencyKey: randomUUID(),
+    });
+    await vi.waitFor(async () => expect((await client.getPblStudy({ id })).view.busy).toBe(false));
+    expect(callers.mock.calls[3][0].pbl).toMatchObject({
+      studyId: id,
+      stepId: `restart:1:${opening.stepId}`,
+    });
   });
 
   function scriptedModel(delta = '{"feedback":"Good work.","score":82}') {
@@ -431,15 +456,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
     const scenario = kind === 'role-play';
     const { input, id: authorStudy } = await lesson({ scenario });
+    const steps = new Set<string>();
     vi.spyOn(modelResolver, 'resolveModel');
     vi.mocked(modelResolver.resolveModel, { partial: true }).mockImplementation(
-      async ({ stage }) => ({
-        model: scriptedModel(
-          stage === 'pbl-v2-runtime:evaluate'
-            ? '{"feedback":"Good plan.","score":82,"stars":4}'
-            : 'Check the dry plots.',
-        ),
-      }),
+      async ({ stage }) => {
+        steps.add(callerScope()!.caller.pbl!.stepId);
+        return {
+          model: scriptedModel(
+            stage === 'pbl-v2-runtime:evaluate'
+              ? '{"feedback":"Good plan.","score":82,"stars":4}'
+              : 'Check the dry plots.',
+          ),
+        };
+      },
     );
 
     const { courseId, sceneId } = input.body;
@@ -484,6 +513,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
       expect.objectContaining({ kind: 'final', feedback: 'Good plan.' }),
     );
     expect(await studies('show', id)).toContain('Good plan.');
+    expect(steps.has('eval-final')).toBe(true);
+    if (scenario) {
+      expect([...steps]).toContainEqual(expect.stringMatching(/^simulator:instructing:/));
+    } else {
+      expect([...steps].filter((step) => step.startsWith('eval-task:'))).toHaveLength(2);
+      expect([...steps]).toContainEqual(expect.stringMatching(/^eval-milestone:/));
+    }
   });
 
   function interruptedEvaluator() {
@@ -776,7 +812,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     );
     await worker.continueTeaching(owner, id);
     expect(callers).toHaveBeenCalledWith(
-      { ownerId: account, courseId: input.body.courseId },
+      {
+        ownerId: account,
+        courseId: input.body.courseId,
+        pbl: expect.objectContaining({ studyId: id }),
+      },
       account,
     );
     readable = true;
@@ -979,7 +1019,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('guided studies over the Runtime S
     await vi.waitFor(async () =>
       expect((await client.getPblStudy({ id: launch.id })).view.busy).toBe(false),
     );
-    expect(callers).toHaveBeenCalledWith({ ownerId, courseId });
+    expect(callers).toHaveBeenCalledWith({
+      ownerId,
+      courseId,
+      pbl: expect.objectContaining({ studyId: launch.id }),
+    });
     expect(run.mock.calls[0][0].proficiencyAssessment?.signals).toMatchObject([
       { kind: 'quiz_accuracy', direction: 1 },
     ]);

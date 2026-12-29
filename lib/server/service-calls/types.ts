@@ -27,6 +27,14 @@ export interface ServiceCaller {
   readonly sessionId?: string;
   /** The uploaded file. */
   readonly materialId?: string;
+  /** A teaching step or report analysis. One attempt can make several service calls. */
+  readonly pbl?: {
+    readonly studyId: string;
+    /** Stable across retries within this study. */
+    readonly stepId: string;
+    /** A new claim of the step gets a new attempt, distinct from the request's callId. */
+    readonly attemptId: string;
+  };
   /**
    * The course, once there is one. For a request of a page ({@link headers}) it is
    * the one the page says it shows; nothing has checked that the owner may open it.

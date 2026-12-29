@@ -3,6 +3,7 @@
  * Next waits for register(), so the schedules must not block on database I/O.
  */
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
+import { closeClassroomHosts } from './native-chat/classroom-host';
 import type { ExitHold } from '@/lib/server/exit-hold';
 import { closeRequestListeners, httpCloseGraceMs } from '@/lib/server/request-drain';
 
@@ -100,6 +101,7 @@ export async function registerNode(
         );
       await Promise.all([
         drainListeners(),
+        closeClassroomHosts(),
         ...draining.map(async ([name, worker]) => {
           try {
             await worker?.stop();
