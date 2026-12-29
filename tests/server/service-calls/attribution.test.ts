@@ -12,7 +12,7 @@ import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hoo
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { providerFetch } from '@/lib/server/provider-fetch';
 import { resetServiceCallsForTests } from '@/lib/server/service-calls/registry';
-import { runServiceCall } from '@/lib/server/service-calls/scope';
+import { runServiceCall, withServiceCaller } from '@/lib/server/service-calls/scope';
 import { COURSE_HEADER, courseHeader } from '@/lib/service-course';
 import { json } from '@/runtime/server/handler';
 import { listen } from '@/runtime/server/http';
@@ -134,6 +134,23 @@ describe('a request of a page', () => {
 });
 
 describe('the background', () => {
+  it('groups model requests by study attempt without sharing their call IDs or leaking the step', async () => {
+    const calls = registerHost(async () => new Response('{}'));
+    const pbl = { studyId: 'study-1', stepId: 'eval-final', attemptId: '7' };
+    const caller = { ownerId: 'learner', courseId: 'course-1' };
+    const request = () => providerFetch('https://service.test/model', { method: 'POST' });
+    const model = { kind: 'llm', purpose: 'evaluation' } as const;
+    await withServiceCaller({ ...caller, pbl }, () =>
+      runServiceCall(model, async () => {
+        await request();
+        await request();
+      }),
+    );
+    await withServiceCaller(caller, () => runServiceCall(model, request));
+    expect(calls.map((call) => call.pbl)).toEqual([pbl, pbl, undefined]);
+    expect(calls[0].callId).not.toBe(calls[1].callId);
+  });
+
   const call = () =>
     runServiceCall({ kind: 'tts', purpose: 'speech' }, () =>
       providerFetch('https://service.test/speech', { method: 'POST', body: '{}' }),

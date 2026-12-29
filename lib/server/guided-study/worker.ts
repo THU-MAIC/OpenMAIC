@@ -49,6 +49,21 @@ export function currentDraft(study: GuidedStudy) {
 
 const stepTimeout = 5 * 60_000;
 
+function teachingStepId(step: TeachingStep) {
+  switch (step.kind) {
+    case 'instructor':
+    case 'simulator':
+      // Each message starts a new turn, even on the same task.
+      return `${step.kind}:${step.phase}:${step.messageId ?? step.microtaskId}`;
+    case 'eval-task':
+      return `eval-task:${step.submissionId}`;
+    case 'eval-milestone':
+      return `eval-milestone:${step.milestoneId}`;
+    case 'eval-final':
+      return step.kind;
+  }
+}
+
 /** The claimed revision fences late results. No connection or transaction
  * stays open during a model call. A crash leaves the accepted step recoverable. */
 export async function continueTeaching(storedOwnerId: string, id: string) {
@@ -84,7 +99,19 @@ export async function continueTeaching(storedOwnerId: string, id: string) {
     drafts.set(id, draft);
     try {
       // A recovered claim may run without a request or under another caller.
-      result = await withServiceCaller({ ownerId, courseId: current.courseId }, () =>
+      const stepId = teachingStepId(step);
+      // Restarting keeps the study and task IDs but starts a new set of steps.
+      const epoch = current.project.runtimeResetEpoch;
+      const caller = {
+        ownerId,
+        courseId: current.courseId,
+        pbl: {
+          studyId: current.id,
+          stepId: epoch ? `restart:${epoch}:${stepId}` : stepId,
+          attemptId: String(current.seq),
+        },
+      };
+      result = await withServiceCaller(caller, () =>
         runTeachingStep(current.project, step, {
           workspaceId: ownerId,
           signal: AbortSignal.timeout(stepTimeout),
