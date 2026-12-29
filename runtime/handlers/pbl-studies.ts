@@ -1,3 +1,4 @@
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { GuidedActionError, type GuidedAction } from '@/lib/server/guided-study/teaching';
 import { GuidedHistoryConflict, GuidedStudyConflict } from '@/lib/server/guided-study/store';
 import {
@@ -26,7 +27,7 @@ import {
   resetStudyOnce,
   submitStudyAction,
 } from '@/lib/server/pbl-v3/study-service';
-import type { OperationId } from '@/runtime/contract';
+import { hostErrorCode, type OperationId } from '@/runtime/contract';
 import {
   json,
   refuse,
@@ -36,10 +37,13 @@ import {
   type RuntimeRequestContext,
 } from '@/runtime/server/handler';
 
+import { headersOf, requestHeaders } from './hook-headers';
 import { ownerCommand } from './owner-command';
 import { takeStreamSlot } from './stream-slot';
 
 export function pblRefusal(error: unknown): ErrorResult | undefined {
+  if (error instanceof HostRefusedError)
+    return refuse(error.status, hostErrorCode(error.code), error.message, headersOf(error.headers));
   if (error instanceof GuidedHistoryConflict)
     return refuse(
       409,
@@ -135,14 +139,26 @@ function guidedCommand<Id extends GuidedOperation>(
     caller,
     params,
     idempotencyKey,
+    headers,
     body,
-  }: Pick<RuntimeRequestContext<'launchPblStudy'>, 'caller' | 'params' | 'idempotencyKey'> & {
+  }: Pick<
+    RuntimeRequestContext<'launchPblStudy'>,
+    'caller' | 'params' | 'idempotencyKey' | 'headers'
+  > & {
     body: RuntimeRequestContext<Id>['body'] & { revision: number };
   }) =>
     ownerCommand(
       'pbl_study',
       idempotencyKey,
-      () => actOnGuided(caller.principal, params.id!, idempotencyKey, body.revision, map(body)),
+      () =>
+        actOnGuided(
+          caller.principal,
+          params.id!,
+          idempotencyKey,
+          body.revision,
+          map(body),
+          requestHeaders(headers),
+        ),
       pblRefusal,
     );
 }

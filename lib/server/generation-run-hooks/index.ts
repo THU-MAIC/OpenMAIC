@@ -24,6 +24,8 @@ export type {
   GenerationStartOrigin,
   MaterialContext,
   MaterialDecision,
+  PblTeachingContext,
+  PblTeachingDecision,
   SessionTurnContext,
   SessionTurnDecision,
   UploadContext,

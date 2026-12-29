@@ -1,9 +1,9 @@
 /**
  * Host hooks for server-side generation work: course generation runs, the
- * background extraction of uploaded materials, and the messages that put the
- * agent of the workbench to work.
+ * background extraction of uploaded materials, workbench messages and project
+ * teaching.
  *
- * Eight points where a host adds behavior around generation without forking
+ * Points where a host adds behavior around generation without forking
  * the run engine, for example to meter usage, enforce a quota or keep an
  * audit trail:
  *
@@ -12,6 +12,8 @@
  *   and say how many courses that owner may have in progress.
  * - {@link GenerationRunHooks.authorizeSessionTurn}: admit or refuse a message
  *   to the agent before it is posted, and attach attributes to it.
+ * - {@link GenerationRunHooks.authorizePblTeaching}: admit or refuse new
+ *   teaching work in a guided project or role-play.
  * - {@link GenerationRunHooks.authorizeUpload}: admit or refuse a file before
  *   it is uploaded, and attach attributes to it.
  * - {@link GenerationRunHooks.authorizeExport}: admit or refuse the export of a
@@ -138,6 +140,19 @@ export interface SessionTurnContext {
   /** The request's headers, without `authorization`, `cookie` and the Runtime's credentials. */
   readonly headers: Headers;
 }
+
+/** What {@link GenerationRunHooks.authorizePblTeaching} is given. */
+export interface PblTeachingContext {
+  readonly principal: OwnerPrincipal;
+  readonly courseId: string;
+  readonly studyId: string;
+  /** The request headers without credentials or cookies. */
+  readonly headers: Headers;
+}
+
+export type PblTeachingDecision =
+  | { readonly allow: true }
+  | Extract<SessionTurnDecision, { allow: false }>;
 
 /** What {@link GenerationRunHooks.authorizeExport} is given. */
 export interface ExportContext {
@@ -390,6 +405,14 @@ export interface GenerationRunHooks {
    * seconds is a `500` with the same effect.
    */
   readonly authorizeSessionTurn?: (context: SessionTurnContext) => Promise<SessionTurnDecision>;
+  /**
+   * May this learner start a teaching step in a guided project or role-play?
+   * Asked outside the transaction, including for an explicit retry. A refusal
+   * leaves the study and command key untouched. Replays of accepted commands,
+   * automatic follow-up steps and background recovery do not ask again.
+   * Concurrent requests can both ask. Do not charge or reserve here.
+   */
+  readonly authorizePblTeaching?: (context: PblTeachingContext) => Promise<PblTeachingDecision>;
   /**
    * May the owner upload this file? Called when the upload of a material, or of
    * a course package to import (`application/zip`), is registered, after the

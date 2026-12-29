@@ -16,6 +16,7 @@ import { authorizeProjectCourse, authorizeStudyWorker } from '@/lib/server/pbl-v
 import { readQuizAttempts } from '@/lib/server/quizzes/store';
 import type { PblStudy } from '@/runtime/contract';
 import type { OperationFrame, StreamItem } from '@/runtime/server/handler';
+import { withTeachingAdmission } from './admission';
 import {
   canStoreStudyText,
   getGuidedRevision,
@@ -136,6 +137,7 @@ export async function actOnGuided(
   key: string,
   revision: number,
   action: (GuidedAction & { materialId?: string }) | { action: 'resume' },
+  headers: Headers,
 ) {
   if (!canStoreStudyText(action))
     throw new SandboxError('INVALID_REQUEST', 400, 'The input contains unsupported text.');
@@ -154,7 +156,8 @@ export async function actOnGuided(
     !(await findAcceptedCommand(await studyDatabase(), ownerId, request))
       ? await inspectSubmissionFile(ownerId, action)
       : undefined;
-  return withOwnerTransaction({ source: 'request', ownerId, principal }, async (tx) => {
+  const context = { principal, studyId: id, headers };
+  return withTeachingAdmission(context, async (tx, beforeTeaching) => {
     const receipt = await acceptCommandIn(tx, request, async () => {
       const study = await getGuidedStudy(tx.db, ownerId, id, true);
       if (!study) throw missing();
@@ -189,6 +192,7 @@ export async function actOnGuided(
       if (result.next) {
         // A worker cannot borrow the request's transient credentials.
         await authorizeStudyWorker(tx.db, ownerId, study.courseId);
+        beforeTeaching?.(study.courseId);
         tx.afterCommit(() => wakeTeaching(ownerId, id));
       }
       if (file) await retainSubmissionFile(tx, study.id, file);
