@@ -1228,7 +1228,11 @@
     "runOutlining": "Составление плана…",
     "runAwaitingConfirmation": "Ожидает подтверждения",
     "runGenerating": "Генерация {{completed}}/{{total}}",
-    "runPaused": "Приостановлено"
+    "runPaused": "Приостановлено",
+    "narrationUnvoiced": "Строк озвучки без аудио (воспроизводятся только субтитры): {{count}}.",
+    "narrationUnvoiced_one": "Строк озвучки без аудио (воспроизводятся только субтитры): {{count}}.",
+    "narrationUnvoiced_other": "Строк озвучки без аудио (воспроизводятся только субтитры): {{count}}.",
+    "narrationUnvoicedFixPrefill": "Пожалуйста, сгенерируйте недостающее аудио для строк озвучки без голоса из списка проблем этого курса, не меняя остальное содержимое."
   },
   "upload": {
     "courseMaterialFormats": "Поддерживаются: {{formats}}",

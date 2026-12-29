@@ -1228,7 +1228,11 @@
     "runOutlining": "アウトライン作成中…",
     "runAwaitingConfirmation": "確認待ち",
     "runGenerating": "生成中 {{completed}}/{{total}}",
-    "runPaused": "一時停止中"
+    "runPaused": "一時停止中",
+    "narrationUnvoiced": "{{count}} 件のナレーションに音声がないため、字幕のみで再生されます。",
+    "narrationUnvoiced_one": "{{count}} 件のナレーションに音声がないため、字幕のみで再生されます。",
+    "narrationUnvoiced_other": "{{count}} 件のナレーションに音声がないため、字幕のみで再生されます。",
+    "narrationUnvoicedFixPrefill": "このコースの問題リストにある音声未生成のナレーションの音声を生成してください。他の内容は変更しないでください。"
   },
   "upload": {
     "courseMaterialFormats": "対応形式：{{formats}}",

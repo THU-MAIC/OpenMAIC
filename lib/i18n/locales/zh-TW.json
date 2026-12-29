@@ -1228,7 +1228,11 @@
     "runOutlining": "正在生成大綱…",
     "runAwaitingConfirmation": "等待確認",
     "runGenerating": "生成中 {{completed}}/{{total}}",
-    "runPaused": "已暫停"
+    "runPaused": "已暫停",
+    "narrationUnvoiced": "有 {{count}} 條講解缺少音訊，將以字幕形式靜音播放。",
+    "narrationUnvoiced_one": "有 {{count}} 條講解缺少音訊，將以字幕形式靜音播放。",
+    "narrationUnvoiced_other": "有 {{count}} 條講解缺少音訊，將以字幕形式靜音播放。",
+    "narrationUnvoicedFixPrefill": "請為這門課程問題清單中缺少音訊的講解產生語音，不要修改其他內容。"
   },
   "upload": {
     "courseMaterialFormats": "支援 {{formats}}",

@@ -1228,7 +1228,11 @@
     "runOutlining": "Criando o roteiro…",
     "runAwaitingConfirmation": "Aguardando confirmação",
     "runGenerating": "Gerando {{completed}}/{{total}}",
-    "runPaused": "Pausado"
+    "runPaused": "Pausado",
+    "narrationUnvoiced": "{{count}} linhas de narração estão sem áudio e serão reproduzidas apenas com legendas.",
+    "narrationUnvoiced_one": "{{count}} linha de narração está sem áudio e será reproduzida apenas com legendas.",
+    "narrationUnvoiced_other": "{{count}} linhas de narração estão sem áudio e serão reproduzidas apenas com legendas.",
+    "narrationUnvoicedFixPrefill": "Gere o áudio de narração ausente para as linhas sem voz na lista de problemas deste curso, sem alterar nenhum outro conteúdo."
   },
   "upload": {
     "courseMaterialFormats": "Suporta {{formats}}",

@@ -1228,7 +1228,11 @@
     "runOutlining": "개요 작성 중…",
     "runAwaitingConfirmation": "확인 대기 중",
     "runGenerating": "생성 중 {{completed}}/{{total}}",
-    "runPaused": "일시 중지됨"
+    "runPaused": "일시 중지됨",
+    "narrationUnvoiced": "{{count}}개의 내레이션에 오디오가 없어 자막으로만 재생됩니다.",
+    "narrationUnvoiced_one": "{{count}}개의 내레이션에 오디오가 없어 자막으로만 재생됩니다.",
+    "narrationUnvoiced_other": "{{count}}개의 내레이션에 오디오가 없어 자막으로만 재생됩니다.",
+    "narrationUnvoicedFixPrefill": "이 강의의 문제 목록에서 오디오가 없는 내레이션의 음성을 생성해 주세요. 다른 내용은 변경하지 마세요."
   },
   "upload": {
     "courseMaterialFormats": "{{formats}} 지원",

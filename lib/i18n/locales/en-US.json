@@ -1228,7 +1228,11 @@
     "runOutlining": "Outlining…",
     "runAwaitingConfirmation": "Waiting for confirmation",
     "runGenerating": "Generating {{completed}}/{{total}}",
-    "runPaused": "Paused"
+    "runPaused": "Paused",
+    "narrationUnvoiced": "{{count}} narration lines have no audio and will play as captions only.",
+    "narrationUnvoiced_one": "{{count}} narration line has no audio and will play as captions only.",
+    "narrationUnvoiced_other": "{{count}} narration lines have no audio and will play as captions only.",
+    "narrationUnvoicedFixPrefill": "Please generate the missing narration audio for the unvoiced lines in this course's issues list, without changing any other content."
   },
   "upload": {
     "courseMaterialFormats": "Supports {{formats}}",

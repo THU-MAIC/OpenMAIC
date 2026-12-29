@@ -1228,7 +1228,11 @@
     "runOutlining": "正在生成大纲…",
     "runAwaitingConfirmation": "等待确认",
     "runGenerating": "生成中 {{completed}}/{{total}}",
-    "runPaused": "已暂停"
+    "runPaused": "已暂停",
+    "narrationUnvoiced": "有 {{count}} 条讲解缺少音频，将以字幕形式静音播放。",
+    "narrationUnvoiced_one": "有 {{count}} 条讲解缺少音频，将以字幕形式静音播放。",
+    "narrationUnvoiced_other": "有 {{count}} 条讲解缺少音频，将以字幕形式静音播放。",
+    "narrationUnvoicedFixPrefill": "请为这门课程问题清单中缺少音频的讲解生成语音，不要修改其他内容。"
   },
   "upload": {
     "courseMaterialFormats": "支持 {{formats}}",

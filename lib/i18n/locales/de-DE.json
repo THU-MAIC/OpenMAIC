@@ -1228,7 +1228,11 @@
     "runOutlining": "Gliederung wird erstellt…",
     "runAwaitingConfirmation": "Wartet auf Bestätigung",
     "runGenerating": "Wird generiert {{completed}}/{{total}}",
-    "runPaused": "Pausiert"
+    "runPaused": "Pausiert",
+    "narrationUnvoiced": "{{count}} Sprecherzeilen haben kein Audio und werden nur mit Untertiteln abgespielt.",
+    "narrationUnvoiced_one": "{{count}} Sprecherzeile hat kein Audio und wird nur mit Untertiteln abgespielt.",
+    "narrationUnvoiced_other": "{{count}} Sprecherzeilen haben kein Audio und werden nur mit Untertiteln abgespielt.",
+    "narrationUnvoicedFixPrefill": "Bitte erzeuge das fehlende Sprecher-Audio für die unvertonen Zeilen in der Problemliste dieses Kurses, ohne andere Inhalte zu ändern."
   },
   "upload": {
     "courseMaterialFormats": "Unterstützt {{formats}}",

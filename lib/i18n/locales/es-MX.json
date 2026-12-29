@@ -1228,7 +1228,11 @@
     "runOutlining": "Creando el esquema…",
     "runAwaitingConfirmation": "Esperando confirmación",
     "runGenerating": "Generando {{completed}}/{{total}}",
-    "runPaused": "En pausa"
+    "runPaused": "En pausa",
+    "narrationUnvoiced": "{{count}} líneas de narración no tienen audio y se reproducirán solo con subtítulos.",
+    "narrationUnvoiced_one": "{{count}} línea de narración no tiene audio y se reproducirá solo con subtítulos.",
+    "narrationUnvoiced_other": "{{count}} líneas de narración no tienen audio y se reproducirán solo con subtítulos.",
+    "narrationUnvoicedFixPrefill": "Genera el audio de narración faltante para las líneas sin voz en la lista de problemas de este curso, sin cambiar ningún otro contenido."
   },
   "upload": {
     "courseMaterialFormats": "Admite {{formats}}",

@@ -1228,7 +1228,11 @@
     "runOutlining": "Création du plan…",
     "runAwaitingConfirmation": "En attente de confirmation",
     "runGenerating": "Génération {{completed}}/{{total}}",
-    "runPaused": "En pause"
+    "runPaused": "En pause",
+    "narrationUnvoiced": "{{count}} lignes de narration n’ont pas d’audio et seront lues uniquement avec des sous-titres.",
+    "narrationUnvoiced_one": "{{count}} ligne de narration n’a pas d’audio et sera lue uniquement avec des sous-titres.",
+    "narrationUnvoiced_other": "{{count}} lignes de narration n’ont pas d’audio et seront lues uniquement avec des sous-titres.",
+    "narrationUnvoicedFixPrefill": "Veuillez générer l’audio manquant pour les lignes de narration sans voix figurant dans la liste des problèmes de ce cours, sans modifier le reste du contenu."
   },
   "upload": {
     "courseMaterialFormats": "Formats pris en charge : {{formats}}",

@@ -1228,7 +1228,11 @@
     "runOutlining": "Đang lập dàn ý…",
     "runAwaitingConfirmation": "Đang chờ xác nhận",
     "runGenerating": "Đang tạo {{completed}}/{{total}}",
-    "runPaused": "Đã tạm dừng"
+    "runPaused": "Đã tạm dừng",
+    "narrationUnvoiced": "Có {{count}} dòng thuyết minh chưa có âm thanh và sẽ chỉ phát phụ đề.",
+    "narrationUnvoiced_one": "Có {{count}} dòng thuyết minh chưa có âm thanh và sẽ chỉ phát phụ đề.",
+    "narrationUnvoiced_other": "Có {{count}} dòng thuyết minh chưa có âm thanh và sẽ chỉ phát phụ đề.",
+    "narrationUnvoicedFixPrefill": "Vui lòng tạo âm thanh thuyết minh còn thiếu cho các dòng chưa có giọng đọc trong danh sách vấn đề của khóa học này mà không thay đổi nội dung khác."
   },
   "upload": {
     "courseMaterialFormats": "Hỗ trợ {{formats}}",
