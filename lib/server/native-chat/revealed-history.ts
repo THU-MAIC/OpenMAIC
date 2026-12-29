@@ -55,6 +55,7 @@ export type Entry = { version: 1; state: State } & (
   | { type: 'replace'; command: { question: string; position: Position | null; turnSeq: number } }
   | { type: 'output'; executionId: string; events: TurnEvent[] }
   | { type: 'checkpoint'; history: Checkpoint }
+  | { type: 'whiteboard_published' }
   | { type: 'continue' | 'interrupted' | 'heartbeat' | 'progress' | 'leave' | 'stop' }
 );
 function valid(ok: unknown): asserts ok {
