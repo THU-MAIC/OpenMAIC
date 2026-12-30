@@ -269,4 +269,90 @@ describe('PBL learner state split', () => {
 
     expect(Object.keys(PROJECT_FIELD_BOUNDARY).sort()).toEqual(Object.keys(project).sort());
   });
+
+  function collectUndefinedPaths(value: unknown, path = ''): string[] {
+    if (value === null || typeof value !== 'object') return [];
+    if (Array.isArray(value)) {
+      return value.flatMap((entry, index) => collectUndefinedPaths(entry, `${path}[${index}]`));
+    }
+    const paths: string[] = [];
+    for (const [key, child] of Object.entries(value)) {
+      const next = path ? `${path}.${key}` : key;
+      if (child === undefined) {
+        paths.push(next);
+      } else {
+        paths.push(...collectUndefinedPaths(child, next));
+      }
+    }
+    return paths;
+  }
+
+  it('omits stripped learner-state properties instead of leaving undefined values', () => {
+    const project = makeProject({
+      uiPhase: 'workspace',
+      status: 'active',
+      runtimeResetEpoch: 2,
+      runtimeEvents: [runtimeEvent()],
+      pendingOpenTaskPriorQuizResults: [
+        {
+          sceneId: 'quiz-1',
+          sceneTitle: 'Prior quiz',
+          totalQuestions: 1,
+          correctCount: 1,
+          incorrectCount: 0,
+          unscoredCount: 0,
+          accuracy: 1,
+        },
+      ],
+    });
+    project.pendingHandover = {
+      completedMilestoneId: 'ms-1',
+      completedMilestoneTitle: 'Design-only milestone',
+      nextMilestoneId: 'ms-2',
+      nextMilestoneTitle: 'Next milestone',
+      consumed: false,
+    };
+    project.pendingTaskCompletion = {
+      microtaskId: 'mt-1',
+      milestoneId: 'ms-1',
+      reason: 'ready',
+      createdAt: '2026-05-29T00:03:00.000Z',
+    };
+    project.milestones[0]!.internalAssessment = { performance: 'stage complete' };
+    project.milestones[0]!.microtasks[0]!.internalAssessment = { performance: 'strong' };
+    project.milestones[0]!.microtasks[0]!.completionReason = 'done';
+    project.milestones[0]!.microtasks[0]!.engagement = { learnerTurnCount: 1 };
+
+    const template = stripToDesignTemplate(project);
+
+    expect(collectUndefinedPaths(template)).toEqual([]);
+    expect(Object.hasOwn(template, 'proficiencyAssessment')).toBe(false);
+    expect(Object.hasOwn(template, 'runtimeEvents')).toBe(false);
+    expect(Object.hasOwn(template, 'runtimeResetEpoch')).toBe(false);
+    expect(Object.hasOwn(template, 'pendingHandover')).toBe(false);
+    expect(Object.hasOwn(template, 'pendingTaskCompletion')).toBe(false);
+    expect(Object.hasOwn(template, 'pendingOpenTaskPriorQuizResults')).toBe(false);
+    expect(Object.hasOwn(template.milestones[0]!, 'internalAssessment')).toBe(false);
+    expect(Object.hasOwn(template.milestones[0]!.microtasks[0]!, 'internalAssessment')).toBe(false);
+    expect(Object.hasOwn(template.milestones[0]!.microtasks[0]!, 'completionReason')).toBe(false);
+    expect(Object.hasOwn(template.milestones[0]!.microtasks[0]!, 'engagement')).toBe(false);
+  });
+
+  it('omits absent optional learner-state properties when applying learner state', () => {
+    const project = makeProject();
+    const template = stripToDesignTemplate(project);
+    const baseline = extractLearnerState(template);
+
+    const applied = applyLearnerState(template, baseline);
+
+    expect(collectUndefinedPaths(applied)).toEqual([]);
+    expect(Object.hasOwn(applied, 'runtimeResetEpoch')).toBe(false);
+    expect(Object.hasOwn(applied, 'pendingHandover')).toBe(false);
+    expect(Object.hasOwn(applied, 'pendingTaskCompletion')).toBe(false);
+    expect(Object.hasOwn(applied.milestones[0]!, 'internalAssessment')).toBe(false);
+    expect(Object.hasOwn(applied.milestones[0]!.microtasks[0]!, 'internalAssessment')).toBe(false);
+    expect(Object.hasOwn(applied.milestones[0]!.microtasks[0]!, 'completionReason')).toBe(false);
+    expect(Object.hasOwn(applied.milestones[0]!.microtasks[0]!, 'engagement')).toBe(false);
+    expect(Object.hasOwn(applied.threads[0]!, 'earlierSummary')).toBe(false);
+  });
 });
