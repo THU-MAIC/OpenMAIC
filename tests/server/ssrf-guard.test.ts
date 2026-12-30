@@ -158,6 +158,21 @@ it('normalizes host forms before consulting DNS', async () => {
   expect(lookup).not.toHaveBeenCalled();
 });
 
+it('normalizes long dot runs in linear time and strips only trailing dots', async () => {
+  const dots = '.'.repeat(80_000);
+  const host = 'cdn' + dots + 'example';
+  lookup.mockResolvedValueOnce([{ address: '8.8.4.4', family: 4 }]);
+
+  const start = performance.now();
+  const result = await check(host + dots);
+  const elapsed = performance.now() - start;
+
+  expect(result).toBeNull();
+  expect(lookup).toHaveBeenCalledWith(host, { all: true, verbatim: true });
+  // Leave ample headroom for CI while catching multi-second quadratic scans.
+  expect(elapsed).toBeLessThan(1000);
+});
+
 it('ranks the entire DNS result before returning a reason', async () => {
   const ips = ['8.8.4.4', '10.1.2.3', '198.18.1.1', '192.0.2.1', '169.254.170.2'];
   for (const reason of ['metadata', 'Local', 'fake-ip', 'Local', null]) {

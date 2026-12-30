@@ -57,11 +57,12 @@ const benchmark = ipaddr.IPv4.parseCIDR('198.18.0.0/15');
 type Address = ipaddr.IPv4 | ipaddr.IPv6;
 
 function normalize(input: string) {
-  return input
-    .trim()
-    .toLowerCase()
-    .replace(/^\[(.*)\]$/, '$1')
-    .replace(/\.+$/, '');
+  const host = input.trim().toLowerCase();
+  const bracketed = host.startsWith('[') && host.endsWith(']');
+  let end = bracketed ? host.length - 1 : host.length;
+  // Scan the suffix once so long interior runs of dots cannot trigger backtracking.
+  while (end > 0 && host[end - 1] === '.') end--;
+  return host.slice(bracketed ? 1 : 0, end);
 }
 
 // A transition address can carry both a tunnel endpoint and an ISATAP interface ID.
