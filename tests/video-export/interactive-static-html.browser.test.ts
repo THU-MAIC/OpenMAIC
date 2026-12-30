@@ -3,7 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { compileVideoTimeline, emitHyperframes } from '@/lib/video-export';
+import {
+  compileVideoTimeline,
+  DEFAULT_TIMELINE_SCRIPT_PATH,
+  emitHyperframes,
+  NATIVE_TIMELINE_SCRIPT,
+} from '@/lib/video-export';
 import { prepareInteractiveHtmlScenes } from '@/lib/video-export-app/prepare-interactive-html';
 import type { FetchAsset } from '@/lib/export/inline-assets-shared';
 import type { Scene } from '@/lib/types/stage';
@@ -11,7 +16,6 @@ import { NO_ASSETS, NO_PROBE } from './helpers';
 
 const REQUIRED = process.env.INTERACTIVE_STATIC_BROWSER === '1';
 const BASE_URL = 'http://interactive-static.test';
-const GSAP = readFileSync(join(process.cwd(), 'public/vendor/gsap.min.js'), 'utf8');
 
 function interactiveScene(html: string): Scene {
   return {
@@ -48,8 +52,12 @@ async function load(page: Page, fixture: { index: string; child: string }): Prom
     const path = new URL(route.request().url()).pathname;
     if (path === '/index.html' || path === '/') {
       await route.fulfill({ status: 200, contentType: 'text/html', body: fixture.index });
-    } else if (path === '/assets/vendor/gsap.min.js') {
-      await route.fulfill({ status: 200, contentType: 'text/javascript', body: GSAP });
+    } else if (path === `/${DEFAULT_TIMELINE_SCRIPT_PATH}`) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/javascript',
+        body: NATIVE_TIMELINE_SCRIPT,
+      });
     } else if (path === '/assets/interactive/001-static-interactive-fixture.html') {
       await route.fulfill({ status: 200, contentType: 'text/html', body: fixture.child });
     } else {

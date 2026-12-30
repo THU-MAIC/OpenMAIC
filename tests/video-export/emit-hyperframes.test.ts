@@ -61,6 +61,7 @@ describe('emitHyperframes', () => {
       [
         'LICENSES/Inter-OFL-1.1.txt',
         'README.md',
+        'assets/runtime/timeline.js',
         'index.html',
         'openmaic-video-manifest.json',
         'subtitles.srt',
@@ -72,12 +73,12 @@ describe('emitHyperframes', () => {
     ).toContain('SIL OPEN FONT LICENSE Version 1.1');
   });
 
-  it('builds one composition driven by one paused GSAP timeline', () => {
+  it('builds one composition driven by one paused timeline', () => {
     expect(html).toContain('data-composition-id="openmaic"');
     expect(html).toContain('data-width="1920"');
     expect(html).toContain('data-height="1080"');
     expect(html).toContain(`data-duration="${ir.totalDurationMs / 1000}"`);
-    expect(html).toContain('gsap.timeline({ paused: true })');
+    expect(html).toContain('window.__openmaicTimeline.timeline({ paused: true })');
     expect(html).toContain('window.__timelines["openmaic"] = tl;');
   });
 
@@ -182,9 +183,11 @@ describe('emitHyperframes', () => {
     expect(burned).toContain('Welcome to the lesson');
   });
 
-  it('references vendored GSAP, never a CDN', () => {
-    expect(html).toContain('<script src="assets/vendor/gsap.min.js"></script>');
-    expect(project.gsapVendorPath).toBe('assets/vendor/gsap.min.js');
+  it('emits and references the bundled native timeline runtime, never a CDN', () => {
+    expect(html).toContain('<script src="assets/runtime/timeline.js"></script>');
+    expect(project.timelineScriptPath).toBe('assets/runtime/timeline.js');
+    const runtimeFile = project.files.find((file) => file.path === 'assets/runtime/timeline.js');
+    expect(runtimeFile?.content).toContain('__openmaicTimeline');
   });
 
   it('matches the HTML snapshot', () => {
@@ -456,7 +459,7 @@ describe('emitHyperframes static Quiz/PBL cover cards', () => {
       width: 1280,
       height: 720,
       compositionId: 'cover-cards',
-      gsapVendorPath: 'vendor/gsap.js',
+      timelineScriptPath: 'runtime/timeline.js',
       manifestPath: 'timeline.json',
       locale: 'zh-CN',
       burnInSubtitles: true,
@@ -471,7 +474,7 @@ describe('emitHyperframes static Quiz/PBL cover cards', () => {
     expect(readme).toContain('| Resolution | `1280×720` |');
     expect(readme).toContain('| Composition ID | <code>"cover-cards"</code> |');
     expect(readme).toContain('| Manifest path | <code>"timeline.json"</code> |');
-    expect(readme).toContain('| GSAP path | <code>"vendor/gsap.js"</code> |');
+    expect(readme).toContain('| Timeline runtime path | <code>"runtime/timeline.js"</code> |');
     expect(readme).toContain('| CTA destination | <code>"www.example.test/learn"</code> |');
     for (const [key, value] of Object.entries(labels)) {
       expect(readme).toContain(`"${key}": ${JSON.stringify(value)}`);
@@ -495,7 +498,7 @@ describe('emitHyperframes static Quiz/PBL cover cards', () => {
       height: 720,
       compositionId: 'cover|````````id\nnext',
       manifestPath: 'manifest|`timeline`.json\nnext',
-      gsapVendorPath: 'vendor/<gsap>|``.js\nnext',
+      timelineScriptPath: 'runtime/<timeline>|``.js\nnext',
       locale: 'en|`US`\nnext',
       labels: {
         quiz: 'Quiz | <unsafe> & `tick` then `````` fence\nnext',
@@ -515,7 +518,7 @@ describe('emitHyperframes static Quiz/PBL cover cards', () => {
       '| Manifest path | <code>"manifest&#124;`timeline`.json\\nnext"</code> |',
     );
     expect(optionsTable).toContain(
-      '| GSAP path | <code>"vendor/&lt;gsap&gt;&#124;``.js\\nnext"</code> |',
+      '| Timeline runtime path | <code>"runtime/&lt;timeline&gt;&#124;``.js\\nnext"</code> |',
     );
     expect(optionsTable).toContain(
       '| CTA destination | <code>"www.example.test/&#124;`learn`\\nnext"</code> |',
@@ -530,10 +533,10 @@ describe('emitHyperframes static Quiz/PBL cover cards', () => {
       '- <code>"manifest&#124;`timeline`.json\\nnext"</code> — the `VideoTimeline` manifest',
     );
     expect(readme).toContain(
-      '- <code>"vendor/&lt;gsap&gt;&#124;``.js\\nnext"</code> — vendored GSAP',
+      '- <code>"runtime/&lt;timeline&gt;&#124;``.js\\nnext"</code> — lightweight native timeline runtime',
     );
     expect(readme).not.toContain('- `manifest|');
-    expect(readme).not.toContain('- `vendor/<gsap>');
+    expect(readme).not.toContain('- `runtime/<timeline>');
 
     // The longest run is eight backticks in a serialized option, so the labels
     // block uses a nine-backtick fence and cannot terminate early.

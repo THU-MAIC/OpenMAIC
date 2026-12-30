@@ -43,7 +43,6 @@
 !lib/media/media-ref.ts
 !lib/utils/concurrency.ts
 !lib/i18n/locales/*.json
-!public/vendor/gsap.min.js
 !public/vendor/video-export/fonts/**
 !render-service/scripts/build-compile-page.mjs
 !lib/export/inline-assets-shared.ts

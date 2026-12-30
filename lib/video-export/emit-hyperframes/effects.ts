@@ -1,5 +1,5 @@
 /**
- * Effect emission — an IR {@link EffectSegment} → the overlay HTML and the GSAP
+ * Effect emission — an IR {@link EffectSegment} → the overlay HTML and the
  * timeline statements that reproduce a spotlight / laser at render time.
  *
  * The two shipped descriptors (`spotlight.v1`, `laser.v1`) were transcribed from
@@ -43,7 +43,7 @@ const EASE = {
 /** The inline script defining the eases the effect tweens reference. Deterministic, dependency-free. */
 export const EASE_DEFS = `
 function cubicBezier(x1, y1, x2, y2) {
-  // Deterministic cubic-bezier easing as a GSAP ease function (progress → eased).
+  // Deterministic cubic-bezier easing function (progress → eased).
   var cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
   var cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
   function sampleX(t) { return ((ax * t + bx) * t + cx) * t; }

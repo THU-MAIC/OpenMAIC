@@ -289,8 +289,8 @@ that untrusted page contained:
   `scripts/egress-smoke.sh <image>` asserts the boundary end-to-end (lockdown
   active, loopback works, a new outbound connection is blocked).
 - **No internet.** In Compose the `render` network is `internal: true` (no host
-  or internet gateway). The export ZIP bundles every asset (and GSAP) at build
-  time, so the render needs no outbound at all.
+  or internet gateway). The export ZIP bundles every asset and runtime script at
+  build time, so the render needs no outbound at all.
 
 **When running standalone, place the service on an isolated network yourself**
 (and keep the egress lockdown on, or accept the risk with the toggle) — it needs

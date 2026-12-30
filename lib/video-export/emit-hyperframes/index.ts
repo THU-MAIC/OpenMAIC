@@ -4,7 +4,7 @@
  * The IR is the contract (issue #864); this pure emitter is a downstream
  * consumer (#865) that renders it to the files `npx hyperframes render` needs:
  * a single `index.html` whose stage is one Hyperframes composition, driven by one
- * `paused` GSAP timeline registered on `window.__timelines`. Because every IR
+ * `paused` timeline registered on `window.__timelines`. Because every IR
  * time is already absolute on the global playback clock (the compiler runs one
  * cursor across all scenes), the whole classroom is a single flat composition —
  * scene base frames and video clips are `class="clip"` elements laid out with
@@ -12,12 +12,13 @@
  *
  * This module emits **text only** (HTML/JS/JSON/SRT/VTT strings); the binary
  * assets it references by relative path (`frames/…`, `audio/…`, `media/…`, and
- * the vendored GSAP) are collected and written by the app-side packaging layer,
+ * Quiz font assets) are collected and written by the app-side packaging layer,
  * so the emitter stays pure and string-snapshot testable.
  *
- * Determinism red-lines (enforced downstream by `hyperframes lint`): GSAP is
- * vendored locally (no CDN), no `Date.now`/`Math.random`/network at render time,
- * explicit root `data-duration`, no infinite repeats.
+ * Determinism red-lines (enforced downstream by `hyperframes lint`): the
+ * lightweight native timeline runtime is bundled locally (no CDN), no
+ * `Date.now`/`Math.random`/network at render time, explicit root `data-duration`,
+ * no infinite repeats.
  *
  * Pure: depends only on the IR, the subtitle serializer, and the effect emitter.
  */
@@ -38,6 +39,7 @@ import { EASE_DEFS, emitEffect } from './effects';
 import { escapeHtml, sec } from './format';
 import { INTER_FONT_FACE_CSS, INTER_OFL_LICENSE } from './inter-font';
 import { KATEX_EXPORT_CSS, KATEX_FONT_ASSETS, KATEX_MIT_LICENSE } from './katex-assets';
+import { DEFAULT_TIMELINE_SCRIPT_PATH, NATIVE_TIMELINE_SCRIPT } from './native-timeline';
 import {
   NOTO_CJK_EXPORT_CSS,
   NOTO_CJK_FONT_ASSETS,
@@ -146,8 +148,8 @@ export interface EmitHyperframesOptions {
   height?: number;
   /** Composition id used for the root `data-composition-id` and the timeline key. Default `openmaic`. */
   compositionId?: string;
-  /** Relative path the emitted HTML loads GSAP from. Default `assets/vendor/gsap.min.js`. */
-  gsapVendorPath?: string;
+  /** Relative path the emitted HTML loads the native timeline runtime from. Default `assets/runtime/timeline.js`. */
+  timelineScriptPath?: string;
   /** Manifest filename. Default `openmaic-video-manifest.json`. */
   manifestPath?: string;
   /** Cover-card chrome; each omitted key falls back to its `en-US` default. */
@@ -181,12 +183,11 @@ export interface EmittedProject {
   height: number;
   compositionId: string;
   totalDurationMs: number;
-  /** Where the emitted HTML expects the vendored GSAP — the packaging layer fills it. */
-  gsapVendorPath: string;
+  /** Project-relative path of the emitted native timeline runtime script. */
+  timelineScriptPath: string;
 }
 
 const DEFAULT_WIDTH = 1920;
-const DEFAULT_GSAP_PATH = 'assets/vendor/gsap.min.js';
 const DEFAULT_MANIFEST = 'openmaic-video-manifest.json';
 const DEFAULT_LOCALE = 'en-US';
 
@@ -229,7 +230,7 @@ const DEFAULT_VIDEO_EXPORT_LABELS: VideoExportLabels = {
  * Directory the collected binary assets live under in the export zip. The
  * compiler's asset plan uses bare paths (`frames/…`, `audio/…`, `media/…`); the
  * project places them all under `assets/` (matching the artifact layout and the
- * vendored GSAP at `assets/vendor/`). The packaging layer writes each plan blob
+ * emitted timeline runtime at `assets/runtime/`). The packaging layer writes each plan blob
  * at this same `assets/<planPath>`, so HTML references and zip entries agree.
  */
 export const ASSETS_DIR = 'assets';
@@ -488,7 +489,7 @@ function initializeOpenMaicInteractiveStaticFrames(timeline) {
     var pending;
     var desired;
     function update() {
-      // GSAP can seek just past the target and back in a single task. Only
+      // The renderer can seek just past the target and back in a single task. Only
       // apply the final time. Serialize seeks during playback and scrubbing.
       desired = Math.round(timeline.time() * 1000000);
       if (!pending) pending = Promise.resolve().then(async function () {
@@ -512,7 +513,7 @@ function initializeOpenMaicInteractiveStaticFrames(timeline) {
     }
     function bindSeek() {
       // Hyperframes exposes this hook after mounting its runtime. Chain its own
-      // wait when our GSAP property is evaluated by a real render seek.
+      // wait when our timeline property is evaluated by a real render seek.
       if (window.__hfWaitForSeekCompletion !== waitForSeek) {
         waitForRendererSeek = window.__hfWaitForSeekCompletion;
         window.__hfWaitForSeekCompletion = waitForSeek;
@@ -601,7 +602,7 @@ function renderQuizQuestionList(
 ): string {
   // A crossfade is intentionally an overlap. Hyperframes rejects overlapping
   // clips on one track, so the list owns track 3 (0=base/cover, 1=video,
-  // 2=audio) while GSAP performs the resolved 600ms transition.
+  // 2=audio) while the timeline performs the resolved 600ms transition.
   const clip = visualClip(scene, visual, index, 'quiz-question-list', 3);
   return [
     `<div ${clip}>`,
@@ -836,7 +837,7 @@ function subtitleBandHeight(height: number): number {
 /**
  * Subtitle overlay: one absolutely-positioned caption band at the bottom of the
  * stage, plus one `<div>` per cue stacked in the *same* absolute slot within it.
- * The captions are *burned in* — the paused GSAP timeline reveals each cue at
+ * The captions are *burned in* — the paused timeline reveals each cue at
  * its `startMs` and hides it at its `endMs`, so Chromium's frame capture bakes
  * them into the video (the producer has no subtitle track of its own). Cue
  * timings are the IR's, which now derive from real audio durations, so they
@@ -1259,7 +1260,7 @@ function renderReadme(project: {
   width: number;
   height: number;
   totalDurationMs: number;
-  gsapVendorPath: string;
+  timelineScriptPath: string;
   manifestPath: string;
   stageName: string;
   locale: string;
@@ -1273,7 +1274,7 @@ function renderReadme(project: {
   const effectiveLabels = JSON.stringify(project.labels, null, 2);
   const effectiveStringOptions = JSON.stringify({
     compositionId: project.compositionId,
-    gsapVendorPath: project.gsapVendorPath,
+    timelineScriptPath: project.timelineScriptPath,
     manifestPath: project.manifestPath,
     locale: project.locale,
     ctaDestination: project.cta?.destination ?? null,
@@ -1317,12 +1318,12 @@ they start follow the scene clock. Startup animation loops pause between teachin
 Capture waits for registered browser work that can finish at the current scene time.
 If initialization or a seek exceeds its deadline, the video shows a fallback card with a diagnostic.
 
-- \`index.html\` — the composition (one data-composition-id=${optionValue(project.compositionId)} stage, one paused GSAP timeline on \`window.__timelines\`).
+- \`index.html\` — the composition (one data-composition-id=${optionValue(project.compositionId)} stage, one paused timeline on \`window.__timelines\`).
 - ${optionValue(project.manifestPath)} — the \`VideoTimeline\` manifest / export report (scenes, timing, assets, diagnostics).
 - Runtime interactive diagnostics are exposed live through \`window.__openmaicVideoManifest.runtimeDiagnostics\` and the machine-readable DOM report in \`index.html\`.
 - \`subtitles.srt\` / \`subtitles.vtt\` — narration subtitles.
 - \`assets/frames\`, \`assets/audio\`, \`assets/media\`, \`assets/interactive\` — slide snapshots, narration audio, embedded video clips, and offline interactive pages with timed teaching actions.
-- ${optionValue(project.gsapVendorPath)} — vendored GSAP (determinism: no CDN at render time).
+- ${optionValue(project.timelineScriptPath)} — lightweight native timeline runtime (determinism: no CDN at render time).
 - \`LICENSES/Inter-OFL-1.1.txt\` — license for the font embedded in \`index.html\`.
 ${
   project.hasQuizQuestionList
@@ -1355,7 +1356,7 @@ ${
 | Burned-in subtitles | \`${project.burnInSubtitles}\` |
 | Composition ID | ${optionValue(project.compositionId)} |
 | Manifest path | ${optionValue(project.manifestPath)} |
-| GSAP path | ${optionValue(project.gsapVendorPath)} |
+| Timeline runtime path | ${optionValue(project.timelineScriptPath)} |
 | CTA destination | ${project.cta ? optionValue(project.cta.destination) : '<code>disabled</code>'} |
 
 ### Effective cover labels
@@ -1374,8 +1375,8 @@ npx hyperframes@0.7.107 lint                  # no CDN, no non-deterministic API
 
 /**
  * Emit the Hyperframes project for a compiled {@link VideoTimeline}. Returns the
- * text files (HTML/manifest/subtitles/README) plus the metadata the packaging
- * layer needs to place the binary assets and the vendored GSAP.
+ * text files (HTML/timeline runtime/manifest/subtitles/README) plus the metadata
+ * the packaging layer needs to place the binary assets.
  */
 export function emitHyperframes(
   ir: VideoTimeline,
@@ -1385,7 +1386,7 @@ export function emitHyperframes(
   const height =
     options.height ?? Math.round(width * (ir.canvas.pixelBase.height / ir.canvas.pixelBase.width));
   const compositionId = options.compositionId ?? 'openmaic';
-  const gsapVendorPath = options.gsapVendorPath ?? DEFAULT_GSAP_PATH;
+  const timelineScriptPath = options.timelineScriptPath ?? DEFAULT_TIMELINE_SCRIPT_PATH;
   const manifestPath = options.manifestPath ?? DEFAULT_MANIFEST;
   const labels: VideoExportLabels = {
     ...DEFAULT_VIDEO_EXPORT_LABELS,
@@ -1480,10 +1481,10 @@ ${effectHtml.join('\n')}
 ${subtitles.html}
 <script type="application/json" data-openmaic-runtime-diagnostics>[]</script>
 </div>
-<script src="${escapeHtml(gsapVendorPath)}"></script>
+<script src="${escapeHtml(timelineScriptPath)}"></script>
 <script>
 ${EASE_DEFS}
-var tl = gsap.timeline({ paused: true });
+var tl = window.__openmaicTimeline.timeline({ paused: true });
 ${statements.join('\n')}
 window.__openmaicVideoManifest = { runtimeDiagnostics: [], manifestPath: ${JSON.stringify(manifestPath)} };
 window.__timelines = window.__timelines || {};
@@ -1503,6 +1504,7 @@ window.__openmaicInteractiveReady.then(function () {
 
   const files: EmittedFile[] = [
     { path: 'index.html', content: html },
+    { path: timelineScriptPath, content: NATIVE_TIMELINE_SCRIPT },
     { path: 'LICENSES/Inter-OFL-1.1.txt', content: INTER_OFL_LICENSE },
     ...(hasQuizQuestionList
       ? [
@@ -1528,7 +1530,7 @@ window.__openmaicInteractiveReady.then(function () {
         width,
         height,
         totalDurationMs: ir.totalDurationMs,
-        gsapVendorPath,
+        timelineScriptPath,
         manifestPath,
         stageName: ir.stage.name,
         locale,
@@ -1550,6 +1552,6 @@ window.__openmaicInteractiveReady.then(function () {
     height,
     compositionId,
     totalDurationMs: ir.totalDurationMs,
-    gsapVendorPath,
+    timelineScriptPath,
   };
 }
