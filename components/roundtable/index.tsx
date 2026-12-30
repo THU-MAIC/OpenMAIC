@@ -536,63 +536,71 @@ export function Roundtable({
     setIsInputOpen(true);
   };
 
-  // Keyboard shortcuts for roundtable interaction (#255)
-  // T = toggle text input, V = toggle voice input, Escape = dismiss panels,
-  // Space = discussion pause/resume (during live flow)
+  // Global desktop keyboard shortcuts: Escape closes active input panels,
+  // Space toggles live discussion pause/resume, T toggles text input, V toggles voice.
   useEffect(() => {
-    if (mobile) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Escape should always work, even when typing in an input
-      if (e.key === 'Escape') {
+    if (mobile) {
+      return;
+    }
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) {
+        return false;
+      }
+      return (
+        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
+      );
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
         if (isInputOpen || isVoiceOpen) {
-          e.preventDefault();
-          e.stopPropagation(); // Prevent fullscreen exit when panels are open
+          event.preventDefault();
+          event.stopPropagation();
           setIsInputOpen(false);
           setIsVoiceOpen(false);
-          if (isRecording || isProcessing) cancelRecording();
+          if (isRecording || isProcessing) {
+            cancelRecording();
+          }
         }
         return;
       }
 
-      // Skip other shortcuts when user is typing in an input, textarea, or contentEditable
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable) {
+      if (isEditableTarget(event.target)) {
         return;
       }
 
-      switch (e.key) {
-        case ' ':
-        case 'Spacebar':
-          // Only handle during live flow (QA/Discussion)
-          if (!isInLiveFlow) return;
-          e.preventDefault(); // Prevent page scroll
-          if (isDiscussionPaused) {
-            onDiscussionResume?.();
-          } else if (!thinkingState && currentSpeech) {
-            // Same guard as bubble click: don't pause during thinking or before text arrives
-            onDiscussionPause?.();
-          }
-          break;
+      const normalizedKey = event.key === 'Spacebar' ? ' ' : event.key.toLowerCase();
 
-        case 't':
-        case 'T':
-          e.preventDefault();
-          handleToggleInput();
-          break;
+      if (normalizedKey === ' ') {
+        if (!isInLiveFlow) {
+          return;
+        }
+        event.preventDefault();
+        if (isDiscussionPaused) {
+          onDiscussionResume?.();
+        } else if (!thinkingState && currentSpeech) {
+          onDiscussionPause?.();
+        }
+        return;
+      }
 
-        case 'v':
-        case 'V':
-          e.preventDefault();
-          if (asrEnabled) handleToggleVoice();
-          break;
+      if (normalizedKey === 't') {
+        event.preventDefault();
+        handleToggleInput();
+        return;
+      }
 
-        default:
-          break;
+      if (normalizedKey === 'v') {
+        event.preventDefault();
+        if (asrEnabled) {
+          handleToggleVoice();
+        }
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     mobile,
     isInLiveFlow,
