@@ -1753,7 +1753,14 @@ async function* runSetupFollowup(args: SetupFollowupArgs): AsyncGenerator<PBLSSE
     const r = project.roles.find((r) => r.id === t.agentId);
     return r?.type === 'instructor';
   });
-  const historyMessages = buildSetupHistoryMessages(instructorThread);
+  const platformOpener = syntheticPlatformOpener('setup', project, milestone);
+  const messages = ensureNonEmptyInstructorMessages(
+    [
+      ...buildSetupHistoryMessages(instructorThread),
+      { role: 'user' as const, content: platformOpener },
+    ],
+    platformOpener,
+  );
 
   try {
     const result = streamLLM(
@@ -1761,13 +1768,7 @@ async function* runSetupFollowup(args: SetupFollowupArgs): AsyncGenerator<PBLSSE
         model: languageModel,
         ...instructorRequest(
           { project, milestone, microtask, instructor: instructorRole, phase: 'setup' },
-          [
-            ...historyMessages,
-            {
-              role: 'user' as const,
-              content: syntheticPlatformOpener('setup', project, milestone),
-            },
-          ],
+          messages,
         ),
         ...(signal ? { abortSignal: signal } : {}),
       },

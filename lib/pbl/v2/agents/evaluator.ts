@@ -45,7 +45,7 @@ import type { LanguageModel } from 'ai';
 
 import { createLogger } from '@/lib/logger';
 import { streamLLM } from '@/lib/ai/llm';
-import { buildVisionUserContent } from '@openmaic/generation';
+import { buildVisionUserContent, parseBase64DataUrl } from '@openmaic/generation';
 import { prepareVisionImages } from '@/lib/server/generation/vision-images';
 import type { ThinkingConfig } from '@/lib/types/provider';
 
@@ -124,7 +124,7 @@ interface RunSharedArgs {
   thinkingConfig?: ThinkingConfig;
   /** When set (image submission + vision-capable model), the user turn is sent
    *  as a multimodal message carrying this image instead of a plain prompt.
-   *  Accepts an http(s) URL or a base64 data URL. */
+   *  A base64 data URL. */
   visionImageSrc?: string;
   requiresImage?: boolean;
   signal?: AbortSignal;
@@ -352,6 +352,16 @@ export async function* runTaskEvaluation(
     args.hasVision && latest?.fileUrl && (latest.mimeType?.startsWith('image/') ?? false)
       ? latest.fileUrl
       : undefined;
+  // The submission dialog sends the picture inline.
+  if (visionImageSrc && !parseBase64DataUrl(visionImageSrc)) {
+    yield {
+      type: 'error',
+      code: 'INVALID_REQUEST',
+      message: 'A submitted image must be sent inline, as a base64 data URL.',
+    };
+    yield { type: 'done' };
+    return;
+  }
   log.info(
     `Task eval start: project=${project.title.slice(0, 40)} milestone=${milestone.title.slice(0, 40)} task=${microtask.title.slice(0, 40)}${visionImageSrc ? ' [vision]' : ''}`,
   );
