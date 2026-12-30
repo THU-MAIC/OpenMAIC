@@ -303,13 +303,29 @@ class Converter {
             case "munderover":
                 return `<m:limUpp><m:e><m:limLow><m:e>${this.conv(k[0])}</m:e><m:lim>${this.conv(k[1])}</m:lim></m:limLow></m:e><m:lim>${this.conv(k[2])}</m:lim></m:limUpp>`;
             case "mmultiscripts": {
-                // Only the common pre-script form: {}_{a}^{b}X
-                const pre = k.findIndex((c) => c.localName === "mprescripts");
-                if (pre > 0 && k.length >= pre + 3) {
-                    return `<m:sPre><m:sub>${this.conv(k[pre + 1])}</m:sub><m:sup>${this.conv(k[pre + 2])}</m:sup><m:e>${this.conv(k[0])}</m:e></m:sPre>`;
+                // MathML lists pairs nearest the base first on each side.
+                // Nest the right scripts inside the base of the left scripts.
+                let base = this.conv(k[0]);
+                let prescripts = false;
+                const script = (node) => node.localName === "none" ? "" : this.conv(node);
+                for (let i = 1; i < k.length; ) {
+                    if (k[i].localName === "mprescripts") {
+                        prescripts = true;
+                        i++;
+                        continue;
+                    }
+                    const sub = script(k[i++]);
+                    const sup = script(k[i++]);
+                    if (prescripts)
+                        base = `<m:sPre><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup><m:e>${base}</m:e></m:sPre>`;
+                    else if (sub && sup)
+                        base = `<m:sSubSup><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
+                    else if (sub)
+                        base = `<m:sSub><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
+                    else if (sup)
+                        base = `<m:sSup><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
                 }
-                this.warnings.push({ element: "mmultiscripts", message: "only prescripts are supported" });
-                return this.seq(k);
+                return base;
             }
             case "mtable": return this.table(n);
             case "merror":

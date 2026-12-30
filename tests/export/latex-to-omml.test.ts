@@ -4,6 +4,16 @@ import { latexToOmml } from '@openmaic/exporter/pptx';
 
 import { mathmlToOmml } from '../../packages/@openmaic/exporter/src/vendor/tex2omml-mathml.js';
 
+function parseSlideMath(xml: string | null) {
+  expect(xml).not.toBeNull();
+  const doc = new DOMParser().parseFromString(
+    `<slide xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${xml}</slide>`,
+    'text/xml',
+  );
+  expect(doc.getElementsByTagName('parsererror')).toHaveLength(0);
+  return doc;
+}
+
 describe('latexToOmml', () => {
   const styled = ['\\Delta U', '\\Omega', 'Z = R + jX\\ \\Omega', 'Δ U', '\\mathrm{d}x'];
 
@@ -72,11 +82,7 @@ describe('display formulas', () => {
     ['gather', '\\begin{gather}a=b\\tag{1}\\\\c=d\\tag{2}\\end{gather}', 'm:e'],
   ])('keeps each %s equation number at the end of its row', (_, latex, rowName) => {
     const xml = latexToOmml(latex);
-    const doc = new DOMParser().parseFromString(
-      `<slide xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${xml}</slide>`,
-      'text/xml',
-    );
-    expect(doc.getElementsByTagName('parsererror')).toHaveLength(0);
+    const doc = parseSlideMath(xml);
     const rows = Array.from(doc.getElementsByTagName(rowName));
     expect(rows.map((row) => row.textContent?.replace(/\s/g, ''))).toEqual(['a=b(1)', 'c=d(2)']);
     expect(doc.documentElement.textContent?.replace(/\s/g, '')).toBe('a=b(1)c=d(2)');
@@ -85,6 +91,30 @@ describe('display formulas', () => {
   it('keeps a lone tag after the entire equation array', () => {
     const xml = latexToOmml('\\begin{gather}a=b\\\\c=d\\tag{2}\\end{gather}');
     expect(xml).toMatch(/<\/m:eqArr><m:r>.*\(2\)<\/m:t>/);
+  });
+
+  it('nests right scripts inside the base of left scripts', () => {
+    const doc = parseSlideMath(latexToOmml('\\sideset{_a^b}{_c^d}\\sum'));
+    const left = doc.getElementsByTagName('m:sPre')[0];
+    const right = left.getElementsByTagName('m:sSubSup')[0];
+    expect(Array.from(left.children, (child) => [child.tagName, child.textContent])).toEqual([
+      ['m:sub', 'a'],
+      ['m:sup', 'b'],
+      ['m:e', '∑cd'],
+    ]);
+    expect(Array.from(right.children, (child) => [child.tagName, child.textContent])).toEqual([
+      ['m:e', '∑'],
+      ['m:sub', 'c'],
+      ['m:sup', 'd'],
+    ]);
+  });
+
+  it('keeps one-sided scripts in their original forms', () => {
+    const left = parseSlideMath(latexToOmml('\\sideset{_a^b}{}\\sum'));
+    expect(left.getElementsByTagName('m:sPre')[0].textContent).toBe('ab∑');
+    const right = parseSlideMath(latexToOmml('\\sideset{}{_c^d}\\sum'));
+    expect(right.getElementsByTagName('m:nary')[0].textContent).toBe('cd');
+    expect(right.getElementsByTagName('m:chr')[0].getAttribute('m:val')).toBe('∑');
   });
 
   it('places overset labels above the base and retains operator limits', () => {
