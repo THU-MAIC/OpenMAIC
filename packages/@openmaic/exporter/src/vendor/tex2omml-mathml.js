@@ -119,8 +119,9 @@ class Converter {
                 sup = this.conv(k[2]);
                 break;
         }
-        const underOver = (n.localName ?? "").startsWith("mu") || (n.localName === "mo" && !INTEGRALS.has(op));
-        const loc = INTEGRALS.has(op) && !(n.localName ?? "").startsWith("mu") ? "subSup" : underOver ? "undOvr" : "subSup";
+        const underOver = ["munder", "mover", "munderover"].includes(n.localName) ||
+            (n.localName === "mo" && !INTEGRALS.has(op));
+        const loc = underOver ? "undOvr" : "subSup";
         return (`<m:nary><m:naryPr><m:chr m:val="${escapeXml(op)}"/><m:limLoc m:val="${loc}"/>` +
             `<m:subHide m:val="${sub ? "0" : "1"}"/><m:supHide m:val="${sup ? "0" : "1"}"/></m:naryPr>` +
             `<m:sub>${sub}</m:sub><m:sup>${sup}</m:sup><m:e>${body}</m:e></m:nary>`);

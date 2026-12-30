@@ -97,12 +97,16 @@ describe('display formulas', () => {
     const doc = parseSlideMath(latexToOmml('\\sideset{_a^b}{_c^d}\\sum'));
     const left = doc.getElementsByTagName('m:sPre')[0];
     const right = left.getElementsByTagName('m:sSubSup')[0];
-    expect(Array.from(left.children, (child) => [child.tagName, child.textContent])).toEqual([
+    expect(
+      Array.from(left.children, (child: Element) => [child.tagName, child.textContent]),
+    ).toEqual([
       ['m:sub', 'a'],
       ['m:sup', 'b'],
       ['m:e', '∑cd'],
     ]);
-    expect(Array.from(right.children, (child) => [child.tagName, child.textContent])).toEqual([
+    expect(
+      Array.from(right.children, (child: Element) => [child.tagName, child.textContent]),
+    ).toEqual([
       ['m:e', '∑'],
       ['m:sub', 'c'],
       ['m:sup', 'd'],
@@ -115,6 +119,16 @@ describe('display formulas', () => {
     const right = parseSlideMath(latexToOmml('\\sideset{}{_c^d}\\sum'));
     expect(right.getElementsByTagName('m:nary')[0].textContent).toBe('cd');
     expect(right.getElementsByTagName('m:chr')[0].getAttribute('m:val')).toBe('∑');
+  });
+
+  it.each([
+    ['\\sum^{n} x', 'undOvr'],
+    ['\\int\\limits^{b} f(x)', 'undOvr'],
+    ['\\sum\\nolimits^{n} x', 'subSup'],
+    ['\\int^{b} f(x)', 'subSup'],
+  ])('preserves upper limit placement for %s', (latex, placement) => {
+    const doc = parseSlideMath(latexToOmml(latex));
+    expect(doc.getElementsByTagName('m:limLoc')[0].getAttribute('m:val')).toBe(placement);
   });
 
   it('places overset labels above the base and retains operator limits', () => {
