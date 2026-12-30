@@ -651,6 +651,32 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     expect(await screen.findByRole('toolbar', { name: toolbarName })).not.toBeNull();
   });
 
+  it('previews the rendered audio URL and releases playback on error and unmount', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const audioSlide = (src: string): Slide => ({
+      ...slide,
+      elements: slide.elements.map((el) => (el.type === 'audio' ? { ...el, src } : el)),
+    });
+    const view = renderEditor({
+      slide: audioSlide('blob:preview'),
+      documentSlide: audioSlide('asset-audio-id'),
+      initialSelection: { elementIds: ['audio-1'], primaryId: 'audio-1' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview audio' }));
+    await screen.findByRole('button', { name: 'Pause preview' });
+    const preview = play.mock.contexts[0] as HTMLAudioElement;
+    expect(preview.src).toBe('blob:preview');
+    fireEvent.error(preview);
+    expect(pause).toHaveBeenCalledOnce();
+    expect(preview.onerror).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview audio' }));
+    await screen.findByRole('button', { name: 'Pause preview' });
+    view.unmount();
+    expect(pause).toHaveBeenCalledTimes(2);
+  });
+
   it('routes an audio property edit through the canonical transaction sink', async () => {
     const { onTransaction } = renderEditor({
       initialSelection: { elementIds: ['audio-1'], primaryId: 'audio-1' },
