@@ -606,87 +606,119 @@ async function transcribeQwenASR(
   return { text: transcribedText };
 }
 
-/**
- * The URL an Azure base URL is sent to: the regional API host, the
- * transcribe path, and the default `api-version` when none is set.
- */
-function azureTranscriptionUrl(rawBaseUrl: string): URL {
-  let endpoint = rawBaseUrl.replace(/\/+$/, '');
-  if (/\.stt\.speech\.microsoft\.com$/i.test(endpoint)) {
-    endpoint = endpoint.replace(/\.stt\.speech\.microsoft\.com$/i, '.api.cognitive.microsoft.com');
-  }
-  if (!/\/speechtotext\/transcriptions:transcribe/i.test(endpoint)) {
-    endpoint = `${endpoint}/speechtotext/transcriptions:transcribe`;
-  }
-  const url = new URL(endpoint);
-  if (!url.searchParams.get('api-version')) {
-    url.searchParams.set('api-version', '2025-10-15');
-  }
-  return url;
+const AZURE_FAST_TRANSCRIPTION_PATH = '/speechtotext/transcriptions:transcribe';
+const AZURE_FAST_TRANSCRIPTION_API_VERSION = '2025-10-15';
+const AZURE_LEGACY_STT_HOST_SUFFIX = /\.stt\.speech\.microsoft\.com$/i;
+
+const AZURE_STT_LOCALE_BY_LANGUAGE: Readonly<Record<string, string>> = {
+  en: 'en-US',
+  zh: 'zh-CN',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  de: 'de-DE',
+  fr: 'fr-FR',
+  es: 'es-ES',
+  it: 'it-IT',
+  pt: 'pt-BR',
+  ru: 'ru-RU',
+  ar: 'ar-SA',
+  hi: 'hi-IN',
+};
+
+interface AzureFastTranscriptionPhrase {
+  text?: string;
+}
+
+interface AzureFastTranscriptionPayload {
+  combinedPhrases?: AzureFastTranscriptionPhrase[];
+  phrases?: AzureFastTranscriptionPhrase[];
 }
 
 /**
- * The URL a provider's requests are sent to, where that differs from its
- * configured base URL (today only Azure's). A base URL a request could not
- * be sent to is returned unchanged.
+ * Normalize an Azure Speech base URL to the regional Fast Transcription endpoint.
+ * Legacy `.stt.speech.microsoft.com` hosts are rewritten to `.api.cognitive.microsoft.com`,
+ * the transcribe path is appended when absent, and a default `api-version` is set.
+ */
+function buildAzureFastTranscriptionUrl(rawBaseUrl: string): URL {
+  const trimmed = rawBaseUrl.replace(/\/+$/, '');
+  const normalizedHost = AZURE_LEGACY_STT_HOST_SUFFIX.test(trimmed)
+    ? trimmed.replace(AZURE_LEGACY_STT_HOST_SUFFIX, '.api.cognitive.microsoft.com')
+    : trimmed;
+
+  const fullEndpoint = /\/speechtotext\/transcriptions:transcribe/i.test(normalizedHost)
+    ? normalizedHost
+    : `${normalizedHost}${AZURE_FAST_TRANSCRIPTION_PATH}`;
+
+  const parsed = new URL(fullEndpoint);
+  if (!parsed.searchParams.get('api-version')) {
+    parsed.searchParams.set('api-version', AZURE_FAST_TRANSCRIPTION_API_VERSION);
+  }
+  return parsed;
+}
+
+function resolveAzureLocale(language: string | undefined): string | undefined {
+  if (!language || language === 'auto') return undefined;
+  return AZURE_STT_LOCALE_BY_LANGUAGE[language] ?? language;
+}
+
+function joinAzureTranscriptPhrases(phrases: AzureFastTranscriptionPhrase[] | undefined): string {
+  if (!Array.isArray(phrases) || phrases.length === 0) return '';
+  return phrases
+    .map((entry) => entry.text ?? '')
+    .filter((segment) => segment.length > 0)
+    .join(' ');
+}
+
+function bufferToWebmBlob(audioBuffer: Buffer | Blob): Blob {
+  if (audioBuffer instanceof Blob) {
+    return audioBuffer;
+  }
+  const slice = audioBuffer.buffer.slice(
+    audioBuffer.byteOffset,
+    audioBuffer.byteOffset + audioBuffer.byteLength,
+  ) as ArrayBuffer;
+  return new Blob([slice], { type: 'audio/webm' });
+}
+
+/**
+ * Resolve the effective request URL for providers whose runtime endpoint differs
+ * from the configured base URL (currently Azure Fast Transcription). Invalid or
+ * unconfigured URLs are returned unchanged.
  */
 export function asrRequestUrl(providerId: string, baseUrl: string | undefined): string | undefined {
-  if (providerId !== 'azure-asr' || !baseUrl || baseUrl.includes('{region}')) return baseUrl;
+  if (providerId !== 'azure-asr' || !baseUrl || baseUrl.includes('{region}')) {
+    return baseUrl;
+  }
   try {
-    return azureTranscriptionUrl(baseUrl).toString();
+    return buildAzureFastTranscriptionUrl(baseUrl).toString();
   } catch {
     return baseUrl;
   }
 }
 
 /**
- * Azure STT implementation (Fast Transcription REST API)
- * https://learn.microsoft.com/azure/ai-services/speech-service/fast-transcription-create
+ * Azure Speech-to-Text via the Fast Transcription REST API.
  */
 async function transcribeAzureASR(
   config: ASRModelConfig,
   audioBuffer: Buffer | Blob,
 ): Promise<ASRTranscriptionResult> {
-  const rawBaseUrl = config.baseUrl || ASR_PROVIDERS['azure-asr'].defaultBaseUrl!;
-
-  if (!rawBaseUrl || rawBaseUrl.includes('{region}')) {
+  const configuredBaseUrl = config.baseUrl || ASR_PROVIDERS['azure-asr'].defaultBaseUrl || '';
+  if (!configuredBaseUrl || configuredBaseUrl.includes('{region}')) {
     throw new Error('Azure STT base URL must include a real region');
   }
 
-  const url = azureTranscriptionUrl(rawBaseUrl);
-
-  let audioBlob: Blob;
-  if (audioBuffer instanceof Blob) {
-    audioBlob = audioBuffer;
-  } else {
-    audioBlob = new Blob([audioBuffer as unknown as BlobPart], { type: 'audio/webm' });
-  }
-
+  const endpointUrl = buildAzureFastTranscriptionUrl(configuredBaseUrl);
   const formData = new FormData();
-  formData.append('audio', audioBlob, 'recording.webm');
+  formData.append('audio', bufferToWebmBlob(audioBuffer), 'recording.webm');
 
-  const localeMap: Record<string, string> = {
-    en: 'en-US',
-    zh: 'zh-CN',
-    ja: 'ja-JP',
-    ko: 'ko-KR',
-    de: 'de-DE',
-    fr: 'fr-FR',
-    es: 'es-ES',
-    it: 'it-IT',
-    pt: 'pt-BR',
-    ru: 'ru-RU',
-    ar: 'ar-SA',
-    hi: 'hi-IN',
-  };
-
-  if (config.language && config.language !== 'auto') {
-    const locale = localeMap[config.language] || config.language;
+  const locale = resolveAzureLocale(config.language);
+  if (locale) {
     formData.append('definition', JSON.stringify({ locales: [locale] }));
   }
 
   const response = await asrFetch(
-    url.toString(),
+    endpointUrl.toString(),
     {
       method: 'POST',
       headers: { 'Ocp-Apim-Subscription-Key': config.apiKey! },
@@ -696,25 +728,16 @@ async function transcribeAzureASR(
   );
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => response.statusText);
-    throw new Error(`Azure STT error (${response.status}): ${errorText}`);
+    const errorDetail = await response.text().catch(() => response.statusText);
+    throw new Error(`Azure STT error (${response.status}): ${errorDetail}`);
   }
 
-  const data = (await response.json()) as {
-    combinedPhrases?: Array<{ text?: string }>;
-    phrases?: Array<{ text?: string }>;
-  };
+  const payload = (await response.json()) as AzureFastTranscriptionPayload;
+  const transcript =
+    joinAzureTranscriptPhrases(payload.combinedPhrases) ||
+    joinAzureTranscriptPhrases(payload.phrases);
 
-  const combinedText = data.combinedPhrases
-    ?.map((p) => p.text || '')
-    .filter(Boolean)
-    .join(' ');
-  const phraseText = data.phrases
-    ?.map((p) => p.text || '')
-    .filter(Boolean)
-    .join(' ');
-
-  return { text: combinedText || phraseText || '' };
+  return { text: transcript };
 }
 
 /**

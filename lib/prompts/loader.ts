@@ -1,103 +1,119 @@
-/**
- * Prompt Loader - Loads prompts from markdown files
- *
- * Supports:
- * - Loading prompts from templates/{promptId}/ directory
- * - Snippet inclusion via {{snippet:name}} syntax
- * - Conditional blocks via {{#if condition}}...{{/if}} syntax
- * - Variable interpolation via {{variable}} syntax
- */
+import fs from 'node:fs';
+import path from 'node:path';
 
-import fs from 'fs';
-import path from 'path';
-import type { PromptId, LoadedPrompt, PromptVariableDefaults, SnippetId } from './types';
-import { createLogger } from '@/lib/logger';
 import {
   formatOutlineAspectRatios,
-  loadSnippet as loadGenerationSnippet,
+  loadSnippet as loadPackageSnippet,
   type SnippetId as GenerationSnippetId,
 } from '@openmaic/generation';
+
+import { createLogger } from '@/lib/logger';
+import type { LoadedPrompt, PromptId, PromptVariableDefaults, SnippetId } from './types';
+
 const log = createLogger('PromptLoader');
 
-/** Values a template variable takes when the caller does not supply one. */
-const PROMPT_VARIABLE_DEFAULTS: PromptVariableDefaults = {
-  // The video instructions snippet lists the aspect ratios the outline may request.
-  'interactive-outlines': { videoAspectRatios: formatOutlineAspectRatios() },
+const SNIPPET_DIRECTIVE_PATTERN = /\{\{snippet:(\w[\w-]*)\}\}/g;
+const CONDITIONAL_BLOCK_PATTERN = /\{\{#if (\w+)\}\}([\s\S]*?)\{\{\/if\}\}/g;
+const VARIABLE_PLACEHOLDER_PATTERN = /\{\{(\w+)\}\}/g;
+
+const DEFAULT_VARIABLES_BY_PROMPT: PromptVariableDefaults = {
+  'interactive-outlines': {
+    videoAspectRatios: formatOutlineAspectRatios(),
+  },
 };
 
-/**
- * Get the prompts directory path
- */
-function getPromptsDir(): string {
-  // In Next.js, use process.cwd() for the project root
+function resolvePromptsRoot(): string {
   return path.join(process.cwd(), 'lib', 'prompts');
 }
 
+function readTrimmedFile(filePath: string): string {
+  return fs.readFileSync(filePath, 'utf-8').trim();
+}
+
+function mergeDefaultVariables(
+  promptId: PromptId,
+  provided: Record<string, unknown>,
+): Record<string, unknown> {
+  const defaults = DEFAULT_VARIABLES_BY_PROMPT[promptId];
+  if (!defaults) {
+    return provided;
+  }
+
+  const merged: Record<string, unknown> = { ...provided };
+  for (const [key, fallbackValue] of Object.entries(defaults)) {
+    if (merged[key] === undefined) {
+      merged[key] = fallbackValue;
+    }
+  }
+  return merged;
+}
+
 /**
- * Load a snippet by ID
+ * Load a reusable markdown snippet by ID, checking local app snippets first and
+ * falling back to shared generation-package snippets.
  */
 export function loadSnippet(snippetId: SnippetId): string {
-  const snippetPath = path.join(getPromptsDir(), 'snippets', `${snippetId}.md`);
-
+  const localPath = path.join(resolvePromptsRoot(), 'snippets', `${snippetId}.md`);
   try {
-    return fs.readFileSync(snippetPath, 'utf-8').trim();
+    return readTrimmedFile(localPath);
   } catch {
-    // App-only templates can reuse package-owned generation snippets without
-    // retaining a second on-disk copy.
-    return loadGenerationSnippet(snippetId as GenerationSnippetId);
+    return loadPackageSnippet(snippetId as GenerationSnippetId);
   }
 }
 
 /**
- * Process snippet includes in a template.
- * Replaces {{snippet:name}} with actual snippet content.
+ * Expand `{{snippet:name}}` directives in a prompt template.
  */
 export function processSnippets(template: string): string {
-  return template.replace(/\{\{snippet:(\w[\w-]*)\}\}/g, (_, snippetId) => {
-    return loadSnippet(snippetId as SnippetId);
-  });
+  return template.replace(SNIPPET_DIRECTIVE_PATTERN, (_match, snippetName: string) =>
+    loadSnippet(snippetName as SnippetId),
+  );
 }
 
 /**
- * Process conditional blocks in a template.
- * Replaces {{#if conditionName}}...{{/if}} with the inner content when the
- * named condition is truthy, or removes the entire block when it is falsy.
- *
- * Blocks do not nest — this is intentional to keep the prompt templating
- * language simple and reviewable.
+ * Evaluate non-nested `{{#if flag}}...{{/if}}` blocks against a condition map.
  */
 export function processConditionalBlocks(
   template: string,
   conditions: Record<string, unknown>,
 ): string {
-  return template.replace(
-    /\{\{#if (\w+)\}\}([\s\S]*?)\{\{\/if\}\}/g,
-    (_, conditionName: string, content: string) => {
-      return conditions[conditionName] ? content : '';
-    },
+  return template.replace(CONDITIONAL_BLOCK_PATTERN, (_match, flagName: string, body: string) =>
+    conditions[flagName] ? body : '',
   );
 }
 
 /**
- * Load a prompt by ID
+ * Substitute `{{variable}}` placeholders. Unmatched or undefined keys are left
+ * intact; object values are formatted as indented JSON.
+ */
+export function interpolateVariables(template: string, variables: Record<string, unknown>): string {
+  return template.replace(VARIABLE_PLACEHOLDER_PATTERN, (placeholder, key: string) => {
+    const value = variables[key];
+    if (value === undefined) {
+      return placeholder;
+    }
+    if (typeof value === 'object') {
+      return JSON.stringify(value, null, 2);
+    }
+    return String(value);
+  });
+}
+
+/**
+ * Load a prompt directory (`system.md` required, `user.md` optional) and expand
+ * embedded snippet includes. Returns `null` when the prompt cannot be loaded.
  */
 export function loadPrompt(promptId: PromptId): LoadedPrompt | null {
-  const promptDir = path.join(getPromptsDir(), 'templates', promptId);
+  const templateDir = path.join(resolvePromptsRoot(), 'templates', promptId);
 
   try {
-    // Load system.md
-    const systemPath = path.join(promptDir, 'system.md');
-    let systemPrompt = fs.readFileSync(systemPath, 'utf-8').trim();
-    systemPrompt = processSnippets(systemPrompt);
+    const systemPrompt = processSnippets(readTrimmedFile(path.join(templateDir, 'system.md')));
 
-    // Load user.md (optional, may not exist)
-    const userPath = path.join(promptDir, 'user.md');
     let userPromptTemplate = '';
     try {
-      userPromptTemplate = fs.readFileSync(userPath, 'utf-8').trim();
-      userPromptTemplate = processSnippets(userPromptTemplate);
+      userPromptTemplate = processSnippets(readTrimmedFile(path.join(templateDir, 'user.md')));
     } catch {
-      // user.md is optional
+      // Optional user template.
     }
 
     return {
@@ -112,59 +128,24 @@ export function loadPrompt(promptId: PromptId): LoadedPrompt | null {
 }
 
 /**
- * Interpolate variables in a template
- * Replaces {{variable}} with values from the variables object
- */
-export function interpolateVariables(template: string, variables: Record<string, unknown>): string {
-  // `\w+` only matches [A-Za-z0-9_], so kebab-case placeholders like
-  // `{{next-agent}}` pass through unchanged. Convention (per README) is
-  // camelCase; tests in tests/prompts/templates.test.ts scan templates
-  // for non-conforming placeholders.
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
-    const value = variables[key];
-    if (value === undefined) return match;
-    if (typeof value === 'object') return JSON.stringify(value, null, 2);
-    return String(value);
-  });
-}
-
-function applyPromptVariableDefaults(
-  promptId: PromptId,
-  variables: Record<string, unknown>,
-): Record<string, unknown> {
-  const defaults = PROMPT_VARIABLE_DEFAULTS[promptId];
-  if (!defaults) return variables;
-  const resolved = { ...variables };
-  for (const [key, value] of Object.entries(defaults)) {
-    if (resolved[key] === undefined) resolved[key] = value;
-  }
-  return resolved;
-}
-
-/**
- * Build a complete prompt with variables.
- *
- * Processing order:
- *   1. Snippet includes ({{snippet:name}}) — file content spliced in
- *   2. Conditional blocks ({{#if flag}}...{{/if}}) — gated on `variables`
- *   3. Variable interpolation ({{varName}}) — values substituted
+ * Render a prompt template by applying snippet includes, default variables,
+ * conditional blocks, and variable interpolation in order.
  */
 export function buildPrompt(
   promptId: PromptId,
   variables: Record<string, unknown>,
 ): { system: string; user: string } | null {
-  const prompt = loadPrompt(promptId);
-  if (!prompt) return null;
-  const resolvedVariables = applyPromptVariableDefaults(promptId, variables);
+  const loaded = loadPrompt(promptId);
+  if (!loaded) {
+    return null;
+  }
+
+  const context = mergeDefaultVariables(promptId, variables);
+  const render = (source: string) =>
+    interpolateVariables(processConditionalBlocks(source, context), context);
 
   return {
-    system: interpolateVariables(
-      processConditionalBlocks(prompt.systemPrompt, resolvedVariables),
-      resolvedVariables,
-    ),
-    user: interpolateVariables(
-      processConditionalBlocks(prompt.userPromptTemplate, resolvedVariables),
-      resolvedVariables,
-    ),
+    system: render(loaded.systemPrompt),
+    user: render(loaded.userPromptTemplate),
   };
 }

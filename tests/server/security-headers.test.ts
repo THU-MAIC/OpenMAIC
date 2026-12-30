@@ -68,8 +68,8 @@ describe('Security response headers', () => {
       expect(xfo).toBeUndefined();
     });
 
-    it('supports multiple space-separated origins', async () => {
-      process.env.ALLOWED_FRAME_ANCESTORS = 'https://a.example.com https://b.example.com';
+    it('supports multiple space-separated origins and normalizes extra whitespace', async () => {
+      process.env.ALLOWED_FRAME_ANCESTORS = '  https://a.example.com   https://b.example.com  ';
       const config = await loadConfig();
       const headerGroups = await config.headers!();
       const allRouteGroup = headerGroups.find((g) => g.source === '/(.*)')!;
@@ -78,6 +78,19 @@ describe('Security response headers', () => {
         key: 'Content-Security-Policy',
         value: "frame-ancestors 'self' https://a.example.com https://b.example.com",
       });
+      expect(allRouteGroup.headers.find((h) => h.key === 'X-Frame-Options')).toBeUndefined();
+    });
+
+    it('falls back to SAMEORIGIN when ALLOWED_FRAME_ANCESTORS is whitespace-only', async () => {
+      process.env.ALLOWED_FRAME_ANCESTORS = '   \t  ';
+      const config = await loadConfig();
+      const headerGroups = await config.headers!();
+      const allRouteGroup = headerGroups.find((g) => g.source === '/(.*)')!;
+
+      expect(allRouteGroup.headers).toEqual([
+        { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+      ]);
     });
   });
 

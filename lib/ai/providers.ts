@@ -80,6 +80,64 @@ export const MONO_LOGO_PROVIDERS: ReadonlySet<string> = new Set([
   'chatgpt-plan',
 ]);
 
+const XIAOMI_MIMO_CONTEXT_WINDOW = 1048576;
+const XIAOMI_MIMO_OUTPUT_WINDOW = 131072;
+const OLLAMA_DEFAULT_CONTEXT_WINDOW = 131072;
+
+function createXiaomiThinkingModel(id: string, name: string, vision: boolean): ModelInfo {
+  return {
+    id,
+    name,
+    contextWindow: XIAOMI_MIMO_CONTEXT_WINDOW,
+    outputWindow: XIAOMI_MIMO_OUTPUT_WINDOW,
+    capabilities: {
+      streaming: true,
+      tools: true,
+      vision,
+      thinking: {
+        toggleable: true,
+        budgetAdjustable: false,
+        defaultEnabled: true,
+      },
+    },
+  };
+}
+
+function buildXiaomiCatalogModels(): ModelInfo[] {
+  return [
+    createXiaomiThinkingModel('mimo-v2.6-pro', 'MiMo V2.6 Pro', true),
+    createXiaomiThinkingModel('mimo-v2.6-flash', 'MiMo V2.6 Flash', true),
+    createXiaomiThinkingModel('mimo-v2.5-pro', 'MiMo V2.5 Pro', false),
+    createXiaomiThinkingModel('mimo-v2.5', 'MiMo V2.5', true),
+  ];
+}
+
+function buildOllamaCatalogModels(): ModelInfo[] {
+  return [
+    {
+      id: 'llama3.3',
+      name: 'Llama 3.3 70B',
+      contextWindow: OLLAMA_DEFAULT_CONTEXT_WINDOW,
+      outputWindow: 4096,
+      capabilities: { streaming: true, tools: true, vision: false },
+    },
+    {
+      id: 'gemma3',
+      name: 'Gemma 3 12B',
+      contextWindow: OLLAMA_DEFAULT_CONTEXT_WINDOW,
+      outputWindow: 8192,
+      capabilities: { streaming: true, tools: true, vision: true },
+    },
+    {
+      id: 'deepseek-r1',
+      name: 'DeepSeek R1',
+      contextWindow: OLLAMA_DEFAULT_CONTEXT_WINDOW,
+      outputWindow: 8192,
+      capabilities: { streaming: true, tools: false, vision: false },
+    },
+  ];
+}
+
 /**
  * Provider registry
  */
@@ -1441,7 +1499,6 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     name: 'Xiaomi MiMo',
     type: 'openai',
     defaultBaseUrl: 'https://api.xiaomimimo.com/v1',
-    // Token Plan endpoints use the same OpenAI-compatible path with regional hosts.
     alternateBaseUrls: [
       { label: 'settings.baseUrlRegion.xiaomiPayg', url: 'https://api.xiaomimimo.com/v1' },
       {
@@ -1459,72 +1516,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     ],
     requiresApiKey: true,
     icon: '/logos/xiaomi.svg',
-    models: [
-      {
-        id: 'mimo-v2.6-pro',
-        name: 'MiMo V2.6 Pro',
-        contextWindow: 1048576,
-        outputWindow: 131072,
-        capabilities: {
-          streaming: true,
-          tools: true,
-          vision: true,
-          thinking: {
-            toggleable: true,
-            budgetAdjustable: false,
-            defaultEnabled: true,
-          },
-        },
-      },
-      {
-        id: 'mimo-v2.6-flash',
-        name: 'MiMo V2.6 Flash',
-        contextWindow: 1048576,
-        outputWindow: 131072,
-        capabilities: {
-          streaming: true,
-          tools: true,
-          vision: true,
-          thinking: {
-            toggleable: true,
-            budgetAdjustable: false,
-            defaultEnabled: true,
-          },
-        },
-      },
-      {
-        id: 'mimo-v2.5-pro',
-        name: 'MiMo V2.5 Pro',
-        contextWindow: 1048576,
-        outputWindow: 131072,
-        capabilities: {
-          streaming: true,
-          tools: true,
-          vision: false,
-          thinking: {
-            toggleable: true,
-            budgetAdjustable: false,
-            defaultEnabled: true,
-          },
-        },
-      },
-      {
-        id: 'mimo-v2.5',
-        name: 'MiMo V2.5',
-        contextWindow: 1048576,
-        outputWindow: 131072,
-        capabilities: {
-          streaming: true,
-          tools: true,
-          vision: true,
-          thinking: {
-            toggleable: true,
-            budgetAdjustable: false,
-            defaultEnabled: true,
-          },
-        },
-      },
-    ],
+    models: buildXiaomiCatalogModels(),
   },
 
   olive: {
@@ -1612,29 +1604,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     defaultBaseUrl: 'http://localhost:11434/v1',
     requiresApiKey: false,
     icon: '/logos/ollama.svg',
-    models: [
-      {
-        id: 'llama3.3',
-        name: 'Llama 3.3 70B',
-        contextWindow: 131072,
-        outputWindow: 4096,
-        capabilities: { streaming: true, tools: true, vision: false },
-      },
-      {
-        id: 'gemma3',
-        name: 'Gemma 3 12B',
-        contextWindow: 131072,
-        outputWindow: 8192,
-        capabilities: { streaming: true, tools: true, vision: true },
-      },
-      {
-        id: 'deepseek-r1',
-        name: 'DeepSeek R1',
-        contextWindow: 131072,
-        outputWindow: 8192,
-        capabilities: { streaming: true, tools: false, vision: false },
-      },
-    ],
+    models: buildOllamaCatalogModels(),
   },
 
   lemonade: {
@@ -3017,8 +2987,8 @@ const PLAN_ONLY_MODELS: Partial<Record<ProviderId, readonly ModelInfo[]>> = {
     {
       id: 'mimo-v2.6-pro-ultraspeed',
       name: 'MiMo V2.6 Pro UltraSpeed',
-      contextWindow: 1048576,
-      outputWindow: 131072,
+      contextWindow: XIAOMI_MIMO_CONTEXT_WINDOW,
+      outputWindow: XIAOMI_MIMO_OUTPUT_WINDOW,
       capabilities: { streaming: true, tools: true, vision: true },
     },
   ],

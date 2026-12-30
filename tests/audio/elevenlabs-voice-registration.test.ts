@@ -202,4 +202,64 @@ describe('ElevenLabs account voice adapter', () => {
     transport.mockResolvedValueOnce(new Response('proxy reports voice_not_found', { status: 404 }));
     await expect(speech()).rejects.toThrow(/ElevenLabs TTS API error: proxy reports/);
   });
+
+  it('sends clamped speed, mapped output_format, and xi-api-key during synthesis, and surfaces HTTP 429 rate limits', async () => {
+    const audioBytes = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
+    transport.mockResolvedValueOnce(
+      new Response(audioBytes, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } }),
+    );
+
+    const result = await generateTTS(
+      {
+        providerId: 'elevenlabs-tts',
+        apiKey: 'el-key',
+        baseUrl: 'https://gateway.example/v1/',
+        voice: 'EXAVITQu4vr4xnSDxMaL',
+        modelId: 'eleven_flash_v2_5',
+        format: 'opus',
+        speed: 2.5,
+        publicOnly: true,
+      },
+      'Hello class',
+    );
+
+    expect(result.audio).toEqual(audioBytes);
+    expect(result.format).toBe('mp3');
+    const [url, init] = transport.mock.calls[0];
+    expect(String(url)).toBe(
+      'https://gateway.example/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL?output_format=opus_48000_96',
+    );
+    expect(new Headers(init?.headers).get('xi-api-key')).toBe('el-key');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      text: 'Hello class',
+      model_id: 'eleven_flash_v2_5',
+      voice_settings: {
+        stability: 0.5,
+        similarity_boost: 0.75,
+        speed: 1.2,
+      },
+    });
+
+    transport.mockResolvedValueOnce(
+      new Response('rate limited', { status: 429, headers: { 'Retry-After': '3' } }),
+    );
+    await expect(
+      generateTTS(
+        {
+          providerId: 'elevenlabs-tts',
+          apiKey: 'el-key',
+          baseUrl: 'https://gateway.example/v1',
+          voice: 'EXAVITQu4vr4xnSDxMaL',
+          speed: 0.2,
+          publicOnly: true,
+        },
+        'Slow',
+      ),
+    ).rejects.toMatchObject({
+      name: 'TTSRateLimitError',
+      provider: 'ElevenLabs',
+      retryAfterMs: 3000,
+    });
+    expect(JSON.parse(String(transport.mock.calls[1][1]?.body)).voice_settings.speed).toBe(0.7);
+  });
 });

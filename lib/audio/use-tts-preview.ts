@@ -1,104 +1,106 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { isBrowserTTSAbortError, playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { synthesizeSpeech } from '@/lib/speech-client';
-import { isBrowserTTSAbortError, playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
 
 export interface TTSPreviewOptions {
   text: string;
   /**
-   * The provider the voice belongs to: browser speech plays here, anything
-   * else is synthesized by the server with the `tts` slot's provider.
+   * Provider owning the selected voice. `'browser-native-tts'` plays locally
+   * via Web Speech API; all other providers synthesize audio through the server.
    */
   providerId: string;
   voice: string;
   speed: number;
   providerOptions?: object;
   /**
-   * A saved provider to preview instead of the `tts` slot's (the settings'
-   * test of a service), with an optional model: the server uses its stored
-   * configuration.
+   * Optional stored provider override used when previewing a specific service
+   * configuration in settings rather than the active `tts` slot.
    */
   previewProvider?: string;
   previewModel?: string;
 }
 
+function decodeBase64AudioBlob(base64Audio: string, format?: string): Blob {
+  const binary = atob(base64Audio);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type: `audio/${format || 'mp3'}` });
+}
+
 /**
- * Shared hook for TTS preview playback (browser-native and API-based).
- *
- * - `previewing`: true while a preview is active (including audio playback)
- * - `previewingVoiceId`: the voice being generated or played
- * - `startPreview(opts)`: start a preview; rejects with non-abort errors
- * - `stopPreview()`: cancel any active preview and reset state
+ * Shared React hook for voice preview playback across browser-native and
+ * server-synthesized TTS providers.
  */
 export function useTTSPreview() {
   const { locale } = useI18n();
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
-  const cancelRef = useRef<(() => void) | null>(null);
-  const requestIdRef = useRef(0);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
 
-  /** Cancel in-flight work and release resources (no state update). */
-  const cleanup = useCallback(() => {
-    requestIdRef.current += 1;
-    cancelRef.current?.();
-    cancelRef.current = null;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
+  const generationRef = useRef(0);
+  const cancelBrowserPreviewRef = useRef<(() => void) | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+
+  const releaseActiveResources = useCallback(() => {
+    generationRef.current += 1;
+
+    cancelBrowserPreviewRef.current?.();
+    cancelBrowserPreviewRef.current = null;
+
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current = null;
     }
-    if (audioUrlRef.current) {
-      URL.revokeObjectURL(audioUrlRef.current);
-      audioUrlRef.current = null;
+
+    if (activeObjectUrlRef.current) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+      activeObjectUrlRef.current = null;
     }
   }, []);
 
-  /** Cancel any active preview and reset the previewing flag. */
   const stopPreview = useCallback(() => {
-    cleanup();
+    releaseActiveResources();
     setPreviewingVoiceId(null);
-  }, [cleanup]);
+  }, [releaseActiveResources]);
 
-  // Cleanup on unmount (skip state update to avoid React warnings).
-  useEffect(() => cleanup, [cleanup]);
+  useEffect(() => releaseActiveResources, [releaseActiveResources]);
 
-  /**
-   * Start a TTS preview.
-   * Abort errors are swallowed; all other errors are re-thrown for the caller.
-   */
   const startPreview = useCallback(
     async (options: TTSPreviewOptions): Promise<void> => {
-      cleanup();
-      const requestId = ++requestIdRef.current;
-      const isStale = () => requestIdRef.current !== requestId;
+      releaseActiveResources();
+      const generation = ++generationRef.current;
+      const isCurrent = () => generationRef.current === generation;
 
       setPreviewingVoiceId(options.voice);
+
       try {
         if (options.providerId === 'browser-native-tts') {
-          // Rejects when speech is unsupported or no voices load.
-          const controller = playBrowserTTSPreview({
+          const handle = playBrowserTTSPreview({
             text: options.text,
             voice: options.voice,
             rate: options.speed,
             locale,
           });
-          cancelRef.current = controller.cancel;
-          await controller.promise;
-          if (!isStale()) {
-            cancelRef.current = null;
+          cancelBrowserPreviewRef.current = handle.cancel;
+          await handle.promise;
+
+          if (isCurrent()) {
+            cancelBrowserPreviewRef.current = null;
             setPreviewingVoiceId(null);
           }
           return;
         }
 
-        // API-based TTS
-        const speech = await synthesizeSpeech({
+        const synthesized = await synthesizeSpeech({
           text: options.text,
           voice: options.voice,
           speed: options.speed,
-          providerOptions: options.providerOptions && { ...options.providerOptions },
+          providerOptions: options.providerOptions ? { ...options.providerOptions } : undefined,
           ...(options.previewProvider && {
             preview: {
               provider: options.previewProvider,
@@ -106,37 +108,36 @@ export function useTTSPreview() {
             },
           }),
         });
-        if (isStale()) return;
-        if (!speech.audio) throw new Error('TTS preview failed');
 
-        // Decode base64 → Blob → Object URL
-        const binaryStr = atob(speech.audio);
-        const bytes = new Uint8Array(binaryStr.length);
-        for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
-        const blob = new Blob([bytes], { type: `audio/${speech.format || 'mp3'}` });
+        if (!isCurrent()) return;
+        if (!synthesized.audio) {
+          throw new Error('TTS preview failed');
+        }
 
-        if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
-        const url = URL.createObjectURL(blob);
-        audioUrlRef.current = url;
+        const audioBlob = decodeBase64AudioBlob(synthesized.audio, synthesized.format);
+        if (activeObjectUrlRef.current) {
+          URL.revokeObjectURL(activeObjectUrlRef.current);
+        }
 
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        audio.onended = () => {
-          if (!isStale()) {
-            audioRef.current = null;
-            setPreviewingVoiceId(null);
-          }
+        const objectUrl = URL.createObjectURL(audioBlob);
+        activeObjectUrlRef.current = objectUrl;
+
+        const audio = new Audio(objectUrl);
+        activeAudioRef.current = audio;
+
+        const finishPlayback = () => {
+          if (!isCurrent()) return;
+          activeAudioRef.current = null;
+          setPreviewingVoiceId(null);
         };
-        audio.onerror = () => {
-          if (!isStale()) {
-            audioRef.current = null;
-            setPreviewingVoiceId(null);
-          }
-        };
+
+        audio.onended = finishPlayback;
+        audio.onerror = finishPlayback;
+
         await audio.play();
       } catch (error) {
-        if (!isStale()) {
-          cancelRef.current = null;
+        if (isCurrent()) {
+          cancelBrowserPreviewRef.current = null;
           setPreviewingVoiceId(null);
         }
         if (!isBrowserTTSAbortError(error)) {
@@ -144,8 +145,13 @@ export function useTTSPreview() {
         }
       }
     },
-    [cleanup, locale],
+    [locale, releaseActiveResources],
   );
 
-  return { previewing: previewingVoiceId !== null, previewingVoiceId, startPreview, stopPreview };
+  return {
+    previewing: previewingVoiceId !== null,
+    previewingVoiceId,
+    startPreview,
+    stopPreview,
+  };
 }
