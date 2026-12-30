@@ -317,6 +317,8 @@ it.each([
   ['mm:ss.0', '0.00035648148', '00:30.8'],
   // Excel has a 29 February 1900, and shows 1 to 7 as Sunday to Saturday.
   ['ddd d', '1', 'Sun 1'],
+  ['m/d/yyyy', '59', '2/28/1900'],
+  ['ddd m/d/yyyy h:mm', '60.5', 'Wed 2/29/1900 12:00'],
   ['m/d/yyyy', '61', '3/1/1900'],
   // The third section is for zero, unless it is the one for text.
   ['m/d/yyyy;;"-"', '0', '-'],

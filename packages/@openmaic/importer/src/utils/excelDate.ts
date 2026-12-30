@@ -56,7 +56,7 @@ export function formatExcelSerialDate(raw: string, formatCode: string, date1904 
 
   const time = Math.round((serial + (date1904 ? 1462 : 0)) * DAY_MS);
   const day = Math.floor(time / DAY_MS);
-  // Excel counts a 29 February 1900 that never existed, so the dates before it are one day off.
+  // Excel's day 60 is a 29 February 1900 that never existed, so the dates before it are one day off.
   const date = new Date(Date.UTC(1899, 11, day < 60 ? 31 : 30) + time);
   const isMinute = (i: number) =>
     parts.slice(0, i).filter(Boolean).at(-1) === 'h' || parts.slice(i + 1).find(Boolean) === 's';
@@ -74,7 +74,7 @@ export function formatExcelSerialDate(raw: string, formatCode: string, date1904 
           return n === 3 ? name.slice(0, 3) : n === 5 ? name[0] : name;
         }
         case 'd': {
-          if (n < 3) return pad(date.getUTCDate());
+          if (n < 3) return pad(day === 60 ? 29 : date.getUTCDate());
           const name = WEEKDAYS.split(' ')[(day + 6) % 7];
           return n === 3 ? name.slice(0, 3) : name;
         }
