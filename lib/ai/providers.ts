@@ -286,6 +286,105 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     ],
   },
 
+  beatapi: {
+    id: 'beatapi',
+    name: 'BeatAPI',
+    type: 'openai',
+    defaultBaseUrl: 'https://api.beatapi.io/v1',
+    supportsModelDiscovery: true,
+    requiresApiKey: true,
+    // Model IDs, context/output windows, and tool/vision capabilities match
+    // https://api.beatapi.io/v1/text/models and /v1/models (2026-12-30).
+    // Per-model thinking parameters stay at model defaults until pass-through
+    // on the gateway is live-verified.
+    models: [
+      {
+        id: 'claude-opus-5-6',
+        name: 'Claude Opus 5.6',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'claude-sonnet-5-6',
+        name: 'Claude Sonnet 5.6',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'claude-haiku-5-5',
+        name: 'Claude Haiku 5.5',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gpt-6.3-astra',
+        name: 'GPT-6.3 Astra',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gpt-6.2-sol',
+        name: 'GPT-6.2 Sol',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gpt-6-luna',
+        name: 'GPT-6 Luna',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gemini-4-neon',
+        name: 'Gemini 4 Neon',
+        contextWindow: 1048576,
+        outputWindow: 65536,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gemini-3.8-flash',
+        name: 'Gemini 3.8 Flash',
+        contextWindow: 1048576,
+        outputWindow: 65536,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'deepseek-v4-pro-0813',
+        name: 'DeepSeek V4 Pro',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: false },
+      },
+      {
+        id: 'deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        contextWindow: 1000000,
+        outputWindow: 384000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'qwen4-max',
+        name: 'Qwen4 Max',
+        contextWindow: 1000000,
+        outputWindow: 262144,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'minimax-m4',
+        name: 'MiniMax M4',
+        contextWindow: 1000000,
+        outputWindow: 262144,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+    ],
+  },
+
   anthropic: {
     id: 'anthropic',
     name: 'Claude',

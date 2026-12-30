@@ -20,6 +20,21 @@ const MODELS_WITHOUT_CONFIGURABLE_THINKING = new Set<string>([
   'bedrock:us.meta.llama3-3-70b-instruct-v1:0',
   'grok:grok-4.20',
   'atlascloud:qwen/qwen3.5-flash',
+  // BeatAPI serves many vendors' models behind one OpenAI-compatible gateway;
+  // per-model thinking parameters are left at the model default until their
+  // pass-through on the gateway is verified.
+  'beatapi:claude-opus-5-6',
+  'beatapi:claude-sonnet-5-6',
+  'beatapi:claude-haiku-5-5',
+  'beatapi:gpt-6.3-astra',
+  'beatapi:gpt-6.2-sol',
+  'beatapi:gpt-6-luna',
+  'beatapi:gemini-4-neon',
+  'beatapi:gemini-3.8-flash',
+  'beatapi:deepseek-v4-pro-0813',
+  'beatapi:deepseek-v4.1-flash',
+  'beatapi:qwen4-max',
+  'beatapi:minimax-m4',
   // TokenDance serves many vendors' models behind one OpenAI-compatible
   // gateway; per-model thinking parameters are left at the model default until
   // their pass-through on the gateway is verified.
