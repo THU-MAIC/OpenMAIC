@@ -21,7 +21,7 @@ import type {
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
 import { connectivityHttpFailure, connectivityTransportFailure, probeAuth } from '../probe-auth';
-import { runPolledTask, type PolledTaskControl } from '../polled-task';
+import { assertResponseOk, runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
@@ -231,10 +231,7 @@ async function pollTaskStatus(
 
   assertNotRedirected(response, 'MiniMax Video');
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => response.statusText);
-    throw new Error(`MiniMax Video poll error: ${errText}`);
-  }
+  await assertResponseOk(response, 'MiniMax Video poll');
 
   return response.json() as Promise<MiniMaxQueryResponse | MiniMaxV2Response>;
 }
@@ -256,10 +253,7 @@ async function retrieveFileDownloadUrl(
 
   assertNotRedirected(response, 'MiniMax Video');
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => response.statusText);
-    throw new Error(`MiniMax Video file retrieve error: ${errText}`);
-  }
+  await assertResponseOk(response, 'MiniMax Video file retrieve');
 
   const data: MiniMaxFileRetrieveResponse = await response.json();
   if (data.base_resp?.status_code !== 0) {

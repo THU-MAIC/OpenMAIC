@@ -341,7 +341,7 @@ export function ChatTimeline({
   turnActive = false,
   t = defaultWorkbenchTranslator,
 }: {
-  /** The conversation, for the host's `messageActions`. */
+  /** The conversation that owns the displayed rows and their message actions. */
   sessionId?: string | null;
   chat: ChatNode[];
   plan: PlannedPage[];
@@ -381,7 +381,8 @@ export function ChatTimeline({
   // reopened — so a trailing divider must not settle the stretch above it.
   const liveIndex = rows.findLastIndex((row) => row.node?.kind !== 'compaction');
   return (
-    <div className={styles.timeline.root}>
+    // Event IDs repeat across sessions. Keep stateful Markdown blocks with their transcript.
+    <div key={sessionId} className={styles.timeline.root}>
       {rows.map((row, index) =>
         row.group || isActionBar(row.node!) ? (
           <ActionCluster

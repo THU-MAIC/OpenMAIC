@@ -109,10 +109,11 @@ export function upgradeLegacyPBLConfigToProjectV2(config: PBLProjectConfig): PBL
     roles: [instructorRole],
     milestones: orderedIssues.map((issue, index) => {
       const status = legacyIssueStatus(issue, index, orderedIssues, activeIssueId);
+      const description = issue.description || issue.notes;
       return {
         id: `legacy_ms_${issue.id}`,
         title: issue.title || `Task ${index + 1}`,
-        description: issue.description || issue.notes || undefined,
+        ...(description ? { description } : {}),
         status,
         order: index,
         microtasks: [
@@ -264,7 +265,7 @@ function legacyChatMessage(
   const timestamp = new Date(message.timestamp || Date.now());
   return {
     id: message.id,
-    agentId: isUser ? undefined : LEGACY_INSTRUCTOR_ROLE_ID,
+    ...(isUser ? {} : { agentId: LEGACY_INSTRUCTOR_ROLE_ID }),
     roleType: isUser ? 'user' : 'instructor',
     content: message.message,
     ts: Number.isNaN(timestamp.getTime()) ? new Date().toISOString() : timestamp.toISOString(),

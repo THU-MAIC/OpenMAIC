@@ -32,11 +32,13 @@ import {
   assignMissingActionIds,
   clearUnverifiedSpeechAudio,
   findDuplicateActionIds,
+  interactiveScriptSyntaxError,
   isIncompleteInteractiveContent,
   validationError,
 } from '../dsl-tools';
 import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
 import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from '../generate-video';
+import { installInteractivePublisher } from '@openmaic/generation';
 import { interactiveRuntimeFeedback } from '../interactive-runtime';
 import {
   describeNarrationVoice,
@@ -377,18 +379,26 @@ function buildInsertedScene(
       error: `edit_deck insert rejected: resulting scene fails structure validation (${issue})`,
     };
   }
-  if (
-    rawContent !== undefined &&
-    candidate.type === 'interactive' &&
-    isIncompleteInteractiveContent(candidate.content)
-  ) {
-    return {
-      ok: false,
-      error:
-        'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
-    };
+  if (rawContent !== undefined && candidate.type === 'interactive') {
+    if (isIncompleteInteractiveContent(candidate.content)) {
+      return {
+        ok: false,
+        error:
+          'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
+      };
+    }
+    const syntaxError = interactiveScriptSyntaxError(candidate.content);
+    if (syntaxError) {
+      return {
+        ok: false,
+        error: `edit_deck insert rejected: interactive HTML has ${syntaxError}. Fix the script syntax and insert again.`,
+      };
+    }
   }
 
+  if (candidate.type === 'interactive' && candidate.content.html) {
+    candidate.content.html = installInteractivePublisher(candidate.content.html);
+  }
   return { ok: true, scene: candidate, addedElements };
 }
 

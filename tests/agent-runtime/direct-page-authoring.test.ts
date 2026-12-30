@@ -21,6 +21,12 @@ function setup(extra: Record<string, unknown> = {}) {
     saveDocument: async (next: CourseDocument) => {
       doc = structuredClone(next);
     },
+    putScene: async (_stageId: string, scene: CourseDocument['scenes'][number]) => {
+      doc = {
+        ...doc,
+        scenes: doc.scenes.map((item) => (item.id === scene.id ? structuredClone(scene) : item)),
+      };
+    },
   } as unknown as CourseStore;
   const onCheckpoint = vi.fn();
   const tools = buildDslCourseToolset({
@@ -30,13 +36,20 @@ function setup(extra: Record<string, unknown> = {}) {
     ...extra,
   });
   const edit = tools.find((tool) => tool.name === 'edit_deck')!;
+  const patch = tools.find((tool) => tool.name === 'patch_stage')!;
   const insert = (params: Record<string, unknown>) =>
     edit.execute('call', { stageId: 'stage-test', op: 'insert', ...params } as never) as Promise<{
       isError?: boolean;
       content: { text: string }[];
       details: Record<string, unknown>;
     }>;
-  return { tools, insert, onCheckpoint, get: () => doc };
+  const patchScene = (params: Record<string, unknown>) =>
+    patch.execute('call', { stageId: 'stage-test', ...params } as never) as Promise<{
+      isError?: boolean;
+      content: { text: string }[];
+      details: Record<string, unknown>;
+    }>;
+  return { tools, insert, patchScene, onCheckpoint, get: () => doc };
 }
 
 const quiz = (answer: string[]) => ({
@@ -85,11 +98,17 @@ const project = () => ({
 });
 
 describe('direct page authoring', () => {
-  it('is off unless the deployment turns it on', () => {
-    vi.stubEnv('OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING', '');
-    expect(isDirectPageAuthoringEnabled()).toBe(false);
-    vi.stubEnv('OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING', 'true');
+  it('is on by default unless the deployment opts out with false or 0', () => {
+    vi.stubEnv('OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING', undefined as unknown as string);
     expect(isDirectPageAuthoringEnabled()).toBe(true);
+    for (const value of ['', '   ', 'true', '1', 'yes']) {
+      vi.stubEnv('OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING', value);
+      expect(isDirectPageAuthoringEnabled()).toBe(true);
+    }
+    for (const value of ['false', 'FALSE', '  False  ', '0', ' 0 ']) {
+      vi.stubEnv('OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING', value);
+      expect(isDirectPageAuthoringEnabled()).toBe(false);
+    }
     vi.unstubAllEnvs();
   });
 
@@ -139,6 +158,83 @@ describe('direct page authoring', () => {
     for (const block of [generateImagePromptBlock(), materialsPromptBlock([])]) {
       for (const name of GENERATORS) expect(block).not.toContain(name);
     }
+  });
+
+  it('keeps list_course_issues free of page generator names in direct mode', () => {
+    const directIssues = setup({ directPageAuthoring: true }).tools.find(
+      (tool) => tool.name === 'list_course_issues',
+    )!;
+    for (const name of GENERATORS) expect(directIssues.description).not.toContain(name);
+    expect(directIssues.description).toContain('write /actions with patch_stage');
+    expect(directIssues.description).toContain('edit_deck and patch_stage');
+
+    const legacyIssues = setup({ directPageAuthoring: false }).tools.find(
+      (tool) => tool.name === 'list_course_issues',
+    )!;
+    expect(legacyIssues.description).toContain('generate_actions');
+    expect(legacyIssues.description).toContain('generate_scene');
+  });
+
+  it('rejects interactive HTML with inline JavaScript syntax errors on insert and patch', async () => {
+    const { insert, patchScene, get } = setup({ directPageAuthoring: true });
+
+    const broken = await insert({
+      type: 'interactive',
+      title: 'Broken Widget',
+      content: {
+        html: '<!DOCTYPE html><html><body><div id="app"></div><script>const x = (;</script></body></html>',
+        widgetType: 'simulation',
+      },
+    });
+    expect(broken).toMatchObject({ isError: true, details: { error: 'invalid-insert-payload' } });
+    expect(broken.content[0].text).toContain('script> #1');
+    expect(broken.content[0].text).toContain('Fix the script syntax');
+    expect(get().scenes).toHaveLength(0);
+
+    const valid = await insert({
+      type: 'interactive',
+      title: 'Working Widget',
+      content: {
+        html: '<!DOCTYPE html><html><body><div id="app"></div><script type="application/json">{"ok":true}</script><script>const x = 1 + 2; document.getElementById("app").textContent = String(x);</script></body></html>',
+        widgetType: 'simulation',
+      },
+    });
+    expect(valid.isError).toBeUndefined();
+    expect(get().scenes).toHaveLength(1);
+
+    const sceneId = get().scenes[0]!.id;
+    const originalHtml = (get().scenes[0]!.content as { html?: string }).html;
+    const brokenPatch = await patchScene({
+      target: `/scenes/${sceneId}`,
+      intent: 'Introduce broken JS',
+      ops: [
+        {
+          op: 'str_replace',
+          path: '/content/html',
+          oldText: 'const x = 1 + 2;',
+          newText: 'const x = (;',
+        },
+      ],
+    });
+    expect(brokenPatch.isError).toBe(true);
+    expect(brokenPatch.content[0].text).toContain('script> #2');
+    expect(brokenPatch.content[0].text).toContain('Fix the script syntax');
+    expect((get().scenes[0]!.content as { html?: string }).html).toBe(originalHtml);
+
+    const validPatch = await patchScene({
+      target: `/scenes/${sceneId}`,
+      intent: 'Update calculation',
+      ops: [
+        {
+          op: 'str_replace',
+          path: '/content/html',
+          oldText: 'const x = 1 + 2;',
+          newText: 'const x = 2 + 3;',
+        },
+      ],
+    });
+    expect(validPatch.isError).toBeUndefined();
+    expect((get().scenes[0]!.content as { html?: string }).html).toContain('const x = 2 + 3;');
   });
 
   it('returns what a quiz or a project lacks and writes nothing', async () => {

@@ -15,6 +15,12 @@ import {
   TABLE_RENDERER,
   type TableMeasurements,
 } from './whiteboard-table-bounds';
+import {
+  readTextMeasurements,
+  TEXT_BOUNDS_HEADER,
+  TEXT_RENDERER,
+  type TextMeasurements,
+} from './whiteboard-text-bounds';
 
 const log = createLogger('WhiteboardPreview');
 
@@ -23,6 +29,7 @@ type PreviewResult = {
   bytes: number;
   notes: string[];
   tables?: TableMeasurements;
+  textBounds?: TextMeasurements;
 };
 
 /** The agent model step whose context a preview is prepared for. */
@@ -150,12 +157,14 @@ export function createWhiteboardPreview(
       // Preserve the whole logical board while respecting the existing preview viewport limits.
       const pixelWidth = Math.max(160, Math.min(4096, Math.round(width)));
       const tables = board?.elements.some((e) => e.type === 'table' && !e.rotate);
+      const texts = board?.elements.some((e) => e.type === 'text' && !e.rotate && !e.vertical);
       const response = await proxyFetch(`${service.url}/preview`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           'x-openmaic-client': ownerId,
           ...(tables ? { [TABLE_BOUNDS_HEADER]: 'v1' } : {}),
+          ...(texts ? { [TEXT_BOUNDS_HEADER]: 'v1' } : {}),
         },
         body: JSON.stringify({
           version: 1,
@@ -184,6 +193,10 @@ export function createWhiteboardPreview(
           tables:
             tables && board
               ? readTableMeasurements(response.headers.get(TABLE_BOUNDS_HEADER), board.elements)
+              : undefined,
+          textBounds:
+            texts && board
+              ? readTextMeasurements(response.headers.get(TEXT_BOUNDS_HEADER), board.elements)
               : undefined,
         },
       };
@@ -247,6 +260,7 @@ export function createWhiteboardPreview(
       state.whiteboard.id,
       state.lastSeq,
       TABLE_RENDERER,
+      TEXT_RENDERER,
     ]);
     if (cached?.key !== key) cached = { key, result: render(state, signal) };
     const result = await cached.result;

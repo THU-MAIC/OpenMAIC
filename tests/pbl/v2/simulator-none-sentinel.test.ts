@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test';
 
 import { isNoneSentinel, runSimulatorTurn } from '@/lib/pbl/v2/agents/simulator';
+import { PBL_SIMULATOR_AGENT_ID } from '@/lib/pbl/v2/operations/kernel/progress';
 import type { PBLProjectV2, PBLMilestone, PBLMicrotask } from '@/lib/pbl/v2/types';
 import type { PBLSSEEvent } from '@/lib/pbl/v2/api/sse';
 
@@ -191,6 +192,34 @@ describe('runSimulatorTurn — sentinel produces no bubble', () => {
     );
     expect(systemBubbles(events)).toHaveLength(1);
   });
+});
+
+it('sends one leading system prompt per role when continuing a narrated scene', async () => {
+  const project = scenarioProject();
+  project.threads.push({
+    agentId: PBL_SIMULATOR_AGENT_ID,
+    earlierSummary: 'They agreed to meet.',
+    messages: [
+      { id: 'c1', roleType: 'simulator', content: 'Hello.', ts: 't' },
+      { id: 's1', roleType: 'system', content: 'The door opens.', ts: 't' },
+      { id: 'u1', roleType: 'user', content: 'Ready?', ts: 't' },
+    ],
+  });
+  const languageModel = model('She nods.', 'Yes.');
+  const events = await collect(
+    runSimulatorTurn({ project, userMessage: 'Ready?', phase: 'instructing', languageModel }),
+  );
+
+  const character = languageModel.doStreamCalls[0].prompt;
+  const director = languageModel.doGenerateCalls[0].prompt;
+  for (const prompt of [character, director]) {
+    expect(prompt[0].role).toBe('system');
+    expect(prompt.slice(1).some((message) => message.role === 'system')).toBe(false);
+    expect(JSON.stringify(prompt[1])).toContain('They agreed to meet.');
+  }
+  expect(JSON.stringify(character)).not.toContain('The door opens.');
+  expect(JSON.stringify(director)).toContain('(Scene: The door opens.)');
+  expect(systemBubbles(events)).toHaveLength(1);
 });
 
 describe('runSimulatorTurn — empty character turn notice', () => {

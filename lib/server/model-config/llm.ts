@@ -9,7 +9,12 @@
  */
 import { attachModelFallback } from '@/lib/ai/model-fallbacks';
 import { getProviderPreset } from '@/lib/config/provider-presets';
-import { getModel, getProvider, isProviderKeyRequired } from '@/lib/ai/providers';
+import {
+  clampOutputWindow,
+  getModel,
+  getProvider,
+  isProviderKeyRequired,
+} from '@/lib/ai/providers';
 import { fetchWithRedirectValidation } from '@/lib/server/fetch-with-redirect-validation';
 import { clientBaseUrlLlmFetch } from '@/lib/server/llm-provider-fetch';
 import type { LlmStage } from '@/lib/server/model-routes';
@@ -138,7 +143,13 @@ export async function languageModelFor(
     if (resolvedInfo === null) {
       resolvedInfo = { id: modelId, name: modelId, contextWindow: declaredWindow };
     } else if (target.catalogue === false || resolvedInfo.contextWindow === undefined) {
-      resolvedInfo = { ...resolvedInfo, contextWindow: declaredWindow };
+      resolvedInfo = {
+        ...resolvedInfo,
+        contextWindow: declaredWindow,
+        ...(resolvedInfo.outputWindow !== undefined
+          ? { outputWindow: clampOutputWindow(resolvedInfo.outputWindow, declaredWindow) }
+          : {}),
+      };
     }
   }
   if (declaredVision !== undefined) {

@@ -30,6 +30,10 @@ import {
 import { COURSE_STAGE_ID_DESCRIPTION, courseUrl } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
 import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from './generate-video';
+import {
+  findInteractiveScriptSyntaxFailure,
+  installInteractivePublisher,
+} from '@openmaic/generation';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
 import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
 
@@ -1039,6 +1043,14 @@ export function isIncompleteInteractiveContent(content: { html?: string; url?: s
   );
 }
 
+export function interactiveScriptSyntaxError(content: { html?: string }): string | null {
+  const html = content.html?.trim();
+  if (!html) return null;
+  const failure = findInteractiveScriptSyntaxFailure(html);
+  if (!failure) return null;
+  return `invalid inline JavaScript syntax in <script> #${failure.scriptIndex}: ${failure.message}`;
+}
+
 interface FoldedText {
   value: string;
   originalStarts: number[];
@@ -1309,17 +1321,35 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       if (
         resolved.scene.content.type === 'interactive' &&
         next.content.type === 'interactive' &&
-        resolved.scene.content.html?.trim() &&
         next.content.html !== resolved.scene.content.html
       ) {
         // Inspect the final batch, so temporary markers within one atomic edit are allowed.
-        if (isIncompleteInteractiveContent(next.content)) {
+        if (resolved.scene.content.html?.trim() && isIncompleteInteractiveContent(next.content)) {
           return toolResult(
             'patch_stage rejected: do not replace an existing interactive page with an empty value, placeholder, or DOCTYPE alone. Submit the complete replacement in one patch_stage call, or edit exact anchors in the existing HTML. The original page was unchanged.',
             { intent: params.intent, failedOp: params.ops.length },
             true,
           );
         }
+        const syntaxError = interactiveScriptSyntaxError(next.content);
+        if (syntaxError) {
+          return toolResult(
+            `patch_stage rejected: interactive HTML has ${syntaxError}. Fix the script syntax and patch again. The original page was unchanged.`,
+            { intent: params.intent, failedOp: params.ops.length },
+            true,
+          );
+        }
+      }
+      if (
+        resolved.scene.type === 'interactive' &&
+        next.type === 'interactive' &&
+        next.content.html &&
+        next.content.html !== resolved.scene.content.html
+      ) {
+        next.content.html = installInteractivePublisher(
+          next.content.html,
+          resolved.scene.content.html,
+        );
       }
       const previous = resolved.scene;
       const checkRuntime =
@@ -1522,11 +1552,16 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
    * here: where the deployment checks interactive pages, generate_scene and
    * patch_stage report them when they write the page.
    */
+  const emptyActionsHint = deps.directPageAuthoring
+    ? 'write /actions with patch_stage'
+    : 'generate_actions';
+  const interactiveWriterHint = deps.directPageAuthoring
+    ? 'edit_deck and patch_stage'
+    : 'generate_scene and patch_stage';
   const listIssues: AgentTool<typeof LIST_COURSE_ISSUES_SCHEMA, unknown> = {
     name: LIST_COURSE_ISSUES_TOOL_NAME,
     label: 'List course issues',
-    description:
-      "List what is currently wrong in a stage, page by page, at most 50: speech-without-audio (narration text with no generated audio; generate_tts), media-not-generated (an image or video slot still holding a generation placeholder; generate_image or generate_video — do not regenerate media whose note is 'generating', as a job is already running), dangling-cue (a spotlight, laser or play_video cue bound to an element that is gone, or play_video bound to a non-video; rebind or remove with patch_stage), empty-actions (a page with no playback actions; generate_actions), and empty-speech, unbound-cue, empty-discussion (an action missing its text, element or topic; patch_stage). Each issue carries its page's 1-based `page` (matching the editor's issues list) plus its `scenePath` (pass it as read_stage's path or patch_stage's target), and the actionId or elementId it is about. An issue marked 'possibly local audio' may still play from the owner's device. An issue marked 'generating' has an in-progress generation job; wait for it to finish before acting. Interactive runtime errors are not listed: where the deployment checks interactive pages, generate_scene and patch_stage report them when they write one. Call it again after fixing to confirm the issue is gone.",
+    description: `List what is currently wrong in a stage, page by page, at most 50: speech-without-audio (narration text with no generated audio; generate_tts), media-not-generated (an image or video slot still holding a generation placeholder; generate_image or generate_video — do not regenerate media whose note is 'generating', as a job is already running), dangling-cue (a spotlight, laser or play_video cue bound to an element that is gone, or play_video bound to a non-video; rebind or remove with patch_stage), empty-actions (a page with no playback actions; ${emptyActionsHint}), and empty-speech, unbound-cue, empty-discussion (an action missing its text, element or topic; patch_stage). Each issue carries its page's 1-based \`page\` (matching the editor's issues list) plus its \`scenePath\` (pass it as read_stage's path or patch_stage's target), and the actionId or elementId it is about. An issue marked 'possibly local audio' may still play from the owner's device. An issue marked 'generating' has an in-progress generation job; wait for it to finish before acting. Interactive runtime errors are not listed: where the deployment checks interactive pages, ${interactiveWriterHint} report them when they write one. Call it again after fixing to confirm the issue is gone.`,
     parameters: LIST_COURSE_ISSUES_SCHEMA,
     async execute(_id, params: ListIssuesParams) {
       const loaded = await loadCourse(deps, params.stageId);

@@ -33,7 +33,7 @@ import type {
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
 import { probeAuth } from '../probe-auth';
-import { runPolledTask, type PolledTaskControl } from '../polled-task';
+import { assertResponseOk, runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 
@@ -224,10 +224,7 @@ export async function pollSeedanceTask(
 
   assertNotRedirected(response, 'Seedance');
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Seedance poll failed (${response.status}): ${text}`);
-  }
+  await assertResponseOk(response, 'Seedance poll');
 
   const data = (await response.json()) as SeedancePollResponse;
 

@@ -11,6 +11,11 @@ function readBoolean(envValue: string | undefined): boolean {
   return envValue === 'true' || envValue === '1';
 }
 
+function readBooleanDefaultTrue(envValue: string | undefined): boolean {
+  const normalized = envValue?.trim().toLowerCase();
+  return normalized !== 'false' && normalized !== '0';
+}
+
 /**
  * Server-only gate for durable background agent execution. This is evaluated
  * at process runtime and is never exposed to the browser bundle.
@@ -21,11 +26,13 @@ export function isAgentRuntimeEnabled(): boolean {
 
 /**
  * The agent writes every page itself instead of calling the page generators.
- * Server-only, read per run. It covers all page types: there is no per-type
+ * Server-only, read per run. Default ON; set
+ * `OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING=false` (or `0`) to opt out and use
+ * the legacy page generators. It covers all page types: there is no per-type
  * choice, so a session never mixes the two ways of writing a page.
  */
 export function isDirectPageAuthoringEnabled(): boolean {
-  return readBoolean(process.env.OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING);
+  return readBooleanDefaultTrue(process.env.OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING);
 }
 
 /** The Node runtime can start the runner only with a non-empty database URL. */

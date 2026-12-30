@@ -40,6 +40,8 @@ export interface TokenPlanModalityTarget {
   /**
    * LLM only: explicit /models URL override (optional). */
   modelsUrl?: string;
+  /** LLM only: false when the plan's endpoint has no /models route to probe. */
+  supportsModelDiscovery?: false;
   /**
    * Model ids the plan offers in this modality, listed best-first. These are
    * seeded directly into the provider config as the plan's curated catalogue —
@@ -384,7 +386,8 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
     // against the dedicated /api/plan endpoint (OpenAI-compatible at
     // /api/plan/v3); the general /api/v3 and Coding Plan /api/coding endpoints
     // reject it ("API key format is incorrect"). The plan exposes no /models
-    // list (404), so we carry the published model set as the curated catalogue.
+    // route (it answers 401, even to a valid key), so discovery is off and we
+    // carry the published model set as the curated catalogue.
     // ark-code-latest is an auto-routing alias valid on every tier; lower tiers
     // may not include every model below — those simply error at generation, no
     // silent pruning.
@@ -400,6 +403,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         providerId: 'doubao',
         baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3',
         apiFormat: 'openai',
+        supportsModelDiscovery: false,
         defaultModels: [
           'doubao-seed-2.1-pro',
           'doubao-seed-2.1-lite',
