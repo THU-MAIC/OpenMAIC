@@ -11,6 +11,7 @@
  * is logged and never answered.
  */
 import { callLLM } from '@/lib/ai/llm';
+import { getProviderPreset } from '@/lib/config/provider-presets';
 import { createLogger } from '@/lib/logger';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import type { ImageProviderId, VideoProviderId } from '@/lib/media/types';
@@ -211,9 +212,18 @@ const NON_CHAT_PATTERN = /(tts|asr|whisper|embedding|rerank|mineru|image|video|v
  */
 export async function listSavedProviderModels(workspaceId: string | null, providerId: string) {
   const endpoint = savedChatEndpoint(workspaceId, savedProviderRef(providerId)!);
-  const { baseUrl, apiKey, registryId } = await usable(WHAT.chat, endpoint);
+  const { presetId, baseUrl, apiKey, registryId, customBaseUrl } = await usable(
+    WHAT.chat,
+    endpoint,
+  );
   const adapter = serverLanguageModelAdapter(registryId);
   if (adapter) return adapterModels(adapter);
+  if (
+    !customBaseUrl &&
+    getProviderPreset(presetId)?.capabilities.chat?.supportsModelDiscovery === false
+  ) {
+    throw noModelList();
+  }
 
   if (!baseUrl) throw missing('Base URL is required');
   const problem = await validateClientBaseUrl(baseUrl);
@@ -232,6 +242,12 @@ export async function listSavedProviderModels(workspaceId: string | null, provid
   }
 }
 
+/** No model list: the 404 tells the user to enter the names. */
+function noModelList() {
+  const message = 'This provider does not expose a model list';
+  return new ProviderCheckError('PROVIDER_NOT_FOUND', 404, message);
+}
+
 function listFailure(error: unknown): ProviderCheckError {
   const upstream = (message: string) => new ProviderCheckError('UPSTREAM_ERROR', 502, message);
   if (error instanceof ModelListTooLargeError) {
@@ -246,8 +262,7 @@ function listFailure(error: unknown): ProviderCheckError {
       return new ProviderCheckError('PROVIDER_AUTH_FAILED', 403, KEY_REFUSED);
     }
     if (status === 404) {
-      const message = 'This provider does not expose a model list';
-      return new ProviderCheckError('PROVIDER_NOT_FOUND', 404, message);
+      return noModelList();
     }
     if (status >= 200 && status < 300) {
       return upstream('The provider returned an invalid model list');
