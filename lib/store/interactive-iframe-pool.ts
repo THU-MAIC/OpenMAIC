@@ -140,6 +140,7 @@ export const useInteractiveIframePool = create<InteractiveIframePoolState>((set)
       const entry: IframePoolEntry = {
         srcDoc: input.sourceHtml
           ? patchHtmlForIframe(input.sourceHtml, observationIdentity, {
+              syncViewport: true,
               mediaId:
                 globalThis.crypto?.randomUUID?.() ??
                 `media-${Date.now()}-${Math.random().toString(36).slice(2)}`,
