@@ -49,4 +49,4 @@ export {
 } from './utils/inlineMath';
 
 export * from './types';
-export { measureClassroomText, type TextLayout } from './measureText';
+export { measureClassroomText, measureClassroomTextMetrics, type TextLayout } from './measureText';
