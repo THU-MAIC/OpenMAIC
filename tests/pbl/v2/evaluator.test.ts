@@ -294,6 +294,54 @@ describe('Evaluator agent — vision attachments', () => {
   );
 });
 
+describe('Evaluator agent — how a submitted image is sent', () => {
+  const evaluateImage = async (fileUrl: string) => {
+    const project = mkProject();
+    addSubmission(project, {
+      microtaskId: 't1',
+      milestoneId: 'ms1',
+      kind: 'file',
+      content: 'My diagram.',
+      mimeType: 'image/png',
+      fileUrl,
+    });
+    const model = scriptedModel('{"feedback":"ok","strengths":[],"improvements":[],"score":70}');
+    const events = await collectEvents(
+      runTaskEvaluation({
+        project,
+        milestoneId: 'ms1',
+        microtaskId: 't1',
+        languageModel: model,
+        hasVision: true,
+      }),
+    );
+    return { model, events };
+  };
+
+  it('grades the inline image the submission dialog sends', async () => {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'white' } })
+      .png()
+      .toBuffer();
+    const { model, events } = await evaluateImage(
+      `data:image/png;base64,${png.toString('base64')}`,
+    );
+    expect(evaluationPatch(events)?.kind).toBe('evaluation');
+    const parts = model.doStreamCalls[0].prompt.flatMap((message) =>
+      message.role === 'user' ? message.content.filter((part) => part.type === 'file') : [],
+    );
+    expect(parts).toHaveLength(1);
+  });
+
+  it('refuses an image that is not inline, before the model call', async () => {
+    const { model, events } = await evaluateImage('https://files.example.com/diagram.png');
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'error', code: 'INVALID_REQUEST' }),
+      { type: 'done' },
+    ]);
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+});
+
 describe('Evaluator agent — milestone/final JSON-only output', () => {
   it('persists milestone feedback from JSON and does not stream raw JSON tokens', async () => {
     const project = mkProject();
