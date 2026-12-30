@@ -323,9 +323,13 @@ export function WorkspaceTour({
     (how: TourEnd, then?: () => void) => {
       if (leaving) return;
       setLeaving(true);
+      // The workspace is interactive during the fade. Finish navigation now so
+      // the timer cannot undo a session or course opened in the meantime.
+      const destination = how === 'guide' ? 'classroom' : 'home';
+      if (view.current !== destination) callbacks.current.onNavigate(destination);
+      then?.();
       window.setTimeout(() => {
         callbacks.current.onEnd(how);
-        then?.();
         if (how === 'guide' || how === 'example') return;
         // Back where focus was, or (it was nowhere in particular, as on a first
         // load) in the composer the tour ends on.
@@ -345,7 +349,7 @@ export function WorkspaceTour({
   /** Move to another step; `navigated` means the app already moved itself. */
   const goTo = useCallback(
     (next: number, navigated = false) => {
-      if (next < 0) return;
+      if (leaving || next < 0) return;
       if (next >= steps.length) return end('done');
       const needed = viewOf(next);
       if (needed !== view.current) {
@@ -356,7 +360,7 @@ export function WorkspaceTour({
       if (entered) callbacks.current.onEnterStep?.(entered);
       setIndex(next);
     },
-    [end, steps, viewOf],
+    [end, leaving, steps, viewOf],
   );
   const go = useCallback((delta: number) => goTo(index + delta), [goTo, index]);
 
@@ -409,7 +413,7 @@ export function WorkspaceTour({
   }, [leaving, yielded]);
 
   useEffect(() => {
-    if (yielded) return;
+    if (yielded || leaving) return;
     const onKeyDown = (event: KeyboardEvent) => {
       // The keys belong to a dialog opened over the tour (Esc closes it, not
       // the tour), even in the frame before the tour has noticed it.
@@ -450,7 +454,7 @@ export function WorkspaceTour({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [end, go, yielded]);
+  }, [end, go, leaving, yielded]);
 
   const vw = viewport.w || (typeof window === 'undefined' ? 1440 : window.innerWidth);
   const vh = viewport.h || (typeof window === 'undefined' ? 900 : window.innerHeight);
