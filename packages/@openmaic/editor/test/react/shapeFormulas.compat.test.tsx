@@ -10,6 +10,7 @@ import { useShapeKeypointGesture } from '../../src/react/useShapeKeypointGesture
 import {
   BUILTIN_SHAPE_PATH_FORMULAS,
   canRecomputeShapeFormula,
+  evaluateOoxmlPreset,
 } from '../../src/ui/adapters/shapeFormulas';
 import type { EditIntent } from '../../src/react/types';
 
@@ -191,6 +192,29 @@ describe('BUILTIN_SHAPE_PATH_FORMULAS (ECMA-376 + custom parametric formulas)', 
         [0.25],
       ),
     ).toBe('M 0 0 L 150 0 L 200 100 L 50 100 Z');
+  });
+
+  it('converts OOXML geometric-ray angles to ellipse-parametric angles for unequal-radii arcs', () => {
+    const { path } = evaluateOoxmlPreset(
+      {
+        pathLst: [
+          { op: 'moveTo', x: 'r', y: 'vc' },
+          { op: 'arcTo', wR: 'wd2', hR: 'hd2', stAng: 0, swAng: 'cd8' },
+          { op: 'arcTo', wR: 'wd2', hR: 'hd2', stAng: 'cd8', swAng: 'cd4' },
+        ],
+      },
+      200,
+      100,
+    );
+
+    const arcs = [
+      ...path.matchAll(/A\s+([\d.]+)\s+([\d.]+)\s+0\s+([01])\s+([01])\s+([\d.]+)\s+([\d.]+)/g),
+    ];
+    expect(arcs).toHaveLength(2);
+    expect(Number(arcs[0][5])).toBeCloseTo(144.721, 3);
+    expect(Number(arcs[0][6])).toBeCloseTo(94.721, 3);
+    expect(Number(arcs[1][5])).toBeCloseTo(55.279, 3);
+    expect(Number(arcs[1][6])).toBeCloseTo(94.721, 3);
   });
 });
 

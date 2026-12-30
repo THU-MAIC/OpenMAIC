@@ -13,6 +13,11 @@ function formatCoord(n: number): string {
   return String(rounded === 0 ? 0 : rounded);
 }
 
+/** Convert an OOXML geometric-ray angle (radians) to an ellipse parametric angle. */
+function rayToEllipseParam(rayRad: number, wR: number, hR: number): number {
+  return Math.atan2(wR * Math.sin(rayRad), hR * Math.cos(rayRad));
+}
+
 export type OoxmlToken = string | number;
 
 export type OoxmlPathCommand =
@@ -192,17 +197,19 @@ export function evaluateOoxmlPreset(
           break;
         }
 
-        const stRad = (stAngDeg * Math.PI) / 180;
-        const endRad = ((stAngDeg + swAngDeg) * Math.PI) / 180;
+        const stRayRad = (stAngDeg * Math.PI) / 180;
+        const endRayRad = ((stAngDeg + swAngDeg) * Math.PI) / 180;
+        const stParam = rayToEllipseParam(stRayRad, wR, hR);
+        const endParam = rayToEllipseParam(endRayRad, wR, hR);
 
-        const cx = curX - wR * Math.cos(stRad);
-        const cy = curY - hR * Math.sin(stRad);
+        const cx = curX - wR * Math.cos(stParam);
+        const cy = curY - hR * Math.sin(stParam);
 
         const sweepFlag = swAngDeg > 0 ? 1 : 0;
         if (Math.abs(swAngDeg) >= 360 - EPS) {
-          const midRad = stRad + (swAngDeg > 0 ? Math.PI : -Math.PI);
-          const midX = cx + wR * Math.cos(midRad);
-          const midY = cy + hR * Math.sin(midRad);
+          const midParam = stParam + (swAngDeg > 0 ? Math.PI : -Math.PI);
+          const midX = cx + wR * Math.cos(midParam);
+          const midY = cy + hR * Math.sin(midParam);
           segments.push(
             `A ${formatCoord(wR)} ${formatCoord(hR)} 0 1 ${sweepFlag} ${formatCoord(midX)} ${formatCoord(midY)}`,
           );
@@ -210,8 +217,8 @@ export function evaluateOoxmlPreset(
             `A ${formatCoord(wR)} ${formatCoord(hR)} 0 1 ${sweepFlag} ${formatCoord(curX)} ${formatCoord(curY)}`,
           );
         } else {
-          const endX = cx + wR * Math.cos(endRad);
-          const endY = cy + hR * Math.sin(endRad);
+          const endX = cx + wR * Math.cos(endParam);
+          const endY = cy + hR * Math.sin(endParam);
           const largeArcFlag = Math.abs(swAngDeg) > 180 ? 1 : 0;
           segments.push(
             `A ${formatCoord(wR)} ${formatCoord(hR)} 0 ${largeArcFlag} ${sweepFlag} ${formatCoord(endX)} ${formatCoord(endY)}`,

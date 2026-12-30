@@ -4,6 +4,7 @@ import { validateShapeGeometry } from '../../geometry/src/index';
 import {
   SHAPE_LIST,
   SHAPE_PATH_FORMULAS,
+  evaluateOoxmlPreset,
   normalizeOoxmlShapeKeypoints,
 } from '../src/openmaic/configs/shapes';
 import { parseXml } from '../src/parser/XmlParser';
@@ -108,6 +109,38 @@ describe('ECMA-376 shape catalog and formula registry', () => {
     ]) {
       expect(pptxTypes.has(expectedPreset), `missing pptxShapeType ${expectedPreset}`).toBe(true);
     }
+  });
+
+  it('converts OOXML geometric-ray angles to ellipse-parametric angles for unequal-radii arcs', () => {
+    // Starting at (200, 50) on an ellipse with center (100, 50) and radii (100, 50),
+    // sweeping 0° -> 45° must end on the 45° ray from center: ~(144.721, 94.721).
+    const { path } = evaluateOoxmlPreset(
+      {
+        pathLst: [
+          { op: 'moveTo', x: 'r', y: 'vc' },
+          { op: 'arcTo', wR: 'wd2', hR: 'hd2', stAng: 0, swAng: 'cd8' },
+          { op: 'arcTo', wR: 'wd2', hR: 'hd2', stAng: 'cd8', swAng: 'cd4' },
+        ],
+      },
+      200,
+      100,
+    );
+
+    const arcs = [
+      ...path.matchAll(/A\s+([\d.]+)\s+([\d.]+)\s+0\s+([01])\s+([01])\s+([\d.]+)\s+([\d.]+)/g),
+    ];
+    expect(arcs).toHaveLength(2);
+
+    const [, rx1, ry1, , , x1, y1] = arcs[0];
+    expect(Number(rx1)).toBe(100);
+    expect(Number(ry1)).toBe(50);
+    expect(Number(x1)).toBeCloseTo(144.721, 3);
+    expect(Number(y1)).toBeCloseTo(94.721, 3);
+
+    // Continuing 45° -> 135° from the non-cardinal start angle ends at ~(55.279, 94.721).
+    const [, , , , , x2, y2] = arcs[1];
+    expect(Number(x2)).toBeCloseTo(55.279, 3);
+    expect(Number(y2)).toBeCloseTo(94.721, 3);
   });
 });
 
