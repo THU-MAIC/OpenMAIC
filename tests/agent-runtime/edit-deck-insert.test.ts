@@ -614,6 +614,14 @@ describe('edit_deck op="insert" with initial content and actions', () => {
       // Incomplete interactive HTML
       { op: 'insert', type: 'interactive', content: { html: '<!DOCTYPE html>' } },
       { op: 'insert', type: 'interactive', content: { html: '__PLACEHOLDER__' } },
+      // Interactive HTML with broken inline JavaScript syntax
+      {
+        op: 'insert',
+        type: 'interactive',
+        content: {
+          html: '<!DOCTYPE html><html><body><script>function broken( {</script></body></html>',
+        },
+      },
       // Empty PBL content
       { op: 'insert', type: 'pbl', content: {} },
       { op: 'insert', type: 'pbl', content: { projectConfig: { title: 'legacy' } } },

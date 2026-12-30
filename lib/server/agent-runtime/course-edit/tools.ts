@@ -32,6 +32,7 @@ import {
   assignMissingActionIds,
   clearUnverifiedSpeechAudio,
   findDuplicateActionIds,
+  interactiveScriptSyntaxError,
   isIncompleteInteractiveContent,
   validationError,
 } from '../dsl-tools';
@@ -378,16 +379,21 @@ function buildInsertedScene(
       error: `edit_deck insert rejected: resulting scene fails structure validation (${issue})`,
     };
   }
-  if (
-    rawContent !== undefined &&
-    candidate.type === 'interactive' &&
-    isIncompleteInteractiveContent(candidate.content)
-  ) {
-    return {
-      ok: false,
-      error:
-        'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
-    };
+  if (rawContent !== undefined && candidate.type === 'interactive') {
+    if (isIncompleteInteractiveContent(candidate.content)) {
+      return {
+        ok: false,
+        error:
+          'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
+      };
+    }
+    const syntaxError = interactiveScriptSyntaxError(candidate.content);
+    if (syntaxError) {
+      return {
+        ok: false,
+        error: `edit_deck insert rejected: interactive HTML has ${syntaxError}. Fix the script syntax and insert again.`,
+      };
+    }
   }
 
   if (candidate.type === 'interactive' && candidate.content.html) {
