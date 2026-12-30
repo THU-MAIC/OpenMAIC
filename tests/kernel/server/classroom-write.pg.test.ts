@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { A, B, control, owner, stream, useClassroomWrite } from './classroom-write-fixture';
+import { courseDocument, storeFor } from '../../persistence/_stage-meta-tenancy-scenarios';
 import { framesUntil } from './_kernel';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { startClassroomTurn } from '@/lib/server/native-chat/admission';
@@ -9,15 +10,136 @@ import type { ClassroomChatStreamFrame as Frame } from '@/runtime/contract/gener
 describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom commands over Runtime HTTP', () => {
   const app = useClassroomWrite('kernel_classroom_write');
   const snapshot = (id: string) => app.peer.getClassroomChatSnapshot({ id });
-  const events = async (id: string) =>
+  const events = async (id: string, afterSeq = 0) =>
     framesUntil<Frame>(
-      await app.peer.streamClassroomChatEvents({ id }),
+      await app.peer.streamClassroomChatEvents({ id, afterSeq }),
       (f) => f.type === 'caught_up',
     );
   async function generated(id: string) {
     await expect.poll(async () => (await snapshot(id)).status, { timeout: 7500 }).toBe('generated');
     return snapshot(id);
   }
+
+  const respond = (part?: object, finishReason = 'tool-calls') =>
+    stream.mockImplementationOnce(() => ({
+      fullStream: (async function* () {
+        if (part) yield part;
+        yield { type: 'finish', finishReason, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+      })(),
+      usage: new Promise(() => {}),
+    }));
+  const tool = (toolName: string, input: object) =>
+    respond({ type: 'tool-call', toolName, input, toolCallId: randomUUID() });
+
+  it.each(['cue', 'close', 'empty', 'partial', 'automatic'] as const)(
+    'recovers the %s outcome even when attaching just before completion',
+    async (ending) => {
+      const { input } = await app.course();
+      const agentId = 'default-1';
+      tool('call_agent', { agentId, instruction: 'Explain' });
+      respond(
+        ending === 'empty' ? undefined : { type: 'text-delta', text: 'Same answer' },
+        ending === 'partial' ? 'length' : 'stop',
+      );
+      if (ending === 'close') tool('close_session', { endReason: 'back_to_lesson' });
+      else if (ending === 'automatic') respond({ type: 'text-delta', text: 'Private' }, 'stop');
+      else tool('cue_user', { prompt: 'Private', options: [' A ', 'A', '', 'B'] });
+
+      const {
+        resource: { id },
+      } = await app.client.startClassroomChat(input());
+      const turn = await generated(id);
+      const expected =
+        ending === 'close'
+          ? { kind: 'soft_close', endReason: 'back_to_lesson' }
+          : ending === 'empty'
+            ? { kind: 'no_response' }
+            : {
+                kind: 'wait',
+                fromAgentId: agentId,
+                ...(ending === 'automatic' ? {} : { options: ['A', 'B'] }),
+              };
+      expect(turn.outcome).toEqual({
+        ...expected,
+        seq: turn.seq,
+        event: expect.any(Number),
+        teachingAgentFailedOrEmpty: ending === 'partial' || ending === 'empty',
+      });
+      const frames = await events(id, turn.seq - 1);
+      expect(frames).toMatchObject([
+        { type: 'turn', seq: turn.seq, fragments: [], outcome: turn.outcome },
+        { type: 'caught_up', seq: turn.seq },
+      ]);
+      expect(await events(id, turn.seq)).toEqual([
+        { type: 'caught_up', from: turn.seq, seq: turn.seq },
+      ]);
+      expect(JSON.stringify([turn, await events(id)])).not.toMatch(
+        /Private|directorState|toolCallId/,
+      );
+    },
+  );
+
+  it.each(['enabled', 'disabled', 'unknown target'])(
+    'projects only an authorized spotlight (%s)',
+    async (mode) => {
+      vi.stubEnv('OPENMAIC_ENABLE_PI_NATIVE_CHILD_SPOTLIGHT', String(mode !== 'disabled'));
+      try {
+        const { courseId, selection, input } = await app.course();
+        const doc = courseDocument(courseId);
+        Object.assign(doc.scenes[0].content.canvas, {
+          elements: [
+            {
+              id: 'target',
+              type: 'text',
+              left: 10,
+              top: 10,
+              width: 200,
+              height: 40,
+              rotate: 0,
+              content: '<p>Example</p>',
+              defaultFontName: 'Arial',
+              defaultColor: '#333333',
+            },
+          ],
+        });
+        await storeFor(app.kernel.pool, owner).saveDocument(doc);
+        // Read the authorized slide before delegating. The child focuses it before speaking.
+        tool('read_scene', { sceneId: selection.sceneId });
+        tool('call_agent', { agentId: 'default-1', instruction: 'Explain' });
+        tool('spotlight', {
+          elementId: mode === 'unknown target' ? 'missing' : 'target',
+          dimOpacity: 0.4,
+        });
+        respond({ type: 'text-delta', text: 'Look here' }, 'stop');
+        tool('cue_user', {});
+        const {
+          resource: { id },
+        } = await app.client.startClassroomChat(input());
+        const turn = await generated(id);
+        const spot = turn.actions?.find((a) => a.kind === 'spotlight');
+        if (mode !== 'enabled') {
+          expect(spot).toBeUndefined();
+          expect(JSON.stringify(await events(id))).not.toContain('spotlight');
+          return;
+        }
+        expect(spot).toEqual({
+          seq: expect.any(Number),
+          event: expect.any(Number),
+          kind: 'spotlight',
+          sceneId: selection.sceneId,
+          elementId: 'target',
+          dimOpacity: 0.4,
+        });
+        expect(spot!.seq).toBeLessThan(turn.fragments[0].seq);
+        expect((await events(id, spot!.seq - 1))[0]).toMatchObject({
+          actions: [spot],
+          fragments: [],
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('aligns all five receipts with replay and clips at the public display position', async () => {
     const { client, peer } = app;
@@ -44,6 +166,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom commands over Ru
       body: control(first, B),
     });
     const moved = await snapshot(id);
+    expect(moved.outcome).toEqual(first.outcome);
     expect(moved).toMatchObject({
       turnSeq: 1,
       controlSeq: resume.seq,
@@ -60,6 +183,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom commands over Ru
     await expect(stop(A)).rejects.toMatchObject({ status: 409 });
     const stopped = await stop(B);
     const clipped = await snapshot(id);
+    expect(clipped).not.toHaveProperty('outcome');
     expect(clipped).toMatchObject({
       status: 'stopped',
       controlSeq: stopped.seq,
@@ -106,6 +230,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom commands over Ru
     const opening = { kind: 'discussion', sceneId: selection.sceneId, discussionActionId: 'd1' };
     const result = await generated(id);
     expect(result).toMatchObject(opening);
+    expect(result.outcome).toMatchObject({ kind: 'wait', fromAgentId: 'default-1' });
+    expect((await events(id)).at(-2)).toMatchObject({ outcome: result.outcome });
     expect(result).not.toHaveProperty('question');
     expect((await events(id))[0]).toMatchObject({ ...opening, type: 'turn_started', seq: 1 });
     expect(JSON.stringify(stream.mock.calls[0][0])).toContain('TopicXY');

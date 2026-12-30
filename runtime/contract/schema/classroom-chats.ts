@@ -167,7 +167,7 @@ const digest = Type.String({
   description:
     'Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication.',
 });
-const outcome = Type.Union([Type.Literal('displayed'), Type.Literal('prepared')], {
+const confirmationKind = Type.Union([Type.Literal('displayed'), Type.Literal('prepared')], {
   description:
     'Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies.',
 });
@@ -176,7 +176,11 @@ export const PublishClassroomWhiteboardBody = Type.Object(
     ...control,
     source: Type.Object(source, closed),
   },
-  closed,
+  {
+    ...closed,
+    description:
+      'On RUN_STATE_CONFLICT pause dependent playback. For reason board_base_changed preserve concurrent edits and let the learner stop or ask from the last safe position. Taking control cannot repair the base. For stale_control stop sending commands and refresh the snapshot before any deliberate takeover. For unknown or missing reasons refresh without automatically retrying.',
+  },
 );
 export type PublishClassroomWhiteboardBody = Static<typeof PublishClassroomWhiteboardBody>;
 
@@ -196,7 +200,7 @@ export const ProgressClassroomChatBody = Type.Object(
   {
     ...control,
     position,
-    frame: Type.Optional(Type.Object({ publicationSeq, digest, kind: outcome }, closed)),
+    frame: Type.Optional(Type.Object({ publicationSeq, digest, kind: confirmationKind }, closed)),
   },
   { ...closed, description: 'A playback checkpoint without a control change.' },
 );
@@ -217,7 +221,60 @@ export const ClassroomChatFragment = Type.Object(
 );
 export type ClassroomChatFragment = Static<typeof ClassroomChatFragment>;
 
+const completion = { ...source, teachingAgentFailedOrEmpty: Type.Boolean() };
+export const ClassroomChatOutcome = Type.Union(
+  [
+    Type.Object(
+      {
+        ...completion,
+        kind: Type.Literal('wait'),
+        fromAgentId: Type.Optional(Type.String({ minLength: 1 })),
+        options: Type.Optional(
+          Type.Array(Type.String({ pattern: '\\S', maxLength: 60 }), {
+            minItems: 2,
+            maxItems: 4,
+            uniqueItems: true,
+          }),
+        ),
+      },
+      closed,
+    ),
+    Type.Object(
+      {
+        ...completion,
+        kind: Type.Literal('soft_close'),
+        endReason: Type.Optional(
+          Type.Union([
+            Type.Literal('user_goodbye'),
+            Type.Literal('user_done'),
+            Type.Literal('back_to_lesson'),
+            Type.Literal('lesson_complete'),
+          ]),
+        ),
+      },
+      closed,
+    ),
+    Type.Object({ ...completion, kind: Type.Literal('no_response') }, closed),
+    Type.Object({ ...completion, kind: Type.Literal('completed') }, closed),
+  ],
+  {
+    description:
+      'Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome.',
+  },
+);
+export type ClassroomChatOutcome = Static<typeof ClassroomChatOutcome>;
+
 export const ClassroomChatAction = Type.Union([
+  Type.Object(
+    {
+      ...source,
+      kind: Type.Literal('spotlight'),
+      sceneId,
+      elementId: Type.String({ minLength: 1 }),
+      dimOpacity: Type.Optional(Type.Number()),
+    },
+    closed,
+  ),
   Type.Object({ ...source, kind: Type.Literal('whiteboard_base') }, closed),
   Type.Object(
     {
@@ -232,7 +289,7 @@ export const ClassroomChatAction = Type.Union([
       ...source,
       kind: Type.Literal('whiteboard_edit'),
       publication: Type.Optional(
-        Type.Object({ publicationSeq, confirmation: Type.Optional(outcome) }, closed),
+        Type.Object({ publicationSeq, confirmation: Type.Optional(confirmationKind) }, closed),
       ),
     },
     closed,
@@ -241,10 +298,11 @@ export const ClassroomChatAction = Type.Union([
 export type ClassroomChatAction = Static<typeof ClassroomChatAction>;
 
 const state = {
+  outcome: Type.Optional(ClassroomChatOutcome),
   actions: Type.Optional(
     Type.Array(ClassroomChatAction, {
       description:
-        'Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page.',
+        'Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page.',
     }),
   ),
   id: ClassroomChatId,
@@ -320,7 +378,7 @@ export const ClassroomChatStreamFrame = Type.Union(
   [ClassroomChatEvent, CaughtUpFrame, ResyncFrame],
   {
     description:
-      'A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. Reconcile later commands with a fresh snapshot as needed and open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and retry from the last fully applied cursor. Neither a receipt nor end of stream confirms playback.',
+      'A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. A closed stream cannot report later changes on another page. Reconcile with a fresh snapshot as needed. Open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and resume from the last fully applied cursor only if its playback state is still available. Otherwise fetch a fresh snapshot. Neither a receipt nor end of stream confirms playback.',
   },
 );
 export type ClassroomChatStreamFrame = Static<typeof ClassroomChatStreamFrame>;

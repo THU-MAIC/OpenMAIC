@@ -8,7 +8,7 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import * as courses from '@/lib/server/courses/access';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import { controlClassroomTurn, startClassroomTurn } from '@/lib/server/native-chat/admission';
-import { boardPrefix } from '@/lib/server/native-chat/publication-board';
+import * as publication from '@/lib/server/native-chat/publication-board';
 import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
 import {
@@ -146,7 +146,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     const base = {
       type: 'whiteboard_base',
       sessionId: now.sessionId,
-      basePin: now.sessionId === null ? null : await boardPrefix(db, now.sessionId),
+      basePin: now.sessionId === null ? null : await publication.boardPrefix(db, now.sessionId),
       lastSeq: now.lastSeq,
       digest: await sha256Canonical(now.whiteboard),
     };
@@ -241,7 +241,9 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     await submit(id, await confirmation(first));
     // Another page draws after the first publication. B was rehearsed without it.
     const outside = await externalEdit(0);
-    await expect(publish(b, { commandId: key })).rejects.toThrow(TurnConflict);
+    await expect(publish(b, { commandId: key })).rejects.toMatchObject({
+      reason: 'board_base_changed',
+    });
     expect(await board().read(stageId)).toEqual(outside.state);
     expect(await tally(id, key)).toEqual({ receipts: 0, published: 1, boards: 1, lastSeq: 1 });
   });
@@ -540,7 +542,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
       expect(await board().read(stageId)).toEqual(original);
       await expect(base()).rejects.toThrow(TurnConflict);
       const r = await request(edit);
-      await expect(send(r)).rejects.toThrow(TurnConflict);
+      await expect(send(r)).rejects.toMatchObject({ reason: 'board_base_changed' });
       expect(await tally(id, r.commandId)).toEqual({
         ...NOTHING,
         boards: 1,
@@ -567,6 +569,22 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     expect(await board().read(stageId)).toEqual(recreated.state);
   });
 
+  it('reports a board deleted after preparation without recreating it or recording a receipt', async () => {
+    const before = await externalEdit(null);
+    const { id } = await start();
+    const [edit] = await rehearse(id, added('A'));
+    const r = await request(edit);
+    const prepare = publication.prepareBoardEdit;
+    vi.spyOn(publication, 'prepareBoardEdit').mockImplementationOnce(async (...args) => {
+      const ready = await prepare(...args);
+      expect(ready.id).toBe(before.state.sessionId);
+      await provider.runtimeStore.deleteSession(ready.id);
+      return ready;
+    });
+    await expect(send(r)).rejects.toMatchObject({ reason: 'board_base_changed' });
+    expect(await tally(id, r.commandId)).toEqual(NOTHING);
+  });
+
   it('detects a different board recreated with the same ID and sequence after preparation', async () => {
     const original = await externalEdit(null);
     const { id } = await start();
@@ -587,6 +605,32 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     expect(JSON.stringify(actual.whiteboard)).toContain('RECREATED');
     expect(await tally(id, r.commandId)).toEqual({ ...NOTHING, boards: 1, lastSeq: 0 });
   });
+
+  it.each([true, false])(
+    'recovers a concurrent publication despite a changed base (same key: %s)',
+    async (sameKey) => {
+      await externalEdit(null);
+      const { id } = await start();
+      const [edit] = await rehearse(id, added('A'));
+      const original = await request(edit);
+      const winner = sameKey ? original : await request(edit);
+      // Commit after the first candidate lookup but before it reads the board.
+      const prepare = publication.prepareBoardEdit;
+      let committed: number | undefined;
+      vi.spyOn(publication, 'prepareBoardEdit').mockImplementationOnce(async (...args) => {
+        committed = (await send(winner)).seq;
+        return prepare(...args);
+      });
+      const receipt = await send(original);
+      expect(receipt).toEqual({ id, seq: committed, duplicate: sameKey });
+      expect(await tally(id, original.commandId, winner.commandId)).toEqual({
+        receipts: sameKey ? 1 : 2,
+        published: 1,
+        boards: 1,
+        lastSeq: 1,
+      });
+    },
+  );
 
   it('lands one publication for racing keys, a lost response and a new page', async () => {
     const { id } = await start();
@@ -730,7 +774,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
       );
       return { pending };
     });
-    expect(await pending).toBeInstanceOf(TurnConflict);
+    expect(await pending).toMatchObject({ reason: 'board_base_changed' });
     expect(await provider.runtimeStore.listRecords(sessionId)).toMatchObject([
       { payload: a.payload },
       { payload },
@@ -760,7 +804,9 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
         .toBeGreaterThanOrEqual(activeAt + leaseMs);
       return { pending };
     });
-    expect(await pending).toBeInstanceOf(TurnConflict);
+    const conflict = await pending;
+    expect(conflict).toBeInstanceOf(TurnConflict);
+    expect(conflict).not.toHaveProperty('reason');
     expect(await board().read(stageId)).toEqual(before.state);
     expect(await tally(id, r.commandId)).toEqual({ ...NOTHING, boards: 1, lastSeq: 0 });
   });

@@ -2,10 +2,13 @@ import type {
   ClassroomChatAction,
   ClassroomChatEvent,
   ClassroomChatFragment,
+  ClassroomChatOutcome,
   ClassroomChatSnapshot,
   ClassroomChatStreamFrame,
 } from '@/runtime/contract';
 import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
+import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
+import type { TurnEvent } from './events';
 import { records, type Entry } from './revealed-history';
 import { inspectTurn } from './turn-control';
 import {
@@ -57,11 +60,39 @@ function opening(
   };
 }
 
+function playbackOutcome(
+  event: Extract<TurnEvent, { type: 'generated' }>,
+  source: { seq: number; event: number },
+): ClassroomChatOutcome | undefined {
+  const { endReason, teachingAgentFailedOrEmpty, agentHadContent, cue } = event;
+  const base = { ...source, teachingAgentFailedOrEmpty };
+  if (event.sessionClosed) {
+    const known =
+      endReason === 'user_goodbye' ||
+      endReason === 'user_done' ||
+      endReason === 'back_to_lesson' ||
+      endReason === 'lesson_complete';
+    return { ...base, kind: 'soft_close', ...(known ? { endReason } : {}) };
+  }
+  // A pre-outcome record does not indicate whether any agent answered.
+  if (agentHadContent === undefined) return;
+  if (!agentHadContent) return { ...base, kind: 'no_response' };
+  if (!cue) return { ...base, kind: 'completed' };
+  const options = normalizeCueUserOptions(cue.options);
+  return {
+    ...base,
+    kind: 'wait',
+    ...(cue.fromAgentId ? { fromAgentId: cue.fromAgentId } : {}),
+    ...(options ? { options } : {}),
+  };
+}
+
 // Publication and confirmation update the original action, not the SSE cursor
 // of that action. Never expose a tool payload or a private board identifier.
 function project(entry: Entry, seq: number) {
   const fragments: ClassroomChatFragment[] = [];
   const actions: ClassroomChatAction[] = [];
+  let outcome: ClassroomChatOutcome | undefined;
   if (entry.type === 'output') {
     entry.events.forEach((e, event) => {
       const source = { seq: seq + 1, event };
@@ -69,6 +100,21 @@ function project(entry: Entry, seq: number) {
         actions.push({ ...source, kind: e.type });
       if (e.type === 'whiteboard_panel')
         actions.push({ ...source, kind: e.type, effect: e.effect });
+      if (e.type === 'generated') outcome = playbackOutcome(e, source);
+      if (e.type === 'action' && e.data.actionName === 'spotlight' && e.sceneId) {
+        const { elementId, dimOpacity } = e.data.params;
+        if (typeof elementId === 'string' && elementId.length) {
+          actions.push({
+            ...source,
+            kind: 'spotlight',
+            sceneId: e.sceneId,
+            elementId,
+            ...(typeof dimOpacity === 'number' && Number.isFinite(dimOpacity)
+              ? { dimOpacity }
+              : {}),
+          });
+        }
+      }
       if (e.type === 'text') {
         if (!e.agentId) throw new Unavailable();
         fragments.push({ ...source, messageId: e.messageId, agentId: e.agentId, text: e.text });
@@ -93,7 +139,7 @@ function project(entry: Entry, seq: number) {
       publication: { publicationSeq, confirmation },
     });
   }
-  return { fragments, actions };
+  return { fragments, actions, outcome };
 }
 
 function retain(action: ClassroomChatAction, keepBase: boolean) {
@@ -153,6 +199,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
     const { state, seq } = tail;
     let content: ReturnType<typeof topic> | undefined;
     const text: ClassroomChatFragment[] = [];
+    let outcome: ClassroomChatOutcome | undefined;
     const bySource = new Map<string, ClassroomChatAction>();
     const clip = (keepBase: boolean) => {
       for (const [key, action] of bySource) if (!retain(action, keepBase)) bySource.delete(key);
@@ -165,7 +212,9 @@ export function classroomReader(provider: Provider, scope: Scope) {
         trim(text, entry.state.position);
         clip(false);
       }
-      const { fragments, actions } = project(entry, item.seq);
+      const { fragments, actions, outcome: result } = project(entry, item.seq);
+      if (result && state.status === 'generated' && entry.state.executionId === state.executionId)
+        outcome = result;
       text.push(...fragments);
       for (const action of actions) bySource.set(action.seq + ':' + action.event, action);
       previous = entry.state.status;
@@ -184,6 +233,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
       status: state.status,
       position: position(state.position),
       fragments: text,
+      ...(outcome ? { outcome } : {}),
       ...(bySource.size ? { actions: [...bySource.values()] } : {}),
     };
   }
@@ -209,7 +259,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
         if (type === 'accepted' || type === 'replace') {
           if (!emit({ frame: opening(entry, base) })) return;
         } else if (type !== 'heartbeat' && type !== 'checkpoint') {
-          const { fragments: text, actions } = project(entry, seq);
+          const { fragments: text, actions, outcome } = project(entry, seq);
           if (
             type !== 'output' ||
             text.length ||
@@ -222,6 +272,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
               status: state.status,
               position: position(state.position),
               fragments: text,
+              ...(outcome ? { outcome } : {}),
               ...(actions.length ? { actions } : {}),
             };
             if (!emit({ frame, executionId: state.executionId })) return;
@@ -254,7 +305,10 @@ export function classroomReader(provider: Provider, scope: Scope) {
       (frame.type === 'caught_up' || ('phase' in frame && frame.phase === 'live')) &&
       frame.seq === tail.seq + 1 &&
       tail.state.status !== 'running';
-    if (frame.type !== 'turn' || (!frame.fragments.length && !frame.actions?.length))
+    if (
+      frame.type !== 'turn' ||
+      (!frame.fragments.length && !frame.actions?.length && !frame.outcome)
+    )
       return { frame, done };
     if (
       !boundary ||
@@ -290,6 +344,7 @@ export function classroomReader(provider: Provider, scope: Scope) {
     }
     const { position: cutoff, keepBase } = boundary;
     if (cutoff !== undefined) {
+      delete frame.outcome;
       trim(frame.fragments, cutoff);
       if (frame.actions) {
         // Advancing the text cutoff requires confirmation of preceding edits.

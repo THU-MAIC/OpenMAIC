@@ -14,6 +14,12 @@ import {
 import { assertWhiteboardRuntimePayload, sha256Canonical } from '@/lib/whiteboard/runtime/validate';
 import { transactionStore, TurnConflict, type Provider, type Scope } from './turn-log';
 
+export class PublicationConflict extends TurnConflict {
+  constructor(readonly reason: 'board_base_changed' | 'stale_control') {
+    super();
+  }
+}
+
 export type BoardBase = {
   basePin: string | null;
   sessionId: string | null;
@@ -53,8 +59,8 @@ export async function prepareBoardEdit(
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
       const store = guardedServerRuntimeStore(transactionStore(tx), tx);
       const session = await store.getSession(id);
+      if (!session) throw new PublicationConflict('board_base_changed');
       if (
-        !session ||
         session.kind !== WHITEBOARD_RUNTIME_KIND ||
         session.stageId !== stageId ||
         session.learnerKey !== learnerKey ||
@@ -64,12 +70,14 @@ export async function prepareBoardEdit(
       return { records: await store.listRecords(id), pin: await boardPrefix(tx, id) };
     });
     const current = await foldWhiteboardRuntimeRecords(id, snapshot.records);
-    if (current.lastSeq !== base.lastSeq || current.operations[payload.operationId])
-      throw new TurnConflict();
+    if (current.lastSeq !== base.lastSeq) throw new PublicationConflict('board_base_changed');
+    if (current.operations[payload.operationId]) throw new TurnConflict();
     pin = snapshot.pin;
     board = current.whiteboard;
   } else if (base.lastSeq !== null) throw new TurnConflict();
-  if ((await sha256Canonical(board)) !== base.digest) throw new TurnConflict();
+  // A recreated board can have the same drawing and sequence.
+  if (base.basePin !== pin || (await sha256Canonical(board)) !== base.digest)
+    throw new PublicationConflict('board_base_changed');
   const next = await applyWhiteboardRuntimeOperation(id, board, payload.operation);
   return { id, pin, base, payload, digest: await sha256Canonical(next) };
 }
@@ -90,7 +98,7 @@ export async function commitBoardEdit(
   const store = guardedServerRuntimeStore(transactionStore(tx, APP_RUNTIME_PAYLOAD_VALIDATORS), tx);
   const now = new Date().toISOString();
   if (!rows.length) {
-    if (base.sessionId !== null) throw new TurnConflict();
+    if (base.sessionId !== null) throw new PublicationConflict('board_base_changed');
     // A concurrent creator wins the unique key. Never continue in an aborted
     // transaction or append to a row that appeared after the lock query.
     await store.createSession({
@@ -106,11 +114,12 @@ export async function commitBoardEdit(
     rows.length !== 1 ||
     rows[0].id !== id ||
     rows[0].kind !== WHITEBOARD_RUNTIME_KIND ||
-    rows[0].status !== 'active' ||
-    // Only an initially absent board may bind to a newly created empty session.
-    (await boardPrefix(tx, id)) !== (pin ?? rows[0].created_at + ':empty')
+    rows[0].status !== 'active'
   ) {
     throw new TurnConflict();
+  } else if ((await boardPrefix(tx, id)) !== (pin ?? rows[0].created_at + ':empty')) {
+    // Only an initially absent board may bind to a newly created empty session.
+    throw new PublicationConflict('board_base_changed');
   }
   const saved = await store.appendRecord(
     { id: payload.operationId, sessionId: id, createdAt: now, payload },

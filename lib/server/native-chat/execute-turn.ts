@@ -177,6 +177,7 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
     }
   }
 
+  let cue: Extract<TurnEvent, { type: 'generated' }>['cue'];
   const speakers = new Map<string, { agentId: string; offset: number }>();
   const send: DirectorOptions['send'] = async (event) => {
     try {
@@ -211,10 +212,31 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
           else await writing;
           break;
         }
+        case 'action': {
+          // Bind the authorized target at dispatch. A reader may attach mid-turn.
+          const sceneId = turn.storeState.currentSceneId;
+          await record(
+            event.data.actionName === 'spotlight' && turn.enableNativeChildSpotlight && sceneId
+              ? { ...event, sceneId }
+              : event,
+          );
+          break;
+        }
+        case 'cue_user': {
+          const { fromAgentId, options } = event.data;
+          cue = { fromAgentId, options };
+          await record(event);
+          break;
+        }
         case 'done':
+          // A reconnect can start after the cue. Keep the public facts together
+          // on the completion marker, without the prompt or Director trace.
           collect({
             type: 'generated',
             sessionClosed: !!event.data.sessionClosed,
+            agentHadContent: event.data.agentHadContent,
+            cue: event.data.cueUserReceived ? (cue ?? {}) : undefined,
+            endReason: event.data.sessionClosed ? event.data.endReason : undefined,
             teachingAgentFailedOrEmpty: !!event.data.teachingAgentFailedOrEmpty,
           });
           await flush();

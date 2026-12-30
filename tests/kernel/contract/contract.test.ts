@@ -230,6 +230,55 @@ describe('runtime contract', () => {
     }
   });
 
+  it('limits classroom outcomes and local effects to playback fields', () => {
+    const state = {
+      ...control,
+      id: 'chat',
+      seq: 6,
+      status: 'generated',
+      position: null,
+      fragments: [],
+    };
+    const source = { seq: 4, event: 1 };
+    const spot = { ...source, kind: 'spotlight', sceneId: 's', elementId: 'e', dimOpacity: 0 };
+    const base = { seq: 6, event: 0, teachingAgentFailedOrEmpty: true };
+    const wait = { ...base, kind: 'wait', options: ['A', 'B'], fromAgentId: 'teacher' };
+    const close = { ...base, kind: 'soft_close' };
+    for (const [schema, fields] of [
+      [
+        operations.getClassroomChatSnapshot.response.schema,
+        { courseId: 'c', kind: 'question', question: '?' },
+      ],
+      [operations.streamClassroomChatEvents.response.frame, { type: 'turn', phase: 'live' }],
+    ] as const) {
+      const accepts = (outcome: object, action: object = spot) =>
+        Value.Check(schema, { ...state, ...fields, outcome, actions: [action] });
+      for (const kind of ['completed', 'no_response', 'wait', 'soft_close'])
+        expect(accepts({ ...base, kind })).toBe(true);
+      for (const endReason of ['user_goodbye', 'user_done', 'back_to_lesson', 'lesson_complete'])
+        expect(accepts({ ...close, endReason })).toBe(true);
+      expect(accepts(wait)).toBe(true);
+      for (const options of [
+        ['A'],
+        ['A', 'A'],
+        ['A', ' '],
+        ['A', 'B', 'C', 'D', 'E'],
+        ['A', 'x'.repeat(61)],
+      ])
+        expect(accepts({ ...wait, options })).toBe(false);
+      expect(accepts({ ...close, endReason: 'delegation_limit' })).toBe(false);
+      expect(accepts({ ...wait, prompt: 'private' })).toBe(false);
+      expect(accepts({ ...wait, kind: 'soft_close' })).toBe(false);
+      for (const extra of [
+        { elementId: '' },
+        { sceneId: '' },
+        { params: {} },
+        { publication: { publicationSeq: 5 } },
+      ])
+        expect(accepts(wait, { ...spot, ...extra })).toBe(false);
+    }
+  });
+
   it('documents temporary failures before a classroom snapshot or stream opens', () => {
     expect(operations.getClassroomChatSnapshot.errors).toContain(503);
     expect(operations.streamClassroomChatEvents.errors).toContain(503);
