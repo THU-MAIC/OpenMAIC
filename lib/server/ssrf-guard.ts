@@ -94,7 +94,9 @@ function normalizeAddress(value: string): string {
   if (normalized.startsWith('[') && normalized.endsWith(']')) {
     normalized = normalized.slice(1, -1);
   }
-  return normalized.replace(/\.+$/, '');
+  let end = normalized.length;
+  while (normalized[end - 1] === '.') end -= 1;
+  return normalized.slice(0, end);
 }
 
 /**
