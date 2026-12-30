@@ -183,6 +183,14 @@ describe('the quiz slot', () => {
     expect(host.querySelector('.border-dashed')).not.toBeNull();
   });
 
+  it('shows the writing field for a text answer even where the question carries options', () => {
+    // The page asks with the question's type: a text answer is typed, not picked.
+    const host = thumbnail(quizScene([question({ type: 'short_answer' })]));
+
+    expect(host.querySelector('.border-dashed')).not.toBeNull();
+    expect(host.textContent).not.toContain('Venus');
+  });
+
   it('shows four options at most', () => {
     const five = {
       ...QUIZ_QUESTION,

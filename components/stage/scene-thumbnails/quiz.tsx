@@ -219,7 +219,12 @@ export function QuizSceneThumbnail({ scene, compact }: SceneThumbnailSlotProps<'
   const question = firstAskedQuestion(scene.content?.questions);
   if (compact) return <QuizMockup />;
   if (!question) return <QuizMockup label={typeLabel} />;
-  const options = (Array.isArray(question.options) ? question.options : []).slice(0, MAX_OPTIONS);
+  // The page asks with the question's type, not with the options it carries: a
+  // question answered in writing is a field to write in, whatever its options.
+  const written = question.type === 'short_answer';
+  const options = written
+    ? []
+    : (Array.isArray(question.options) ? question.options : []).slice(0, MAX_OPTIONS);
   const text = question.question.trim();
   const listed = options.some(
     (option: unknown, index: number) => labelWidth(optionParts(option, index).label) > HALF_ROW,
