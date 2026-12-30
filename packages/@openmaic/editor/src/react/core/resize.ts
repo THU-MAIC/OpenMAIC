@@ -2,6 +2,7 @@ import { elementMinSize } from '@openmaic/dsl';
 import type { PPTElement, PPTLineElement, PPTShapeElement } from '@openmaic/dsl';
 import type { SnappingOptions } from '../types';
 import type { ShapePathFormulaMap } from '../shape/types';
+import { canRecomputeShapeFormula, isValidGeneratedShapePath } from '../shape/ooxmlPresets';
 import { resolveSnapping } from './drag';
 import { buildAlignLines, snapRange, type Guide } from './snapping';
 
@@ -250,12 +251,23 @@ function normalizeShapeResizeProps(
 ): ResizeResult['props'] {
   if (element.type !== 'shape' || !element.pathFormula) return props;
   const formula = shapePathFormulas?.[element.pathFormula];
-  if (!formula) return props;
+  if (!canRecomputeShapeFormula(element, formula, props.width, props.height)) {
+    // Preserve stored path + viewBox verbatim for two-axis fidelity scaling.
+    return props;
+  }
+
+  let nextPath: string;
+  try {
+    nextPath = formula!.formula(props.width, props.height, element.keypoints);
+  } catch {
+    return props;
+  }
+  if (!isValidGeneratedShapePath(nextPath)) return props;
 
   return {
     ...props,
     viewBox: [props.width, props.height],
-    path: formula.formula(props.width, props.height, element.keypoints),
+    path: nextPath,
   };
 }
 

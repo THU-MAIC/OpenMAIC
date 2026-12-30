@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/importer",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "A javascript tool for parsing .pptx file",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -12,6 +12,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./shapes": {
+      "types": "./dist/shapesEntry.d.ts",
+      "import": "./dist/shapes.js",
+      "require": "./dist/shapes.cjs"
     }
   },
   "files": [

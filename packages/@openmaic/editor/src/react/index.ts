@@ -10,6 +10,12 @@ export {
   parseElementClipboardPayload,
 } from './elementClipboard';
 export { handleCanvasShortcut, useCanvasShortcuts } from './useCanvasShortcuts';
+export {
+  BUILTIN_SHAPE_PATH_FORMULAS,
+  canRecomputeShapeFormula,
+  evaluateOoxmlPreset,
+  isValidGeneratedShapePath,
+} from './shape/ooxmlPresets';
 export type { ShapePathFormula, ShapePathFormulaMap, ShapeKeypointRelative } from './shape/types';
 export type {
   EditableSlideCanvasProps,

@@ -1146,12 +1146,12 @@ export async function renderShape(
 
   const pathOut: string | undefined = pathD || undefined;
 
-  // PPTist expects keypoints normalized by /50000 (OOXML raw value / 50000).
+  // Normalize raw ECMA-376 adjustment values (0..100000) to canonical 0..1 ratio space.
   let keypoints: Record<string, number> | undefined;
   if (node.adjustments.size > 0) {
     keypoints = {};
     for (const [k, v] of node.adjustments) {
-      keypoints[k] = v / 50000;
+      keypoints[k] = v / 100_000;
     }
   }
 

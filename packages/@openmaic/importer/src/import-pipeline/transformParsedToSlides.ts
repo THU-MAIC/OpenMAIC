@@ -30,7 +30,7 @@ import type {
   Gradient,
   ImageElementFilters,
 } from '@openmaic/dsl';
-import { SHAPE_PATH_FORMULAS } from '../openmaic/configs/shapes';
+import { SHAPE_PATH_FORMULAS, normalizeOoxmlShapeKeypoints } from '../openmaic/configs/shapes';
 import { getSvgPathRange } from '../openmaic/utils/svgPathParser';
 import { parseVideoCodec, isVideoCodecSupported } from '../openmaic/utils/videoCodec';
 import { isPlaceholderDataUrl } from '../utils/mediaWebConvert';
@@ -1091,32 +1091,41 @@ export async function transformParsedToSlides(
               element.viewBox = shape.viewBox;
 
               if (shape.pathFormula) {
-                element.pathFormula = shape.pathFormula;
-                element.viewBox = [el.width, el.height];
-
                 const pathFormula = SHAPE_PATH_FORMULAS[shape.pathFormula];
-                // parser 已按源 XML 的 adj 算出 path（pixel 空间），直接用比走
-                // formula+defaultValue 更准确——后者会丢掉非默认 adj（典型例子：
-                // roundRect@adj=50% 应是圆，formula 默认 12.5% 会渲染成方）。
                 if (el.path && el.path.indexOf('NaN') === -1) {
+                  // Preserve the evaluated OOXML path in its source PT coordinate space.
                   element.path = el.path;
-                  // parser 的 path 在 PT 坐标系里（pxToPt(node.size.*)），上面的
-                  // `element.viewBox = [el.width, el.height]` 此时已是 PX（× ratio
-                  // 之后），两者量纲对不上会让 SVG `<g scale="el.width/viewBox[0]">`
-                  // 算成 1 → path 只占 SVG 框的 ~75%（pt/px 比），cell 底色比文字
-                  // 区域明显小一截（典型例子：slide 4 "第一讲" 紫色 cell 装不下
-                  // "初识清华" 二行）。改用 originWidth/Height（PT 值）锁住 viewBox
-                  // 才能让 path 撑满 CSS 框。
                   element.viewBox = [originWidth, originHeight];
+
+                  const rawAdjustments: Record<string, number> = {};
                   if (el.keypoints) {
-                    // parser 用 Record<string, number>（按 adj 名字），
-                    // slide 类型只要数组，按声明顺序取值即可。
-                    element.keypoints = Object.values(el.keypoints);
+                    for (const [key, value] of Object.entries(el.keypoints)) {
+                      if (Number.isFinite(value)) {
+                        rawAdjustments[key] = value * 100_000;
+                      }
+                    }
                   }
-                } else if ('editable' in pathFormula && pathFormula.editable) {
-                  element.path = pathFormula.formula(el.width, el.height, pathFormula.defaultValue);
-                  element.keypoints = pathFormula.defaultValue;
-                } else element.path = pathFormula.formula(el.width, el.height);
+                  const normalizedKeypoints = normalizeOoxmlShapeKeypoints(
+                    shape.pathFormula,
+                    rawAdjustments,
+                    originWidth,
+                    originHeight,
+                  );
+                  if (normalizedKeypoints) {
+                    element.pathFormula = shape.pathFormula;
+                    element.keypoints = normalizedKeypoints;
+                  }
+                } else {
+                  element.pathFormula = shape.pathFormula;
+                  element.viewBox = [el.width, el.height];
+                  if (pathFormula.editable && pathFormula.defaultValue) {
+                    const defaultKeypoints = [...pathFormula.defaultValue];
+                    element.path = pathFormula.formula(el.width, el.height, defaultKeypoints);
+                    element.keypoints = defaultKeypoints;
+                  } else {
+                    element.path = pathFormula.formula(el.width, el.height);
+                  }
+                }
               }
             } else if (el.path && el.path.indexOf('NaN') === -1) {
               element.path = el.path;
