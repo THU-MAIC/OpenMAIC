@@ -20,7 +20,7 @@ import type {
 import { mediaFetchFor } from '../media-fetch';
 import { estimateVideoDimensions } from '../video-dimensions';
 import { probeAuth } from '../probe-auth';
-import { runPolledTask, type PolledTaskControl } from '../polled-task';
+import { assertResponseOk, runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 
@@ -187,10 +187,7 @@ export async function pollHappyHorseTask(
 
   assertNotRedirected(response, 'HappyHorse');
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`HappyHorse poll failed (${response.status}): ${text}`);
-  }
+  await assertResponseOk(response, 'HappyHorse poll');
 
   const data = (await response.json()) as HappyHorsePollResponse;
   const status = data.output?.task_status;
