@@ -48,15 +48,31 @@ export function getCatalogAliasModelId(providerId: string, modelId: string): str
   return canonical !== modelId ? canonical : undefined;
 }
 
+const DATED_MODEL_SUFFIX = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+/** Strip trailing YYYYMMDD or YYYY-MM-DD snapshot date suffixes for catalog lookup. */
+export function stripDatedModelSuffix(modelId: string): string {
+  return modelId.replace(DATED_MODEL_SUFFIX, '');
+}
+
 /** Find a model using canonical IDs without changing the model ID sent on the wire. */
 export function findModelById<T extends { id: string }>(
   providerId: string,
   models: readonly T[] | undefined,
   modelId: string,
 ): T | undefined {
+  if (!models?.length) return undefined;
   const canonicalModelId = getCanonicalModelId(providerId, modelId);
+  const exact =
+    models.find((model) => model.id === canonicalModelId) ??
+    models.find((model) => modelIdsMatch(providerId, model.id, modelId));
+  if (exact) return exact;
+
+  const undated = stripDatedModelSuffix(canonicalModelId);
+  if (undated === canonicalModelId) return undefined;
+  const canonicalUndated = getCanonicalModelId(providerId, undated);
   return (
-    models?.find((model) => model.id === canonicalModelId) ??
-    models?.find((model) => modelIdsMatch(providerId, model.id, modelId))
+    models.find((model) => model.id === canonicalUndated) ??
+    models.find((model) => modelIdsMatch(providerId, model.id, undated))
   );
 }

@@ -27,6 +27,7 @@ import {
   type WhiteboardPreview,
   type WhiteboardPreviewOutcome,
 } from '@/lib/chat/pi/whiteboard-preview';
+import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
 import { createChildTailStateTransform } from '@/lib/chat/pi/child-tail-state';
 import { createDirectorTailStateTransform } from '@/lib/chat/pi/director-tail-state';
 
@@ -112,6 +113,26 @@ describe('request-scoped optional whiteboard preview', () => {
     cleared.whiteboard!.elements = [];
     expect(await preview(cleared, director)).toBeUndefined();
     expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses only the current preview to measure overflowing text for child tools', async () => {
+    const key = 'x-openmaic-text-bounds';
+    const raw = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 20, 20, 150, 100]] });
+    mocks.fetch.mockResolvedValueOnce(new Response(png, { headers: { [key]: raw } }));
+    const read = vi.fn().mockResolvedValueOnce(state()).mockResolvedValueOnce(state(1));
+    const observation = createNativeWhiteboardObservation();
+    const transform = createChildTailStateTransform({
+      ...child,
+      observation,
+      service: service(read),
+      stageId: 'stage',
+      preview: createWhiteboardPreview('owner', 'stage'),
+    });
+    await transform([]);
+    expect(mocks.fetch.mock.calls[0][1].headers[key]).toBe('v1');
+    expect(observation.textBounds?.get('label')).toMatchObject({ maxY: 120 });
+    await transform([]);
+    expect(observation.textBounds).toBeUndefined();
   });
 
   it('renders the read snapshot through the public protocol and shares pending/cached renders', async () => {

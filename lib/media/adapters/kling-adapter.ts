@@ -31,7 +31,7 @@ import type {
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
 import { probeAuth } from '../probe-auth';
-import { runPolledTask, type PolledTaskControl } from '../polled-task';
+import { assertResponseOk, runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 
@@ -248,10 +248,7 @@ async function pollTask(
 
   assertNotRedirected(response, 'Kling');
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Kling poll failed (${response.status}): ${text}`);
-  }
+  await assertResponseOk(response, 'Kling poll');
 
   const data = (await response.json()) as KlingPollResponse;
   if (data.code !== 0) {
