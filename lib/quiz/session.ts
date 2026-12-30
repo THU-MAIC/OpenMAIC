@@ -261,8 +261,9 @@ export class QuizSession {
         const keepalive = leaving && JSON.stringify(body).length < KEEPALIVE_CHARS;
         await quizRuntime.putQuizDraft(this.target(body), { keepalive });
       } catch (error) {
-        if (codeOf(error) === 'QUIZ_ATTEMPT_MOVED') await this.adopt(attemptId);
-        else log.warn('The answers could not be saved; they stay on this device:', error);
+        if (codeOf(error) === 'QUIZ_ATTEMPT_MOVED' && this.state.phase === 'answering') {
+          await this.adopt(attemptId);
+        } else log.warn('The answers could not be saved; they stay on this device:', error);
         return;
       }
       if (this.attemptId !== attemptId || this.state.answers !== answers) return;
@@ -297,12 +298,39 @@ export class QuizSession {
     return { id: this.options.stageId, sceneId: this.options.sceneId, body };
   }
 
-  /** Another tab or device went on with the quiz: show that, and drop what is here. */
+  /** Two tabs can start with different ids before either saves its first answer. */
   private async adopt(attemptId: string): Promise<void> {
     if (this.closed || this.attemptId !== attemptId) return;
-    this.unsent = false;
-    clearJournal(this.options.stageId, this.options.sceneId);
-    await this.load();
+    const { turn, readFor } = this;
+    const { stageId, sceneId } = this.options;
+    try {
+      const latest = (await loadQuizAttempts(stageId)).get(sceneId);
+      if (turn !== this.turn || readFor !== learnerTurn()) return;
+      if (latest?.phase === 'answering' && this.unsent && latest.attemptId !== attemptId) {
+        // Keep editing on the shared draft. Never replay a submission automatically.
+        this.turn += 1;
+        this.attemptId = latest.attemptId;
+        this.previous = null;
+        this.set({
+          phase: 'answering',
+          answers: { ...latest.answers, ...this.state.answers },
+          failure: this.state.phase === 'submitting' ? 'QUIZ_ATTEMPT_MOVED' : null,
+        });
+        this.keep();
+        void this.sendDraft();
+        return;
+      }
+      if (latest) {
+        clearJournal(stageId, sceneId);
+        this.show(latest);
+        return;
+      }
+    } catch (error) {
+      log.warn('The latest attempt could not be read:', error);
+    }
+    if (turn === this.turn && this.state.phase === 'submitting') {
+      this.set({ phase: this.unsent ? 'answering' : 'reviewing', failure: '' });
+    }
   }
 
   /** Hand in the answers to the questions on the page now. */

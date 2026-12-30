@@ -338,6 +338,44 @@ describe('a quiz on one page', () => {
     expect(ids.size).toBe(1);
   });
 
+  it('keeps edits made while refocusing a quiz first saved in another tab', async () => {
+    const [one, two] = [await loaded(), await loaded()];
+    one.start();
+    two.start();
+    one.setAnswer('q1', 'A');
+    one.setAnswer('q2', 'text');
+    await settle();
+
+    const refresh = two.refresh();
+    two.setAnswer('q1', 'B');
+    await refresh;
+    await settle();
+    expect(two.getState()).toMatchObject({ phase: 'answering', answers: { q1: 'B', q2: 'text' } });
+    expect(server).toMatchObject({ answers: { q1: 'B', q2: 'text' } });
+    expect(storage.has(journal)).toBe(false);
+    await two.submit('en-US', questions);
+    expect(server).toMatchObject({ phase: 'graded', answers: { q1: 'B' } });
+  });
+
+  it('keeps a conflicting submission editable without handing it in again', async () => {
+    const [one, two] = [await loaded(), await loaded()];
+    one.start();
+    one.setAnswer('q1', 'A');
+    await settle();
+    two.start();
+    two.setAnswer('q1', 'B');
+    two.setAnswer('q2', 'new');
+    await two.submit('en-US', questions);
+    await settle();
+    expect(two.getState()).toMatchObject({
+      phase: 'answering',
+      answers: { q1: 'B', q2: 'new' },
+      failure: 'QUIZ_ATTEMPT_MOVED',
+    });
+    expect(wrote('submission')).toHaveLength(1);
+    expect(server).toMatchObject({ phase: 'answering', answers: { q1: 'B', q2: 'new' } });
+  });
+
   it('shows the result of another tab instead of writing over it', async () => {
     const [one, two] = [await loaded(), await loaded()];
     one.start();
