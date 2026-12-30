@@ -37,6 +37,7 @@ import {
 } from '../dsl-tools';
 import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
 import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from '../generate-video';
+import { installInteractivePublisher } from '@openmaic/generation';
 import { interactiveRuntimeFeedback } from '../interactive-runtime';
 import {
   describeNarrationVoice,
@@ -389,6 +390,9 @@ function buildInsertedScene(
     };
   }
 
+  if (candidate.type === 'interactive' && candidate.content.html) {
+    candidate.content.html = installInteractivePublisher(candidate.content.html);
+  }
   return { ok: true, scene: candidate, addedElements };
 }
 
