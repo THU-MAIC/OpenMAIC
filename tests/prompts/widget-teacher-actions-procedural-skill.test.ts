@@ -75,28 +75,4 @@ describe('procedural-skill widget action selector contract', () => {
     expect(text).toContain('instead of guessing');
     expect(text).not.toMatch(UNRESOLVED_PLACEHOLDER);
   });
-
-  test('procedural-skill content prompt exposes matching teacher-action targets', () => {
-    const text = combined(
-      buildPrompt(PROMPT_IDS.PROCEDURAL_SKILL_CONTENT, {
-        title: 'Device Inspection Practice',
-        procedureType: 'inspection',
-        task: 'Inspect a training device',
-        description: 'Practice a generic inspection procedure.',
-        keyPoints: '1. Follow ordered steps\n2. Check completion criteria',
-        tools: ['checklist'],
-        steps: ['Inspect visible condition'],
-        successCriteria: ['Device is ready for use'],
-        errorConsequences: ['Unsafe state requires recheck'],
-        languageDirective: 'Teach in English.',
-      }),
-    );
-
-    expect(text).toContain('[data-step-id="step-1"]');
-    expect(text).toContain('#step-1-control');
-    expect(text).toContain('#progress-display');
-    expect(text).toContain('#reset-btn');
-    expect(text).toContain('completedSteps');
-    expect(text).not.toMatch(UNRESOLVED_PLACEHOLDER);
-  });
 });

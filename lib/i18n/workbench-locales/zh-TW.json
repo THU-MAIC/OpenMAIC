@@ -158,7 +158,6 @@
       "stage-design": "課堂設計",
       "style-clone": "名師複刻",
       "teacher-style-clone": "名師風格",
-      "vocational": "職業實訓",
       "workshop-style": "互動工作坊"
     },
     "description": {
@@ -188,7 +187,6 @@
       "style-clone": "沿用參考簡報的版面設計新課程。",
       "teacher-style-clone": "根據錄影或講義模仿教師的授課風格。",
       "understanding-by-design": "先確立學習目標，再設計評量和活動。",
-      "vocational": "逐步練習工作任務，檢查操作安全。",
       "workshop-style": "透過簡短的實作練習引導學生學習。"
     }
   },

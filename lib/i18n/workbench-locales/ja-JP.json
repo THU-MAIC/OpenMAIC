@@ -155,7 +155,6 @@
       "stage-design": "授業設計",
       "style-clone": "デッキ模写",
       "teacher-style-clone": "講師スタイル",
-      "vocational": "職業訓練",
       "workshop-style": "ワークショップ"
     },
     "description": {
@@ -185,7 +184,6 @@
       "style-clone": "見本のスライドのレイアウトを再利用します。",
       "teacher-style-clone": "授業の録画や資料から教師の教え方を再現します。",
       "understanding-by-design": "学習目標を決めてから評価と活動を設計します。",
-      "vocational": "安全を確認しながら作業手順を練習します。",
       "workshop-style": "短い実習を通して学習を進めます。"
     }
   },

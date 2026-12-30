@@ -12,7 +12,6 @@ export const IMAGE_PROVIDER_NAMES: Record<ImageProviderId, string> = {
   'qwen-image': 'providerQwenImage',
   'nano-banana': 'providerNanoBanana',
   'minimax-image': 'providerMiniMaxImage',
-  'grok-image': 'providerGrokImage',
   'glm-image': 'providerGlmImage',
   'comfyui-image': 'providerComfyUIImage',
   'openrouter-image': 'providerOpenRouterImage',
@@ -23,8 +22,6 @@ export const VIDEO_PROVIDER_NAMES: Record<VideoProviderId, string> = {
   seedance: 'providerSeedance',
   kling: 'providerKling',
   'minimax-video': 'providerMiniMaxVideo',
-  'grok-video': 'providerGrokVideo',
   'openrouter-video': 'providerOpenRouterVideo',
-  happyhorse: 'providerHappyHorse',
   'olive-video': 'providerNames.olive',
 };

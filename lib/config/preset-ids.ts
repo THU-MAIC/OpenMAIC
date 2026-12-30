@@ -55,6 +55,26 @@ export const RETIRED_PRESETS: Readonly<Record<string, { reason: string; envPrefi
       'the Veo video provider was removed because Google shut down its Veo 3.1 preview models on October 22, 2026',
     envPrefix: 'VIDEO_VEO',
   },
+  baidu: {
+    reason: 'the Baidu web search provider has been retired; configure another search provider',
+    envPrefix: 'BAIDU',
+  },
+  brave: {
+    reason: 'the Brave web search provider has been retired; configure another search provider',
+    envPrefix: 'BRAVE',
+  },
+  'grok-image': {
+    reason: 'the Grok image provider has been retired; configure another image provider',
+    envPrefix: 'IMAGE_GROK',
+  },
+  'grok-video': {
+    reason: 'the Grok video provider has been retired; configure another video provider',
+    envPrefix: 'VIDEO_GROK',
+  },
+  happyhorse: {
+    reason: 'the HappyHorse video provider has been retired; configure another video provider',
+    envPrefix: 'VIDEO_HAPPYHORSE',
+  },
 };
 
 /** Why a preset was removed, when it is one this build retired. */

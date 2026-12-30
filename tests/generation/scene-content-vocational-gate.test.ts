@@ -34,9 +34,8 @@ describe('scene content step vocational gate', () => {
     }
   });
 
-  test('flag off direct/replayed procedural-skill outline is downgraded before content generation', async () => {
+  test('replayed procedural-skill outline is always downgraded before content generation', async () => {
     vi.resetModules();
-    process.env[VOCATIONAL_FLAG] = 'false';
     callLLMMock.mockResolvedValueOnce({
       text: htmlForWidget('diagram'),
     });
@@ -51,7 +50,7 @@ describe('scene content step vocational gate', () => {
     expect(callLLMMock.mock.calls[0][0].system).not.toContain('Procedural Skill');
   });
 
-  test('flag off without requirements defaults to safe false for persisted procedural-skill outlines', async () => {
+  test('persisted procedural-skill outline without requirements is downgraded to diagram', async () => {
     vi.resetModules();
     callLLMMock.mockResolvedValueOnce({
       text: htmlForWidget('diagram'),
@@ -63,19 +62,19 @@ describe('scene content step vocational gate', () => {
     expect(body.content.widgetType).toBe('diagram');
   });
 
-  test('flag on with effective taskEngineMode allows procedural-skill content generation', async () => {
+  test('downgrades procedural-skill outlines even when legacy env var is set', async () => {
     vi.resetModules();
     process.env[VOCATIONAL_FLAG] = '1';
     callLLMMock.mockResolvedValueOnce({
-      text: htmlForWidget('procedural-skill'),
+      text: htmlForWidget('diagram'),
     });
 
     const body = await generate(createProceduralSkillOutline(), { taskEngineMode: true });
 
-    expect(body.effectiveOutline.widgetType).toBe('procedural-skill');
-    expect(body.content.widgetType).toBe('procedural-skill');
-    expect(body.content.widgetConfig.type).toBe('procedural-skill');
-    expect(callLLMMock.mock.calls[0][0].system).toContain('Procedural Skill');
+    expect(body.effectiveOutline.widgetType).toBe('diagram');
+    expect(body.content.widgetType).toBe('diagram');
+    expect(body.content.widgetConfig.type).toBe('diagram');
+    expect(callLLMMock.mock.calls[0][0].system).not.toContain('Procedural Skill');
   });
 });
 

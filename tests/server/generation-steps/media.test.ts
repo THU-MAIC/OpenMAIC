@@ -248,8 +248,6 @@ describe('video step', () => {
     ],
     ['kling', undefined, 'https://api-beijing.klingai.com'],
     ['kling', 'https://api-beijing.klingai.com/', 'https://api-beijing.klingai.com'],
-    ['grok-video', undefined, 'https://api.x.ai/v1'],
-    ['happyhorse', undefined, 'https://dashscope.aliyuncs.com'],
     ['openrouter-video', undefined, 'https://openrouter.ai/api/v1'],
     ['openrouter-video', 'https://openrouter.ai/api/v1/videos/', 'https://openrouter.ai/api/v1'],
     ['minimax-video', '', 'https://api.minimaxi.com'],

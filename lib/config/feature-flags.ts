@@ -107,29 +107,6 @@ export function isPiNativeChildSpotlightEnabled(): boolean {
 }
 
 /**
- * Server-authoritative gate for the vocational task-engine generation path.
- * Default OFF. When disabled, requests that include taskEngineMode must
- * silently fall back to the ordinary standard / interactive generation paths.
- */
-export function isVocationalTaskEngineEnabled(): boolean {
-  return readBoolean(process.env.OPENMAIC_ENABLE_VOCATIONAL);
-}
-
-export function resolveVocationalActive(
-  requirements?: { taskEngineMode?: boolean } | null,
-): boolean {
-  return Boolean(requirements?.taskEngineMode) && isVocationalTaskEngineEnabled();
-}
-
-/**
- * Optional client-only affordance for exposing the experimental vocational
- * test toggle. This is not a security or routing gate.
- */
-export function shouldShowVocationalTestUi(): boolean {
-  return readBoolean(process.env.NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI);
-}
-
-/**
  * The videos and subtitles in the export menu. Default OFF. It hides only the
  * entries of the web page; a video also needs a render service.
  */

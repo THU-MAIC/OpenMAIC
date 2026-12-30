@@ -48,7 +48,6 @@ import type { MediaGenerationRequest, VideoProviderId } from '@/lib/media/types'
 import { isNonRetryableHostFailure } from '@/lib/server/generation-run-hooks/runtime';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
-import { resolveVocationalActive } from '@/lib/config/feature-flags';
 
 import {
   StepAbortedError,
@@ -217,73 +216,6 @@ function extractNewOutlines(
   return { outlines: results, scanFrom: consumed };
 }
 
-function normalizeTaskEngineProceduralOutline(
-  outline: SceneOutline,
-  requirement: string,
-): SceneOutline {
-  const widgetOutline = outline.widgetOutline ?? {};
-
-  return {
-    ...outline,
-    type: 'interactive',
-    widgetType: 'procedural-skill',
-    widgetOutline: {
-      ...widgetOutline,
-      procedureType: widgetOutline.procedureType ?? 'inspection',
-      task: widgetOutline.task || requirement,
-      tools:
-        widgetOutline.tools && widgetOutline.tools.length > 0
-          ? widgetOutline.tools
-          : ['required PPE', 'task checklist'],
-      steps:
-        widgetOutline.steps && widgetOutline.steps.length > 0
-          ? widgetOutline.steps
-          : ['Confirm task conditions', 'Select required tools', 'Complete safety check'],
-      successCriteria:
-        widgetOutline.successCriteria && widgetOutline.successCriteria.length > 0
-          ? widgetOutline.successCriteria
-          : ['Required checks completed', 'Unsafe conditions are not ignored'],
-      errorConsequences:
-        widgetOutline.errorConsequences && widgetOutline.errorConsequences.length > 0
-          ? widgetOutline.errorConsequences
-          : ['Unsafe or incorrect actions require stopping and rechecking'],
-    },
-  };
-}
-
-function normalizeTaskEngineSlideOutline(outline: SceneOutline): SceneOutline {
-  const normalized: SceneOutline = {
-    ...outline,
-    type: 'slide',
-  };
-  delete normalized.widgetType;
-  delete normalized.widgetOutline;
-  delete normalized.interactiveConfig;
-  return normalized;
-}
-
-const ORDINARY_WIDGET_TYPES = new Set(['simulation', 'diagram', 'code', 'game', 'visualization3d']);
-
-function normalizeTaskEngineOutline(outline: SceneOutline, requirement: string): SceneOutline {
-  if (outline.type === 'slide') {
-    return normalizeTaskEngineSlideOutline(outline);
-  }
-
-  if (outline.type === 'interactive' && outline.widgetType === 'procedural-skill') {
-    return normalizeTaskEngineProceduralOutline(outline, requirement);
-  }
-
-  if (
-    outline.type === 'interactive' &&
-    outline.widgetType &&
-    ORDINARY_WIDGET_TYPES.has(outline.widgetType)
-  ) {
-    return outline;
-  }
-
-  return normalizeTaskEngineSlideOutline(outline);
-}
-
 function sanitizeNonTaskEngineOutline(outline: SceneOutline): SceneOutline {
   if (outline.widgetType !== 'procedural-skill') {
     return outline;
@@ -297,7 +229,6 @@ function sanitizeNonTaskEngineOutline(outline: SceneOutline): SceneOutline {
   delete widgetOutline.successCriteria;
   delete widgetOutline.errorConsequences;
 
-  // procedural-skill is gated behind taskEngineMode to protect ordinary MAIC generation.
   return {
     ...outline,
     type: 'interactive',
@@ -523,11 +454,10 @@ async function prepareOutline(
   // Build teacher context from agents (if available)
   const teacherContext = formatTeacherPersonaForPrompt(agents);
 
-  // Check if Interactive Mode or server-enabled Task Engine mode is enabled.
+  // Check if Interactive Mode is enabled.
   const interactiveMode = requirements.interactiveMode ?? false;
-  const taskEngineMode = resolveVocationalActive(requirements);
-  // Standard outline generation is byte-identical to the package path. The
-  // two app-only modes retain their own templates but share the same inputs.
+  // Standard outline generation is byte-identical to the package path.
+  // Interactive mode retains its own template with the same inputs.
   // The standard branch receives the N3 RESOLVED slice (unresolvable vision
   // images removed, mapping naming only resolved ids) so its placeholder
   // text never promises an image this step will not attach.
@@ -543,11 +473,8 @@ async function prepareOutline(
     teacherContext,
   });
 
-  if (taskEngineMode || interactiveMode) {
-    const promptId = taskEngineMode
-      ? PROMPT_IDS.TASK_ENGINE_OUTLINES
-      : PROMPT_IDS.INTERACTIVE_OUTLINES;
-    prompts = buildPrompt(promptId, {
+  if (interactiveMode) {
+    prompts = buildPrompt(PROMPT_IDS.INTERACTIVE_OUTLINES, {
       requirement: requirements.requirement,
       pdfContent: pdfText ? pdfText.substring(0, MAX_PDF_CONTENT_CHARS) : 'None',
       availableImages: availableImagesText,
@@ -573,7 +500,7 @@ async function prepareOutline(
   return {
     model,
     requirement: requirements.requirement,
-    taskEngineMode,
+    taskEngineMode: false,
     prompts,
     videoAspectRatios,
     ...(visionImages ? { visionImages } : {}),
@@ -590,7 +517,7 @@ async function streamOutlines(
   prepared: PreparedOutline,
   ctx: StepContext<OutlineEvent>,
 ): Promise<OutlineResult> {
-  const { model, prompts, visionImages, taskEngineMode, requirement, videoAspectRatios } = prepared;
+  const { model, prompts, visionImages, videoAspectRatios } = prepared;
   const { model: languageModel, modelInfo, thinkingConfig } = model;
   const { log, signal } = ctx;
   const emit = (event: OutlineEvent) => ctx.emit?.(event);
@@ -751,9 +678,7 @@ async function streamOutlines(
             order: parsedOutlines.length + 1,
             mediaGenerations: parseOutlineMedia(outline.mediaGenerations)?.filter(keepMedia),
           };
-          const normalized = taskEngineMode
-            ? normalizeTaskEngineOutline(enrichedBase, requirement)
-            : sanitizeNonTaskEngineOutline(enrichedBase);
+          const normalized = sanitizeNonTaskEngineOutline(enrichedBase);
           const enriched = ensureUniqueOutlineId(normalized, usedOutlineIds);
           parsedOutlines.push(enriched);
           emit({ type: 'outline', data: enriched, index: parsedOutlines.length - 1 });
@@ -863,7 +788,7 @@ async function streamOutlines(
     outlines: uniquifyMediaElementIds(parsedOutlines),
     languageDirective: languageDirective || DEFAULT_LANGUAGE_DIRECTIVE,
     courseTitle: courseTitle || undefined,
-    taskEngineMode,
+    taskEngineMode: false,
   };
 }
 

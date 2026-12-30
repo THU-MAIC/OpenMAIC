@@ -52,7 +52,6 @@ const CAP_ENV_PREFIXES = [
   'IMAGE_QWEN_IMAGE',
   'IMAGE_NANO_BANANA',
   'IMAGE_MINIMAX',
-  'IMAGE_GROK',
   'IMAGE_LEMONADE',
   'IMAGE_COMFYUI',
   'VIDEO_SEEDANCE',
@@ -60,8 +59,6 @@ const CAP_ENV_PREFIXES = [
   'VIDEO_VEO',
   'VIDEO_SORA',
   'VIDEO_MINIMAX',
-  'VIDEO_GROK',
-  'VIDEO_HAPPYHORSE',
   'ASR_OPENAI',
   'ASR_QWEN',
   'ASR_AZURE',
@@ -162,12 +159,12 @@ describe('capability force-off route guards (#665)', () => {
     it('the video check answers 403 for a force-disabled provider', async () => {
       await deployment({
         providers: {
-          media: { preset: 'grok-video', apiKey: 'key', models: ['grok-imagine-video'] },
+          media: { preset: 'kling', apiKey: 'key', models: ['kling-v2-6'] },
         },
       });
-      vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
+      vi.stubEnv('VIDEO_KLING_ENABLED', 'false');
 
-      const res = await check('media', 'video', 'grok-imagine-video');
+      const res = await check('media', 'video', 'kling-v2-6');
       const json = await res.json();
 
       expect(res.status).toBe(403);
@@ -178,15 +175,15 @@ describe('capability force-off route guards (#665)', () => {
     it('the video check reaches the provider when it is enabled', async () => {
       await deployment({
         providers: {
-          media: { preset: 'grok-video', apiKey: 'key', models: ['grok-imagine-video'] },
+          media: { preset: 'kling', apiKey: 'key', models: ['kling-v2-6'] },
         },
       });
 
-      const res = await check('media', 'video', 'grok-imagine-video');
+      const res = await check('media', 'video', 'kling-v2-6');
 
       expect(res.status).toBe(200);
       expect(mocks.testVideoConnectivity).toHaveBeenCalledWith(
-        expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
+        expect.objectContaining({ providerId: 'kling', model: 'kling-v2-6' }),
       );
     });
   });

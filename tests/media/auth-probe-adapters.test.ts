@@ -2,9 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { testComfyuiImageConnectivity } from '@/lib/media/adapters/comfyui-image-adapter';
 import { testGlmImageConnectivity } from '@/lib/media/adapters/glm-image-adapter';
-import { testGrokImageConnectivity } from '@/lib/media/adapters/grok-image-adapter';
-import { testGrokVideoConnectivity } from '@/lib/media/adapters/grok-video-adapter';
-import { testHappyHorseConnectivity } from '@/lib/media/adapters/happyhorse-adapter';
 import { testKlingConnectivity } from '@/lib/media/adapters/kling-adapter';
 import { testLemonadeImageConnectivity } from '@/lib/media/adapters/lemonade-image-adapter';
 import { testMiniMaxImageConnectivity } from '@/lib/media/adapters/minimax-image-adapter';
@@ -131,31 +128,6 @@ const authOnlyCases: AuthOnlyCase[] = [
     },
   },
   {
-    name: 'Grok Image',
-    providerName: 'Grok Image',
-    probe: () =>
-      testGrokImageConnectivity({
-        providerId: 'grok-image',
-        apiKey: 'grok-image-key',
-        baseUrl: 'https://grok-image.example.com/v1',
-        model: 'grok-image-test',
-      }),
-    assertRequest: () => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://grok-image.example.com/v1/images/generations',
-        {
-          method: 'POST',
-          redirect: 'manual',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer grok-image-key',
-          },
-          body: JSON.stringify({ model: 'grok-image-test', prompt: '', n: 1 }),
-        },
-      );
-    },
-  },
-  {
     name: 'GLM Image',
     providerName: 'GLM Image',
     probe: () =>
@@ -176,31 +148,6 @@ const authOnlyCases: AuthOnlyCase[] = [
             Authorization: 'Bearer glm-image-key',
           },
           body: JSON.stringify({ model: 'cogview-3-flash', prompt: '', n: 1 }),
-        },
-      );
-    },
-  },
-  {
-    name: 'Grok Video',
-    providerName: 'Grok Video',
-    probe: () =>
-      testGrokVideoConnectivity({
-        providerId: 'grok-video',
-        apiKey: 'grok-video-key',
-        baseUrl: 'https://grok-video.example.com/v1',
-        model: 'grok-video-test',
-      }),
-    assertRequest: () => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://grok-video.example.com/v1/videos/generations',
-        {
-          method: 'POST',
-          redirect: 'manual',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer grok-video-key',
-          },
-          body: JSON.stringify({ model: 'grok-video-test', prompt: '' }),
         },
       );
     },
@@ -243,26 +190,6 @@ const authOnlyCases: AuthOnlyCase[] = [
           headers: {
             Authorization: expect.stringMatching(/^Bearer [^.]+\.[^.]+\.[^.]+$/),
           },
-        },
-      );
-    },
-  },
-  {
-    name: 'HappyHorse',
-    providerName: 'HappyHorse',
-    probe: () =>
-      testHappyHorseConnectivity({
-        providerId: 'happyhorse',
-        apiKey: 'happyhorse-key',
-        baseUrl: 'https://happyhorse.example.com/',
-      }),
-    assertRequest: () => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://happyhorse.example.com/api/v1/tasks/connectivity-test-nonexistent',
-        {
-          method: 'GET',
-          redirect: 'manual',
-          headers: { Authorization: 'Bearer happyhorse-key' },
         },
       );
     },

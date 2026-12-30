@@ -429,10 +429,10 @@ describe('which loaded skill the constraint check points at', () => {
     expect(
       preloadConstraintTarget([
         constrained('lecture-style'),
-        constrained('vocational'),
+        constrained('workshop-style'),
         builtin('slide-dsl'),
       ])?.id,
-    ).toBe('vocational');
+    ).toBe('workshop-style');
   });
 
   it('falls back to the last skill when none carries constraints', () => {

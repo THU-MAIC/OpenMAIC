@@ -10,15 +10,10 @@ const mocks = vi.hoisted(() => ({
   generateSceneActions: vi.fn(),
   buildCompleteScene: vi.fn(),
   buildVisionUserContent: vi.fn(),
-  resolveVocationalActive: vi.fn(),
 }));
 
 vi.mock('@/lib/ai/llm', () => ({
   callLLM: mocks.callLLM,
-}));
-
-vi.mock('@/lib/config/feature-flags', () => ({
-  resolveVocationalActive: mocks.resolveVocationalActive,
 }));
 
 vi.mock('@openmaic/generation', async (importOriginal) => ({
@@ -70,7 +65,6 @@ describe('scene step retry boundary', () => {
     }
     mocks.applyOutlineFallbacks.mockImplementation((value) => value);
     mocks.callLLM.mockResolvedValue({ text: 'ok' });
-    mocks.resolveVocationalActive.mockReturnValue(false);
   });
 
   it('disables AI SDK retries for scene-content model calls', async () => {

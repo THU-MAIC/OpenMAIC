@@ -237,7 +237,6 @@ export function runRequirements(input: GenerationRunInput, webSearch: boolean): 
     ...(input.learnerProfile?.bio ? { userBio: input.learnerProfile.bio } : {}),
     ...(webSearch ? { webSearch: true } : {}),
     ...(input.interactive ? { interactiveMode: true } : {}),
-    ...(input.taskEngine ? { taskEngineMode: true } : {}),
   };
 }
 
@@ -533,7 +532,7 @@ async function executeClaimedRun(
     sceneIndex: number,
     contentSignal: AbortSignal,
   ): Promise<SceneContentResult> => {
-    const { outlines, languageDirective, taskEngineMode } = outline();
+    const { outlines, languageDirective } = outline();
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
@@ -546,14 +545,9 @@ async function executeClaimedRun(
               ...materialImages(),
               agents: agents().agents.agents,
               languageDirective,
-              // The first scene is generated with the session's requirements;
-              // the classroom generates the rest with the task-engine flag only.
+              // The first scene is generated with the session's requirements.
               requirements:
-                sceneIndex === 0
-                  ? runRequirements(input, research?.webSearch === true)
-                  : taskEngineMode
-                    ? ({ taskEngineMode: true } as UserRequirements)
-                    : undefined,
+                sceneIndex === 0 ? runRequirements(input, research?.webSearch === true) : undefined,
             },
             { log, signal: callSignal },
           ),
