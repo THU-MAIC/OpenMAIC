@@ -413,6 +413,33 @@ export function patchHtmlForIframe(
   body { min-height: 100vh; }
   /* Zero-specificity media defaults; authored rules still win. */
   ${CONTENT_FIT_BASE_CSS}
+  /* Native choice activities work in both classroom and offline frames.
+     The browser handles selection and keyboard navigation without page code. */
+  fieldset[data-maic-choice] {
+    min-inline-size: 0;
+    margin: 1em;
+    border: 0;
+    color: #183249;
+    font: 1.25rem/1.5 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  fieldset[data-maic-choice] > legend { font-weight: 650; }
+  fieldset[data-maic-choice] > label {
+    display: block;
+    margin-block: .6em;
+    padding: .65em 1em;
+    border: 1px solid #bacbd5;
+    border-radius: .5em;
+    cursor: pointer;
+  }
+  fieldset[data-maic-choice] > label > input { margin-inline-end: .65em; accent-color: #116858; }
+  fieldset[data-maic-choice] > label > input + span { display: none; }
+  fieldset[data-maic-choice] > label > input:checked + span {
+    display: block;
+    margin-top: .5em;
+    padding: .6em;
+    background: #edf6f6;
+  }
 </style>`;
 
   const injection =

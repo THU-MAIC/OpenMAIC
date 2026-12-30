@@ -194,6 +194,12 @@ export interface SceneTtsInput {
   signal?: AbortSignal;
   /** The run's owner, whose TTS slot and asset quota apply. */
   ownerId?: string;
+  /** Use a host-selected connection and recheck its grant for each retry and allocation. */
+  media?: {
+    connection: MediaConnection;
+    authorize: () => Promise<void>;
+    persist: (bytes: Uint8Array) => Promise<string>;
+  };
   /** Retry sleep. Production waits; tests pass a fake clock. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /**
@@ -337,7 +343,7 @@ export function hasConfiguredTtsCapability(
 export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<SceneTtsSummary> {
   const startedAt = Date.now();
   // The tts slot decides the provider, including after a change of gateway.
-  const connection = await serverMediaConnection('tts', input.ownerId);
+  const connection = input.media?.connection ?? (await serverMediaConnection('tts', input.ownerId));
   if (!hasConfiguredTtsCapability(connection)) {
     return { available: false, changed: false, generated: 0, skipped: 0, failed: [] };
   }
@@ -418,6 +424,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
                       ? slotTTSModel(providerId, model, voice, activeConnection.voices)
                       : resolveTTSModel(providerId, model, voice, activeConnection.voices)) || '';
                   authorizeMediaModel(activeConnection, 'tts', modelId);
+                  if (input.media) await input.media.authorize();
                   return await generateTTS(
                     {
                       providerId,
@@ -486,13 +493,15 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
           },
         );
         if (input.signal?.aborted) throw new Error('aborted');
-        const audioId = await storeGeneratedAssetOrThrow({
-          ownerId: input.ownerId,
-          stageId: input.scene.stageId,
-          bytes: audio.audio,
-          mimeType: audioMime(audio.format),
-          kind: 'audio',
-        });
+        const audioId = input.media
+          ? await input.media.persist(audio.audio)
+          : await storeGeneratedAssetOrThrow({
+              ownerId: input.ownerId,
+              stageId: input.scene.stageId,
+              bytes: audio.audio,
+              mimeType: audioMime(audio.format),
+              kind: 'audio',
+            });
         if (input.signal?.aborted) throw new Error('aborted');
         speech.audioId = audioId;
         delete (speech as LegacySpeechAction).audioUrl;

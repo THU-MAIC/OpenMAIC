@@ -100,3 +100,28 @@ describe('content fit injection', () => {
     expect(scrollBy).toHaveBeenCalledTimes(1);
   });
 });
+
+// jsdom caches computed styles across radio clicks. Read each state in a fresh DOM.
+it.each([
+  { clicks: [], expected: ['none', 'none'] },
+  { clicks: [0], expected: ['block', 'none'] },
+  { clicks: [0, 1], expected: ['none', 'block'] },
+])('shows feedback for only the current choice after $clicks', ({ clicks, expected }) => {
+  const html =
+    '<fieldset data-maic-choice><legend>Choose</legend>' +
+    '<label><input type="radio" name="choice-1">A<span>Feedback A</span></label>' +
+    '<label><input type="radio" name="choice-1">B<span>Feedback B</span></label></fieldset>';
+  const parsed = new DOMParser().parseFromString(patchHtmlForIframe(html), 'text/html');
+  const style = parsed.querySelector('style[data-iframe-patch]')!;
+  document.head.append(style);
+  try {
+    document.body.innerHTML = parsed.body.innerHTML;
+    const answers = document.querySelectorAll('input');
+    for (const index of clicks) answers[index]!.click();
+    expect(
+      [...document.querySelectorAll('span')].map((el) => getComputedStyle(el).display),
+    ).toEqual(expected);
+  } finally {
+    style.remove();
+  }
+});

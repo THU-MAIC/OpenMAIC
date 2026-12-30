@@ -264,6 +264,13 @@ const SHIPPED: readonly (readonly [
     'f181f5b1da7e5803b8880e7ba3e549ad3416e3597a3c6fc6f02dc8c79716098a',
   ],
   [
+    'agent-session',
+    7,
+    'execution_policy',
+    true,
+    'bee044ded19a7789ea9cc13427126208a3f38a39a53c04d7ae39721bfbd83341',
+  ],
+  [
     'agent-session-material',
     1,
     'baseline',

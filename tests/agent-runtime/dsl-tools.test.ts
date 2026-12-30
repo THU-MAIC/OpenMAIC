@@ -1818,6 +1818,24 @@ describe('patch_stage robustness', () => {
     expect(textOf(swapped)).toContain('carries id "act-2" of the action at index 1');
   });
 
+  it('does not let a patch substitute the audio of a different line', async () => {
+    const scene = richSlideScene();
+    scene.actions = [
+      { id: 'act-1', type: 'speech', text: 'Welcome', audioId: 'asset-first' },
+      { id: 'act-2', type: 'speech', text: 'Next', audioId: 'asset-next' },
+    ];
+    const current = state(course([scene]));
+    const result = await tool(dslTools(current.store), 'patch_stage').execute('swap-audio', {
+      target: '/scenes/1',
+      intent: 'Reuse the second line',
+      ops: [{ op: 'set', path: '/actions/0/audioId', value: 'asset-next' }],
+    } as never);
+    expect(result).not.toHaveProperty('isError');
+    const actions = current.get().scenes[0]!.actions!;
+    expect(actions[0]).not.toHaveProperty('audioId');
+    expect(actions[1]).toMatchObject({ audioId: 'asset-next' });
+  });
+
   it('keeps audio only when the batch-start action with the same id has the same text', async () => {
     const current = richState();
     const patch = tool(dslTools(current.store), 'patch_stage');

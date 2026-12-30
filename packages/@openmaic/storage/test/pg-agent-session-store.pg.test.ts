@@ -16,6 +16,7 @@ import {
 import { runAgentSessionAutomaticTitleContract } from './agent-session-automatic-title-contract.js';
 import { runAgentSessionConcurrencyContract } from './agent-session-concurrency-contract.js';
 import { makeAgentSessionInput, runAgentSessionStoreContract } from './agent-session-contract.js';
+import { runAgentSessionPolicyContract } from './agent-session-policy-contract.js';
 import { runAgentSessionSummaryContract } from './agent-session-summary-contract.js';
 import { runAgentSessionUrlContract } from './agent-session-url-contract.js';
 
@@ -116,6 +117,14 @@ describe.skipIf(!contractUrl)('PgAgentSessionStore with PostgreSQL 16', () => {
   runAgentSessionUrlContract('PostgreSQL 16 (node-postgres)', () => store);
   runAgentSessionSummaryContract(
     'PostgreSQL 16 (node-postgres)',
+    (options) =>
+      new PgAgentSessionStore(pool as Queryable, {
+        withTransaction: transactionFor(pool),
+        ...options,
+      }),
+    () => pool as Queryable,
+  );
+  runAgentSessionPolicyContract(
     (options) =>
       new PgAgentSessionStore(pool as Queryable, {
         withTransaction: transactionFor(pool),

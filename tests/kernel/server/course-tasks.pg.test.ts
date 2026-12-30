@@ -1,0 +1,607 @@
+/** Admission to settlement with the actual session store and agent loop. Only the model is scripted. */
+import { randomUUID } from 'node:crypto';
+import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const driver = vi.hoisted(() => ({ model: undefined as unknown }));
+vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
+  resolveAgentDriverModel: async () => ({
+    connection: {
+      model: driver.model,
+      modelString: 'test:driver',
+      resolution: { registryId: 'openai' },
+    },
+    piModel: {
+      api: 'openai-completions',
+      provider: 'test',
+      id: 'driver',
+      contextWindow: 128_000,
+      maxTokens: 8192,
+    },
+    reservedOutputTokens: 8192,
+  }),
+}));
+vi.mock('@/lib/server/agent-runtime/skills', async (original) => ({
+  ...(await original<typeof import('@/lib/server/agent-runtime/skills')>()),
+  inferSkillIdFromPrompt: vi.fn(),
+  listSkills: vi.fn(async () => []),
+  findSkill: vi.fn(),
+}));
+vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
+  scheduleConversationTitle: vi.fn(),
+  recoverConversationTitle: vi.fn(),
+}));
+
+import { slide as write, quiz, activity, revision } from '../../agent-runtime/course-task-pages';
+import { runSession } from '@/lib/server/agent-runtime/runner';
+import { createPersonalHistorySource } from '@/lib/server/agent-runtime/personal-history-tools';
+import { inferSkillIdFromPrompt, listSkills, findSkill } from '@/lib/server/agent-runtime/skills';
+import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
+import { configureGenerationRunHooks } from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
+import {
+  assertCourseTaskAuthorized,
+  resetCourseTaskHostForTests,
+} from '@/lib/server/sessions/course-task-policy';
+import {
+  configureCourseTaskHost,
+  submitCourseTask,
+  readCourseTask,
+  type CourseTask,
+} from '@/lib/server/sessions/course-tasks';
+import { bootKernel, type Kernel } from './_kernel';
+
+const principal = {
+  ownerId: 'teacher',
+  kind: 'service',
+  roles: new Set<string>(),
+  assurance: 'verified',
+} as const;
+const { ownerId } = principal;
+const create = () =>
+  ({
+    ownerId,
+    operationId: randomUUID(),
+    mode: 'create',
+    text: '/my-private Explain tides',
+  }) as const;
+const submit = (task: CourseTask) => submitCourseTask(principal, task);
+
+const finish = { name: 'finish_course', input: { total: 1 } };
+type Step = { name: string; input: object; before?: () => Promise<void> };
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 1, text: 1, reasoning: 0 },
+};
+
+describe.skipIf(!process.env.PG_CONTRACT_URL)('single-course tasks', () => {
+  let kernel: Kernel;
+  let steps: Step[];
+  let prompts: string[];
+  let revoked: boolean;
+  const select = vi.fn(async () => ({
+    policy: 'single-course-v1' as const,
+    authorizationRef: 'grant',
+  }));
+  beforeAll(async () => {
+    kernel = await bootKernel('openmaic_course_tasks');
+  }, 60_000);
+  afterAll(() => kernel?.close());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+    revoked = false;
+    steps = [];
+    prompts = [];
+    configureCourseTaskHost({
+      selectPolicy: select,
+      authorizeExecution: async (binding) => !revoked && binding.authorizationRef === 'grant',
+    });
+    driver.model = new MockLanguageModelV3({
+      doStream: async ({ prompt, tools }) => {
+        prompts.push(JSON.stringify({ prompt, tools }));
+        const step = steps.shift();
+        await step?.before?.();
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              ...(step
+                ? [
+                    {
+                      type: 'tool-call' as const,
+                      toolCallId: randomUUID(),
+                      toolName: step.name,
+                      input: JSON.stringify(
+                        [
+                          'read_stage',
+                          'list_scenes',
+                          'edit_deck',
+                          'patch_stage',
+                          'generate_tts',
+                          'generate_image',
+                          'grep_stage',
+                        ].includes(step.name)
+                          ? {
+                              stageId: JSON.stringify(prompt).match(
+                                /Assigned stageId: ([\w-]+)/,
+                              )?.[1],
+                              ...step.input,
+                            }
+                          : step.input,
+                      ),
+                    },
+                  ]
+                : [
+                    { type: 'text-start' as const, id: '1' },
+                    { type: 'text-delta' as const, id: '1', delta: 'Done.' },
+                    { type: 'text-end' as const, id: '1' },
+                  ]),
+              {
+                type: 'finish' as const,
+                usage,
+                finishReason: {
+                  unified: step ? ('tool-calls' as const) : ('stop' as const),
+                  raw: 'stop',
+                },
+              },
+            ],
+          }),
+        };
+      },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetCourseTaskHostForTests();
+    resetGenerationRunHooksForTests();
+  });
+  async function claim(sessionId: string) {
+    const claimed = await (
+      await getAgentSessionStore()
+    ).claimNextSession(randomUUID(), process.pid, {
+      includeCourseTasks: true,
+      sessionId,
+      leaseTtlMs: 10_000,
+      maxAttempts: 5,
+    });
+    if (!claimed) throw new Error('Not claimable');
+    return claimed;
+  }
+  async function run(sessionId: string) {
+    await runSession({ running: new Map(), shuttingDown: false }, await claim(sessionId));
+  }
+  const scenes = async (stageId: string) =>
+    (await kernel.pool.query('SELECT * FROM document_scenes WHERE stage_id=$1', [stageId])).rows;
+
+  it('replays a single creation and revises pages within the original session', async () => {
+    const admitted = vi.fn(async () => ({ allow: true as const, attributes: { plan: 'trial' } }));
+    const wrapped = vi.fn();
+    configureGenerationRunHooks({
+      name: 'test',
+      authorizeSessionTurn: admitted,
+      wrapExecution: async (ctx, execute) => {
+        wrapped(ctx);
+        return execute();
+      },
+    });
+    const task = create();
+    const [first, other] = await Promise.all([submit(task), submit(task)]);
+    expect(first).toEqual(other);
+    expect(first.state).toBe('queued');
+    expect(await readCourseTask(task)).toEqual(first);
+    expect(await readCourseTask({ ...task, ownerId: 'other' })).toBeNull();
+    const count = admitted.mock.calls.length;
+    expect(admitted).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: task.operationId }),
+    );
+    // A grant returned on retry cannot change an already accepted binding.
+    select.mockResolvedValueOnce({ policy: 'single-course-v1', authorizationRef: 'another' });
+    expect(await submit(task)).toEqual(first);
+    expect(admitted).toHaveBeenCalledTimes(count);
+    await expect(submit({ ...task, text: 'change' })).rejects.toMatchObject({
+      code: 'TASK_CONFLICT',
+    });
+    const client = kernel.as(ownerId);
+    expect((await client.listSessions()).sessions).toEqual([]);
+    const history = createPersonalHistorySource();
+    expect(await history.listChats(ownerId)).toEqual([]);
+    expect(await history.getChat(ownerId, first.sessionId)).toBeNull();
+    await expect(
+      client.sendSessionMessage({
+        id: first.sessionId,
+        idempotencyKey: 'more',
+        body: { text: 'change' },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    steps = [
+      write,
+      quiz,
+      activity,
+      { name: 'list_scenes', input: {} },
+      { name: 'read_stage', input: { path: '/scenes/1', detail: 'source' } },
+      revision,
+      { name: 'grep_stage', input: { query: 'Revised' } },
+      { ...finish, input: { total: 3 } },
+    ];
+    await run(first.sessionId);
+    expect(await readCourseTask(task)).toMatchObject({
+      state: 'completed',
+      total: 3,
+      summary: {
+        slides: 1,
+        quizzes: 1,
+        interactive: 1,
+        speech: 1,
+        images: 0,
+        voiced: 0,
+        imageEnabled: false,
+        ttsEnabled: false,
+      },
+    });
+    expect(wrapped).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: task.operationId,
+        sessionId: first.sessionId,
+        attributes: { plan: 'trial' },
+      }),
+    );
+    const saved = await scenes(first.stageId);
+    expect(saved).toHaveLength(3);
+    const slide = saved.find((row) => row.data.type === 'slide').data;
+    expect(slide.actions).toMatchObject([
+      write.input.actions[0],
+      { type: 'speech', text: revision.input.ops[0]!.value },
+    ]);
+    expect(slide.content.canvas.elements[0].content).toContain('Revised tides');
+    expect(saved.find((row) => row.data.type === 'quiz').data.content.questions).toEqual(
+      quiz.input.content.questions,
+    );
+    expect(saved.find((row) => row.data.type === 'interactive').data.content.html).toEqual(
+      activity.input.content.html,
+    );
+    expect(await submit(task)).toEqual(await readCourseTask(task));
+    expect(admitted).toHaveBeenCalledTimes(count);
+    expect(wrapped).toHaveBeenCalledTimes(1);
+    expect(inferSkillIdFromPrompt).not.toHaveBeenCalled();
+    expect(listSkills).not.toHaveBeenCalled();
+    expect(findSkill).not.toHaveBeenCalled();
+    expect(prompts.join(' ')).not.toMatch(/ask_user|search_library|personal_history/);
+  }, 30_000);
+
+  it('rejects active content patched into saved choice feedback', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    steps = [
+      { ...activity, input: { ...activity.input, atOrder: 1 } },
+      {
+        name: 'patch_stage',
+        input: {
+          target: '/scenes/1',
+          intent: 'Change feedback',
+          ops: [
+            {
+              op: 'str_replace',
+              path: '/content/html',
+              oldText: '<span>Try again.',
+              newText: '<span onclick="void 0">Try again.',
+            },
+          ],
+        },
+      },
+      finish,
+    ];
+    await run(receipt.sessionId);
+    expect(await readCourseTask(task)).toMatchObject({
+      state: 'failed',
+      errorCode: 'TASK_FORBIDDEN',
+    });
+    const saved = await scenes(receipt.stageId);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].data.content.html).toBe(activity.input.content.html);
+  });
+
+  it('rejects extra references, editing, id collisions and failed turn admission before writing', async () => {
+    const anonymous = 'anon:' + randomUUID();
+    await expect(
+      submitCourseTask({ ...principal, ownerId: anonymous }, { ...create(), ownerId: anonymous }),
+    ).rejects.toMatchObject({ code: 'TASK_FORBIDDEN' });
+    const first = await submit(create());
+    await expect(
+      submit({ ...create(), courseRefs: [{ stageId: first.stageId }] } as CourseTask),
+    ).rejects.toMatchObject({ code: 'TASK_INVALID' });
+    const edit = { ...create(), mode: 'edit', stageId: first.stageId } as const;
+    await expect(submit(edit as unknown as CourseTask)).rejects.toMatchObject({
+      code: 'TASK_INVALID',
+    });
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(await readCourseTask(edit)).toBeNull();
+    for (const owner of [ownerId, 'other']) {
+      const collision = { ...create(), ownerId: owner, stageId: first.stageId };
+      await expect(
+        submitCourseTask({ ...principal, ownerId: owner }, collision),
+      ).rejects.toMatchObject({ code: 'TASK_CONFLICT' });
+      expect(await readCourseTask(collision)).toBeNull();
+    }
+    resetGenerationRunHooksForTests();
+    configureGenerationRunHooks({
+      name: 'deny',
+      authorizeSessionTurn: async () => ({
+        allow: false,
+        status: 403,
+        code: 'DENIED',
+        message: 'Denied',
+      }),
+    });
+    const refused = { ...create(), stageId: 'stage-refused' };
+    await expect(submit(refused)).rejects.toThrow();
+    expect(await readCourseTask(refused)).toBeNull();
+    expect(
+      (await kernel.pool.query('SELECT 1 FROM stage_meta WHERE stage_id=$1', [refused.stageId]))
+        .rowCount,
+    ).toBe(0);
+    expect(inferSkillIdFromPrompt).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the reserved course, session and operation if the opening message cannot commit', async () => {
+    const task = { ...create(), stageId: 'stage-rollback', text: 'Blocked opening' };
+    await kernel.pool.query(`ALTER TABLE agent_session_events ADD CONSTRAINT reject_opening
+      CHECK (type <> 'user_message' OR data->>'text' <> 'Blocked opening') NOT VALID`);
+    try {
+      await expect(submit(task)).rejects.toMatchObject({ constraint: 'reject_opening' });
+    } finally {
+      await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_opening');
+    }
+    expect(await readCourseTask(task)).toBeNull();
+    expect(
+      (await kernel.pool.query('SELECT 1 FROM stage_meta WHERE stage_id=$1', [task.stageId]))
+        .rowCount,
+    ).toBe(0);
+    expect(await submit(task)).toMatchObject({ stageId: task.stageId, state: 'queued' });
+  });
+
+  it('rolls back course completion when the successful receipt cannot commit', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    await kernel.pool.query(`ALTER TABLE agent_session_events ADD CONSTRAINT reject_success
+      CHECK (type <> 'session_end' OR data->>'status' <> 'succeeded') NOT VALID`);
+    try {
+      steps = [write, finish];
+      await run(receipt.sessionId);
+    } finally {
+      await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_success');
+    }
+    expect(await readCourseTask(task)).toMatchObject({ state: 'failed' });
+    expect(await kernel.as(ownerId).getCourseSnapshot({ id: receipt.stageId })).toMatchObject({
+      generationComplete: false,
+      sceneCount: 1,
+    });
+  });
+
+  it('rolls back the page if its recovery marker cannot commit', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    await kernel.pool.query(`ALTER TABLE agent_session_events ADD CONSTRAINT reject_marker
+      CHECK (type <> 'course_write') NOT VALID`);
+    try {
+      steps = [write, finish];
+      await run(receipt.sessionId);
+    } finally {
+      await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_marker');
+    }
+    expect(await readCourseTask(task)).toMatchObject({ state: 'failed' });
+    expect(await scenes(receipt.stageId)).toEqual([]);
+  });
+
+  it('cannot read or replace another real course of the same owner', async () => {
+    const other = await submit(create());
+    steps = [{ ...write, input: { ...write.input, title: 'Private page about coral' } }, finish];
+    await run(other.sessionId);
+    const original = await scenes(other.stageId);
+    expect(JSON.stringify(original)).toContain('Private page about coral');
+    for (const tool of [{ name: 'read_stage', input: {} }, write]) {
+      prompts = [];
+      const task = create();
+      const target = await submit(task);
+      steps = [{ ...tool, input: { ...tool.input, stageId: other.stageId } }];
+      await run(target.sessionId);
+      expect(await readCourseTask(task)).toMatchObject({
+        state: 'failed',
+        errorCode: 'TASK_FORBIDDEN',
+      });
+      expect(prompts.join(' ')).not.toContain('Private page about coral');
+      expect(await scenes(other.stageId)).toEqual(original);
+      expect(await scenes(target.stageId)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['ask_user', { question: 'Which grade?' }, 'CLARIFICATION_REQUIRED'],
+    ['clarification_required', {}, 'CLARIFICATION_REQUIRED'],
+    ['edit_deck', { ...write.input, title: 'ast_abcd1234' }, 'TASK_FORBIDDEN'],
+    ['finish_course', { total: 1 }, 'COURSE_TASK_INCOMPLETE'],
+  ] as const)('fails closed for %s (%j)', async (name, input, errorCode) => {
+    const task = create();
+    const receipt = await submit(task);
+    steps = [{ name, input }];
+    await run(receipt.sessionId);
+    expect(await readCourseTask(task)).toMatchObject({ state: 'failed', errorCode });
+    expect(await scenes(receipt.stageId)).toEqual([]);
+    expect(
+      (
+        await kernel.pool.query(
+          "SELECT 1 FROM agent_session_events WHERE session_id=$1 AND type='user_question'",
+          [receipt.sessionId],
+        )
+      ).rowCount,
+    ).toBe(0);
+  });
+
+  it('denies revoked grants before execution and again between the model and a write', async () => {
+    for (const immediate of [true, false]) {
+      const task = create();
+      const receipt = await submit(task);
+      revoked = immediate;
+      steps = [
+        {
+          ...write,
+          before: async () => {
+            revoked = true;
+          },
+        },
+      ];
+      await run(receipt.sessionId);
+      expect(await readCourseTask(task)).toMatchObject({
+        state: 'failed',
+        errorCode: 'TASK_FORBIDDEN',
+      });
+      expect(await scenes(receipt.stageId)).toEqual([]);
+      if (immediate) expect(prompts).toEqual([]);
+    }
+    expect(prompts).toHaveLength(1);
+  });
+
+  it('settles a nonresponsive authorization check without calling the model', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    resetCourseTaskHostForTests();
+    configureCourseTaskHost({
+      selectPolicy: select,
+      authorizeExecution: () => new Promise(() => {}),
+    });
+    await run(receipt.sessionId);
+    expect(await readCourseTask(task)).toMatchObject({
+      state: 'failed',
+      errorCode: 'TASK_AUTHORIZATION_UNAVAILABLE',
+    });
+    expect(prompts).toEqual([]);
+  }, 12_000);
+
+  it('never interprets an unknown policy as an unrestricted session', async () => {
+    const store = await getAgentSessionStore();
+    const task = create();
+    const meta = await store.createSession({
+      ownerId,
+      prompt: task.text,
+      executionPolicy: {
+        mode: 'create',
+        policy: 'unknown',
+        operationId: task.operationId,
+        authorizationRef: 'grant',
+      },
+    });
+    await store.postUserMessage(meta.id, { text: task.text });
+    await run(meta.id);
+    expect(await readCourseTask(task)).toMatchObject({
+      state: 'failed',
+      errorCode: 'UNKNOWN_EXECUTION_POLICY',
+    });
+    expect(prompts).toEqual([]);
+  });
+
+  it('fences the original worker after a takeover during the model request', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    const first = await claim(receipt.sessionId);
+    let replacement: typeof first | undefined;
+    steps = [
+      {
+        ...write,
+        before: async () => {
+          await kernel.pool.query('UPDATE agent_sessions SET lease_heartbeat_at=0 WHERE id=$1', [
+            receipt.sessionId,
+          ]);
+          replacement = await claim(receipt.sessionId);
+        },
+      },
+    ];
+    await runSession({ running: new Map(), shuttingDown: false }, first);
+    expect(await scenes(receipt.stageId)).toEqual([]);
+    expect(replacement?.executionPolicy).toEqual(first.executionPolicy);
+    await expect(assertCourseTaskAuthorized(first)).rejects.toMatchObject({
+      code: 'TASK_FORBIDDEN',
+    });
+    steps = [write, finish];
+    await runSession({ running: new Map(), shuttingDown: false }, replacement!);
+    expect(await readCourseTask(task)).toMatchObject({ state: 'completed' });
+  });
+
+  it.each(['expired', 'released'])(
+    'recovers only its own committed pages after a %s lease',
+    async (handoff) => {
+      const task = create();
+      const receipt = await submit(task);
+      const first = await claim(receipt.sessionId);
+      let replacement: typeof first | undefined;
+      steps = [
+        write,
+        {
+          ...finish,
+          before: async () => {
+            if (handoff === 'released') {
+              await (
+                await getAgentSessionStore()
+              ).releaseLease(receipt.sessionId, first.lease!.workerId);
+            } else
+              await kernel.pool.query(
+                'UPDATE agent_sessions SET lease_heartbeat_at=0 WHERE id=$1',
+                [receipt.sessionId],
+              );
+            replacement = await claim(receipt.sessionId);
+          },
+        },
+      ];
+      await runSession({ running: new Map(), shuttingDown: false }, first);
+      const original = await scenes(receipt.stageId);
+      expect(original).toHaveLength(1);
+      expect(replacement?.attempt).toBe(handoff === 'released' ? 1 : 2);
+      steps = [{ name: 'read_stage', input: {} }, finish];
+      await runSession({ running: new Map(), shuttingDown: false }, replacement!);
+      expect(await readCourseTask(task)).toMatchObject({
+        state: 'completed',
+        total: 1,
+        summary: { slides: 1, speech: 1, images: 0, voiced: 0 },
+      });
+      expect((await scenes(receipt.stageId))[0].data.id).toBe(original[0].data.id);
+    },
+  );
+
+  it('rechecks a revoked grant on takeover before reading the course into a new model request', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    await claim(receipt.sessionId);
+    await kernel.pool.query('UPDATE agent_sessions SET lease_heartbeat_at=0 WHERE id=$1', [
+      receipt.sessionId,
+    ]);
+    revoked = true;
+    await run(receipt.sessionId);
+    expect(await readCourseTask(task)).toMatchObject({
+      state: 'failed',
+      errorCode: 'TASK_FORBIDDEN',
+    });
+    expect(prompts).toEqual([]);
+    expect(await scenes(receipt.stageId)).toEqual([]);
+  });
+
+  it('keeps ordinary workbench questions and answers available', async () => {
+    const client = kernel.as(ownerId);
+    const {
+      resource: { id },
+    } = await client.createSession({ idempotencyKey: randomUUID(), body: { text: 'Tides' } });
+    steps = [{ name: 'ask_user', input: { question: 'What grade?' } }];
+    await run(id);
+    const waiting = await client.getSessionSnapshot({ id });
+    expect(waiting.awaitingAnswer).toBe(true);
+    await client.answerSessionQuestion({
+      id,
+      idempotencyKey: randomUUID(),
+      body: { questionSeq: waiting.question!.seq, source: 'free_text', text: 'Grade six' },
+    });
+    await run(id);
+    expect(await client.getSessionSnapshot({ id })).toMatchObject({
+      status: 'succeeded',
+      awaitingAnswer: false,
+    });
+    expect(prompts.at(-1)).toContain('Grade six');
+    expect(select).not.toHaveBeenCalled();
+  }, 20_000);
+});

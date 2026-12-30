@@ -221,6 +221,32 @@ only `server/sse.ts` knows how a frame is written. Operations the contract
 defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 `GET /v1/capabilities` lists only the features that are served.
 
+## Unattended course creation
+
+A trusted host can register `configureCourseTaskHost` from
+`lib/server/sessions/course-tasks` before `startRuntime`. The existing Agent
+Runner then handles workbench sessions and course tasks in the same process.
+Without a host it only claims ordinary sessions. Upgrade workers and apply
+the storage migrations before accepting tasks.
+
+Authenticate the owner and use `submitCourseTask(principal, {ownerId,
+operationId, mode: 'create', text, stageId})` on the server. The optional
+`stageId` must be unused. The host's `selectPolicy` returns a fixed
+`single-course-v1` marker and a non-secret `authorizationRef`, or denies
+the request. Implement `authorizeExecution` to recheck this binding at
+claim, takeover and protected operations. Optional `authorizeMedia`
+permits images or speech only with server-side media configuration.
+
+Each operation gets one opening message and a new course. The session
+can revise its own pages during creation. It cannot request clarification,
+use personal context or accept another turn. Authenticate receipt lookups
+and call `readCourseTask({ownerId, operationId})` to reconcile a lost reply.
+A retry of the same request keeps the original grant. The host should
+avoid concurrent edits until the task ends. A successful receipt commits
+with the course completion flag. Failure can leave partial pages.
+Interactive tasks support native choices and disclosures with plain text.
+Use Unicode math in these controls, since TeX would load a script.
+
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,

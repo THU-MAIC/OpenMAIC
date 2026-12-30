@@ -382,6 +382,88 @@ ALTER TABLE agent_sessions
 `;
 
 /**
+ * Version 7. NULL denotes a workbench session. The database enforces the
+ * binding and single-turn rule even for clients started before the upgrade.
+ */
+const AGENT_SESSION_PG_EXECUTION_POLICY_V7 = `
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS execution_policy JSONB
+    CHECK (execution_policy IS NULL OR (
+      jsonb_typeof(execution_policy) = 'object'
+      AND jsonb_typeof(execution_policy->'operationId') = 'string'
+      AND length(btrim(execution_policy->>'operationId')) > 0
+      AND jsonb_typeof(execution_policy->'authorizationRef') = 'string'
+      AND length(btrim(execution_policy->>'authorizationRef')) > 0
+      AND jsonb_typeof(execution_policy->'policy') = 'string'
+      AND length(btrim(execution_policy->>'policy')) > 0
+      AND NOT existing_course AND execution_policy->>'mode' = 'create'
+      AND skill_id IS NULL AND title_state = 'manual'
+    ) IS TRUE);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_sessions_operation_idx
+  ON agent_sessions (owner_id, (execution_policy->>'operationId'))
+  WHERE execution_policy IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION openmaic_guard_course_task() RETURNS trigger AS $$
+BEGIN
+  IF NEW.execution_policy IS DISTINCT FROM OLD.execution_policy OR
+     (NEW.owner_id, NEW.stage_id, NEW.prompt) IS DISTINCT FROM
+     (OLD.owner_id, OLD.stage_id, OLD.prompt) THEN
+    RAISE EXCEPTION 'Immutable course task';
+  END IF;
+  IF NEW.deleted_at IS NOT NULL OR
+     (OLD.status IN ('succeeded','failed','cancelled') AND NEW.status <> OLD.status) THEN
+    RETURN NULL;
+  END IF;
+  -- Skip lease updates from workers that cannot enforce the binding,
+  -- including a takeover, even if the worker checked schema versions recently.
+  IF NEW.lease_worker_id IS NOT NULL AND NEW.lease_worker_id IS DISTINCT FROM OLD.lease_worker_id
+     AND current_setting('openmaic.course_task_claim', true) IS DISTINCT FROM NEW.id THEN
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS openmaic_course_task_guard ON agent_sessions;
+CREATE TRIGGER openmaic_course_task_guard
+  BEFORE UPDATE ON agent_sessions FOR EACH ROW
+  WHEN (OLD.execution_policy IS NOT NULL OR NEW.execution_policy IS NOT NULL)
+  EXECUTE FUNCTION openmaic_guard_course_task();
+
+CREATE OR REPLACE FUNCTION openmaic_guard_course_message() RETURNS trigger AS $$
+DECLARE
+  parent regclass;
+  opening text;
+  posted boolean;
+BEGIN
+  -- A custom event table can share its schema with the default store. Follow
+  -- its actual session foreign key rather than guessing the parent table name.
+  SELECT confrelid::regclass INTO STRICT parent FROM pg_constraint
+    WHERE conrelid = TG_RELID AND contype = 'f'
+      AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                         WHERE attrelid = TG_RELID AND attname = 'session_id')];
+  EXECUTE format('SELECT prompt FROM %s WHERE id = $1 AND execution_policy IS NOT NULL FOR UPDATE', parent)
+    INTO opening USING NEW.session_id;
+  IF opening IS NULL THEN RETURN NEW; END IF;
+  EXECUTE format('SELECT EXISTS (SELECT FROM %s WHERE session_id = $1 AND type = ''user_message'')',
+                 TG_RELID::regclass) INTO posted USING NEW.session_id;
+  IF NEW.type <> 'user_message' OR posted OR NEW.data->>'text' IS DISTINCT FROM opening
+     OR NEW.data ?| ARRAY['materials','elementRefs','courseRefs','questionAnswer'] THEN
+    RAISE EXCEPTION 'Only the opening text is allowed in a course task';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS openmaic_course_message_guard ON agent_session_events;
+CREATE TRIGGER openmaic_course_message_guard
+  BEFORE INSERT ON agent_session_events FOR EACH ROW
+  WHEN (NEW.type IN ('user_message','user_question'))
+  EXECUTE FUNCTION openmaic_guard_course_message();
+`;
+
+/**
  * The agent-session backend's migrations, for the default table names
  * (recorded under the store `agent-session`). Both run outside a transaction:
  * each constraint install must release its ACCESS EXCLUSIVE lock before the
@@ -420,6 +502,12 @@ export const AGENT_SESSION_PG_MIGRATIONS: SchemaMigrationSet = {
       version: 6,
       name: 'summary_seq_and_activity_at',
       up: AGENT_SESSION_PG_SUMMARY_V6,
+      transaction: true,
+    },
+    {
+      version: 7,
+      name: 'execution_policy',
+      up: AGENT_SESSION_PG_EXECUTION_POLICY_V7,
       transaction: true,
     },
   ],
@@ -483,6 +571,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
     .replaceAll(`REFERENCES ${names.sessions}`, `REFERENCES ${s}`)
     .replaceAll(`ON ${names.sessions}`, `ON ${s}`)
     .replaceAll(`ON ${names.entries}`, `ON ${t}`)
+    .replaceAll(`ON ${names.events}`, `ON ${e}`)
     .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.sessions}`, `CREATE TABLE IF NOT EXISTS ${s}`)
     .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.events}`, `CREATE TABLE IF NOT EXISTS ${e}`)
     .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.entries}`, `CREATE TABLE IF NOT EXISTS ${t}`)
@@ -540,6 +629,7 @@ interface SessionRow extends Record<string, unknown> {
   origin: string | null;
   locale: string | null;
   existing_course: boolean;
+  execution_policy: NonNullable<AgentSessionMeta['executionPolicy']> | null;
   status: AgentSessionMeta['status'];
   attempt: number;
   delivered_user_message_seq: number;
@@ -553,7 +643,7 @@ interface SessionRow extends Record<string, unknown> {
 }
 
 const SESSION_COLUMNS = `id, owner_id, prompt, title, stage_id, skill_id, origin, locale,
-  existing_course, status, attempt, delivered_user_message_seq, lease_worker_id, lease_worker_pid,
+  existing_course, execution_policy, status, attempt, delivered_user_message_seq, lease_worker_id, lease_worker_pid,
   lease_heartbeat_at, error, open_question_seq, created_at, updated_at`;
 
 /**
@@ -592,6 +682,7 @@ function sessionMeta(row: SessionRow): AgentSessionMeta {
     ...(row.origin ? { origin: row.origin } : {}),
     ...(row.locale ? { locale: row.locale } : {}),
     existingCourse: row.existing_course,
+    ...(row.execution_policy != null ? { executionPolicy: row.execution_policy } : {}),
     status: row.status,
     attempt: Number(row.attempt),
     deliveredUserMessageSeq: Number(row.delivered_user_message_seq),
@@ -720,8 +811,8 @@ export class PgAgentSessionStore
       const result = await tx.query<SessionRow>(
         `INSERT INTO ${this.table('sessions')}
           (id, owner_id, prompt, title, title_state, stage_id, skill_id, origin, existing_course,
-           status, attempt, locale)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11)
+           status, attempt, locale, execution_policy)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12::jsonb)
          RETURNING ${SESSION_COLUMNS}`,
         [
           id,
@@ -735,6 +826,9 @@ export class PgAgentSessionStore
           input.existingCourse ?? false,
           input.status ?? 'queued',
           input.locale ? sanitizePgText(input.locale).slice(0, 35) : null,
+          // Keep opaque grant and operation references exact. Reject invalid
+          // PostgreSQL text instead of substituting code points.
+          input.executionPolicy === undefined ? null : JSON.stringify(input.executionPolicy),
         ],
       );
       const meta = sessionMeta(result.rows[0]!);
@@ -747,6 +841,20 @@ export class PgAgentSessionStore
   async getSession(sessionId: string): Promise<AgentSessionMeta | null> {
     const row = await this.loadSession(this.queryable, sessionId);
     return row ? sessionMeta(row) : null;
+  }
+
+  /** Resume an accepted operation without relying on the initial response. */
+  async getSessionByOperation(
+    ownerId: string,
+    operationId: string,
+  ): Promise<AgentSessionMeta | null> {
+    const { rows } = await this.queryable.query<SessionRow>(
+      `SELECT ${SESSION_COLUMNS} FROM ${this.table('sessions')}
+       WHERE owner_id = $1 AND execution_policy IS NOT NULL
+         AND execution_policy->>'operationId' = $2 AND deleted_at IS NULL`,
+      [ownerId, operationId],
+    );
+    return rows[0] ? sessionMeta(rows[0]) : null;
   }
 
   async listSessionsByOwner(ownerId: string): Promise<AgentSessionMeta[]> {
@@ -881,6 +989,14 @@ export class PgAgentSessionStore
     const excluded = options.excludeSessionIds?.length
       ? ` AND NOT(id=ANY($${params.push([...options.excludeSessionIds])}::text[]))`
       : '';
+    const taskAdmission =
+      options.includeCourseTasks === true
+        ? `AND (execution_policy IS NULL OR EXISTS (
+           SELECT FROM ${this.table('events')} opening
+           WHERE opening.session_id = s.id
+             AND opening.type = '${AGENT_SESSION_LIFECYCLE.userMessage}'
+         ))`
+        : 'AND execution_policy IS NULL';
     // A successful ask_user is durable in the event log before the run settles.
     // Textless user messages may carry newly attached materials, but they are
     // not answers. Keep such work queued until a later nonblank user message
@@ -889,43 +1005,44 @@ export class PgAgentSessionStore
     // fenced rows out of the optimistic candidate batch.
     const askAdmission = `
          AND (cancel_requested_at IS NOT NULL OR NOT EXISTS (
-           SELECT 1 FROM ${this.table('events')} question
-           WHERE question.session_id = ${this.table('sessions')}.id
-             AND question.type = '${AGENT_SESSION_LIFECYCLE.userQuestion}'
+           SELECT 1 FROM ${this.table('events')} q
+           WHERE q.session_id = s.id
+             AND q.type = '${AGENT_SESSION_LIFECYCLE.userQuestion}'
              AND NOT EXISTS (
-               SELECT 1 FROM ${this.table('events')} answer
-               WHERE answer.session_id = question.session_id
-                 AND answer.seq > question.seq
-                 AND answer.type = '${AGENT_SESSION_LIFECYCLE.userMessage}'
-                 AND length(btrim(COALESCE(answer.data->>'text', ''))) > 0
+               SELECT 1 FROM ${this.table('events')} a
+               WHERE a.session_id = q.session_id
+                 AND a.seq > q.seq
+                 AND a.type = '${AGENT_SESSION_LIFECYCLE.userMessage}'
+                 AND length(btrim(COALESCE(a.data->>'text', ''))) > 0
              )
          ))`;
     const candidates = await this.queryable.query<{ id: string }>(
-      `SELECT id FROM ${this.table('sessions')}
+      `SELECT id FROM ${this.table('sessions')} AS s
        WHERE deleted_at IS NULL
          AND (status = 'queued' OR
               (status = 'running'
                AND (lease_heartbeat_at IS NULL OR lease_heartbeat_at < $1)
                AND (lease_worker_id IS NULL OR lease_worker_id <> $2)))
-         AND (attempt < $3 OR status = 'running')${askAdmission}${targeted}${excluded}
+         AND (attempt < $3 OR status = 'running') ${taskAdmission}${askAdmission}${targeted}${excluded}
        ORDER BY created_at LIMIT 5`,
       params,
     );
     for (const candidate of candidates.rows) {
       const claimed = await this.transaction(async (tx) => {
         const locked = await tx.query<{
+          restricted: boolean;
           status: string;
           attempt: number;
           cancel_requested_at: number | string | Date | null;
         }>(
-          `SELECT status, attempt, cancel_requested_at FROM ${this.table('sessions')}
+          `SELECT status, attempt, cancel_requested_at, execution_policy IS NOT NULL AS restricted FROM ${this.table('sessions')} AS s
            WHERE id = $1 AND deleted_at IS NULL
              AND (status = 'queued' OR
                   (status = 'running'
                    AND (lease_heartbeat_at IS NULL OR lease_heartbeat_at < $2)
                    AND (lease_worker_id IS NULL OR lease_worker_id <> $3)))
              AND (attempt < $4 OR status = 'running')
-             ${askAdmission}
+             ${taskAdmission}${askAdmission}
            FOR UPDATE`,
           [candidate.id, staleBefore, workerId, options.maxAttempts + 1],
         );
@@ -939,6 +1056,12 @@ export class PgAgentSessionStore
         if (previous.cancel_requested_at !== null && previous.cancel_requested_at !== undefined) {
           await this.settleCancelledAtClaim(tx, candidate.id, now, previous.attempt);
           return null;
+        }
+        if (previous.restricted) {
+          // A capability marker for the trigger, scoped to this transaction and row.
+          await tx.query(`SELECT set_config('openmaic.course_task_claim', $1, true)`, [
+            candidate.id,
+          ]);
         }
         // PostgreSQL evaluates every SET expression from the locked pre-update
         // row, so lease_worker_id still identifies the prior holder here.
@@ -1120,7 +1243,7 @@ export class PgAgentSessionStore
   ): Promise<boolean> {
     const release = patch.releaseLease !== false;
     return this.transaction(async (tx) => {
-      const result = await tx.query<{ attempt: number }>(
+      const result = await tx.query<{ attempt: number; restricted: boolean }>(
         `UPDATE ${this.table('sessions')}
          SET status = $3, error = CASE WHEN $4::boolean THEN $5 ELSE error END,
              lease_worker_id = CASE WHEN $6::boolean THEN NULL ELSE lease_worker_id END,
@@ -1135,7 +1258,8 @@ export class PgAgentSessionStore
          WHERE id = $1 AND lease_worker_id = $2 AND deleted_at IS NULL
            AND ($8::bigint IS NULL OR cancel_requested_at = $8)
            AND ($9::integer IS NULL OR attempt = $9)
-         RETURNING attempt`,
+           AND (execution_policy IS NULL OR cancel_requested_at IS NULL OR $8::bigint IS NOT NULL)
+         RETURNING attempt, execution_policy IS NOT NULL AS restricted`,
         [
           sessionId,
           workerId,
@@ -1150,6 +1274,24 @@ export class PgAgentSessionStore
       );
       const row = result.rows[0];
       if (!row) return false;
+      if (row.restricted) {
+        // Never publish a terminal state without its receipt, even if event insertion fails.
+        const { status, courseTotal, error } = patch;
+        if (
+          status === 'succeeded' &&
+          (!Number.isSafeInteger(courseTotal) || !courseTotal || courseTotal < 1)
+        )
+          throw new Error('A course receipt needs its verified page count');
+        await this.insertEvent(tx, sessionId, {
+          ts: this.clock(),
+          attempt: patch.expectedAttempt ?? Number(row.attempt),
+          type: AGENT_SESSION_LIFECYCLE.sessionEnd,
+          data:
+            status === 'succeeded'
+              ? { status, course: { total: courseTotal, summary: patch.courseSummary } }
+              : { status, error, errorCode: error },
+        });
+      }
       await this.recordSummary(tx, sessionId);
       return true;
     });

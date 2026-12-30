@@ -176,6 +176,29 @@ a browser.
   retried as it is. Both are recognized across copies of the package by name
   and shape (`isDocumentWriteRefusedError`, `isStorageBusyError`).
 
+## Single-course agent sessions
+
+By default, `PgAgentSessionStore.claimNextSession` skips course tasks.
+A worker with a trusted host can set `includeCourseTasks: true` to handle
+both kinds of sessions. It must enforce the returned `executionPolicy`,
+reject unknown markers and recheck the grant before each protected
+operation. This applies to directed claims and lease takeovers too.
+
+For a new operation, bind the session to a stable owner and course, set
+`executionPolicy` with a non-secret authorization reference, and post the
+matching opening text in the same transaction. Omit personal skills and
+automatic titles. Use `getSessionByOperation(ownerId, operationId)` to
+recover a lost receipt. The binding is immutable, so these sessions cannot
+move between owners, accept follow-ups, open questions or reopen once
+terminal. Pass the verified positive `courseTotal` to `finishSession` on
+success. The store commits the terminal event and status together for
+these sessions.
+
+Hosts provisioning their own tables need the complete agent-session
+migration 7, including the triggers. A worker without the capability check cannot
+obtain a restricted lease, even during the interval between its schema
+checks. Upgrade all workers before enabling submissions.
+
 ## PostgreSQL schema migrations
 
 Each PostgreSQL backend is a *store* with an ordered list of versioned

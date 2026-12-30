@@ -30,6 +30,41 @@ export const PAGE_AUTHORING_GUIDE = [
   '- If that retry fails, do not call `generate_scene` again for that page during this run. Leave it unwritten and go on to the later pages.',
 ].join('\n');
 
+const insert = [
+  '- Build a page: one `edit_deck` call with `op: "insert"`, `stageId`, `type`, `title`, `atOrder`, the complete `content` and the sibling `actions` together. One page per call, in ascending order. Write `op`, `stageId`, `type`, `title` and `atOrder` first, before `content` and `actions`. Never insert a blank page to fill later. Each successful call is a durable checkpoint: the page survives an interruption only once the call has returned.',
+  '- Insert a page before existing ones the same way: `atOrder` is the position it takes, and later pages move back.',
+];
+
+const speech = [
+  "- Write the teacher's full words in speech actions, in the teacher's persona, without speaker labels, stage directions or simulated replies. Teach the reasoning and takeaways beyond the visible text. Open the lesson once, bridge naturally between pages and close with a synthesis.",
+  '- Before writing a page, check each line against the visible targets, values and units at that point in playback.',
+];
+
+const layout = [
+  '- Compose `content.canvas` in the settled course style. Keep text concise and editable, separate from illustrations, and layer text over shapes for panels and callouts. Place existing images directly as image elements, with the src returned by the tool that produced them.',
+  '- Give each element the narration points at an explicit unique `id`, and in the same insert use that `elementId` for a `spotlight` or `laser` immediately before the speech explaining it. Plan several focus-and-explain beats per content slide.',
+  '- When adding an element later with `patch_stage` `add_element`, omit `id` and use the one the tool returns.',
+  '',
+];
+
+const quiz = [
+  '- Write `content.questions` in full: the requested number and types of questions, each testing what earlier pages taught. Every choice question carries its `answer` array, and each entry is the `value` of one of its options. Wrong options are plausible mistakes, and `analysis` says why the answer holds.',
+  '',
+];
+
+/** Direct authoring without skill discovery, external resources or a project workspace. */
+export const COURSE_TASK_AUTHORING_GUIDE = [
+  ...insert,
+  'Plan one consistent palette, type scale and layout system. Put teaching content on the page and the explanation in actions. Write in the requested language.',
+  ...speech,
+  'Use actions such as {"type":"speech","text":"..."} and focus cues only. Omit audio ids. For edits, read_stage with detail "source" at /scenes/1 (or another page number), patch_stage that target with the smallest /content/... or /actions/... change, then verify.',
+  ...layout,
+  'For a slide, use a 1000 by 562.5 canvas. Put elements in content.canvas.elements. Omit background or set content.canvas.background to an object like {"type":"solid","color":"#fff8e8"}, never a string. Example element: {"id":"heading","type":"text","left":50,"top":40,"width":900,"height":80,"content":"<p style=\\"font-size:36px\\">Title</p>"}.',
+  'For a colored panel, prefer a text element with fill. A shape element needs fill, fixedRatio, viewBox and an SVG path, e.g. {"id":"panel","type":"shape","left":40,"top":160,"width":400,"height":100,"fill":"#dceef7","fixedRatio":false,"viewBox":[400,100],"path":"M0 0 L400 0 L400 100 L0 100 Z"}. Do not use shape or radius fields on shapes.',
+  ...quiz,
+  'Use question objects with id, type (single, multiple or short_answer), question, options [{value,label}], answer and analysis.',
+].join('\n');
+
 /**
  * The same contract when the agent writes pages itself: no page generator is
  * registered, and every page type lands through one `edit_deck` insert.
@@ -39,26 +74,21 @@ export const DIRECT_PAGE_AUTHORING_GUIDE = [
   '',
   'Skills say what a page must teach, how it sounds and how it looks. This section says how to write it, and applies wherever a skill tells you to build a page, write its narration or rebuild it. You write every page yourself. There is no page generator in this session: where an installed skill or an earlier message says `generate_scene`, write the page with one `edit_deck` insert, and where it says `generate_actions`, write the `/actions` of that page yourself. Anything such a step says to pass to a generator is an instruction to you about that page.',
   '',
-  '- Build a page: one `edit_deck` call with `op: "insert"`, `stageId`, `type`, `title`, `atOrder`, the complete `content` and the sibling `actions` together. One page per call, in ascending order. Write `op`, `stageId`, `type`, `title` and `atOrder` first, before `content` and `actions`. Never insert a blank page to fill later. Each successful call is a durable checkpoint: the page survives an interruption only once the call has returned.',
-  '- Insert a page before existing ones the same way: `atOrder` is the position it takes, and later pages move back.',
+  ...insert,
   '- A rejected insert wrote nothing: correct what the error names and insert again. A successful insert is saved even when it reports problems: repair that page with `patch_stage`, never insert it again. After an interrupted or unclear insert, call `list_scenes` before writing, because the page may already be there.',
   '- Before the first page read `stage-dsl` and its `references/actions.md`, then the reference for each type before its first page: `slide-dsl` and `slide-craft` for slides, `references/widget.md` for interactive pages, `references/quiz.md` for quizzes, `references/pbl.md` for projects. Read each once.',
   '- Write out the page, not a description of it. Planning labels, time budgets and narration rules stay out of what the learner sees.',
   '',
   'Narration:',
   '',
-  "- Write the teacher's full words in speech actions, in the teacher's persona, without speaker labels, stage directions or simulated replies. Teach the reasoning and takeaways beyond the visible text. Open the lesson once, bridge naturally between pages and close with a synthesis.",
-  '- Before writing a page, check each line against the visible targets, values and units at that point in playback.',
+  ...speech,
   '- Reserve `discussion` for genuine reflection, as the last action. Use `play_video` for an embedded video before moving on.',
   '- A copied or imported page: write its `/actions` with `patch_stage`, one page at a time in order. Never insert the page again for this.',
   '- When `generate_tts` is available, call it for new or changed speech and retry only missing audio.',
   '',
   'Slides:',
   '',
-  '- Compose `content.canvas` in the settled course style. Keep text concise and editable, separate from illustrations, and layer text over shapes for panels and callouts. Place existing images directly as image elements, with the src returned by the tool that produced them.',
-  '- Give each element the narration points at an explicit unique `id`, and in the same insert use that `elementId` for a `spotlight` or `laser` immediately before the speech explaining it. Plan several focus-and-explain beats per content slide.',
-  '- When adding an element later with `patch_stage` `add_element`, omit `id` and use the one the tool returns.',
-  '',
+  ...layout,
   'Interactive pages:',
   '',
   '- Put complete standalone HTML in `content.html`, with `widgetType` and `widgetConfig.type` consistent. The page runs in a sandboxed srcDoc iframe whose size varies: fill its full width and height instead of fixing a pixel size, in the course style, and make everything fit at 1280x720 without clipping or scrolling. Prefer self-contained HTML, CSS, SVG, Canvas and JavaScript. Never load third-party CDN scripts or remote fonts.',
@@ -69,8 +99,7 @@ export const DIRECT_PAGE_AUTHORING_GUIDE = [
   '',
   'Quizzes:',
   '',
-  '- Write `content.questions` in full: the requested number and types of questions, each testing what earlier pages taught. Every choice question carries its `answer` array, and each entry is the `value` of one of its options. Wrong options are plausible mistakes, and `analysis` says why the answer holds.',
-  '',
+  ...quiz,
   'Projects (`pbl`):',
   '',
   '- Write a complete `content.projectV2` as "Creating a project page" in `references/pbl.md` describes: one outcome, an instructor, and milestones whose tasks each end in something that can be judged.',

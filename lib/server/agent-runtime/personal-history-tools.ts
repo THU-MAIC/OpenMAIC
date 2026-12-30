@@ -394,7 +394,7 @@ export function createPersonalHistorySource(
     async listChats(ownerId) {
       const store = await sessionStore();
       const sessions = (await store.listSessionsByOwner(ownerId))
-        .filter((session) => !isPBLRoleSession(session.id))
+        .filter((session) => !session.executionPolicy && !isPBLRoleSession(session.id))
         .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
         .slice(0, HISTORY_SCAN_MAX);
       return Promise.all(sessions.map(chat));
@@ -402,7 +402,7 @@ export function createPersonalHistorySource(
     async getChat(ownerId, sessionId) {
       const store = await sessionStore();
       const meta = await store.getSession(sessionId);
-      if (!meta || meta.ownerId !== ownerId) return null;
+      if (!meta || meta.executionPolicy || meta.ownerId !== ownerId) return null;
       return chat(meta);
     },
   };

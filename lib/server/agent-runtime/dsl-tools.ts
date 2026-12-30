@@ -988,7 +988,7 @@ function currentIndexListing(scene: Scene, path: string | undefined): string {
 /**
  * Final audio rule for the whole batch: a speech action keeps its audio only
  * when an action with the same id existed at batch start as a speech action
- * with the SAME text. A new or missing id (including an id reused after a
+ * with the same text and audio reference. A new or missing id (including an id reused after a
  * delete in this batch with different text) or changed text drops
  * audioId/audioUrl, since that audio was not generated for the current text.
  * Runs before missing ids are minted.
@@ -1001,8 +1001,14 @@ export function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
   for (const action of after.actions as Array<Action | null>) {
     if (action?.type !== 'speech') continue;
     const original = typeof action.id === 'string' ? startById.get(action.id) : undefined;
-    if (original?.type === 'speech' && original.text === action.text) continue;
     const legacy = action as typeof action & { audioUrl?: string };
+    if (
+      original?.type === 'speech' &&
+      original.text === action.text &&
+      original.audioId === action.audioId &&
+      (original as typeof legacy).audioUrl === legacy.audioUrl
+    )
+      continue;
     delete legacy.audioId;
     delete legacy.audioUrl;
   }
