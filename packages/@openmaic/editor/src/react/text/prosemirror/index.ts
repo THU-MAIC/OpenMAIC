@@ -1,8 +1,8 @@
 import { EditorState } from 'prosemirror-state';
-import { type DirectEditorProps, EditorView } from 'prosemirror-view';
-import { textSchema } from './schema';
-import { buildPlugins, type PluginOptions } from './plugins';
+import { EditorView, type DirectEditorProps } from 'prosemirror-view';
 import { createTextDocument } from './document';
+import { buildPlugins, type PluginOptions } from './plugins';
+import { textSchema } from './schema';
 
 export type InitTextEditorOptions = Omit<DirectEditorProps, 'state'> & PluginOptions;
 

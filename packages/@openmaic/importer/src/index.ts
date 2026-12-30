@@ -1,6 +1,5 @@
 /**
- * pptxtojson — Parse .pptx to JSON for PPTist
- * New TypeScript implementation; src1 is reference for data format.
+ * Presentation parser entry point — converts `.pptx` archives to structured JSON.
  */
 
 import { parseZip, DEFAULT_ZIP_PARSE_LIMITS } from './parser/ZipParser';
@@ -18,7 +17,7 @@ export interface ParseOptions {
 }
 
 /**
- * Parse a .pptx file (ArrayBuffer) and return pptxtojson/PPTist format.
+ * Parse a .pptx file (ArrayBuffer) and return structured presentation JSON.
  * All dimensions in output are in pt.
  */
 export async function parse(buffer: ArrayBuffer, options?: ParseOptions): Promise<Output> {

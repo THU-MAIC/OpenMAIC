@@ -1,29 +1,20 @@
 import type { PPTElement } from '@openmaic/dsl';
-
-// Reuse the renderer's single source of truth for element bounds instead of a
-// local re-implementation. `getElementRange` there is line-aware (derives
-// bounds from endpoints and active control points) and rotation-aware, so
-// alignment guides built over a slide containing a line no longer produce NaN.
 import { getElementRange } from '@openmaic/renderer';
 
 /**
- * Pure geometry/bounds math for the editing surface (gesture engine, snapping,
- * alignment guides). No React, no store, no `@/` imports — this module only
- * consumes the DSL element shape and plain numbers, so it can be exercised with
- * plain unit tests and reused by any host.
+ * Pure canvas-space geometry utilities for alignment guides, hit-testing,
+ * and coordinate scaling.
  */
 
-// Re-exported so `snapping.ts`/`drag.ts` keep importing `getElementRange` from
-// `./geometry` unchanged, while the implementation lives in `utils/element`.
 export { getElementRange };
 
-/** A single alignment/snap guide line: a fixed axis value plus the span it covers. */
-export type AlignLine = {
+/** Fixed-axis alignment guide value and the perpendicular span it covers. */
+export interface AlignLine {
   value: number;
   range: [number, number];
-};
+}
 
-/** Axis-aligned bounding box, in canvas units. */
+/** Axis-aligned bounding rectangle in canvas coordinates. */
 export interface ElementRange {
   minX: number;
   maxX: number;
@@ -31,163 +22,151 @@ export interface ElementRange {
   maxY: number;
 }
 
-type Point = [number, number];
-
-function quadraticAt(p0: number, c: number, p2: number, t: number): number {
-  const mt = 1 - t;
-  return mt * mt * p0 + 2 * mt * t * c + t * t * p2;
+function evalQuadratic1D(p0: number, p1: number, p2: number, t: number): number {
+  const u = 1 - t;
+  return u * u * p0 + 2 * u * t * p1 + t * t * p2;
 }
 
-function cubicAt(p0: number, c1: number, c2: number, p3: number, t: number): number {
-  const mt = 1 - t;
-  return mt * mt * mt * p0 + 3 * mt * mt * t * c1 + 3 * mt * t * t * c2 + t * t * t * p3;
+function evalCubic1D(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const u = 1 - t;
+  return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
 }
 
-function pushQuadraticExtrema(values: number[], p0: number, c: number, p2: number): void {
-  const denominator = p0 - 2 * c + p2;
-  if (denominator === 0) return;
-  const t = (p0 - c) / denominator;
-  if (t > 0 && t < 1) values.push(quadraticAt(p0, c, p2, t));
+function quadraticAxisBounds(p0: number, p1: number, p2: number): [number, number] {
+  let min = Math.min(p0, p2);
+  let max = Math.max(p0, p2);
+  const denom = p0 - 2 * p1 + p2;
+  if (denom !== 0) {
+    const t = (p0 - p1) / denom;
+    if (t > 0 && t < 1) {
+      const value = evalQuadratic1D(p0, p1, p2, t);
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  }
+  return [min, max];
 }
 
-function pushCubicRoot(
-  values: number[],
-  p0: number,
-  c1: number,
-  c2: number,
-  p3: number,
-  t: number,
-): void {
-  if (t > 0 && t < 1) values.push(cubicAt(p0, c1, c2, p3, t));
-}
+function cubicAxisBounds(p0: number, p1: number, p2: number, p3: number): [number, number] {
+  let min = Math.min(p0, p3);
+  let max = Math.max(p0, p3);
 
-function pushCubicExtrema(values: number[], p0: number, c1: number, c2: number, p3: number): void {
-  const a = -p0 + 3 * c1 - 3 * c2 + p3;
-  const b = 3 * p0 - 6 * c1 + 3 * c2;
-  const c = -3 * p0 + 3 * c1;
-  const derivativeA = 3 * a;
-  const derivativeB = 2 * b;
-  const derivativeC = c;
+  // Derivative B'(t) = 3(a*t^2 + 2*b*t + c) = 0
+  const a = -p0 + 3 * p1 - 3 * p2 + p3;
+  const b = 2 * (p0 - 2 * p1 + p2);
+  const c = p1 - p0;
 
-  if (derivativeA === 0) {
-    if (derivativeB !== 0) pushCubicRoot(values, p0, c1, c2, p3, -derivativeC / derivativeB);
-    return;
+  const sample = (t: number) => {
+    if (t <= 0 || t >= 1) return;
+    const value = evalCubic1D(p0, p1, p2, p3, t);
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  };
+
+  if (a === 0) {
+    if (b !== 0) sample(-c / b);
+    return [min, max];
   }
 
-  const discriminant = derivativeB * derivativeB - 4 * derivativeA * derivativeC;
-  if (discriminant < 0) return;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return [min, max];
 
-  const root = Math.sqrt(discriminant);
-  pushCubicRoot(values, p0, c1, c2, p3, (-derivativeB - root) / (2 * derivativeA));
-  if (root !== 0) pushCubicRoot(values, p0, c1, c2, p3, (-derivativeB + root) / (2 * derivativeA));
+  const sqrtDisc = Math.sqrt(disc);
+  sample((-b - sqrtDisc) / (2 * a));
+  if (sqrtDisc !== 0) sample((-b + sqrtDisc) / (2 * a));
+  return [min, max];
 }
 
-/** Shared conservative bounds for marquee hit-testing and multi-drag unions. */
+function mergeElementRanges(
+  elements: readonly PPTElement[],
+  measure: (element: PPTElement) => ElementRange,
+): ElementRange {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const element of elements) {
+    const bounds = measure(element);
+    if (bounds.minX < minX) minX = bounds.minX;
+    if (bounds.maxX > maxX) maxX = bounds.maxX;
+    if (bounds.minY < minY) minY = bounds.minY;
+    if (bounds.maxY > maxY) maxY = bounds.maxY;
+  }
+
+  return { minX, maxX, minY, maxY };
+}
+
+/** Conservative bounds for marquee selection and multi-element drags. */
 export const getEditingElementRange = getElementRange;
 
 /**
- * Visual element range for alignment guides. Non-line elements share their
- * normal range; line elements use the exact rendered path bounds so guides
- * answer "what does the user see aligned?" and never point at invisible
- * Bezier control-hull geometry.
+ * Tight visual bounding box used for alignment guides. Curved lines compute
+ * exact Bezier curve extrema rather than their wider control-point hull.
  */
-export function getVisualElementRange(el: PPTElement): ElementRange {
-  if (el.type !== 'line' || el.broken || el.broken2) return getElementRange(el);
+export function getVisualElementRange(element: PPTElement): ElementRange {
+  if (element.type !== 'line' || element.broken || element.broken2) {
+    return getElementRange(element);
+  }
 
-  const xs = [el.start[0], el.end[0]];
-  const ys = [el.start[1], el.end[1]];
-  const start: Point = el.start;
-  const end: Point = el.end;
+  const [sx, sy] = element.start;
+  const [ex, ey] = element.end;
+  let xBounds: [number, number] = [Math.min(sx, ex), Math.max(sx, ex)];
+  let yBounds: [number, number] = [Math.min(sy, ey), Math.max(sy, ey)];
 
-  if (el.curve) {
-    pushQuadraticExtrema(xs, start[0], el.curve[0], end[0]);
-    pushQuadraticExtrema(ys, start[1], el.curve[1], end[1]);
-  } else if (el.cubic) {
-    const [c1, c2] = el.cubic;
-    pushCubicExtrema(xs, start[0], c1[0], c2[0], end[0]);
-    pushCubicExtrema(ys, start[1], c1[1], c2[1], end[1]);
+  if (element.curve) {
+    xBounds = quadraticAxisBounds(sx, element.curve[0], ex);
+    yBounds = quadraticAxisBounds(sy, element.curve[1], ey);
+  } else if (element.cubic) {
+    const [c1, c2] = element.cubic;
+    xBounds = cubicAxisBounds(sx, c1[0], c2[0], ex);
+    yBounds = cubicAxisBounds(sy, c1[1], c2[1], ey);
   }
 
   return {
-    minX: el.left + Math.min(...xs),
-    maxX: el.left + Math.max(...xs),
-    minY: el.top + Math.min(...ys),
-    maxY: el.top + Math.max(...ys),
+    minX: element.left + xBounds[0],
+    maxX: element.left + xBounds[1],
+    minY: element.top + yBounds[0],
+    maxY: element.top + yBounds[1],
   };
 }
 
-/** Union bbox of a list of elements, in canvas units. */
-export function getElementListRange(els: PPTElement[]): ElementRange {
-  const leftValues: number[] = [];
-  const topValues: number[] = [];
-  const rightValues: number[] = [];
-  const bottomValues: number[] = [];
-
-  for (const el of els) {
-    const { minX, maxX, minY, maxY } = getElementRange(el);
-    leftValues.push(minX);
-    topValues.push(minY);
-    rightValues.push(maxX);
-    bottomValues.push(maxY);
-  }
-
-  return {
-    minX: Math.min(...leftValues),
-    maxX: Math.max(...rightValues),
-    minY: Math.min(...topValues),
-    maxY: Math.max(...bottomValues),
-  };
+/** Union bounding box of elements in canvas coordinates. */
+export function getElementListRange(elements: PPTElement[]): ElementRange {
+  return mergeElementRanges(elements, getElementRange);
 }
 
-/** Union bbox of a list of elements using editing-side ranges. */
-export function getEditingElementListRange(els: PPTElement[]): ElementRange {
-  const leftValues: number[] = [];
-  const topValues: number[] = [];
-  const rightValues: number[] = [];
-  const bottomValues: number[] = [];
-
-  for (const el of els) {
-    const { minX, maxX, minY, maxY } = getEditingElementRange(el);
-    leftValues.push(minX);
-    topValues.push(minY);
-    rightValues.push(maxX);
-    bottomValues.push(maxY);
-  }
-
-  return {
-    minX: Math.min(...leftValues),
-    maxX: Math.max(...rightValues),
-    minY: Math.min(...topValues),
-    maxY: Math.max(...bottomValues),
-  };
+/** Union bounding box of elements using editing-surface bounds. */
+export function getEditingElementListRange(elements: PPTElement[]): ElementRange {
+  return mergeElementRanges(elements, getEditingElementRange);
 }
 
-/**
- * Dedup a list of alignment guide lines by `value`: for equal `value`, merges
- * `range` by taking the min of range starts and max of range ends.
- */
+/** Merge alignment guide lines that share the same coordinate value. */
 export function uniqAlignLines(lines: AlignLine[]): AlignLine[] {
-  const uniqLines: AlignLine[] = [];
+  const byValue = new Map<number, AlignLine>();
   for (const line of lines) {
-    const index = uniqLines.findIndex((_line) => _line.value === line.value);
-    if (index === -1) {
-      uniqLines.push(line);
+    const existing = byValue.get(line.value);
+    if (!existing) {
+      byValue.set(line.value, line);
     } else {
-      const uniqLine = uniqLines[index];
-      const rangeMin = Math.min(uniqLine.range[0], line.range[0]);
-      const rangeMax = Math.max(uniqLine.range[1], line.range[1]);
-      uniqLines[index] = { value: line.value, range: [rangeMin, rangeMax] };
+      byValue.set(line.value, {
+        value: line.value,
+        range: [
+          Math.min(existing.range[0], line.range[0]),
+          Math.max(existing.range[1], line.range[1]),
+        ],
+      });
     }
   }
-  return uniqLines;
+  return Array.from(byValue.values());
 }
 
-/** Convert a screen-pixel delta to canvas units at the given zoom `scale`. */
-export function pxToCanvas(px: number, scale: number): number {
-  return px / scale;
+/** Convert screen pixels into canvas units at the given zoom scale. */
+export function pxToCanvas(pixels: number, scale: number): number {
+  return pixels / scale;
 }
 
-/** Convert a canvas-unit delta to screen pixels at the given zoom `scale`. */
-export function canvasToPx(u: number, scale: number): number {
-  return u * scale;
+/** Convert canvas units into screen pixels at the given zoom scale. */
+export function canvasToPx(units: number, scale: number): number {
+  return units * scale;
 }

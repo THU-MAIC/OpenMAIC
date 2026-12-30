@@ -1,79 +1,76 @@
-import { wrapInList, liftListItem } from 'prosemirror-schema-list';
 import type { Node, NodeType, ResolvedPos } from 'prosemirror-model';
-import { TextSelection, type Transaction, type EditorState } from 'prosemirror-state';
+import { liftListItem, wrapInList } from 'prosemirror-schema-list';
+import { TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import { findParentNode, isList } from '../utils';
 
-type Attr = Record<string, number | string>;
-
-interface TextStyleAttr {
+interface ListTextStyleAttrs {
   color?: string;
   fontsize?: string;
 }
 
-export const toggleList = (
+function findTextblockBoundary($pos: ResolvedPos, toEnd: boolean): number {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    if ($pos.node(depth).isTextblock) {
+      return toEnd ? $pos.end(depth) : $pos.start(depth);
+    }
+  }
+  return $pos.pos;
+}
+
+export function toggleList(
   listType: NodeType,
   itemType: NodeType,
   listStyleType: string,
-  textStyleAttr: TextStyleAttr = {},
-) => {
+  textStyleAttrs: ListTextStyleAttrs = {},
+) {
   return (state: EditorState, dispatch: (tr: Transaction) => void) => {
-    // List commands expect endpoints directly in textblocks. Editable inline
-    // tab columns add a level, so select their containing paragraphs internally
-    // and map the user's original caret/selection through the resulting edit.
-    const originalSelection = state.selection;
-    const paragraphBoundary = (pos: ResolvedPos, end: boolean) => {
-      for (let depth = pos.depth; depth > 0; depth--) {
-        if (pos.node(depth).isTextblock) return end ? pos.end(depth) : pos.start(depth);
-      }
-      return pos.pos;
-    };
-    if (!originalSelection.$from.parent.isTextblock || !originalSelection.$to.parent.isTextblock) {
-      const from = paragraphBoundary(originalSelection.$from, false);
-      const to = paragraphBoundary(originalSelection.$to, true);
-      if (from !== originalSelection.from || to !== originalSelection.to) {
-        state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
-        const originalDispatch = dispatch;
-        if (originalDispatch) {
-          dispatch = (tr) =>
-            originalDispatch(tr.setSelection(originalSelection.map(tr.doc, tr.mapping)));
+    let workingState = state;
+    let workingDispatch = dispatch;
+    const savedSelection = state.selection;
+
+    // Expand selections rooted inside inline containers to their enclosing
+    // textblock boundaries so ProseMirror list commands can compute blockRange,
+    // then map the user's original selection back through the edit.
+    if (!savedSelection.$from.parent.isTextblock || !savedSelection.$to.parent.isTextblock) {
+      const from = findTextblockBoundary(savedSelection.$from, false);
+      const to = findTextblockBoundary(savedSelection.$to, true);
+      if (from !== savedSelection.from || to !== savedSelection.to) {
+        workingState = state.apply(
+          state.tr.setSelection(TextSelection.create(state.doc, from, to)),
+        );
+        if (dispatch) {
+          workingDispatch = (tr) => {
+            dispatch(tr.setSelection(savedSelection.map(tr.doc, tr.mapping)));
+          };
         }
       }
     }
-    const { schema, selection } = state;
-    const { $from, $to } = selection;
-    const range = $from.blockRange($to);
 
-    if (!range) return false;
+    const { schema, selection } = workingState;
+    const blockRange = selection.$from.blockRange(selection.$to);
+    if (!blockRange) return false;
 
-    const parentList = findParentNode((node: Node) => isList(node, schema))(selection);
-
-    if (range.depth >= 1 && parentList && range.depth - parentList.depth <= 1) {
-      if (parentList.node.type === listType && !listStyleType) {
-        return liftListItem(itemType)(state, dispatch);
+    const enclosingList = findParentNode((node: Node) => isList(node, schema))(selection);
+    if (blockRange.depth >= 1 && enclosingList && blockRange.depth - enclosingList.depth <= 1) {
+      if (enclosingList.node.type === listType && !listStyleType) {
+        return liftListItem(itemType)(workingState, workingDispatch);
       }
 
-      if (isList(parentList.node, schema) && listType.validContent(parentList.node.content)) {
-        const { tr } = state;
-
-        const nodeAttrs: Attr = {
-          ...parentList.node.attrs,
-          ...textStyleAttr,
+      if (isList(enclosingList.node, schema) && listType.validContent(enclosingList.node.content)) {
+        const nextAttrs: Record<string, unknown> = {
+          ...enclosingList.node.attrs,
+          ...textStyleAttrs,
         };
-        if (listStyleType) nodeAttrs.listStyleType = listStyleType;
+        if (listStyleType) nextAttrs.listStyleType = listStyleType;
 
-        tr.setNodeMarkup(parentList.pos, listType, nodeAttrs);
-
-        if (dispatch) dispatch(tr);
-
+        const tr = workingState.tr.setNodeMarkup(enclosingList.pos, listType, nextAttrs);
+        if (workingDispatch) workingDispatch(tr);
         return false;
       }
     }
 
-    const nodeAttrs: Attr = {
-      ...textStyleAttr,
-    };
-    if (listStyleType) nodeAttrs.listStyleType = listStyleType;
-
-    return wrapInList(listType, nodeAttrs)(state, dispatch);
+    const listAttrs: Record<string, unknown> = { ...textStyleAttrs };
+    if (listStyleType) listAttrs.listStyleType = listStyleType;
+    return wrapInList(listType, listAttrs)(workingState, workingDispatch);
   };
-};
+}

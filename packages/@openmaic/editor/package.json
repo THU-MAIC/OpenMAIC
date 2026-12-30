@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/editor",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "license": "MIT",
   "description": "Composable slide editing core, React surface, and UI for OpenMAIC.",
   "type": "module",
