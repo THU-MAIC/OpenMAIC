@@ -35,23 +35,42 @@ const plugins = [
   builtins(),
 ];
 
-const createConfig = (output) => ({
-  input: 'src/index.ts',
+const createEntryConfig = (input, output, entryPlugins = plugins) => ({
+  input,
   onwarn,
   external: (id) =>
     output.format !== 'umd' &&
     externalPackages.some((name) => id === name || id.startsWith(name + '/')),
   output: { ...output, inlineDynamicImports: true },
-  plugins,
+  plugins: entryPlugins,
 });
+
+const shapesPlugins = [
+  nodeResolve({ browser: true, preferBuiltins: false }),
+  commonjs(),
+  typescript({ tsconfig: './tsconfig.json' }),
+  terser(),
+];
 
 const builds = [
   // The local HTML demo needs a standalone script during development only.
   ...(process.env.ROLLUP_WATCH
-    ? [createConfig({ file: 'dist/index.umd.js', format: 'umd', name: 'pptxtojsonPro' })]
+    ? [
+        createEntryConfig('src/index.ts', {
+          file: 'dist/index.umd.js',
+          format: 'umd',
+          name: 'pptxtojsonPro',
+        }),
+      ]
     : []),
-  createConfig({ file: 'dist/index.cjs', format: 'cjs' }),
-  createConfig({ file: 'dist/index.js', format: 'es' }),
+  createEntryConfig('src/index.ts', { file: 'dist/index.cjs', format: 'cjs' }),
+  createEntryConfig('src/index.ts', { file: 'dist/index.js', format: 'es' }),
+  createEntryConfig(
+    'src/shapesEntry.ts',
+    { file: 'dist/shapes.cjs', format: 'cjs' },
+    shapesPlugins,
+  ),
+  createEntryConfig('src/shapesEntry.ts', { file: 'dist/shapes.js', format: 'es' }, shapesPlugins),
 ];
 
 export default builds;
