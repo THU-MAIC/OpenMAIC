@@ -52,7 +52,7 @@ ${selector} li {
 
 export const SLIDE_RENDERER_STYLES = `
 ${createTextProseStyles('.slide-renderer-prose')}
-/* Table cell inner container — matches the classroom (Vue) .cell-text design:
+/* Table cell inner container — matches the classroom .cell-text layout:
    tight base line-height, and a small spacing between adjacent <p> siblings
    so multi-paragraph cells don't collapse into a single visual block. The
    <p> margin reset above sets the baseline to 0; this rule re-adds spacing

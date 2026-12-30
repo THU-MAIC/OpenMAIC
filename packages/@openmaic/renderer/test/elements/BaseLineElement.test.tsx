@@ -57,4 +57,39 @@ describe('BaseLineElement marker ids', () => {
     expect(after).toEqual(before);
     expect((container.firstElementChild as HTMLElement).style.transform).toBe('scale(1.75)');
   });
+
+  it('computes dashed and dotted stroke patterns and enforces minimum 24px SVG bounds', () => {
+    const { container } = render(
+      <>
+        <BaseLineElement
+          elementInfo={{
+            ...line,
+            id: 'dashed-line',
+            start: [0, 0],
+            end: [10, 5],
+            width: 4,
+            style: 'dashed',
+            points: ['', ''],
+          }}
+        />
+        <BaseLineElement
+          elementInfo={{
+            ...line,
+            id: 'dotted-thick',
+            start: [0, 0],
+            end: [100, 0],
+            width: 10,
+            style: 'dotted',
+            points: ['', ''],
+          }}
+        />
+      </>,
+    );
+
+    const svgs = container.querySelectorAll('svg');
+    expect(svgs[0].getAttribute('width')).toBe('24');
+    expect(svgs[0].getAttribute('height')).toBe('24');
+    expect(svgs[0].querySelector('path')?.getAttribute('stroke-dasharray')).toBe('20 10');
+    expect(svgs[1].querySelector('path')?.getAttribute('stroke-dasharray')).toBe('15 12');
+  });
 });

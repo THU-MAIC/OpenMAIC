@@ -10,15 +10,32 @@ export interface BaseChartElementProps {
 }
 
 export function BaseChartElement({ elementInfo, target }: BaseChartElementProps) {
+  const {
+    left,
+    top,
+    width,
+    height,
+    rotate,
+    fill,
+    outline,
+    chartType,
+    data,
+    themeColors,
+    textColor,
+    lineColor,
+    options,
+    importedStyle,
+  } = elementInfo;
+
   return (
     <div
       className="base-element-chart"
       style={{
         position: 'absolute',
-        top: `${elementInfo.top}px`,
-        left: `${elementInfo.left}px`,
-        width: `${elementInfo.width}px`,
-        height: `${elementInfo.height}px`,
+        left: `${left}px`,
+        top: `${top}px`,
+        width: `${width}px`,
+        height: `${height}px`,
         pointerEvents: target === 'thumbnail' ? 'none' : undefined,
       }}
     >
@@ -27,28 +44,28 @@ export function BaseChartElement({ elementInfo, target }: BaseChartElementProps)
         style={{
           width: '100%',
           height: '100%',
-          transform: `rotate(${elementInfo.rotate}deg)`,
+          transform: `rotate(${rotate}deg)`,
         }}
       >
         <div
           className="element-content"
-          style={{ width: '100%', height: '100%', backgroundColor: elementInfo.fill }}
+          style={{
+            width: '100%',
+            height: '100%',
+            backgroundColor: fill,
+          }}
         >
-          <ElementOutline
-            width={elementInfo.width}
-            height={elementInfo.height}
-            outline={elementInfo.outline}
-          />
+          <ElementOutline width={width} height={height} outline={outline} />
           <Chart
-            width={elementInfo.width}
-            height={elementInfo.height}
-            type={elementInfo.chartType}
-            data={elementInfo.data}
-            themeColors={elementInfo.themeColors}
-            textColor={elementInfo.textColor}
-            lineColor={elementInfo.lineColor}
-            options={elementInfo.options}
-            importedStyle={elementInfo.importedStyle}
+            width={width}
+            height={height}
+            type={chartType}
+            data={data}
+            themeColors={themeColors}
+            textColor={textColor}
+            lineColor={lineColor}
+            options={options}
+            importedStyle={importedStyle}
           />
         </div>
       </div>

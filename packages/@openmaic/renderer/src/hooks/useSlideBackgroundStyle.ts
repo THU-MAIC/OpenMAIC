@@ -1,45 +1,58 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { SlideBackground } from '@openmaic/dsl';
 
-export function useSlideBackgroundStyle(background: SlideBackground | undefined) {
-  const backgroundStyle = useMemo<CSSProperties>(() => {
-    if (!background) return { backgroundColor: '#fff' };
+const DEFAULT_BACKGROUND_STYLE: CSSProperties = { backgroundColor: '#fff' };
 
-    const { type, color, image, gradient } = background;
+function resolveBackgroundStyle(background: SlideBackground | undefined): CSSProperties {
+  if (!background) {
+    return DEFAULT_BACKGROUND_STYLE;
+  }
 
-    if (type === 'solid') return { backgroundColor: color };
+  switch (background.type) {
+    case 'solid':
+      return { backgroundColor: background.color };
 
-    if (type === 'image' && image) {
-      const { src, size } = image;
-      if (!src) return { backgroundColor: '#fff' };
-      if (size === 'repeat') {
+    case 'image': {
+      const image = background.image;
+      if (!image?.src) {
+        return DEFAULT_BACKGROUND_STYLE;
+      }
+      if (image.size === 'repeat') {
         return {
-          backgroundImage: `url(${src})`,
+          backgroundImage: `url(${image.src})`,
           backgroundRepeat: 'repeat',
           backgroundSize: 'contain',
         };
       }
       return {
-        backgroundImage: `url(${src})`,
+        backgroundImage: `url(${image.src})`,
         backgroundRepeat: 'no-repeat',
-        backgroundSize: size || 'cover',
+        backgroundSize: image.size || 'cover',
       };
     }
 
-    if (type === 'gradient' && gradient) {
-      const { type: gradientType, colors, rotate } = gradient;
-      const list = colors.map((item) => `${item.color} ${item.pos}%`);
-
-      if (gradientType === 'radial') {
-        return { backgroundImage: `radial-gradient(${list.join(',')})` };
+    case 'gradient': {
+      const gradient = background.gradient;
+      if (!gradient) {
+        return DEFAULT_BACKGROUND_STYLE;
       }
-      return {
-        backgroundImage: `linear-gradient(${rotate}deg, ${list.join(',')})`,
-      };
+      const stops = gradient.colors.map((stop) => `${stop.color} ${stop.pos}%`).join(',');
+      if (gradient.type === 'radial') {
+        return { backgroundImage: `radial-gradient(${stops})` };
+      }
+      return { backgroundImage: `linear-gradient(${gradient.rotate}deg, ${stops})` };
     }
 
-    return { backgroundColor: '#fff' };
-  }, [background]);
+    default:
+      return DEFAULT_BACKGROUND_STYLE;
+  }
+}
+
+export function useSlideBackgroundStyle(background: SlideBackground | undefined) {
+  const backgroundStyle = useMemo<CSSProperties>(
+    () => resolveBackgroundStyle(background),
+    [background],
+  );
 
   return { backgroundStyle };
 }

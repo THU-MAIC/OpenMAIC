@@ -1,28 +1,94 @@
 'use client';
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { PPTShapeElement, ShapeText } from '@openmaic/dsl';
 import {
-  validateShapeGeometry,
   RENDER_PATH_LIMITS,
   shapeToTextFallback,
+  validateShapeGeometry,
   type PathValidation,
 } from '@openmaic/geometry';
+import { useInlineMath, useInnerHtml } from '../../utils/inlineMath';
+import { preservesPlainTextLineBreaks } from '../../utils/richText';
+import { hasTextInsets } from '../shared/hasTextInsets';
+import { useElementFill } from '../shared/useElementFill';
+import { useElementFlip } from '../shared/useElementFlip';
 import { useElementOutline } from '../shared/useElementOutline';
 import { useElementShadow } from '../shared/useElementShadow';
-import { useElementFlip } from '../shared/useElementFlip';
-import { useElementFill } from '../shared/useElementFill';
-import { GradientDefs } from './GradientDefs';
 import { BaseTextElement } from '../text/BaseTextElement';
+import { GradientDefs } from './GradientDefs';
 import { PatternDefs } from './PatternDefs';
-import { preservesPlainTextLineBreaks } from '../../utils/richText';
-import { useInlineMath, useInnerHtml } from '../../utils/inlineMath';
-import { hasTextInsets } from '../shared/hasTextInsets';
 
 export interface BaseShapeElementProps {
   elementInfo: PPTShapeElement;
-  /** Replace the static Shape label with editor content. */
+  /** Replace the static shape label with editor content. */
   renderLabel?: (element: PPTShapeElement, defaultContent: ReactNode) => ReactNode;
+}
+
+const DEFAULT_SHAPE_TEXT: ShapeText = {
+  content: '',
+  align: 'middle',
+  defaultFontName: 'Microsoft YaHei',
+  defaultColor: '#333333',
+};
+
+const MAX_OVERFLOW_PAD = 4000;
+
+type ValidPathGeometry = Extract<PathValidation, { ok: true }>;
+
+interface ShapeSvgViewport {
+  scaleX: number;
+  scaleY: number;
+  padLeft: number;
+  padTop: number;
+  svgWidth: number;
+  svgHeight: number;
+}
+
+/**
+ * Expand the SVG viewport to cover paths that bulge beyond the element box
+ * (such as curved connectors) so rasterizers with viewport clipping keep the
+ * full geometry visible without shifting its rendered position.
+ */
+function computeSvgViewport(
+  width: number,
+  height: number,
+  viewBox: [number, number],
+  bounds: ValidPathGeometry['bounds'],
+): ShapeSvgViewport {
+  const scaleX = width / viewBox[0];
+  const scaleY = height / viewBox[1];
+
+  if (!bounds) {
+    return {
+      scaleX,
+      scaleY,
+      padLeft: 0,
+      padTop: 0,
+      svgWidth: width,
+      svgHeight: height,
+    };
+  }
+
+  const padLeft = Math.min(MAX_OVERFLOW_PAD, Math.max(0, -bounds.minX * scaleX));
+  const padTop = Math.min(MAX_OVERFLOW_PAD, Math.max(0, -bounds.minY * scaleY));
+  const padRight = Math.min(MAX_OVERFLOW_PAD, Math.max(0, bounds.maxX * scaleX - width));
+  const padBottom = Math.min(MAX_OVERFLOW_PAD, Math.max(0, bounds.maxY * scaleY - height));
+
+  return {
+    scaleX,
+    scaleY,
+    padLeft,
+    padTop,
+    svgWidth: width + padLeft + padRight,
+    svgHeight: height + padTop + padBottom,
+  };
+}
+
+function mapVerticalAlignment(align: ShapeText['align']): CSSProperties['justifyContent'] {
+  if (align === 'top') return 'flex-start';
+  if (align === 'bottom') return 'flex-end';
+  return 'center';
 }
 
 export function BaseShapeElement({ elementInfo, renderLabel }: BaseShapeElementProps) {
@@ -39,9 +105,12 @@ export function BaseShapeElement({ elementInfo, renderLabel }: BaseShapeElementP
       ),
     [elementInfo.path, elementInfo.viewBox, elementInfo.width, elementInfo.height],
   );
+
   if (!geometry.ok) {
     const fallback = shapeToTextFallback(elementInfo);
-    return fallback ? (
+    if (!fallback) return null;
+
+    return (
       <div data-shape-geometry-error={geometry.error.code}>
         <BaseTextElement
           elementInfo={fallback}
@@ -51,41 +120,43 @@ export function BaseShapeElement({ elementInfo, renderLabel }: BaseShapeElementP
           }
         />
       </div>
-    ) : null;
+    );
   }
+
   return (
-    <ValidShapeElement elementInfo={elementInfo} renderLabel={renderLabel} geometry={geometry} />
+    <RenderedShapeElement elementInfo={elementInfo} renderLabel={renderLabel} geometry={geometry} />
   );
 }
 
-function ValidShapeElement({
+function RenderedShapeElement({
   elementInfo,
   renderLabel,
   geometry,
-}: BaseShapeElementProps & {
-  geometry: Extract<PathValidation, { ok: true }>;
-}) {
-  const width = elementInfo.width;
-  const height = elementInfo.height;
+}: BaseShapeElementProps & { geometry: ValidPathGeometry }) {
+  const { id, left, top, width, height, rotate, opacity, path, viewBox, pattern, gradient } =
+    elementInfo;
+
   const { fill } = useElementFill(elementInfo, 'base');
   const { outlineWidth, outlineColor, strokeDashArray } = useElementOutline(elementInfo.outline);
   const { shadowStyle } = useElementShadow(elementInfo.shadow);
   const { flipStyle } = useElementFlip(elementInfo.flipH, elementInfo.flipV);
 
-  const text: ShapeText = elementInfo.text || {
-    content: '',
-    align: 'middle',
-    defaultFontName: 'Microsoft YaHei',
-    defaultColor: '#333333',
+  const label = elementInfo.text ?? DEFAULT_SHAPE_TEXT;
+  const proseRef = useRef<HTMLDivElement>(null);
+  const innerHtml = useInnerHtml(label.content);
+  useInlineMath(proseRef, label.content);
+
+  const viewport = computeSvgViewport(width, height, viewBox, geometry.bounds);
+
+  const proseStyle: CSSProperties = {
+    // Custom property consumed by slide prose paragraph spacing rules.
+    ...({
+      '--paragraphSpace': `${label.paragraphSpace === undefined ? 5 : label.paragraphSpace}px`,
+    } as CSSProperties),
+    whiteSpace: preservesPlainTextLineBreaks(label.content) ? 'pre-line' : undefined,
   };
 
-  const proseRef = useRef<HTMLDivElement>(null);
-  const innerHtml = useInnerHtml(text.content);
-  useInlineMath(proseRef, text.content);
-
-  const justifyContent =
-    text.align === 'top' ? 'flex-start' : text.align === 'bottom' ? 'flex-end' : 'center';
-  const defaultLabelContent = (
+  const defaultLabel = (
     <div
       className="shape-text"
       style={{
@@ -93,15 +164,14 @@ function ValidShapeElement({
         inset: 0,
         display: 'flex',
         flexDirection: 'column',
-        justifyContent,
+        justifyContent: mapVerticalAlignment(label.align),
         overflowWrap: 'break-word',
         boxSizing: 'border-box',
-        padding: hasTextInsets(text.content) ? 0 : 10,
-        lineHeight: text.lineHeight ?? 1.625,
-        letterSpacing: `${text.wordSpace || 0}px`,
-        // PowerPoint/WPS 在 group flipH/flipV 时只镜像几何与位置，文字字形保持
-        // 正向。父层 element-content 已应用 flipStyle 镜像 SVG path；这里给文字
-        // 叠加同一个 flipStyle，两次 flip 抵消，让文字保持正向。
+        padding: hasTextInsets(label.content) ? 0 : 10,
+        lineHeight: label.lineHeight ?? 1.625,
+        letterSpacing: `${label.wordSpace || 0}px`,
+        // Counter-flip the label against the flipped content container so text
+        // glyphs remain upright when the shape path is mirrored.
         transform: flipStyle,
       }}
     >
@@ -109,11 +179,7 @@ function ValidShapeElement({
         ref={proseRef}
         data-inline-math-root=""
         className="ProseMirror-static slide-renderer-prose"
-        style={{
-          // @ts-expect-error CSS custom properties
-          '--paragraphSpace': `${text.paragraphSpace === undefined ? 5 : text.paragraphSpace}px`,
-          whiteSpace: preservesPlainTextLineBreaks(text.content) ? 'pre-line' : undefined,
-        }}
+        style={proseStyle}
         dangerouslySetInnerHTML={innerHtml}
       />
     </div>
@@ -124,8 +190,8 @@ function ValidShapeElement({
       className="base-element-shape"
       style={{
         position: 'absolute',
-        top: `${elementInfo.top}px`,
-        left: `${elementInfo.left}px`,
+        top: `${top}px`,
+        left: `${left}px`,
         width: `${width}px`,
         height: `${height}px`,
       }}
@@ -135,7 +201,7 @@ function ValidShapeElement({
         style={{
           width: '100%',
           height: '100%',
-          transform: `rotate(${elementInfo.rotate}deg)`,
+          transform: `rotate(${rotate}deg)`,
         }}
       >
         <div
@@ -144,80 +210,54 @@ function ValidShapeElement({
             position: 'relative',
             width: '100%',
             height: '100%',
-            opacity: elementInfo.opacity,
+            opacity,
             filter: shadowStyle ? `drop-shadow(${shadowStyle})` : '',
             transform: flipStyle,
-            color: text.defaultColor,
-            fontFamily: text.defaultFontName,
+            color: label.defaultColor,
+            fontFamily: label.defaultFontName,
           }}
         >
-          {(() => {
-            // The shape's path can extend OUTSIDE its width×height box (e.g.
-            // curved connectors whose extreme adj values bulge the curve far
-            // past the bbox). A browser shows that via overflow:visible, but
-            // html2canvas-pro rasterizes each SVG to its width×height viewport
-            // and CLIPS the overflow — turning connector arcs into stubs in the
-            // exported PNG. Fix: grow the SVG viewport to contain the full path
-            // bbox and offset it back, so the geometry renders in the exact same
-            // place but nothing falls outside the captured viewport.
-            const sx = elementInfo.width / elementInfo.viewBox[0];
-            const sy = elementInfo.height / elementInfo.viewBox[1];
-            const bbox = geometry.bounds;
-            const CAP = 4000; // guard against pathological coords blowing up the SVG
-            let padL = 0;
-            let padT = 0;
-            let padR = 0;
-            let padB = 0;
-            if (bbox) {
-              padL = Math.min(CAP, Math.max(0, -bbox.minX * sx));
-              padT = Math.min(CAP, Math.max(0, -bbox.minY * sy));
-              padR = Math.min(CAP, Math.max(0, bbox.maxX * sx - elementInfo.width));
-              padB = Math.min(CAP, Math.max(0, bbox.maxY * sy - elementInfo.height));
-            }
-            return (
-              <svg
-                overflow="visible"
-                width={width + padL + padR}
-                height={height + padT + padB}
-                style={{
-                  position: 'absolute',
-                  left: -padL,
-                  top: -padT,
-                  transformOrigin: '0 0',
-                  overflow: 'visible',
-                  display: 'block',
-                }}
-              >
-                <defs>
-                  {elementInfo.pattern && (
-                    <PatternDefs id={`base-pattern-${elementInfo.id}`} src={elementInfo.pattern} />
-                  )}
-                  {elementInfo.gradient && (
-                    <GradientDefs
-                      id={`base-gradient-${elementInfo.id}`}
-                      type={elementInfo.gradient.type}
-                      colors={elementInfo.gradient.colors}
-                      rotate={elementInfo.gradient.rotate}
-                    />
-                  )}
-                </defs>
-                <g transform={`translate(${padL},${padT}) scale(${sx}, ${sy})`}>
-                  <path
-                    vectorEffect="non-scaling-stroke"
-                    strokeLinecap="butt"
-                    strokeMiterlimit="8"
-                    d={elementInfo.path}
-                    fill={fill}
-                    stroke={outlineColor}
-                    strokeWidth={outlineWidth}
-                    strokeDasharray={strokeDashArray}
-                  />
-                </g>
-              </svg>
-            );
-          })()}
+          <svg
+            overflow="visible"
+            width={viewport.svgWidth}
+            height={viewport.svgHeight}
+            style={{
+              position: 'absolute',
+              left: -viewport.padLeft,
+              top: -viewport.padTop,
+              transformOrigin: '0 0',
+              overflow: 'visible',
+              display: 'block',
+            }}
+          >
+            <defs>
+              {pattern && <PatternDefs id={`base-pattern-${id}`} src={pattern} />}
+              {gradient && (
+                <GradientDefs
+                  id={`base-gradient-${id}`}
+                  type={gradient.type}
+                  colors={gradient.colors}
+                  rotate={gradient.rotate}
+                />
+              )}
+            </defs>
+            <g
+              transform={`translate(${viewport.padLeft},${viewport.padTop}) scale(${viewport.scaleX}, ${viewport.scaleY})`}
+            >
+              <path
+                vectorEffect="non-scaling-stroke"
+                strokeLinecap="butt"
+                strokeMiterlimit="8"
+                d={path}
+                fill={fill}
+                stroke={outlineColor}
+                strokeWidth={outlineWidth}
+                strokeDasharray={strokeDashArray}
+              />
+            </g>
+          </svg>
 
-          {renderLabel ? renderLabel(elementInfo, defaultLabelContent) : defaultLabelContent}
+          {renderLabel ? renderLabel(elementInfo, defaultLabel) : defaultLabel}
         </div>
       </div>
     </div>
