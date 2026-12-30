@@ -2,7 +2,7 @@
 # Render-service entrypoint.
 #
 # The service renders UNTRUSTED, uploaded HTML in Chromium. The export ZIP is
-# fully self-contained (all assets + vendored GSAP are bundled at build time and
+# fully self-contained (all assets and runtime scripts are bundled at build time and
 # served to Chromium over loopback), so the render needs ZERO outbound network.
 # We enforce that here: block all egress except loopback and replies on already
 # established (app-initiated) connections. This is the boundary that stops the

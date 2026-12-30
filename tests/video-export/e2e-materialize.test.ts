@@ -22,9 +22,9 @@ import { NO_ASSETS, NO_PROBE, interactive, slide, speech } from './helpers';
 import { QUIZ_SCROLL_LAYOUT_720P, quizScrollScene } from './quiz-scroll-fixture';
 
 /**
- * Materializes a fully-emitted Hyperframes project (index.html + manifest +
- * subtitles + README + synthetic asset bytes + vendored GSAP) to a directory so
- * the real pinned Hyperframes lint CLI can be run against it:
+ * Materializes a fully-emitted Hyperframes project (index.html + timeline
+ * runtime + manifest + subtitles + README + synthetic asset bytes) to a
+ * directory so the real pinned Hyperframes lint CLI can be run against it:
  *
  *   HF_E2E_DIR=/tmp/hf-e2e npx vitest run tests/video-export/e2e-materialize.test.ts
  *   for dir in /tmp/hf-e2e/*; do pnpm exec hyperframes lint "$dir"; done
@@ -240,7 +240,7 @@ const EXPECTED_SAMPLE_NAMES = [
 const COMPLETE_PROJECT_FILES = [
   'LICENSES/Inter-OFL-1.1.txt',
   'README.md',
-  'assets/vendor/gsap.min.js',
+  'assets/runtime/timeline.js',
   'index.html',
   'openmaic-video-manifest.json',
   'subtitles.srt',
@@ -400,12 +400,6 @@ describe.skipIf(!OUT_DIR)('materialize a Hyperframes project for real-CLI E2E', 
         cpSync(source, target);
       }
 
-      // Vendored GSAP from the committed public copy.
-      const gsapSrc = join(process.cwd(), 'public/vendor/gsap.min.js');
-      const gsapDst = join(dir, project.gsapVendorPath);
-      mkdirSync(dirname(gsapDst), { recursive: true });
-      cpSync(gsapSrc, gsapDst);
-
       const expectedFiles = [
         ...(sample.name === 'quiz'
           ? MIXED_SCRIPT_QUIZ_PROJECT_FILES
@@ -418,7 +412,6 @@ describe.skipIf(!OUT_DIR)('materialize a Hyperframes project for real-CLI E2E', 
         [
           ...project.files.map((file) => file.path),
           ...project.vendorAssets.map((asset) => asset.path),
-          project.gsapVendorPath,
         ].sort(),
       ).toEqual(expectedFiles);
       for (const path of expectedFiles) {

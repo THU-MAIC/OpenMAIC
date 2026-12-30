@@ -534,9 +534,6 @@ importers:
       fontkit:
         specifier: 2.0.4
         version: 2.0.4
-      gsap:
-        specifier: ^3.15.0
-        version: 3.15.0
       hyperframes:
         specifier: 0.7.107
         version: 0.7.107(@modelcontextprotocol/sdk@1.27.1(@cfworker/json-schema@4.1.1)(zod@4.3.6))(@types/node@24.19.5)(yauzl@3.4.0)
@@ -7779,9 +7776,6 @@ packages:
   graphql@16.13.1:
     resolution: {integrity: sha512-gGgrVCoDKlIZ8fIqXBBb0pPKqDgki0Z/FSKNiQzSGj2uEYHr1tq5wmBegGwJx6QB5S5cM0khSBpi/JFHMCvsmQ==}
     engines: {node: ^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0}
-
-  gsap@3.15.0:
-    resolution: {integrity: sha512-dMW4CWBTUK1AEEDeZc1g4xpPGIrSf9fJF960qbTZmN/QwZIWY5wgliS6JWl9/25fpTGJrMRtSjGtOmPnfjZB+A==}
 
   gulp-cli@3.1.0:
     resolution: {integrity: sha512-zZzwlmEsTfXcxRKiCHsdyjZZnFvXWM4v1NqBJSYbuApkvVKivjcmOS2qruAJ+PkEHLFavcDKH40DPc1+t12a9Q==}
@@ -19867,8 +19861,6 @@ snapshots:
   graphemer@1.4.0: {}
 
   graphql@16.13.1: {}
-
-  gsap@3.15.0: {}
 
   gulp-cli@3.1.0:
     dependencies:

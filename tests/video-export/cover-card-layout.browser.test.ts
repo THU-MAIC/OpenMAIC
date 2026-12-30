@@ -11,7 +11,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page, type Request } from '@playwright/test';
-import { compileVideoTimeline, emitHyperframes, prepareQuizQuestionList } from '@/lib/video-export';
+import {
+  compileVideoTimeline,
+  DEFAULT_TIMELINE_SCRIPT_PATH,
+  emitHyperframes,
+  NATIVE_TIMELINE_SCRIPT,
+  prepareQuizQuestionList,
+} from '@/lib/video-export';
 import type { CompilerScene, QuizLayoutProbe, VideoExportCta } from '@/lib/video-export';
 import { PBL_PANEL_DESIGN_BOX } from '@/lib/video-export/emit-hyperframes';
 import {
@@ -341,7 +347,6 @@ function scriptFontQuizHtml(
   };
 }
 
-const GSAP = readFileSync(join(process.cwd(), 'public/vendor/gsap.min.js'), 'utf8');
 const HARNESS_URL = 'http://cover-layout.test/index.html';
 
 interface Measurement {
@@ -369,17 +374,19 @@ interface Measurement {
 
 async function loadEmittedHtml(page: Page, html: string): Promise<void> {
   const pageErrors: string[] = [];
-  const gsapRequests: string[] = [];
+  const runtimeRequests: string[] = [];
   const recordPageError = (error: Error) => pageErrors.push(error.message);
   const recordRequest = (request: Request) => {
-    if (request.url().endsWith('/assets/vendor/gsap.min.js')) gsapRequests.push(request.url());
+    if (request.url().endsWith(`/${DEFAULT_TIMELINE_SCRIPT_PATH}`)) {
+      runtimeRequests.push(request.url());
+    }
   };
   page.on('pageerror', recordPageError);
   page.on('request', recordRequest);
 
   try {
     // `setContent` keeps the current document URL. Establish a controlled HTTP
-    // base first so the production-relative vendored GSAP path is actually
+    // base first so the production-relative timeline runtime path is actually
     // requested and executed, just as it is from an unpacked export ZIP.
     await page.goto(HARNESS_URL, { waitUntil: 'load' });
     await page.setContent(html, { waitUntil: 'load' });
@@ -388,20 +395,20 @@ async function loadEmittedHtml(page: Page, html: string): Promise<void> {
     });
     const runtime = await page.evaluate(() => {
       const globals = window as typeof window & {
-        gsap?: unknown;
+        __openmaicTimeline?: unknown;
         __timelines?: Record<string, { duration?: unknown }>;
       };
       return {
-        gsap: typeof globals.gsap,
+        nativeTimeline: typeof globals.__openmaicTimeline,
         timelineKeys: Object.keys(globals.__timelines ?? {}),
         openmaicTimeline: typeof globals.__timelines?.openmaic?.duration === 'function',
       };
     });
 
     expect(pageErrors).toEqual([]);
-    expect(gsapRequests).toEqual(['http://cover-layout.test/assets/vendor/gsap.min.js']);
+    expect(runtimeRequests).toEqual([`http://cover-layout.test/${DEFAULT_TIMELINE_SCRIPT_PATH}`]);
     expect(runtime).toEqual({
-      gsap: 'object',
+      nativeTimeline: 'object',
       timelineKeys: ['openmaic'],
       openmaicTimeline: true,
     });
@@ -728,8 +735,8 @@ describe('Quiz/PBL cover cards in a real browser', () => {
           contentType: 'text/html',
         }),
       );
-      await page.route('**/gsap.min.js', (route) =>
-        route.fulfill({ body: GSAP, contentType: 'text/javascript' }),
+      await page.route(`**/${DEFAULT_TIMELINE_SCRIPT_PATH}`, (route) =>
+        route.fulfill({ body: NATIVE_TIMELINE_SCRIPT, contentType: 'text/javascript' }),
       );
       await page.route('**/*.woff2', (route) => {
         const filename = new URL(route.request().url()).pathname.split('/').at(-1)!;
