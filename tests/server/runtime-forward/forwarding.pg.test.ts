@@ -429,6 +429,57 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
   });
 
+  it('answers a claimed visitor’s generation requests like its other ones, on every route', async () => {
+    const who = browser();
+    const id = await waiting(who);
+    const account = `account-${crypto.randomUUID().slice(0, 8)}`;
+    await claimOwner(ownerOf(who), account, { toKind: 'user' });
+
+    const keyed = { ...who, 'idempotency-key': 'after' };
+    const job = { params: Promise.resolve({ jobId: id }) };
+    const jobs = await import('@/app/api/generate-classroom/route');
+    const oneJob = await import('@/app/api/generate-classroom/[jobId]/route');
+    const answers: Record<string, () => Promise<Response>> = {
+      'v1 list': () => v1('GET', '/generations', who),
+      'v1 start': () => v1('POST', '/generations', keyed, { requirement: 'x' }),
+      'v1 snapshot': () => v1('GET', `/generations/${id}/snapshot`, who),
+      'v1 events': () => v1('GET', `/generations/${id}/events`, who),
+      'v1 confirm': () =>
+        v1('POST', `/generations/${id}/confirm-outline`, keyed, { outlineRevision: 1 }),
+      'v1 hold': () => v1('POST', `/generations/${id}/hold-outline`, keyed),
+      'v1 retry': () => v1('POST', `/generations/${id}/retry`, keyed, {}),
+      'v1 cancel': () => v1('POST', `/generations/${id}/cancel`, keyed),
+      'job start': () =>
+        jobs.POST(request('POST', '/api/generate-classroom', who, { requirement: 'x' })),
+      'job status': () => oneJob.GET(request('GET', `/api/generate-classroom/${id}`, who), job),
+    };
+    const seen: Record<string, unknown> = {};
+    const expected: Record<string, unknown> = {};
+    for (const [name, call] of Object.entries(answers)) {
+      const answer = await call();
+      const isJson = answer.headers.get('content-type')?.includes('application/json');
+      const told = isJson ? await answer.json() : (await answer.body?.cancel(), {});
+      seen[name] = {
+        status: answer.status,
+        code: told.errorCode ?? told.error?.code,
+        cookies: answer.headers.getSetCookie().map((value) => value.split(';')[0]),
+      };
+      expected[name] = { status: 403, code: 'OWNER_RETIRED', cookies: ['anonymous_id='] };
+    }
+    expect(seen).toEqual(expected);
+
+    // The account goes on with it, on the same routes.
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    vi.stubEnv('OWNER_SINGLE_USER_ID', account);
+    expect(await listed(who)).toEqual([id]);
+    const again = await v1('POST', `/generations/${id}/confirm-outline`, keyed, {
+      outlineRevision: 1,
+    });
+    expect(again.status).toBe(202);
+    expect(await drive(id)).toBe('completed');
+    expect((await answers['job status']!()).status).toBe(200);
+  });
+
   it('shows the host’s hook the caller’s headers on both start routes, never the service key', async () => {
     const seen: GenerationStartContext[] = [];
     configureGenerationRunHooks({
