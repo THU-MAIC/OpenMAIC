@@ -131,6 +131,38 @@ describe('display formulas', () => {
     expect(doc.getElementsByTagName('m:limLoc')[0].getAttribute('m:val')).toBe(placement);
   });
 
+  it('keeps a bar accent on the sum instead of making it an upper limit', () => {
+    const doc = parseSlideMath(latexToOmml('\\bar{\\sum}'));
+    expect(doc.getElementsByTagName('m:acc')[0].textContent).toBe('∑');
+    expect(doc.getElementsByTagName('m:nary')).toHaveLength(0);
+  });
+
+  it('keeps the underline below the integral', () => {
+    const doc = parseSlideMath(latexToOmml('\\underline{\\int}'));
+    const bar = doc.getElementsByTagName('m:bar')[0];
+    expect(bar.getElementsByTagName('m:pos')[0].getAttribute('m:val')).toBe('bot');
+    expect(bar.getElementsByTagName('m:chr')[0].getAttribute('m:val')).toBe('∫');
+  });
+
+  it.each([
+    ['mover', 'accent', 'top'],
+    ['munder', 'accentunder', 'bot'],
+  ])('respects explicit %s accents on large operators', (element, attribute, position) => {
+    const { omml } = mathmlToOmml(
+      `<math><${element} ${attribute}="true"><mo>∑</mo><mo>‾</mo></${element}></math>`,
+    );
+    expect(omml).toContain(`<m:barPr><m:pos m:val="${position}"/></m:barPr>`);
+    expect(omml).not.toContain('<m:nary>');
+  });
+
+  it('keeps explicit side subscripts distinct from limits below a function', () => {
+    const side = parseSlideMath(latexToOmml('\\lim\\nolimits_{x\\to0} f(x)'));
+    expect(side.getElementsByTagName('m:sSub')[0].textContent).toBe('limx→0');
+    expect(side.getElementsByTagName('m:limLow')).toHaveLength(0);
+    const below = parseSlideMath(latexToOmml('\\lim_{x\\to0} f(x)'));
+    expect(below.getElementsByTagName('m:limLow')[0].textContent).toBe('limx→0');
+  });
+
   it('places overset labels above the base and retains operator limits', () => {
     expect(latexToOmml('\\overset{a}{b}')).toMatch(/<m:limUpp>.*>b<.*<m:lim>.*>a</);
     expect(latexToOmml('\\underset{\\theta}{\\operatorname{argmin}}')).toMatch(

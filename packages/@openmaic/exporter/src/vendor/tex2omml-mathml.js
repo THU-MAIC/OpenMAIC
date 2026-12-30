@@ -48,6 +48,13 @@ function isNaryOp(n) {
     n = unwrap(n);
     return n.localName === "mo" && NARY.has(text(n));
 }
+function isAccent(n) {
+    if (n.localName === "munder") return n.getAttribute("accentunder") === "true";
+    if (n.localName !== "mover") return false;
+    // Temml also marks accents such as \bar on the child operator.
+    return n.getAttribute("accent") === "true" ||
+        /\bwbk-acc\b/.test(kids(n)[1]?.getAttribute("class") ?? "");
+}
 const cssColor = (n) => (n.getAttribute?.("style") ?? "").match(/(?:^|;)\s*color:\s*#([0-9a-fA-F]{6})/)?.[1]?.toUpperCase();
 class Converter {
     warnings = [];
@@ -80,7 +87,7 @@ class Converter {
             const n = nodes[i];
             const ln = n.localName;
             const isScript = ["msub", "msup", "msubsup", "munder", "mover", "munderover"].includes(ln ?? "");
-            if (isNaryOp(n) || (isScript && isNaryOp(kids(n)[0]))) {
+            if (isNaryOp(n) || (isScript && isNaryOp(kids(n)[0]) && !isAccent(n))) {
                 let j = i + 1;
                 const body = [];
                 while (j < nodes.length) {
@@ -258,13 +265,8 @@ class Converter {
             case "msqrt": return `<m:rad><m:radPr><m:degHide m:val="1"/>${this.ctrl()}</m:radPr><m:deg/><m:e>${this.seq(k)}</m:e></m:rad>`;
             case "mroot": return `<m:rad><m:radPr>${this.ctrl()}</m:radPr><m:deg>${this.conv(k[1])}</m:deg><m:e>${this.conv(k[0])}</m:e></m:rad>`;
             case "msup": return `<m:sSup><m:e>${this.base(k[0])}</m:e><m:sup>${this.conv(k[1])}</m:sup></m:sSup>`;
-            case "msub": {
-                const base = unwrap(k[0]);
-                if (base.localName === "mi" && LIM_FUNCS.has(text(base))) {
-                    return `<m:limLow><m:e>${this.conv(base)}</m:e><m:lim>${this.conv(k[1])}</m:lim></m:limLow>`;
-                }
+            case "msub":
                 return `<m:sSub><m:e>${this.base(k[0])}</m:e><m:sub>${this.conv(k[1])}</m:sub></m:sSub>`;
-            }
             case "msubsup":
                 return `<m:sSubSup><m:e>${this.base(k[0])}</m:e><m:sub>${this.conv(k[1])}</m:sub><m:sup>${this.conv(k[2])}</m:sup></m:sSubSup>`;
             case "mover": {
