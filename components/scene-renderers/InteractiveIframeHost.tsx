@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import {
   createInteractiveMediaSession,
   mediaDocumentId,
@@ -213,21 +220,67 @@ interface PooledIframeProps {
 }
 
 /**
+ * Manage interactive media playback coordination for a pooled iframe.
+ *
+ * Pooled iframes stay mounted while hidden so scene state survives switches.
+ * Whenever a frame leaves active visibility (or unmounts), this hook sends a
+ * pause directive to silence any in-frame audio/video and detaches the play
+ * listener so hidden frames cannot signal playback events to the host.
+ */
+function usePooledIframeMediaGuard(
+  iframeRef: RefObject<HTMLIFrameElement | null>,
+  srcDoc: string | undefined,
+  visible: boolean,
+  onMediaPlay?: () => void,
+) {
+  const sessionRef = useRef<ReturnType<typeof createInteractiveMediaSession> | null>(null);
+  const onMediaPlayRef = useRef(onMediaPlay);
+
+  useLayoutEffect(() => {
+    onMediaPlayRef.current = onMediaPlay;
+  }, [onMediaPlay]);
+
+  const mediaId = mediaDocumentId(srcDoc);
+
+  useLayoutEffect(() => {
+    const frame = iframeRef.current;
+    if (!visible || !frame || !mediaId) return;
+
+    const session = createInteractiveMediaSession(frame, mediaId, () => {
+      onMediaPlayRef.current?.();
+    });
+    sessionRef.current = session;
+
+    return () => {
+      session.pause();
+      session.dispose();
+      if (sessionRef.current === session) {
+        sessionRef.current = null;
+      }
+    };
+  }, [iframeRef, mediaId, visible]);
+
+  return useMemo(
+    () => ({
+      pause() {
+        sessionRef.current?.pause();
+      },
+    }),
+    [],
+  );
+}
+
+/**
  * One persisted iframe. Stays mounted as long as its pool entry exists (only
  * evicted by LRU), so its document is preserved across scene/mode changes.
  * `srcDoc` / `src` come straight from the entry and only change when the
  * content changes — that is the single intended reload path.
  *
- * Security: the sandbox intentionally omits `allow-same-origin`.
- * Combining `allow-scripts` with `allow-same-origin` on a srcDoc iframe
- * effectively negates sandbox protections — the embedded document is treated
- * as same-origin with the parent and can access cookies, localStorage, and
- * the parent DOM. Since the HTML may originate from LLM output or imported
- * classroom JSON, keeping the iframe in a unique (null) origin prevents
- * any embedded script from reaching the host application's state.
- * postMessage communication (the only parent↔iframe channel used here)
- * works correctly with a null origin because the host sends with
- * targetOrigin='*'.
+ * Sandbox policy: omit `allow-same-origin` intentionally. Pairing it with
+ * `allow-scripts` on a srcDoc frame collapses origin isolation and exposes the
+ * parent document, cookies, and storage to untrusted HTML. Keeping an opaque
+ * (null) origin isolates embedded scripts while preserving `postMessage`
+ * communication with the host.
  */
 function PooledIframe({
   onMediaPlay,
@@ -241,25 +294,7 @@ function PooledIframe({
 }: PooledIframeProps) {
   const { t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const mediaSession = useRef<ReturnType<typeof createInteractiveMediaSession> | null>(null);
-  const mediaId = mediaDocumentId(entry.srcDoc);
-  // The frame of a page that was left stays mounted: silence it. Declared
-  // before the session's effect, whose cleanup ends the session.
-  useLayoutEffect(() => {
-    if (!visible) return;
-    return () => mediaSession.current?.pause();
-  }, [visible]);
-  useLayoutEffect(() => {
-    if (!iframeRef.current || !mediaId || !visible) return;
-    const session = createInteractiveMediaSession(iframeRef.current, mediaId, () =>
-      onMediaPlay?.(),
-    );
-    mediaSession.current = session;
-    return () => {
-      session.dispose();
-      mediaSession.current = null;
-    };
-  }, [mediaId, onMediaPlay, visible]);
+  const mediaGuard = usePooledIframeMediaGuard(iframeRef, entry.srcDoc, visible, onMediaPlay);
   // `srcDoc` already carries every shim, the observation reader included; the
   // reader is installed for each pooled document and one that publishes no
   // outlet answers `no-interface`. This reads the identity baked into that
@@ -345,13 +380,13 @@ function PooledIframe({
   useLayoutEffect(() => {
     const send = (type: string, payload: Record<string, unknown>) => {
       if (type === MEDIA_CONTROL) {
-        mediaSession.current?.pause();
+        mediaGuard.pause();
         return;
       }
       iframeRef.current?.contentWindow?.postMessage({ type, ...payload }, '*');
     };
     return registerIframe(sceneId, send, documentToken);
-  }, [documentToken, sceneId, registerIframe]);
+  }, [documentToken, mediaGuard, sceneId, registerIframe]);
 
   useEffect(() => {
     const send = getSendMessage(sceneId);

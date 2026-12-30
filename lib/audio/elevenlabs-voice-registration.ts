@@ -11,62 +11,127 @@ import { validateReferenceAudio } from '@/lib/audio/wav-validate';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import { audioEndpointPolicy, audioProviderFetch } from '@/lib/server/audio-provider-fetch';
 
-const voiceSchema = z.object({
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_VOICE_LIST_PAGES = 100;
+const VOICE_LIST_PAGE_SIZE = '100';
+
+const voiceVerificationSchema = z.object({
+  requires_verification: z.boolean(),
+  is_verified: z.boolean(),
+});
+
+const remoteVoiceSchema = z.object({
   voice_id: z.string().trim().min(1),
   name: z.string().nullish(),
   category: z.string().nullish(),
   is_owner: z.boolean().nullish(),
-  voice_verification: z
-    .object({
-      requires_verification: z.boolean(),
-      is_verified: z.boolean(),
-    })
-    .nullish(),
+  voice_verification: voiceVerificationSchema.nullish(),
 });
-const pageSchema = z.object({
-  voices: z.array(voiceSchema),
+
+const voiceListPageSchema = z.object({
+  voices: z.array(remoteVoiceSchema),
   has_more: z.boolean(),
   next_page_token: z.string().nullish(),
 });
-const createdSchema = z.object({
+
+const voiceCreatedSchema = z.object({
   voice_id: z.string().trim().min(1),
   requires_verification: z.boolean(),
 });
-const deletedSchema = z.object({ status: z.literal('ok') });
-const registerOnce = personalVoiceRegistrations();
 
-function endpoint(baseUrl: string, version: 'v1' | 'v2', path: string): URL {
-  const url = new URL(baseUrl);
-  const v1 = url.pathname.replace(/\/+$/, '');
-  // The speech preset and custom gateways configure the v1 API root.
-  const base = version === 'v1' ? v1 : `${v1.replace(/\/v1$/, '')}/v2`;
-  url.pathname = `${base}/${path}`;
-  url.hash = '';
-  return url;
+const voiceDeletedSchema = z.object({
+  status: z.literal('ok'),
+});
+
+type RemoteVoice = z.infer<typeof remoteVoiceSchema>;
+
+const deduplicatedEnrollment = personalVoiceRegistrations();
+
+function buildApiUrl(baseUrl: string, apiVersion: 'v1' | 'v2', resourcePath: string): URL {
+  const target = new URL(baseUrl);
+  const normalizedBase = target.pathname.replace(/\/+$/, '');
+  const versionedRoot =
+    apiVersion === 'v1' ? normalizedBase : `${normalizedBase.replace(/\/v1$/, '')}/v2`;
+  const cleanResource = resourcePath.replace(/^\/+/, '');
+  target.pathname = `${versionedRoot}/${cleanResource}`;
+  target.hash = '';
+  return target;
 }
 
-function savedVoicesUrl(baseUrl: string): URL {
-  const url = endpoint(baseUrl, 'v2', 'voices');
-  url.searchParams.set('page_size', '100');
-  url.searchParams.set('voice_type', 'saved');
-  url.searchParams.set('include_total_count', 'false');
-  url.searchParams.delete('next_page_token');
-  return url;
+function buildSavedVoicesUrl(baseUrl: string, filterVoiceId?: string): URL {
+  const target = buildApiUrl(baseUrl, 'v2', 'voices');
+  target.searchParams.set('page_size', VOICE_LIST_PAGE_SIZE);
+  target.searchParams.set('voice_type', 'saved');
+  target.searchParams.set('include_total_count', 'false');
+  target.searchParams.delete('next_page_token');
+  if (filterVoiceId !== undefined) {
+    target.searchParams.set('voice_ids', filterVoiceId);
+  }
+  return target;
 }
 
-async function fetchVoiceResponse<T>(
-  cfg: VoiceRegistrationConfig,
+function assertPersonalCredentials(config: VoiceRegistrationConfig): void {
+  if (config.managed) {
+    throw new Error('ElevenLabs account voice management requires personal credentials.');
+  }
+}
+
+function requireApiKey(config: VoiceRegistrationConfig): string {
+  const trimmedKey = config.apiKey?.trim();
+  if (!trimmedKey) {
+    throw new Error('ElevenLabs requires an API key.');
+  }
+  return trimmedKey;
+}
+
+function isOwnedInstantClone(voice: RemoteVoice): boolean {
+  return voice.is_owner === true && voice.category === 'cloned';
+}
+
+function isPendingVerification(voice: RemoteVoice): boolean {
+  return Boolean(
+    voice.voice_verification?.requires_verification && !voice.voice_verification.is_verified,
+  );
+}
+
+function classifyAccountVoice(voice: RemoteVoice): AccountVoice {
+  let kind: AccountVoice['kind'] = 'system';
+  if (voice.category === 'generated') {
+    kind = 'designed';
+  } else if (voice.category === 'cloned' || voice.category === 'professional') {
+    kind = 'clone';
+  }
+
+  return {
+    id: voice.voice_id,
+    name: voice.name?.trim() || voice.voice_id,
+    kind,
+    canDeleteRemote: isOwnedInstantClone(voice),
+  };
+}
+
+async function sendJsonRequest<T>(
+  config: VoiceRegistrationConfig,
   url: URL,
   init: RequestInit,
   schema: z.ZodType<T>,
 ): Promise<T> {
-  const key = cfg.apiKey?.trim();
-  if (!key) throw new Error('ElevenLabs requires an API key.');
+  const apiKey = requireApiKey(config);
   const response = await audioProviderFetch(
     url.toString(),
-    { ...init, headers: { 'xi-api-key': key, ...appAttributionHeaders(url) } },
-    { ...audioEndpointPolicy(cfg), rejectRedirects: true },
+    {
+      ...init,
+      headers: {
+        'xi-api-key': apiKey,
+        ...appAttributionHeaders(url),
+      },
+    },
+    {
+      ...audioEndpointPolicy(config),
+      rejectRedirects: true,
+    },
   );
+
   if (!response.ok) {
     await response.body?.cancel();
     throw voiceHttpError(
@@ -74,33 +139,122 @@ async function fetchVoiceResponse<T>(
       `ElevenLabs voice request failed (HTTP ${response.status}).`,
     );
   }
-  const data = schema.safeParse(await response.json().catch(() => undefined));
-  if (!data.success) throw new Error('Invalid ElevenLabs voice response.');
-  return data.data;
+
+  const parsedPayload = await response.json().catch(() => undefined);
+  const validated = schema.safeParse(parsedPayload);
+  if (!validated.success) {
+    throw new Error('Invalid ElevenLabs voice response.');
+  }
+  return validated.data;
 }
 
-function requirePersonalAccount(cfg: VoiceRegistrationConfig) {
-  if (cfg.managed)
-    throw new Error('ElevenLabs account voice management requires personal credentials.');
+type EnrollVoiceParams = Parameters<VoiceRegistrationAdapter['registerVoice']>[1];
+
+async function enrollVoice(
+  config: VoiceRegistrationConfig,
+  params: EnrollVoiceParams,
+  signal?: AbortSignal,
+): Promise<string> {
+  signal?.throwIfAborted();
+
+  const wavBytes = Buffer.from(params.referenceAudioBase64, 'base64');
+  validateReferenceAudio(wavBytes);
+
+  const displayName = params.voiceId.trim();
+  if (!displayName) {
+    throw new Error('A name is required to create an ElevenLabs voice.');
+  }
+
+  return deduplicatedEnrollment(config, displayName, wavBytes, signal, async (enrollSignal) => {
+    const body = new FormData();
+    body.set('name', displayName);
+    body.append('files', new Blob([wavBytes], { type: 'audio/wav' }), 'reference.wav');
+
+    const created = await sendJsonRequest(
+      config,
+      buildApiUrl(config.baseUrl, 'v1', 'voices/add'),
+      { method: 'POST', body, signal: enrollSignal },
+      voiceCreatedSchema,
+    );
+
+    if (created.requires_verification) {
+      throw new VoiceVerificationRequiredError(created.voice_id);
+    }
+    return created.voice_id;
+  });
 }
 
-function canDelete(voice: z.infer<typeof voiceSchema>) {
-  return voice.is_owner === true && voice.category === 'cloned';
+async function fetchAccountVoices(
+  config: VoiceRegistrationConfig,
+  signal: AbortSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+): Promise<AccountVoice[]> {
+  assertPersonalCredentials(config);
+
+  const pageUrl = buildSavedVoicesUrl(config.baseUrl);
+  const byId = new Map<string, AccountVoice>();
+  const seenCursors = new Set<string>();
+
+  for (let pageIndex = 0; pageIndex < MAX_VOICE_LIST_PAGES; pageIndex += 1) {
+    const page = await sendJsonRequest(
+      config,
+      pageUrl,
+      { method: 'GET', signal },
+      voiceListPageSchema,
+    );
+
+    for (const voice of page.voices) {
+      if (isPendingVerification(voice)) continue;
+      byId.set(voice.voice_id, classifyAccountVoice(voice));
+    }
+
+    if (!page.has_more) {
+      return Array.from(byId.values());
+    }
+
+    const cursor = page.next_page_token;
+    if (!cursor || seenCursors.has(cursor)) {
+      throw new Error('Invalid ElevenLabs voice pagination.');
+    }
+    seenCursors.add(cursor);
+    pageUrl.searchParams.set('next_page_token', cursor);
+  }
+
+  throw new Error('ElevenLabs voice list exceeded the pagination limit.');
 }
 
-function accountVoice(voice: z.infer<typeof voiceSchema>): AccountVoice {
-  const kind =
-    voice.category === 'generated'
-      ? 'designed'
-      : voice.category === 'cloned' || voice.category === 'professional'
-        ? 'clone'
-        : 'system';
-  return {
-    id: voice.voice_id,
-    name: voice.name?.trim() || voice.voice_id,
-    kind,
-    canDeleteRemote: canDelete(voice),
-  };
+async function removeOwnedClone(
+  config: VoiceRegistrationConfig,
+  voiceId: string,
+  signal: AbortSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  kind?: AccountVoice['kind'],
+): Promise<void> {
+  assertPersonalCredentials(config);
+
+  const trimmedId = voiceId.trim();
+  if (kind !== 'clone' || !trimmedId || trimmedId === '.' || trimmedId === '..') {
+    throw new Error('Select an owned ElevenLabs instant voice clone to delete.');
+  }
+
+  const verificationUrl = buildSavedVoicesUrl(config.baseUrl, voiceId);
+  const verification = await sendJsonRequest(
+    config,
+    verificationUrl,
+    { method: 'GET', signal },
+    voiceListPageSchema,
+  );
+
+  const singleMatch =
+    !verification.has_more &&
+    verification.voices.length === 1 &&
+    verification.voices[0].voice_id === voiceId &&
+    isOwnedInstantClone(verification.voices[0]);
+
+  if (!singleMatch) {
+    throw new Error('Only instant voice clones owned by this ElevenLabs account can be deleted.');
+  }
+
+  const deleteUrl = buildApiUrl(config.baseUrl, 'v1', `voices/${encodeURIComponent(voiceId)}`);
+  await sendJsonRequest(config, deleteUrl, { method: 'DELETE', signal }, voiceDeletedSchema);
 }
 
 export const elevenlabsVoiceRegistrationAdapter: VoiceRegistrationAdapter = {
@@ -110,77 +264,10 @@ export const elevenlabsVoiceRegistrationAdapter: VoiceRegistrationAdapter = {
   async bootstrapReferenceClip() {
     throw new Error('ElevenLabs voice cloning requires reference audio.');
   },
-  // Enrollment takes a display name, not an existing provider voice ID.
   async voiceExists() {
     return 'unknown';
   },
-  async registerVoice(cfg, params, signal) {
-    signal?.throwIfAborted();
-    const audio = Buffer.from(params.referenceAudioBase64, 'base64');
-    validateReferenceAudio(audio);
-    const name = params.voiceId.trim();
-    if (!name) throw new Error('A name is required to create an ElevenLabs voice.');
-    return registerOnce(cfg, name, audio, signal, async (registrationSignal) => {
-      const form = new FormData();
-      form.set('name', name);
-      form.append('files', new Blob([audio], { type: 'audio/wav' }), 'reference.wav');
-      const created = await fetchVoiceResponse(
-        cfg,
-        endpoint(cfg.baseUrl, 'v1', 'voices/add'),
-        { method: 'POST', body: form, signal: registrationSignal },
-        createdSchema,
-      );
-      if (created.requires_verification) throw new VoiceVerificationRequiredError(created.voice_id);
-      return created.voice_id;
-    });
-  },
-  async listVoices(cfg, signal = AbortSignal.timeout(30_000)) {
-    requirePersonalAccount(cfg);
-    const url = savedVoicesUrl(cfg.baseUrl);
-    const voices = new Map<string, AccountVoice>();
-    const tokens = new Set<string>();
-    // A bad gateway must not turn a cursor loop into unbounded provider calls.
-    for (let page = 0; page < 100; page++) {
-      const data = await fetchVoiceResponse(cfg, url, { method: 'GET', signal }, pageSchema);
-      for (const voice of data.voices) {
-        if (
-          voice.voice_verification?.requires_verification &&
-          !voice.voice_verification.is_verified
-        )
-          continue;
-        voices.set(voice.voice_id, accountVoice(voice));
-      }
-      if (!data.has_more) return [...voices.values()];
-      const token = data.next_page_token;
-      if (!token || tokens.has(token)) throw new Error('Invalid ElevenLabs voice pagination.');
-      tokens.add(token);
-      url.searchParams.set('next_page_token', token);
-    }
-    throw new Error('ElevenLabs voice list exceeded the pagination limit.');
-  },
-  async deleteVoice(cfg, voiceId, signal = AbortSignal.timeout(30_000), kind) {
-    requirePersonalAccount(cfg);
-    if (kind !== 'clone' || !voiceId.trim() || voiceId === '.' || voiceId === '..') {
-      throw new Error('Select an owned ElevenLabs instant voice clone to delete.');
-    }
-    // The v1 detail can omit ownership even for the user's own instant clone.
-    const lookup = savedVoicesUrl(cfg.baseUrl);
-    lookup.searchParams.set('voice_ids', voiceId);
-    const { voices, has_more } = await fetchVoiceResponse(
-      cfg,
-      lookup,
-      { method: 'GET', signal },
-      pageSchema,
-    );
-    if (
-      has_more ||
-      voices.length !== 1 ||
-      voices[0].voice_id !== voiceId ||
-      !canDelete(voices[0])
-    ) {
-      throw new Error('Only instant voice clones owned by this ElevenLabs account can be deleted.');
-    }
-    const url = endpoint(cfg.baseUrl, 'v1', `voices/${encodeURIComponent(voiceId)}`);
-    await fetchVoiceResponse(cfg, url, { method: 'DELETE', signal }, deletedSchema);
-  },
+  registerVoice: enrollVoice,
+  listVoices: fetchAccountVoices,
+  deleteVoice: removeOwnedClone,
 };
