@@ -14,7 +14,6 @@ on:
         integration/material-library,
         integration/shared-sandbox,
         integration/workbench-home,
-        refactor/package-hygiene-and-runtime-cleanup,
       ]
   pull_request:
     branches:
@@ -26,7 +25,6 @@ on:
         integration/material-library,
         integration/shared-sandbox,
         integration/workbench-home,
-        refactor/package-hygiene-and-runtime-cleanup,
       ]
   # The merge queue builds each entry on top of main and the entries queued
   # ahead of it, so a pull request no longer has to be brought up to date with
