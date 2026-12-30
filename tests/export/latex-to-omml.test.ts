@@ -1,3 +1,4 @@
+import { DOMParser } from 'linkedom';
 import { describe, expect, it } from 'vitest';
 import { latexToOmml } from '@openmaic/exporter/pptx';
 
@@ -64,6 +65,26 @@ describe('display formulas', () => {
 
   it('preserves an equation number', () => {
     expect(latexToOmml('x=y\\tag{42}')).toContain('(42)');
+  });
+
+  it.each([
+    ['align', '\\begin{align}a&=b\\tag{1}\\\\c&=d\\tag{2}\\end{align}', 'm:mr'],
+    ['gather', '\\begin{gather}a=b\\tag{1}\\\\c=d\\tag{2}\\end{gather}', 'm:e'],
+  ])('keeps each %s equation number at the end of its row', (_, latex, rowName) => {
+    const xml = latexToOmml(latex);
+    const doc = new DOMParser().parseFromString(
+      `<slide xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${xml}</slide>`,
+      'text/xml',
+    );
+    expect(doc.getElementsByTagName('parsererror')).toHaveLength(0);
+    const rows = Array.from(doc.getElementsByTagName(rowName));
+    expect(rows.map((row) => row.textContent?.replace(/\s/g, ''))).toEqual(['a=b(1)', 'c=d(2)']);
+    expect(doc.documentElement.textContent?.replace(/\s/g, '')).toBe('a=b(1)c=d(2)');
+  });
+
+  it('keeps a lone tag after the entire equation array', () => {
+    const xml = latexToOmml('\\begin{gather}a=b\\\\c=d\\tag{2}\\end{gather}');
+    expect(xml).toMatch(/<\/m:eqArr><m:r>.*\(2\)<\/m:t>/);
   });
 
   it('places overset labels above the base and retains operator limits', () => {

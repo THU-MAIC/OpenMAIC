@@ -128,13 +128,13 @@ class Converter {
     table(n) {
         // Drop Temml's full-width padding cells (left/right gutters) and collect equation tags.
         const rows = kids(n).filter((r) => r.localName === "mtr" || r.localName === "mlabeledtr");
-        let tag = "";
-        const cells = rows.map((r) => kids(r).filter((c) => {
+        const tags = new Map();
+        const cells = rows.map((r, row) => kids(r).filter((c) => {
             const style = c.getAttribute("style") ?? "";
             if (/width:\s*50%/.test(style)) {
                 const t = text(c);
                 if (t)
-                    tag = tag || t;
+                    tags.set(row, t);
                 return false;
             }
             return true;
@@ -145,28 +145,36 @@ class Converter {
         const isAlign = /tml-jot|tml-align/.test(n.getAttribute("class") ?? "") ||
             kids(rows[0] ?? n).some((c) => /tml-right/.test(c.getAttribute("class") ?? "")) &&
                 kids(rows[0] ?? n).some((c) => /tml-left/.test(c.getAttribute("class") ?? ""));
+        // Keep a lone tag after the table. Multiple tags belong in their own rows.
+        const tagRun = (tag) => this.run("\u2003\u2003" + tag, "p");
+        const cellContent = (row, col) => {
+            const cell = cells[row][col];
+            const body = cell ? this.seq(kids(cell)) : "";
+            const tag = tags.size > 1 && col === cols - 1 && tags.get(row);
+            return tag ? body + tagRun(tag) : body;
+        };
         let out;
         if (cells.every((c) => c.length === 1) && !(cells.length > 1 && cells.every((c) => /tml-left/.test(c[0].getAttribute("class") ?? "")))) {
             // A single column: one equation per row (gather, or a tagged single equation).
             out = cells.length === 1
-                ? this.seq(kids(cells[0][0]))
-                : `<m:eqArr>${cells.map((c) => `<m:e>${this.seq(kids(c[0]))}</m:e>`).join("")}</m:eqArr>`;
+                ? cellContent(0, 0)
+                : `<m:eqArr>${cells.map((_, row) => `<m:e>${cellContent(row, 0)}</m:e>`).join("")}</m:eqArr>`;
         }
         else if (isAlign) {
             const mcs = Array.from({ length: cols }, (_, i) => `<m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="${i % 2 ? "left" : "right"}"/></m:mcPr></m:mc>`).join("");
             out = `<m:m><m:mPr><m:plcHide m:val="1"/><m:cGpRule m:val="3"/><m:cGp m:val="0"/><m:mcs>${mcs}</m:mcs>${this.ctrl()}</m:mPr>${cells
-                .map((c) => `<m:mr>${Array.from({ length: cols }, (_, i) => `<m:e>${i && i % 2 === 0 ? this.run("\u2003", "p") : ""}${c[i] ? this.seq(kids(c[i])) : ""}</m:e>`).join("")}</m:mr>`)
+                .map((_, row) => `<m:mr>${Array.from({ length: cols }, (_, i) => `<m:e>${i && i % 2 === 0 ? this.run("\u2003", "p") : ""}${cellContent(row, i)}</m:e>`).join("")}</m:mr>`)
                 .join("")}</m:m>`;
         }
         else {
             const left = kids(rows[0] ?? n).every((c) => /tml-left/.test(c.getAttribute("class") ?? ""));
             const mPr = `<m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="${cols}"/><m:mcJc m:val="${left ? "left" : "center"}"/></m:mcPr></m:mc></m:mcs></m:mPr>`;
             out = `<m:m>${mPr}${cells
-                .map((c) => `<m:mr>${Array.from({ length: cols }, (_, i) => `<m:e>${c[i] ? this.seq(kids(c[i])) : ""}</m:e>`).join("")}</m:mr>`)
+                .map((_, row) => `<m:mr>${Array.from({ length: cols }, (_, i) => `<m:e>${cellContent(row, i)}</m:e>`).join("")}</m:mr>`)
                 .join("")}</m:m>`;
         }
-        if (tag)
-            out += this.run("\u2003\u2003" + tag, "p");
+        if (tags.size === 1)
+            out += tagRun(tags.values().next().value);
         return out;
     }
     /** A script base; an empty one ({}^{14}C, \\ce{H2}) gets a zero-width space so no placeholder box shows. */
