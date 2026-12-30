@@ -19,6 +19,23 @@ const CLOUD_METADATA_BLOCK_MESSAGE =
 const ALLOW_LOCAL_NETWORKS_GUIDANCE = 'ALLOW_LOCAL_NETWORKS=true';
 const originalAllowLocalNetworks = process.env.ALLOW_LOCAL_NETWORKS;
 
+describe('address normalization', () => {
+  it('ignores trailing dots, whitespace, case and brackets', async () => {
+    const { isPrivateIP } = await import('@/lib/server/ssrf-guard');
+    expect(isPrivateIP(' 127.0.0.1... ')).toBe(true);
+    expect(isPrivateIP('[::1]')).toBe(true);
+    expect(isPrivateIP('8.8.8.8.')).toBe(false);
+  });
+
+  it('takes time proportional to the address length', async () => {
+    const { isPrivateIP } = await import('@/lib/server/ssrf-guard');
+    const address = `a${'.'.repeat(50_000)}b`;
+    const start = performance.now();
+    isPrivateIP(address);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
 describe('validateUrlForSSRF', () => {
   beforeEach(() => {
     vi.resetModules();

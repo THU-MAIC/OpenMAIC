@@ -56,6 +56,7 @@ import {
 import katex from 'katex';
 import { safeKatexOptions } from '@openmaic/dsl';
 import { createLogger } from '@/lib/logger';
+import { sanitizeProseHtml } from '@/lib/sanitize/scene-content';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
 
 const log = createLogger('ActionEngine');
@@ -493,7 +494,8 @@ export class ActionEngine {
       {
         id: action.elementId || '',
         type: 'text',
-        content: htmlContent,
+        // Same formatting vocabulary as stored slide text.
+        content: sanitizeProseHtml(htmlContent),
         left: action.x,
         top: action.y,
         width: action.width ?? 400,
@@ -633,7 +635,7 @@ export class ActionEngine {
         id: `cell_${cellId++}`,
         colspan: 1,
         rowspan: 1,
-        text,
+        text: sanitizeProseHtml(text),
       })),
     );
 

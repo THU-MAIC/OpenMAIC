@@ -573,6 +573,41 @@ describe('sanitizeSceneContent — payload walker', () => {
     );
   });
 
+  it.each([[['<b data-extra="1">x</b>']], [{ value: 'x' }], [7], [true], [null]])(
+    'stores empty text when a text field holds %j',
+    (value) => {
+      const elements = [
+        { type: 'text', id: 't1', content: value },
+        { type: 'shape', id: 's1', text: { content: value, align: 'middle' } },
+        { type: 'latex', id: 'l1', latex: 'x', html: value },
+        { type: 'table', id: 'tbl1', data: [[{ id: 'c1', text: value }]] },
+      ];
+      const expected = [
+        { type: 'text', id: 't1', content: '' },
+        { type: 'shape', id: 's1', text: { content: '', align: 'middle' } },
+        { type: 'latex', id: 'l1', latex: 'x', html: '' },
+        { type: 'table', id: 'tbl1', data: [[{ id: 'c1', text: '' }]] },
+      ];
+      expect(sanitizeSceneContent(slideSceneWithElements(elements))).toEqual(
+        slideSceneWithElements(expected),
+      );
+      // The course's own whiteboards live on the stage.
+      expect(sanitizeSceneContent({ whiteboard: [{ id: 'wb', elements }] })).toEqual({
+        whiteboard: [{ id: 'wb', elements: expected }],
+      });
+    },
+  );
+
+  it('does not add text fields an element does not have', () => {
+    const scene = slideSceneWithElements([
+      { type: 'text', id: 't1' },
+      { type: 'shape', id: 's1', text: { align: 'middle' } },
+      { type: 'latex', id: 'l1', latex: 'x', path: 'M0 0' },
+      { type: 'table', id: 'tbl1', data: [[{ id: 'c1' }]] },
+    ]);
+    expect(sanitizeSceneContent(scene)).toEqual(scene);
+  });
+
   it('does not touch code element lines (plain text, not HTML)', () => {
     const code = 'int a = 1 < 2 && 3 > 2; // a < b "quoted"';
     const scene = slideSceneWithElements([
