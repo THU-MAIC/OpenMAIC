@@ -152,6 +152,89 @@ describe('custom and aliased model catalog outputWindow lookup', () => {
     });
   });
 
+  it('clamps catalog fallback outputWindow when an openai-compatible provider declares a smaller contextWindow', async () => {
+    const layers: ModelConfigLayer[] = [
+      {
+        source: 'deployment',
+        config: {
+          providers: {
+            ark: {
+              preset: 'openai-compatible',
+              apiKey: 'sk-test',
+              baseUrl: 'https://ark.example.test/v3',
+              modelContextWindows: { 'MiniMax-M4': 64_000 },
+            },
+          },
+          slots: { 'course.content': 'ark:MiniMax-M4' },
+        },
+      },
+    ];
+    const resolution = resolveSlot('course.content', layers);
+    if (resolution.status !== 'assigned') throw new Error('Expected assigned slot');
+    const resolved = await languageModelFor(resolution);
+    expect(resolved.modelInfo).toMatchObject({
+      contextWindow: 64_000,
+      outputWindow: 32_000,
+    });
+
+    // Generation ai-call forwards the clamped outputWindow instead of 131072.
+    let capturedBody: Record<string, unknown> | undefined;
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl-clamped',
+          object: 'chat.completion',
+          created: 1,
+          model: 'MiniMax-M4',
+          choices: [
+            { index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    const customModel = getModel({
+      providerId: 'openai',
+      modelId: 'MiniMax-M4',
+      apiKey: 'sk-test',
+      baseUrl: 'https://ark.example.test/v3',
+      fetchImpl: fetchMock,
+    });
+    const aiCall = createGenerationAiCall(
+      { model: customModel.model, modelInfo: resolved.modelInfo, serverManaged: false },
+      'scene-content:slide',
+    );
+    await aiCall('system', 'Write a slide');
+    expect(capturedBody?.max_tokens ?? capturedBody?.max_completion_tokens).toBe(32_000);
+  });
+
+  it('clamps catalog fallback outputWindow when a custom provider declares a smaller contextWindow without outputWindow', () => {
+    const stored = JSON.stringify({
+      'custom-model-service-small-ctx': {
+        name: 'Small Context Relay',
+        type: 'openai',
+        requiresApiKey: true,
+        models: [
+          {
+            id: 'MiniMax-M4',
+            name: 'MiniMax M4 Small',
+            contextWindow: 64_000,
+          },
+        ],
+      },
+    });
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'providersConfig' ? stored : null),
+    });
+
+    const info = getModelInfo('custom-model-service-small-ctx', 'MiniMax-M4');
+    expect(info?.contextWindow).toBe(64_000);
+    expect(info?.outputWindow).toBe(32_000);
+  });
+
   it('lets an explicit custom-provider outputWindow override the catalog fallback', () => {
     const stored = JSON.stringify({
       'custom-model-service-override': {

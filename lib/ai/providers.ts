@@ -3129,6 +3129,27 @@ function findCatalogModelById(modelId: string): ModelInfo | undefined {
 }
 
 /**
+ * Clamp a catalog/fallback outputWindow so it never equals or exceeds the
+ * model's effective contextWindow (matching agent-driver-model's half-window
+ * repair). Leaves valid smaller windows and undefined values untouched.
+ */
+export function clampOutputWindow(
+  outputWindow: number | undefined,
+  contextWindow: number | undefined,
+): number | undefined {
+  if (
+    outputWindow === undefined ||
+    contextWindow === undefined ||
+    !Number.isFinite(outputWindow) ||
+    !Number.isFinite(contextWindow) ||
+    contextWindow < 1
+  ) {
+    return outputWindow;
+  }
+  return outputWindow >= contextWindow ? Math.max(1, Math.floor(contextWindow / 2)) : outputWindow;
+}
+
+/**
  * Get model info
  */
 export function getModelInfo(providerId: ProviderId, modelId: string): ModelInfo | undefined {
@@ -3138,11 +3159,13 @@ export function getModelInfo(providerId: ProviderId, modelId: string): ModelInfo
     if (customLocal?.outputWindow !== undefined) return customLocal;
     const catalogMatch = findCatalogModelById(modelId);
     if (customLocal && catalogMatch) {
+      const contextWindow = customLocal.contextWindow ?? catalogMatch.contextWindow;
+      const outputWindow = clampOutputWindow(catalogMatch.outputWindow, contextWindow);
       return {
         ...catalogMatch,
         ...customLocal,
-        outputWindow: customLocal.outputWindow ?? catalogMatch.outputWindow,
-        contextWindow: customLocal.contextWindow ?? catalogMatch.contextWindow,
+        outputWindow,
+        contextWindow,
         capabilities: catalogMatch.capabilities
           ? { ...catalogMatch.capabilities, ...customLocal.capabilities }
           : customLocal.capabilities,
