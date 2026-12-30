@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/renderer",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "description": "React component for rendering OpenMAIC Slide JSON.",
   "type": "module",
   "main": "./dist/index.js",

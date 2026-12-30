@@ -1,6 +1,15 @@
 {
-  "allowed": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Zlib"],
-  "fontPackages": ["@fontsource/", "geist"],
+  "allowed": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unlicense"
+  ],
+  "fontPackages": ["@fontsource/", "@fontsource-variable/", "geist"],
   "exceptions": [
     {
       "name": "geist",
@@ -176,6 +185,20 @@
       "path": "pnpm-lock.yaml",
       "license": "PostgreSQL",
       "reason": "Reviewed native distribution. Preserve LICENSE and THIRD_PARTY_NOTICES.txt and review the platform SBOM at release."
+    },
+    {
+      "name": "caniuse-lite",
+      "version": "1.0.30001777",
+      "path": "pnpm-lock.yaml",
+      "license": "CC-BY-4.0",
+      "reason": "Browser compatibility dataset licensed under CC-BY-4.0 in LICENSE. Preserve attribution notice per CC-BY-4.0 terms."
+    },
+    {
+      "name": "xml-name-validator",
+      "version": "2.0.1",
+      "path": "pnpm-lock.yaml",
+      "license": "WTFPL",
+      "reason": "Verified WTFPL-2.0 public-domain-equivalent permissive terms in LICENSE.txt."
     }
   ]
 }

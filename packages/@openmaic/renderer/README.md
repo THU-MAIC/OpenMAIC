@@ -253,7 +253,7 @@ import '@openmaic/renderer/fonts.css';
 
 Slides whose fonts were picked in `@openmaic/editor`'s default picker name the
 Google Fonts versions of those typefaces (`Noto Sans SC`, `Noto Serif SC`,
-`LXGW WenKai`, `ZCOOL KuaiLe`). To render them, also import the opt-in alias
+`LXGW WenKai`, `Long Cang`). To render them, also import the opt-in alias
 sheet, which maps those names onto the same files:
 
 ```ts
