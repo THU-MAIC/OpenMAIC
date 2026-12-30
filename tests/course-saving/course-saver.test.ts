@@ -60,8 +60,35 @@ describe('a save', () => {
     await expect(save(page('Mine'))).rejects.toThrow('Failed to fetch');
     await save(page('Before'));
     expect(runtime.edits).toHaveLength(3);
+    expect(runtime.edits.map((body) => body.saveOrder?.sequence)).toEqual([1, 1, 2]);
+    expect(runtime.edits[0]?.saveOrder).toEqual(runtime.edits[1]?.saveOrder);
     expect(runtime.scene('course', 'a')?.title).toBe('Before');
   });
+
+  it.each(['save', 'unload'])(
+    'keeps uncertain fields across repeated refusals until the next %s',
+    async (next) => {
+      runtime.after = () => {
+        runtime.after = undefined;
+        throw new TypeError('Failed to fetch');
+      };
+      await expect(save(page('Mine'))).rejects.toThrow();
+      runtime.before = () => new Response('{}', { status: 429 });
+      await expect(save(page('Before'))).rejects.toThrow();
+      await expect(save(page('Corrected'))).rejects.toThrow();
+      expect(runtime.scene('course', 'a')?.title).toBe('Mine');
+      runtime.before = undefined;
+      const result =
+        next === 'save'
+          ? await save(page('Before'))
+          : await saver.saveOnUnload(course(page('Before')), changed('a')).settled;
+      expect(result).toBe(true);
+      expect(runtime.edits.map((body) => body.saveOrder?.sequence)).toEqual([1, 3]);
+      expect(runtime.scene('course', 'a')?.title).toBe('Before');
+      await save(page('Before'));
+      expect(runtime.edits).toHaveLength(2);
+    },
+  );
 
   it('leaves the order alone that another tab set while the save before was on its way', async () => {
     const other = page('Other', { id: 'b', order: 2 });
@@ -147,6 +174,48 @@ describe('a request that never ends', () => {
 
 describe('leaving the page', () => {
   const leave = (scene: Scene) => saver.saveOnUnload(course(scene), changed('a'));
+
+  it('keeps the newer baseline when an old acknowledgement arrives after a cancelled departure', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    runtime.after = () => {
+      runtime.after = undefined;
+      return held;
+    };
+    const first = save(page('Start'));
+    await vi.waitFor(() => expect(runtime.edits).toHaveLength(1));
+    try {
+      await expect(leave(page('StartLAST')).settled).resolves.toBe(true);
+    } finally {
+      release();
+    }
+    await first;
+    // Undoing LAST must still differ from the last acknowledged snapshot.
+    await save(page('Start'));
+    expect(runtime.edits).toHaveLength(3);
+    expect(runtime.scene('course', 'a')?.title).toBe('Start');
+  });
+
+  it('includes pending fields even when reverted and preserves another dirty page', async () => {
+    const other = page('Other', { id: 'b', order: 2 });
+    saver = new CourseSaver('course', course(page('Before'), other));
+    runtime.seed(stage, [page('Before'), other]);
+    runtime.after = () => {
+      runtime.after = undefined;
+      throw new TypeError('Failed to fetch');
+    };
+    await expect(save(page('Start'), other)).rejects.toThrow();
+    const departure = saver.saveOnUnload(
+      course(page('Before'), { ...other, title: 'Latest' }),
+      changed('b'),
+    );
+    await expect(departure.settled).resolves.toBe(true);
+    expect(runtime.scene('course', 'a')?.title).toBe('Before');
+    expect(runtime.scene('course', 'b')?.title).toBe('Latest');
+    expect(runtime.edits.map((body) => body.saveOrder?.sequence)).toEqual([1, 2]);
+  });
 
   it('sends what is left and does not ask', async () => {
     const { losesChanges, settled } = leave(page('Mine'));

@@ -129,7 +129,10 @@ describe('saveStageDataIncremental', () => {
 
     expect(prepareScenes).toHaveBeenCalledWith('stage-1', [changed[1]]);
     expect(runtime.edits).toHaveLength(1);
-    expect(Object.keys(runtime.edits[0]!)).toEqual(['scenes']);
+    expect(runtime.edits[0]).toEqual({
+      scenes: expect.any(Array),
+      saveOrder: { writer: expect.any(String), sequence: 1 },
+    });
     expect(runtime.edits[0]!.scenes!.map(({ id }) => id)).toEqual(['scene-2']);
     expect(runtime.scene('stage-1', 'scene-2')!.title).toBe('Changed');
   });
@@ -168,6 +171,7 @@ describe('saveStageDataIncremental', () => {
     );
     expect(prepareScenes).toHaveBeenLastCalledWith('stage-1', next);
     expect(runtime.edits.at(-1)).toEqual({
+      saveOrder: { writer: runtime.edits[0]!.saveOrder!.writer, sequence: 2 },
       scenes: [{ id: 'scene-3', content: expect.objectContaining({ id: 'scene-3' }) }],
       moved: [{ id: 'scene-2', order: 2.5 }],
       removed: ['scene-1'],
@@ -242,7 +246,12 @@ describe('the outline a producer recorded', () => {
       { ...data, outline: { outlines: [], generationComplete: true, createdAt: 5, updatedAt: 5 } },
       0,
     );
-    expect(runtime.edits).toEqual([{ outline: { generationComplete: true } }]);
+    expect(runtime.edits).toEqual([
+      {
+        outline: { generationComplete: true },
+        saveOrder: { writer: expect.any(String), sequence: 1 },
+      },
+    ]);
     expect(runtime.outline('stage-1')).toMatchObject({
       producer: 'server-job',
       producerRef: 'run-AAAAAAAAAAAAAAAA',

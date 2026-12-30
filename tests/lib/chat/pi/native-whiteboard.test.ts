@@ -1062,6 +1062,58 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(runtime.append).not.toHaveBeenCalled();
   });
 
+  it.each(['replace_lines', 'delete_lines'])(
+    'requires lineIds even for one line in %s',
+    (operation) => {
+      const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+      const base = {
+        elementId: 'code-1',
+        operation,
+        ...(operation === 'replace_lines' ? { content: 'x = 2' } : {}),
+      };
+      for (const ids of [
+        { lineId: 'L1' },
+        { lineId: '' },
+        { lineId: 'L1', lineIds: ['L1'] },
+        { lineId: 'L1', lineIds: ['L2'] },
+        { lineIds: [] },
+        {},
+      ]) {
+        expect(() => edit.prepareArguments!({ ...base, ...ids })).toThrow(
+          `${operation} requires lineIds: string[] (non-empty, unique). Omit lineId.`,
+        );
+      }
+      const corrected = { ...base, lineIds: ['L1'] };
+      expect(edit.prepareArguments!(corrected)).toBe(corrected);
+      expect(() => edit.prepareArguments!({ ...corrected, content: '' })).toThrow(
+        operation === 'replace_lines' ? 'Supply non-empty content.' : 'Omit content.',
+      );
+      expect(() => edit.prepareArguments!({ ...corrected, expectedLastSeq: 1 })).toThrow(
+        'no extra fields',
+      );
+    },
+  );
+
+  it.each(['insert_before', 'insert_after'])(
+    'explains the single line target for %s',
+    (operation) => {
+      const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+      const input = { elementId: 'code-1', operation, lineIds: ['L1'], content: 'x' };
+      expect(() => edit.prepareArguments!(input)).toThrow(
+        `${operation} requires lineId: string and non-empty content. Omit lineIds.`,
+      );
+    },
+  );
+
+  it('lists the supported code edits for a missing or unknown operation', () => {
+    const edit = build(service()).tools.find((tool) => tool.name === 'wb_edit_code')!;
+    for (const input of [{}, { operation: 'edit' }]) {
+      expect(() => edit.prepareArguments!(input)).toThrow(
+        'insert_before, insert_after, replace_lines or delete_lines',
+      );
+    }
+  });
+
   it('edits a readable legacy code block whose persisted line IDs are empty', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     try {

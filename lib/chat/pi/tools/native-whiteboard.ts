@@ -409,6 +409,31 @@ function strictArguments<T>(schema: TSchema, args: unknown, keys: ReadonlySet<st
   return args as T;
 }
 
+function prepareCodeEditArguments(args: unknown): NativeWhiteboardEditCodeParams {
+  let operation: unknown;
+  try {
+    if (typeof args === 'object' && args !== null && 'operation' in args)
+      operation = args.operation;
+    return strictArguments<NativeWhiteboardEditCodeParams>(
+      NativeWhiteboardEditCodeParams,
+      args,
+      EDIT_CODE_KEYS,
+    );
+  } catch {
+    let hint = 'Use operation insert_before, insert_after, replace_lines or delete_lines.';
+    if (operation === 'replace_lines' || operation === 'delete_lines') {
+      hint =
+        `${operation} requires lineIds: string[] (non-empty, unique). Omit lineId. ` +
+        (operation === 'replace_lines' ? 'Supply non-empty content.' : 'Omit content.');
+    } else if (operation === 'insert_before' || operation === 'insert_after') {
+      hint = `${operation} requires lineId: string and non-empty content. Omit lineIds.`;
+    }
+    throw new Error(
+      `wb_edit_code arguments must match the strict schema. ${hint} Use a valid elementId and no extra fields.`,
+    );
+  }
+}
+
 function escapeText(value: string): string {
   return value
     .replace(/&/gu, '&amp;')
@@ -1252,15 +1277,10 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
     tools.push({
       name: 'wb_edit_code',
       label: 'Edit whiteboard code lines',
-      description: `Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Content may contain blank lines. ${mutationName} works while closed and never changes visibility.${rehearsalNote}`,
+      description: `Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Use lineId for insert_before/insert_after and lineIds (an array even for one line) for replace_lines/delete_lines. Never send both. Content may contain blank lines. ${mutationName} works while closed and never changes visibility.${rehearsalNote}`,
       parameters: NativeWhiteboardEditCodeParams,
       executionMode: 'sequential',
-      prepareArguments: (args) =>
-        strictArguments<NativeWhiteboardEditCodeParams>(
-          NativeWhiteboardEditCodeParams,
-          args,
-          EDIT_CODE_KEYS,
-        ),
+      prepareArguments: prepareCodeEditArguments,
       execute: async (toolCallId, rawParams, signal) => {
         if (signal?.aborted) throw abortReason(signal);
         const params = rawParams as NativeWhiteboardEditCodeParams;

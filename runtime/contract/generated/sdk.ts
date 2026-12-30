@@ -904,6 +904,11 @@ export type AddCourseBody = {
 
 /** A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page. */
 export type EditCourseBody = {
+  /** Order within one open editor for this course. A retry reuses its sequence. An edit that overtakes earlier saves must include their outstanding changes. Equal or older sequences leave the course unchanged. */
+  saveOrder?: {
+    writer: string;
+    sequence: number;
+  };
   /** Pages to change or to add. One the course does not have, also when it was removed meanwhile, is added whole at its `order`. */
   scenes?: Array<{
     id: string;

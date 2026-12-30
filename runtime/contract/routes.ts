@@ -826,7 +826,7 @@ export const operations = {
     tag: 'courses',
     summary: 'Change the pages, the outline or the settings of a course at once',
     description:
-      'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. There is no `Idempotency-Key`: after a lost answer send the edit again. Each page named here is written once and gets the next `seq`, so a page more than one past the `seq` the client knew was changed by someone else too: read it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
+      'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. Without saveOrder, retries are new edits. With saveOrder, reuse the sequence for retries and include all outstanding changes in an overtaking edit. For the same owner, course and writer, a duplicate or lower sequence returns the current course seq without writing or advancing versions. Only applied edits advance the affected pages’ seq. Upgrade and drain all older write servers before sending saveOrder. Older servers ignore it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
     params: CourseParams,
     body: EditCourseBody,
     maxBodyBytes: COURSE_CONTENT_BYTES,

@@ -50,13 +50,13 @@ const texts = async (w: Writer) =>
   (await history(w)).messages.map((m) => (m.parts[0].type === 'text' ? m.parts[0].text : ''));
 const question = 'Why?';
 const next = 'When?';
-function summary(text = 'SEALED_SUMMARY') {
+function summary(text = 'SEALED_SUMMARY', finishReason: 'stop' | 'length' = 'stop') {
   return {
     fullStream: (async function* () {
       yield { type: 'text-delta', text };
       yield {
         type: 'finish',
-        finishReason: 'stop',
+        finishReason,
         totalUsage: { inputTokens: 0, outputTokens: 0 },
       };
     })(),
@@ -696,6 +696,82 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
     }
     expect((await inspect()).historySeq).not.toBeNull();
     expect(await texts(w)).toHaveLength(71);
+  });
+
+  async function sealLargeReply(writer: Writer, end: string) {
+    const block = 'x'.repeat(18000);
+    await append(writer, start, text(block));
+    const seq = await append(writer, text(block + end + 'UNPLAYED', block.length));
+    const turn = await replace({ seq, event: 0, offset: block.length + end.length });
+    return turn.writer!;
+  }
+
+  it.each([1, 2])(
+    'preserves the previous summary and uncovered text when batch %i is truncated',
+    async (batch) => {
+      const second = await sealLargeReply(await begin(), 'OLD_END');
+      const prior = (await history(second)).confirmedSummary;
+      expect(prior).toEqual({ text: 'SEALED_SUMMARY', skip: 2 });
+      const checkpoint = (await inspect()).historySeq;
+      const third = await sealLargeReply(second, 'NEW_END');
+      stream.mockClear();
+      if (batch === 2) stream.mockImplementationOnce(() => summary('PARTIAL_BATCH'));
+      stream.mockImplementationOnce(() => summary('TRUNCATED', 'length'));
+
+      const input = await history(third);
+      expect(stream).toHaveBeenCalledTimes(batch);
+      expect(input.confirmedSummary).toEqual(prior);
+      expect(await inspect()).toMatchObject({ status: 'running', historySeq: checkpoint });
+      await runModels(third, input);
+      expect(stream.mock.calls.map(([, source]) => source)).toEqual(
+        expect.arrayContaining(['pi-chat-director', 'pi-chat-native-child']),
+      );
+      for (const [params, source] of stream.mock.calls) {
+        const body = JSON.stringify(params.messages);
+        expect(body).toContain('NEW_END');
+        expect(body.includes('SEALED_SUMMARY')).toBe(source === 'pi-chat-director');
+        expect(body.includes('OLD_END')).toBe(source === 'pi-chat-native-child');
+        expect(body).not.toMatch(/PARTIAL_BATCH|TRUNCATED|UNPLAYED/);
+      }
+
+      const fourth = await replace(null);
+      stream.mockReset().mockImplementation(() => summary('RECOVERED'));
+      expect((await history(fourth.writer!)).confirmedSummary?.text).toBe('RECOVERED');
+      const retry = JSON.stringify(stream.mock.calls.map(([params]) => params.messages));
+      expect(retry).toContain('NEW_END');
+      expect(retry).toContain('SEALED_SUMMARY');
+      expect(retry).not.toMatch(/OLD_END|PARTIAL_BATCH|TRUNCATED|UNPLAYED/);
+    },
+  );
+
+  it('retries uncovered text even when a page checkpoint was saved after truncation', async () => {
+    const first = await begin();
+    for (let i = 0; i < 64; i++) await first.heartbeat();
+    const second = await sealLargeReply(first, 'VISIBLE_END');
+    stream.mockImplementationOnce(() => summary('TRUNCATED', 'length'));
+    expect((await history(second)).confirmedSummary).toBeUndefined();
+    expect((await inspect()).historySeq).toBeGreaterThan(second.acceptedSeq);
+
+    stream.mockClear();
+    const third = await replace(null);
+    expect((await history(third.writer!)).confirmedSummary?.text).toBe('SEALED_SUMMARY');
+    const retry = JSON.stringify(stream.mock.calls.map(([params]) => params.messages));
+    expect(retry).toContain('VISIBLE_END');
+    expect(retry).not.toMatch(/TRUNCATED|UNPLAYED/);
+  });
+
+  it('interrupts on a truncated summary and resumes with the same 64k window', async () => {
+    const model64k = { ...model, contextWindow: 64000 };
+    const second = await sealLargeReply(await begin(), 'VISIBLE_END');
+    stream.mockImplementationOnce(() => summary('TRUNCATED', 'length'));
+    await expect(second.readHistory(model64k, new AbortController().signal)).rejects.toThrow(
+      /truncated/i,
+    );
+    expect(await inspect()).toMatchObject({ status: 'interrupted', historySeq: null });
+    const resumed = await control({ ...(await from('A')), type: 'continue' });
+    expect(resumed.id).toBe(scope.instanceId);
+    const recovered = await resumed.writer!.readHistory(model64k, new AbortController().signal);
+    expect(recovered.confirmedSummary?.text).toBe('SEALED_SUMMARY');
   });
 
   it('keeps confirmed raw history if a later summary batch fails within budget', async () => {
