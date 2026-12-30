@@ -23,6 +23,8 @@ vi.mock('@/lib/playback/position', () => ({
   moveToPage: vi.fn().mockResolvedValue(undefined),
 }));
 
+import type { EditCourseBody } from '@/runtime/contract';
+import { createDefaultSlide, createDefaultTextElement } from '@/lib/edit/slide-edit-elements';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { configureOwnerAuthentication } from '@/lib/server/identity';
@@ -211,6 +213,107 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('saving a course from the editor',
     expect(ids).toEqual(['a', 'new', 'b', 'c']);
     expect(titles).toMatchObject({ new: 'Edited since', b: 'Edited too' });
   });
+
+  const editText = (one: Awaited<ReturnType<typeof tab>>) => (text: string) =>
+    one.run(() =>
+      one.stage.useStageStore.getState().updateScene('a', {
+        content: {
+          type: 'slide',
+          canvas: {
+            ...createDefaultSlide('s'),
+            elements: [{ ...createDefaultTextElement('t'), content: text }],
+          },
+        },
+      }),
+    );
+
+  it.each([500, 429, 200])(
+    'restates the current text after a lost unload response and a %i retry',
+    async (status) => {
+      const one = await tab();
+      const edit = editText(one);
+      const original = globalThis.fetch;
+      const sent: EditCourseBody[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let delivered = false;
+      vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url) !== `/api/v1/courses/${id}/edit`) return original(url, init);
+        const turn = sent.push(JSON.parse(String(init?.body)));
+        if (turn === 1) await gate;
+        if (turn === 3 && status !== 200)
+          return Response.json(
+            { error: { code: 'INTERNAL_ERROR', message: 'retry failed' } },
+            { status },
+          );
+        const response = await original(url, init);
+        if (turn === 2) {
+          delivered = response.ok;
+          throw new TypeError('Failed to fetch');
+        }
+        return response;
+      });
+      edit('Start');
+      const first = one.run(() => one.stage.flushStageSave()).catch(() => undefined);
+      try {
+        await vi.waitFor(() => expect(sent).toHaveLength(1));
+        edit('StartLAST');
+        const preventDefault = vi.fn();
+        one.run(() => one.stage.handleBeforeUnload({ preventDefault }));
+        expect(preventDefault).toHaveBeenCalled();
+        await vi.waitFor(() => expect(delivered).toBe(true), { timeout: 5000 });
+        expect((await stored()).scenes[0].content).toMatchObject({
+          canvas: { elements: [{ content: 'StartLAST' }] },
+        });
+        // Stay on the page and return to the same value as the delayed request.
+        edit('Start');
+      } finally {
+        release();
+      }
+      await first;
+      await one.settle();
+      expect(await one.run(() => one.stage.useStageStore.getState().saveToStorage())).toBe(true);
+      const expected = { canvas: { elements: [{ content: 'Start' }] } };
+      expect(one.pages()[0].content).toMatchObject(expected);
+      expect((await stored()).scenes[0].content).toMatchObject(expected);
+      expect(sent.map((body) => body.saveOrder?.sequence)).toEqual([1, 2, 2, 3]);
+    },
+  );
+  it.each(['request', 'retry'] as const)(
+    'keeps the final text when an older %s reaches the Runtime after unload',
+    async (late) => {
+      const one = await tab();
+      const sent: EditCourseBody[] = [];
+      const original = globalThis.fetch;
+      // Capture actual editor requests. A departed tab cannot issue a corrective save.
+      vi.stubGlobal('fetch', (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).endsWith('/edit') && String(url).startsWith('/api/')) {
+          sent.push(JSON.parse(String(init?.body)));
+          return new Promise<Response>(() => {});
+        }
+        return original(url, init);
+      });
+      const edit = editText(one);
+      edit('Start');
+      void one.run(() => one.stage.flushStageSave());
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      edit('StartLAST');
+      one.close();
+      expect(sent).toHaveLength(2);
+      vi.stubGlobal('fetch', original);
+
+      const apply = (body: EditCourseBody) => kernel.as(ownerId).editCourse({ id, body });
+      if (late === 'retry') await apply(sent[0]!);
+      const latest = await apply(sent[1]!);
+      const stale = await apply(sent[0]!);
+      expect((await stored()).scenes[0].content).toMatchObject({
+        canvas: { elements: [{ content: 'StartLAST' }] },
+      });
+      expect(stale.seq).toBe(latest.seq);
+    },
+  );
 
   it('writes the last edit while the tab closes', async () => {
     const one = await tab();
