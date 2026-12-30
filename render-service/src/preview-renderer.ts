@@ -21,7 +21,7 @@ import {
   type HostedInteractiveLibraries,
 } from './hosted-interactive-libraries.js';
 import { katexPreviewStylesheet } from './preview-katex.js';
-import { previewTableBounds } from './preview-table-bounds.js';
+import { previewElementBounds } from './preview-element-bounds.js';
 import { UNTRUSTED_HTML_CSP, injectUntrustedHtmlCsp } from './untrusted-html-csp.js';
 import {
   collectInteractiveRuntimeErrors,
@@ -52,6 +52,7 @@ export interface PreviewRequest {
   signal: AbortSignal;
   deadlineMs: number;
   onTableBounds?: (header: string) => void;
+  onTextBounds?: (header: string) => void;
 }
 
 export interface PreviewRenderer {
@@ -638,10 +639,18 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
       const png = await page.screenshot({ type: 'png', optimizeForSpeed: true });
       if (request.onTableBounds && request.scene.type === 'slide') {
         // Optional observation must never discard an already captured PNG.
-        const bounds = await previewTableBounds(page, request.scene.content.canvas).catch(
+        const bounds = await previewElementBounds(
+          page,
+          request.scene.content.canvas,
+          'table',
+        ).catch(() => undefined);
+        if (bounds) request.onTableBounds(bounds);
+      }
+      if (request.onTextBounds && request.scene.type === 'slide') {
+        const bounds = await previewElementBounds(page, request.scene.content.canvas, 'text').catch(
           () => undefined,
         );
-        if (bounds) request.onTableBounds(bounds);
+        if (bounds) request.onTextBounds(bounds);
       }
       return new Uint8Array(png);
     };

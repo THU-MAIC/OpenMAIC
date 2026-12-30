@@ -48,7 +48,10 @@ export function ThumbnailInteractive({
 
   // Patch HTML for iframe rendering (only when visible to save memory)
   const patchedHtml = useMemo(
-    () => (isVisible && content.html ? patchHtmlForIframe(content.html) : undefined),
+    () =>
+      isVisible && content.html
+        ? patchHtmlForIframe(content.html, undefined, { syncViewport: true })
+        : undefined,
     [isVisible, content.html],
   );
 

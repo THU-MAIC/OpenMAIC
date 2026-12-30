@@ -15,7 +15,7 @@ import type {
   VideoGenerationResult,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
-import { runPolledTask, type PolledTaskControl } from '../polled-task';
+import { assertResponseOk, runPolledTask, type PolledTaskControl } from '../polled-task';
 import { probeAuth } from '../probe-auth';
 import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
@@ -46,9 +46,7 @@ async function request(
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
   });
   assertNotRedirected(response, 'Olive Video');
-  if (!response.ok) {
-    throw new Error(`Olive video request failed (${response.status}): ${await response.text()}`);
-  }
+  await assertResponseOk(response, 'Olive video request');
   return (await response.json()) as OliveVideoTask;
 }
 
@@ -108,5 +106,7 @@ export async function generateWithOliveVideo(
     label: 'Olive video generation',
     signal,
     control,
+    formatTimeout: ({ taskId, elapsedMs }) =>
+      `Olive video generation timed out after ${elapsedMs / 1000}s (task: ${taskId})`,
   });
 }

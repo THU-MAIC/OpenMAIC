@@ -10,6 +10,7 @@ import {
   summarizeChildElement,
 } from '@/lib/chat/pi/child-tail-state';
 import { buildNativeWhiteboardTools } from '@/lib/chat/pi/tools/native-whiteboard';
+import { readTextMeasurements } from '@/lib/chat/pi/whiteboard-text-bounds';
 import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import {
@@ -833,6 +834,126 @@ describe('Native RuntimeStore whiteboard tools', () => {
       const clear = await table.execute('separate', { ...params, x: 490, width: 320 });
       expect(clear.details).toMatchObject({ affected: { element: { left: 490 } } });
       expect(clear.details).not.toHaveProperty('affected.intersectingTextIds');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('warns about rendered overflow after reopening a fixed text frame (#2622)', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const indexedDB = new IDBFactory();
+      const open = () =>
+        createWhiteboardRuntimeService({
+          store: new BrowserRuntimeStore({
+            indexedDB,
+            payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,
+          }),
+          resolveLearnerKey: () => 'learner-1',
+          withMaintenanceLock: (work) => work(),
+        });
+      const stageId = 'stage-1';
+      const example = {
+        id: 'example',
+        type: 'text' as const,
+        left: 8,
+        top: 8,
+        width: 200,
+        height: 100,
+        rotate: 0,
+        defaultFontName: 'Microsoft YaHei',
+        defaultColor: '#333333',
+        content:
+          '<p style="font-size: 18px;">The slope of a line represents the rate of change of the dependent variable relative to the independent variable.</p>',
+      };
+      await open().append({
+        stageId,
+        expectedLastSeq: null,
+        payload: {
+          payloadVersion: WHITEBOARD_RUNTIME_PAYLOAD_VERSION,
+          operationId: 'save-example',
+          operation: { kind: 'element_added', element: example },
+        },
+      });
+
+      const runtime = open();
+      const { tools, observation } = build(runtime);
+      const table = tools.find((tool) => tool.name === 'wb_draw_table')!;
+      // Use the reported browser measurement so this test is independent of installed fonts.
+      const header = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 8, 8, 200, 209]] });
+      const tail = createChildTailStateTransform({
+        stageId,
+        service: runtime,
+        observation,
+        agentId: teacher.id,
+        messageId: 'message-1',
+        preview: async (state) => ({
+          image: { type: 'image', data: '', mimeType: 'image/png' },
+          bytes: 0,
+          notes: [],
+          textBounds: readTextMeasurements(header, state!.whiteboard!.elements),
+        }),
+      });
+      await tail([]);
+      const draw = async (id: string, y: number, ids: string[]) => {
+        const { details } = await table.execute(id, {
+          x: 8,
+          y,
+          width: 200,
+          height: 100,
+          data: [['A']],
+        });
+        expect(details).toMatchObject({ affected: { element: { top: y } } });
+        if (ids.length) expect(details).toHaveProperty('affected.intersectingTextIds', ids);
+        else expect(details).not.toHaveProperty('affected.intersectingTextIds');
+      };
+      await draw('stored', 90, ['example']);
+      await draw('overflow', 124, ['example']);
+      await draw('touching', 217, []);
+      await draw('below', 230, []);
+      const saved = await open().read(stageId);
+      expect(saved.whiteboard!.elements[0]).toEqual(example);
+      observation.startRequest(saved.lastSeq);
+      await draw('no-preview', 124, []);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps the measurement on the same text when a sibling deletion shifts indices', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const runtime = createWhiteboardRuntimeService({
+        store: new BrowserRuntimeStore({
+          indexedDB: new IDBFactory(),
+          payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,
+        }),
+        resolveLearnerKey: () => 'learner-1',
+        withMaintenanceLock: (work) => work(),
+      });
+      const { tools, observation } = build(runtime);
+      const text = tools.find((tool) => tool.name === 'wb_draw_text')!;
+      const frame = { x: 8, y: 8, width: 200, height: 100, content: 'Fixed text frame' };
+      await text.execute('first', frame);
+      await text.execute('measured', frame);
+      const state = await runtime.read('stage-1');
+      const elements = state.whiteboard!.elements;
+      const header = JSON.stringify({ renderer: '0.1.14', boxes: [[1, 8, 8, 200, 209]] });
+      observation.startRequest(state.lastSeq, readTextMeasurements(header, elements));
+      await tools
+        .find((tool) => tool.name === 'wb_delete')!
+        .execute('delete-first', { elementId: elements[0]!.id });
+      await text.execute('replacement', frame);
+      const result = await tools
+        .find((tool) => tool.name === 'wb_draw_table')!
+        .execute('after-shift', {
+          x: 8,
+          y: 124,
+          width: 200,
+          height: 100,
+          data: [['A']],
+        });
+      expect(result.details).toHaveProperty('affected.intersectingTextIds', [elements[1]!.id]);
     } finally {
       vi.unstubAllGlobals();
     }
