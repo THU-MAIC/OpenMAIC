@@ -960,6 +960,254 @@ describe('agent runtime compaction runtime', () => {
   });
 });
 
+describe('durable compaction at a tool group', () => {
+  const request: AgentMessage = {
+    role: 'user',
+    content: 'Pending task ' + '文'.repeat(5500),
+    timestamp: 2,
+  };
+  function group(names = ['read'], size = 2000, prefix = 'id'): AgentMessage[] {
+    const calls = names.map((name, i) => ({
+      type: 'toolCall' as const,
+      id: prefix + '-' + i,
+      name,
+      arguments: {},
+    }));
+    return [
+      { ...(assistantText('', 3) as AssistantMessage), content: calls, stopReason: 'toolUse' },
+      ...calls.map(({ id, name }, i) => ({
+        role: 'toolResult' as const,
+        toolCallId: id,
+        toolName: name,
+        isError: false,
+        timestamp: 4 + i,
+        content: [{ type: 'text' as const, text: '图'.repeat(size) }],
+      })),
+    ];
+  }
+  async function setup(
+    messages: AgentMessage[],
+    streamFn = summaryStream('Checkpoint', vi.fn()),
+    keepRecentTokens = 500,
+  ) {
+    const session = await new InMemorySessionRepo().create();
+    for (const message of messages) await session.appendMessage(message);
+    const runtime = createAgentCompactionRuntime({
+      streamFn,
+      contextWindow: 8000,
+      reservedOutputTokens: 1000,
+      settings: { enabled: true, reserveTokens: 1000, keepRecentTokens },
+      budgetMessages: convertToLlm,
+      compactionSession: { required: true, acquire: async () => session },
+    });
+    return { session, runtime };
+  }
+
+  it.each([
+    { names: ['read'], history: [] },
+    {
+      names: ['read', 'search'],
+      history: [
+        { role: 'user' as const, content: 'First turn', timestamp: 0 },
+        assistantText('Earlier answer', 1),
+      ],
+    },
+  ])('keeps all calls and results together for $names', async ({ names, history }) => {
+    const tail = group(names);
+    const raw = [...history, request, ...tail];
+    const calls = vi.fn();
+    const { session, runtime } = await setup(raw, summaryStream('Progress', calls));
+    const kept = (await session.getEntries())[history.length + 1]!;
+    const result = await runtime.transformContext(raw);
+    expect(result.slice(1)).toEqual(tail);
+    expect(result[0]).toMatchObject({ role: 'compactionSummary' });
+    expect(convertToLlm(result).map((m) => m.role)).toEqual([
+      'user',
+      'assistant',
+      ...names.map(() => 'toolResult'),
+    ]);
+    expect(calls).toHaveBeenCalledTimes(history.length ? 2 : 1);
+    expect(runtime.getTrace().lastToolGroupCut).toBe('fit');
+    expect(runtime.getTrace().summaryCalls).toBe(calls.mock.calls.length);
+    expect((await session.getEntries()).at(-1)).toMatchObject({
+      type: 'compaction',
+      firstKeptEntryId: kept.id,
+    });
+    expect((await session.buildContext()).messages).toEqual(result);
+    runtime.dispose();
+  });
+
+  it('projects only the older page into the split summary and keeps both raw pages', async () => {
+    const tag = 'untrusted-material-content-abc';
+    const earlier = group(['read_material']);
+    const result = earlier[1]!;
+    if (result.role !== 'toolResult') throw new Error('expected a tool result');
+    const locator = 'Characters 0-8000 of 20000 of material sample, revision "r1".';
+    result.content = [
+      { type: 'text', text: '<' + tag + '>\n' + '文'.repeat(8000) + '\n</' + tag + '>' },
+      { type: 'text', text: locator },
+    ];
+    const latest = group(['read_material'], 2000, 'next');
+    const raw: AgentMessage[] = [
+      { role: 'user', content: 'Check exceptions', timestamp: 0 },
+      ...earlier,
+      ...latest,
+    ];
+    const prompts: string[] = [];
+    const { session, runtime } = await setup(raw, (model, context, options) => {
+      prompts.push(JSON.stringify(context.messages));
+      return summaryStream('Page one checked', vi.fn())(model, context, options);
+    });
+    const original = structuredClone(await session.getEntries());
+    const view = await runtime.transformContext(raw);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Check exceptions');
+    expect(prompts[0]).toContain('Characters 0-8000');
+    expect(prompts[0]).toContain('</' + tag + '>');
+    expect(view.slice(1)).toEqual(latest);
+    expect((await session.getEntries()).slice(0, -1)).toEqual(original);
+    runtime.dispose();
+  });
+
+  it('updates a checkpoint when the last kept group has no user message', async () => {
+    const earlier = group(['read'], 4000);
+    const latest = group(['search'], 3500, 'next');
+    const prompts: string[] = [];
+    const { session, runtime } = await setup([request, ...earlier], (model, context, options) => {
+      prompts.push(JSON.stringify(context.messages));
+      return summaryStream('Updated', vi.fn())(model, context, options);
+    });
+    await session.appendCompaction('Original task', (await session.getEntries())[1]!.id, 9000);
+    for (const message of latest) await session.appendMessage(message);
+    const result = await runtime.transformContext((await session.buildContext()).messages);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Original task');
+    expect(result.slice(1)).toEqual(latest);
+    runtime.dispose();
+  });
+
+  it('allows a single update to carry forward a long checkpoint within the original allowance', async () => {
+    const old = '目'.repeat(2100);
+    const request = { role: 'user' as const, content: '文'.repeat(8000), timestamp: 2 };
+    const session = await new InMemorySessionRepo().create();
+    await session.appendMessage(assistantText('previous', 1));
+    await session.appendMessage(request);
+    const kept = (await session.getEntries())[1]!;
+    await session.appendCompaction(old, kept.id, 16000);
+    for (const message of group(['read'], 3000)) await session.appendMessage(message);
+    const limits: number[] = [];
+    const runtime = createAgentCompactionRuntime({
+      contextWindow: 16000,
+      reservedOutputTokens: 4000,
+      settings: { reserveTokens: 4000, keepRecentTokens: 500 },
+      compactionSession: { required: true, acquire: async () => session },
+      streamFn: (model, context, options) => {
+        limits.push(options?.maxTokens ?? 0);
+        expect(JSON.stringify(context.messages)).toContain(old);
+        return summaryStream(old, vi.fn())(model, context, options);
+      },
+    });
+    await runtime.transformContext((await session.buildContext()).messages);
+    expect(limits).toHaveLength(1);
+    expect(limits[0]).toBeGreaterThanOrEqual(old.length);
+    expect(limits[0]).toBeLessThanOrEqual(2400);
+    runtime.dispose();
+  });
+
+  it('updates the previous summary even with only a turn prefix before the kept group', async () => {
+    const prompts: string[] = [];
+    const tail = group();
+    const raw = [assistantText('previous', 1), request];
+    const { session, runtime } = await setup(raw, (model, context, options) => {
+      prompts.push(JSON.stringify(context.messages));
+      return summaryStream('Updated checkpoint', vi.fn())(model, context, options);
+    });
+    await session.appendCompaction('Old checkpoint', (await session.getEntries())[1]!.id, 9000);
+    for (const message of tail) await session.appendMessage(message);
+    const result = await runtime.transformContext((await session.buildContext()).messages);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Old checkpoint');
+    expect(prompts[0]).toContain('Pending task');
+    expect(result[0]).toMatchObject({ summary: 'Updated checkpoint' });
+    runtime.dispose();
+  });
+
+  it.each([
+    { kind: 'missing', tail: group(['read', 'search']).slice(0, 2) },
+    { kind: 'orphan', tail: group().slice(1) },
+    { kind: 'duplicate', tail: [...group(), group()[1]!] },
+    { kind: 'wrong name', tail: [group()[0]!, group(['search'])[1]!] },
+    { kind: 'reused id', tail: [...group(), ...group()] },
+    {
+      kind: 'interrupted',
+      tail: [
+        group()[0]!,
+        { ...group()[1]!, isError: true, details: { error: 'interrupted' } } as AgentMessage,
+      ],
+    },
+    { kind: 'too large', tail: group(['read'], 6000) },
+  ])('declines a $kind group before paying for a summary', async ({ kind, tail }) => {
+    const calls = vi.fn();
+    const raw = [request, ...tail];
+    const { session, runtime } = await setup(raw, summaryStream('unused', calls));
+    await expect(runtime.transformContext(raw)).rejects.toMatchObject({
+      reason: kind === 'too large' ? 'still_oversized' : 'no_compaction_boundary',
+    });
+    expect(calls).not.toHaveBeenCalled();
+    expect(await session.getEntries()).toHaveLength(raw.length);
+    runtime.dispose();
+  });
+
+  it.each([
+    { where: 'prefix', failAt: 2, reason: 'length' },
+    { where: 'history', failAt: 1, reason: 'stop' },
+    { where: 'ordinary', failAt: 1, reason: 'length' },
+    { where: 'chunk', failAt: 2, reason: 'stop' },
+  ] as const)(
+    'rejects an invalid $where before joining summaries or advancing the cut',
+    async ({ where, failAt, reason }) => {
+      const raw: AgentMessage[] =
+        where === 'chunk'
+          ? [
+              ...Array.from({ length: 5 }, () => request),
+              { role: 'user', content: 'last', timestamp: 10 },
+            ]
+          : where === 'ordinary'
+            ? [request, { role: 'user', content: '新'.repeat(2000), timestamp: 3 }]
+            : [assistantText('Earlier answer', 1), request, ...group()];
+      let calls = 0;
+      const { session, runtime } = await setup(
+        raw,
+        () => {
+          const invalid = ++calls === failAt;
+          const stopReason = invalid ? reason : 'stop';
+          const message = {
+            ...(assistantText(
+              invalid && reason === 'stop' ? ' \n ' : 'Partial',
+              1,
+            ) as AssistantMessage),
+            stopReason,
+          };
+          const stream = createAssistantMessageEventStream();
+          stream.push({ type: 'done', reason: stopReason, message });
+          return stream;
+        },
+        3000,
+      );
+      const before = await session.getEntries();
+      await expect(runtime.transformContext(raw)).rejects.toMatchObject({
+        reason: 'summary_failed',
+      });
+      expect(runtime.getTrace().lastSummaryFailure?.invalidSummary).toBe(
+        reason === 'length' ? 'length' : 'empty',
+      );
+      expect(calls).toBe(where === 'prefix' || where === 'history' ? 2 : failAt);
+      expect(await session.getEntries()).toEqual(before);
+      runtime.dispose();
+    },
+  );
+});
+
 describe('window-scaled compaction thresholds', () => {
   it('reserves a large wire output share of a 1M window before compacting', () => {
     const contextWindow = 1_048_576;

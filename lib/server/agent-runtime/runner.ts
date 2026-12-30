@@ -2409,6 +2409,7 @@ async function executeSession(
             contextWindow: trace.contextWindow,
             targetTokens: trace.targetTokens,
             reservedOutputTokens: trace.effectiveOutputTokens,
+            ...(trace.lastToolGroupCut ? { toolGroupCut: trace.lastToolGroupCut } : {}),
             ...((reason === 'summary_failed' || reason === 'summary_input_too_large') &&
             trace.lastSummaryFailure
               ? { summaryFailure: trace.lastSummaryFailure }
