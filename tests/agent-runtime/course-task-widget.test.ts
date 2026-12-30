@@ -14,6 +14,7 @@ describe('unattended interactive pages', () => {
       `<!doctype html><html><body><h1>Predict spring tides</h1><p>What changes?</p>${reveal}</body></html>`,
     );
     widget(`<section>${reveal}${reveal}</section>`, { url: '' });
+    widget(`<p>x &lt; y</p>${reveal}`);
   });
 
   it.each([
@@ -37,6 +38,7 @@ describe('unattended interactive pages', () => {
     '<link rel="stylesheet" href="/other">',
     '<style>@import "/other";</style>',
     '<p style="background: u&#114;l(/other)">Hidden request</p>',
+    '<p>x < y</p>',
     '<form action="/other"></form>',
     '<a href="/other">Other</a>',
     '<p class="hidden" class="hidden">Malformed HTML</p>',

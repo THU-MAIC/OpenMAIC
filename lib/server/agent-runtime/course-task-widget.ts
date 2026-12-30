@@ -5,6 +5,7 @@ import type { InteractiveContent } from '@/lib/types/stage';
 
 export const COURSE_TASK_WIDGET_GUIDE = [
   'For an interactive page use only content.html. Omit widgetType, widgetConfig, scripts, styles, links, resources and TeX delimiters. Use plain Unicode for math.',
+  'In HTML text, including math comparisons, encode literal <, > and & as &lt;, &gt; and &amp; respectively, leaving the HTML tags themselves unescaped.',
   'For predictions or decisions, let learners choose and revise. Give each option its own explanatory feedback. Keep the legend, option and feedback plain text. Use exactly this structure with at least two labels and one shared radio name per question, choice-1, choice-2, etc.',
   '<fieldset data-maic-choice><legend>Question</legend><label><input type="radio" name="choice-1">First option<span>Feedback for the first choice</span></label><label><input type="radio" name="choice-1">Second option<span>Feedback for the second choice</span></label></fieldset>',
   'For a reveal, use <details><summary>Check your prediction</summary><p>Explanation</p></details>. Other markup is limited to attribute-free headings, paragraphs, lists and emphasis.',
