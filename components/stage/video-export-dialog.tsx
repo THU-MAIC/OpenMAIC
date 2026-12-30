@@ -97,6 +97,7 @@ export function VideoExportDialog({
   const { resolution, fps, quality, burnInSubtitles } = videoOptions;
   const busy = video !== null;
   const job = video?.job;
+  const otherCourse = job && job.courseId !== courseId;
   const percent = Math.round((job?.progress ?? 0) * 100);
   const ready = videos.find((other) => other.courseId === courseId);
 
@@ -160,7 +161,12 @@ export function VideoExportDialog({
             </>
           )}
 
-          {busy && (
+          {otherCourse && (
+            <div className="text-xs text-muted-foreground" role="status">
+              {t('export.error.active')}
+            </div>
+          )}
+          {busy && !otherCourse && (
             <div>
               {percent > 0 && <Progress value={percent} />}
               <div className="mt-1 text-[11px] text-gray-400 dark:text-gray-500" role="status">
@@ -223,7 +229,7 @@ export function VideoExportDialog({
                 disabled={busy}
                 className="w-full px-2 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {busy && !otherCourse && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {t('export.videoExportMp4')}
               </button>
               <button

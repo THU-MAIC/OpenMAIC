@@ -106,3 +106,17 @@ it('shows how far the video is, and how long it still takes', async () => {
     'export.videoProgressWithEta',
   );
 });
+
+it('keeps exports busy but hides progress and cancellation after switching courses', async () => {
+  await show({ video: { job: { ...job, progress: 0.5 }, etaMs: 90_000 } });
+  expect(button('common.cancel')).toBeDefined();
+
+  await act(async () => {
+    useStageStore.setState({ stage: { id: 'course-2' } as never });
+  });
+  expect(document.querySelector('[role="status"]')!.textContent).toBe('export.error.active');
+  expect(document.querySelector('[role="progressbar"]')).toBeNull();
+  expect(button('common.cancel')).toBeUndefined();
+  expect(button('export.videoExportMp4')!.disabled).toBe(true);
+  expect(button('export.videoExportProject')!.disabled).toBe(true);
+});
