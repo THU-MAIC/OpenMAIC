@@ -541,7 +541,7 @@ describe.skipIf(!url)('Native classroom context', () => {
       for (const director of [true, false]) expect(sent(director)).not.toContain('EXTERNAL');
     });
 
-    it('shares acknowledged edits across roles but hides them from readers, retries and the next turn', async () => {
+    it('shares rehearsals across roles but keeps drawing data out of playback and the next turn', async () => {
       selection.agents.push({ source: 'builtin', id: 'default-2' });
       const key = randomUUID();
       const {
@@ -610,8 +610,11 @@ describe.skipIf(!url)('Native classroom context', () => {
       });
       expect(snap.status).toBe('generated');
       expect(JSON.stringify(frames)).toContain('Seen');
+      expect(snap.actions?.map((a) => a.kind)).toEqual(
+        log.filter((e) => e.type.startsWith('whiteboard_')).map((e) => e.type),
+      );
       expect(JSON.stringify([snap, frames])).not.toMatch(
-        /ZPRIVATE|whiteboard_edit|whiteboard_base|whiteboard_panel|wb_draw/,
+        /ZPRIVATE|operationId|basePin|sessionId|wb_draw/,
       );
       const f = snap.fragments.find((f) => f.text.startsWith('Seen'))!;
       const hidden = snap.fragments.find((f) => f.text === 'HIDDEN')!;
@@ -830,8 +833,8 @@ describe.skipIf(!url)('Native classroom context', () => {
           await publishWhiteboardEdit(provider, principal, { ...command, commandId: randomUUID() }),
         ).toEqual(receipt);
         if (boardSeq === 0) {
-          // A private publication alone must not hold the handoff stream open.
-          expect((await reader.deliver(pending[1], signal, async () => {})).done).toBe(true);
+          // A handoff is no longer the last public frame once an edit commits.
+          expect((await reader.deliver(pending[1], signal, async () => {})).done).toBe(false);
         }
         await controlClassroomTurn(provider, principal, id, {
           type: 'progress',
@@ -847,9 +850,20 @@ describe.skipIf(!url)('Native classroom context', () => {
           },
         });
       }
-      // A slow reader sees the handoff and both progress records, not the private publications.
+      // Each publication and confirmation updates the original source, in order.
       await follow(collect);
-      expect(pending.map((d) => d.frame.type)).toEqual(['caught_up', 'turn', 'turn', 'turn']);
+      expect(pending).toHaveLength(2 + edits.length * 2);
+      for (const [i, { source }] of edits.entries()) {
+        const published = pending[2 + i * 2].frame;
+        const action = { kind: 'whiteboard_edit', seq: source.seq + 1, event: source.event };
+        if (published.type !== 'turn') throw Error('Missing publication frame');
+        const publication = { publicationSeq: published.seq };
+        expect(published).toMatchObject({ type: 'turn', actions: [{ ...action, publication }] });
+        expect(pending[3 + i * 2].frame).toMatchObject({
+          type: 'turn',
+          actions: [{ ...action, publication: { ...publication, confirmation: 'displayed' } }],
+        });
+      }
       for (const [i, d] of pending.entries()) {
         expect((await reader.deliver(d, signal, async () => {})).done).toBe(
           i === pending.length - 1,

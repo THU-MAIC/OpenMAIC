@@ -21,7 +21,7 @@ import {
   type Provider,
 } from '@/lib/server/native-chat/turn-log';
 import type { Selection } from '@/lib/server/native-chat/turn-material';
-import { readPublishedWhiteboard } from '@/lib/server/native-chat/whiteboard-frame';
+import { readWhiteboardFrame } from '@/lib/server/native-chat/whiteboard-frame';
 import { applyWhiteboardRuntimeOperation } from '@/lib/whiteboard/runtime/fold';
 import {
   createWhiteboardRuntimeService,
@@ -370,10 +370,10 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     const receipt = await publish(a);
     const { sessionId, whiteboard } = await board().read(stageId);
     const read = () =>
-      readPublishedWhiteboard(provider, principal, {
+      readWhiteboardFrame(provider, principal, {
         stageId,
         instanceId: id,
-        publicationSeq: receipt.seq,
+        frameSeq: receipt.seq,
       });
     await externalEdit(0);
     const frame = await read();
@@ -519,11 +519,26 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
       const { id } = await start();
       const [edit] = await rehearse(id, added('A'));
 
+      const base = () =>
+        readWhiteboardFrame(provider, principal, {
+          stageId,
+          instanceId: id,
+          frameSeq: edit.seq + 1,
+        });
+      const expected = {
+        kind: 'base',
+        whiteboard: original.whiteboard,
+        digest: await sha256Canonical(original.whiteboard),
+      };
+      expect(await base()).toEqual(expected);
+      await board().append({ stageId, expectedLastSeq: original.lastSeq, payload: added('LATER') });
+      expect(await base()).toEqual(expected);
       await provider.runtimeStore.deleteSession(sessionId);
       // Only the record prefix changes for a drawn board, only the creation time for an empty one.
       await createBoard(sessionId, kind === 'drawn' ? createdAt : undefined);
       if (kind === 'drawn') await externalEdit(null);
       expect(await board().read(stageId)).toEqual(original);
+      await expect(base()).rejects.toThrow(TurnConflict);
       const r = await request(edit);
       await expect(send(r)).rejects.toThrow(TurnConflict);
       expect(await tally(id, r.commandId)).toEqual({

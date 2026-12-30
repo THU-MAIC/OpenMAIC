@@ -217,7 +217,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       await events.return();
     }
   });
-  it('keeps private board edits out of snapshots and replay without losing the next text', async () => {
+  it('replays board coordinates and a trailing publication without exposing private drawing data', async () => {
     const stageId = randomUUID();
     const { writer, snapshot, stream, control } = await start(
       false,
@@ -272,6 +272,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       teachingAgentFailedOrEmpty: false,
     });
     const state = await snapshot();
+    const base = { kind: 'whiteboard_base', seq: edit + 1, event: 0 };
+    const action = { kind: 'whiteboard_edit', seq: edit + 1, event: 1 };
+    expect(state.actions).toEqual([base, action]);
     expect(state).toMatchObject({
       status: 'generated',
       fragments: [{ text: 'Visible' }],
@@ -279,6 +282,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
     });
     const frames = await throughEnd(await stream(1));
     expect(frames).toMatchObject([
+      { type: 'turn', seq: edit + 1, fragments: [], actions: [base, action] },
       { type: 'turn', seq: edit + 2, fragments: [{ text: 'Visible' }] },
       { type: 'turn', status: 'generated', seq: edit + 3 },
       { type: 'caught_up', seq: state.seq },
@@ -296,8 +300,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       ...receipt,
       duplicate: true,
     });
-    expect(await snapshot()).toEqual({ ...state, seq: receipt.seq });
-    expect(await throughEnd(await stream(state.seq))).toEqual([
+    const published = { ...action, publication: { publicationSeq: receipt.seq } };
+    expect(await snapshot()).toEqual({ ...state, seq: receipt.seq, actions: [base, published] });
+    expect(await throughEnd(await stream(state.seq))).toMatchObject([
+      { type: 'turn', seq: receipt.seq, fragments: [], actions: [published] },
       { type: 'caught_up', from: state.seq, seq: receipt.seq },
     ]);
   });

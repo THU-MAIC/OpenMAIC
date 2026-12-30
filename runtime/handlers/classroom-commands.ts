@@ -1,11 +1,20 @@
 import { createHash } from 'node:crypto';
 import { createLogger } from '@/lib/logger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { isQueryableStageId } from '@/lib/persistence/runtime-tombstone-guard';
+import { classroomScope } from '@/lib/server/native-chat/admission';
+import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
+import { readWhiteboardFrame } from '@/lib/server/native-chat/whiteboard-frame';
 import type { createClassroomHost } from '@/lib/server/native-chat/classroom-host';
 import { executionFailure } from '@/lib/server/native-chat/execution-failure';
 import { NativeRecordTooLarge, TurnConflict, Unavailable } from '@/lib/server/native-chat/turn-log';
 import type { ClassroomChatPosition, ResumeClassroomChatBody } from '@/runtime/contract';
-import { refuse, type HandlerTable, type RuntimeRequestContext } from '@/runtime/server/handler';
+import {
+  json,
+  refuse,
+  type HandlerTable,
+  type RuntimeRequestContext,
+} from '@/runtime/server/handler';
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
 const log = createLogger('ClassroomCommands');
@@ -18,6 +27,7 @@ type Write =
   | 'askClassroomChat'
   | 'progressClassroomChat'
   | 'stopClassroomChat'
+  | 'publishClassroomWhiteboard'
   | 'resumeClassroomChat';
 
 function refusal(error: unknown) {
@@ -92,6 +102,44 @@ export function classroomCommands(host: Host, options: Submission[3]) {
   }
 
   return {
+    async publishClassroomWhiteboard(context) {
+      const { caller, params, body, idempotencyKey } = context;
+      const { seq, event } = body.source;
+      if (![body.turnSeq, body.controlSeq, seq, event].every(Number.isSafeInteger))
+        return refuse(400, 'INVALID_REQUEST', 'Expected safe integer sequences and positions');
+      const bad = unstorable(params.id);
+      if (bad) return bad;
+      return ownerCommand(
+        'classroom_chat',
+        idempotencyKey,
+        async () => {
+          const provider = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+          const scope = await classroomScope(provider, caller.principal.ownerId, params.id);
+          return publishWhiteboardEdit(provider, caller.principal, {
+            ...scope,
+            ...identity(context),
+            ...expected(body),
+            seq: seq - 1,
+            event,
+          });
+        },
+        refusal,
+      );
+    },
+    async getClassroomWhiteboardFrame({ params, caller }) {
+      const frameSeq = Number(params.frameSeq);
+      if (!Number.isSafeInteger(frameSeq) || !isQueryableStageId(params.id)) return notFound();
+      try {
+        const provider = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+        const scope = await classroomScope(provider, caller.principal.ownerId, params.id);
+        return json(
+          200,
+          await readWhiteboardFrame(provider, caller.principal, { ...scope, frameSeq }),
+        );
+      } catch (error) {
+        return refusal(error);
+      }
+    },
     startClassroomChat(context) {
       const { body } = context;
       return submit(context, {
@@ -124,6 +172,7 @@ export function classroomCommands(host: Host, options: Submission[3]) {
           ...identity(context),
           ...expected(context.body),
           type: 'progress',
+          ...(context.body.frame && { frame: context.body.frame }),
           position: cutoff(context.body.position),
         },
       });
@@ -149,5 +198,5 @@ export function classroomCommands(host: Host, options: Submission[3]) {
         },
       });
     },
-  } satisfies Pick<HandlerTable, Write>;
+  } satisfies Pick<HandlerTable, Write | 'getClassroomWhiteboardFrame'>;
 }
