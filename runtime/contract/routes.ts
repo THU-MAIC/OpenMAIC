@@ -411,7 +411,7 @@ export const operations = {
       schema: GenerationList,
       description: 'The active generations',
     },
-    errors: [400],
+    errors: [400, 403],
   },
   startGeneration: {
     method: 'POST',
@@ -424,7 +424,7 @@ export const operations = {
     maxBodyBytes: START_BODY_BYTES,
     command: true,
     response: receipt('Accepted; the receipt names the new generation'),
-    errors: [400, 403, 409, 413, 429],
+    errors: [400, 403, 409, 413, 429, 503],
   },
   startMediaGeneration: {
     method: 'POST',
@@ -451,7 +451,7 @@ export const operations = {
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 403, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   holdGenerationOutline: {
     method: 'POST',
@@ -463,7 +463,7 @@ export const operations = {
     params: GenerationParams,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409],
+    errors: [400, 403, 404, 409, 503],
   },
   retryGeneration: {
     method: 'POST',
@@ -475,7 +475,7 @@ export const operations = {
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 403, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   cancelGeneration: {
     method: 'POST',
@@ -487,7 +487,7 @@ export const operations = {
     params: GenerationParams,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409],
+    errors: [400, 403, 404, 409, 503],
   },
   getGenerationSnapshot: {
     method: 'GET',
@@ -501,7 +501,7 @@ export const operations = {
       schema: GenerationSnapshot,
       description: 'The snapshot',
     },
-    errors: [404],
+    errors: [403, 404],
   },
   streamGenerationEvents: {
     method: 'GET',
@@ -513,7 +513,7 @@ export const operations = {
     params: GenerationParams,
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: GenerationStreamFrame, description: 'The event stream' },
-    errors: [400, 404, 429],
+    errors: [400, 403, 404, 429],
   },
   listClassroomChats: {
     method: 'GET',

@@ -4,11 +4,13 @@
  *     is the run id); see `lib/server/generate-classroom-job.ts` for how run
  *     states map onto job statuses. Only the owner that created the job (or
  *     the account it was claimed into) may poll it; for anyone else it is the
- *     same 404 as an unknown id. 503 `RUNTIME_UNAVAILABLE` while the Runtime
+ *     same 404 as an unknown id. 403 `OWNER_RETIRED` for a claimed identity.
+ *     503 `RUNTIME_UNAVAILABLE` while the Runtime
  *     cannot be reached.
  */
 import { type NextRequest } from 'next/server';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
+import { ownerRetiredResponseIfRetired } from '@/lib/persistence/owner-merges';
 import { buildRequestOrigin } from '@/lib/server/classroom-storage';
 import { classroomJobView, runtimeUnavailable } from '@/lib/server/generate-classroom-job';
 import { isRunId } from '@/lib/server/generation/run/store';
@@ -31,6 +33,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ jobId: 
 
   return withRequestOwner(req, async (principal, responseHeaders) => {
     try {
+      const retired = await ownerRetiredResponseIfRetired(principal.ownerId, responseHeaders);
+      if (retired) return retired;
       const answer = isRunId(jobId)
         ? await callRuntime({
             operationId: 'getGenerationSnapshot',

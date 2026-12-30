@@ -8,13 +8,15 @@
  *     scene type) is not configured or cannot be built; 429
  *     `ACTIVE_RUN_LIMIT` when the owner already has the configured number of
  *     runs in progress; a host's `authorizeStart` hook may refuse it last,
- *     with its own status and code. 503 `RUNTIME_UNAVAILABLE` while the
+ *     with its own status and code. 403 `OWNER_RETIRED` for a claimed identity.
+ *     503 `RUNTIME_UNAVAILABLE` while the
  *     Runtime cannot be reached.
  */
 import { randomUUID } from 'node:crypto';
 
 import { type NextRequest } from 'next/server';
 import { apiSuccess } from '@/lib/server/api-response';
+import { ownerRetiredResponseIfRetired } from '@/lib/persistence/owner-merges';
 import { buildRequestOrigin } from '@/lib/server/classroom-storage';
 import {
   classroomJobView,
@@ -52,6 +54,8 @@ export async function POST(req: NextRequest) {
     const input = parsed.input;
 
     try {
+      const retired = await ownerRetiredResponseIfRetired(principal.ownerId, responseHeaders);
+      if (retired) return retired;
       const refused = await requiredModelRefusal(principal.ownerId);
       if (refused) return ownerApiError(refused.code, 400, refused.message, responseHeaders);
 

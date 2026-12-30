@@ -13,7 +13,8 @@
  * Ownership: a run belongs to the owner that started it, and to the account
  * that owner was claimed into since (the same rule as classroom jobs, without
  * moving the rows). Every other owner gets the same answer as for an unknown
- * run.
+ * run. A start or command under the claimed owner itself is refused in its
+ * transaction (`fenceOwnerWrite`); the reads leave that check to the routes.
  */
 import { randomBytes } from 'node:crypto';
 
@@ -23,6 +24,7 @@ import { encodeJson } from '@openmaic/storage/pg-json';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
 import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
+import { fenceOwnerWrite, isLockContention } from '@/lib/persistence/owner-merges';
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { startOwnerMaterialExtractions } from '@/lib/persistence/owner-materials';
 import { hashRequest } from '@/lib/persistence/runtime-commands';
@@ -677,6 +679,7 @@ export async function createGenerationRunOnce(
   const { withTransaction } = await provider();
   const created = await withTransaction(
     async (tx): Promise<{ started: StartResult; run?: StoredRun }> => {
+      await fenceOwnerWrite(tx, ownerId);
       await lockOwnerRunsIn(tx, ownerId);
       const started = await startedByKeyIn(tx, ownerId, input, commandId);
       if (started) return { started };
@@ -1712,6 +1715,7 @@ async function runCommand(
   const { commandId } = key;
   const requestHash = requestHashOf(type, content);
   return withTransaction(async (tx) => {
+    await fenceOwnerWrite(tx, ownerId);
     // Two commands on different runs may carry the same key.
     await lockOwnerRunsIn(tx, ownerId);
     // A lock taken here comes before the run row's, as in a start.
@@ -1720,6 +1724,8 @@ async function runCommand(
       try {
         await before(tx);
       } catch (error) {
+        // A failed lock wait ended the transaction: nothing more can be asked in it.
+        if (isLockContention(error)) throw error;
         // Refused only if this command is new (a repeat answers what it did).
         refusal = error;
       }
