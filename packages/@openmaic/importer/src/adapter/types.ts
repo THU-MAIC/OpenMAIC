@@ -1,7 +1,7 @@
 import type { ImportedChartStyle } from '@openmaic/dsl';
 /**
- * pptxtojson / PPTist 输出格式类型定义
- * 长度与坐标单位均为 pt。
+ * Parsed presentation output format types.
+ * All dimensions and coordinates are in pt.
  */
 
 export interface Size {

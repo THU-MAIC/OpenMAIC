@@ -1,58 +1,42 @@
-import type { Schema, Node, NodeType } from 'prosemirror-model';
+import type { Node, NodeType, Schema } from 'prosemirror-model';
 import type { Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 
-export const setTextAlign = (tr: Transaction, schema: Schema, alignment: string) => {
+interface AlignmentUpdate {
+  pos: number;
+  node: Node;
+  nodeType: NodeType;
+}
+
+export function setTextAlign(tr: Transaction, schema: Schema, alignment: string): Transaction {
   const { selection, doc } = tr;
   if (!selection || !doc) return tr;
 
-  const { from, to } = selection;
-  const { nodes } = schema;
+  const targetAlign = alignment || '';
+  const alignableTypes = new Set<NodeType>([
+    schema.nodes.blockquote,
+    schema.nodes.list_item,
+    schema.nodes.paragraph,
+  ]);
 
-  const blockquote = nodes.blockquote;
-  const listItem = nodes.list_item;
-  const paragraph = nodes.paragraph;
-
-  interface Task {
-    node: Node;
-    pos: number;
-    nodeType: NodeType;
-  }
-
-  const tasks: Task[] = [];
-  alignment = alignment || '';
-
-  const allowedNodeTypes = new Set([blockquote, listItem, paragraph]);
-
-  doc.nodesBetween(from, to, (node, pos) => {
-    const nodeType = node.type;
-    const align = node.attrs.align || '';
-    if (align !== alignment && allowedNodeTypes.has(nodeType)) {
-      tasks.push({
-        node,
-        pos,
-        nodeType,
-      });
+  const updates: AlignmentUpdate[] = [];
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (alignableTypes.has(node.type) && (node.attrs.align || '') !== targetAlign) {
+      updates.push({ pos, node, nodeType: node.type });
     }
     return true;
   });
 
-  if (!tasks.length) return tr;
+  let nextTr = tr;
+  for (const { pos, node, nodeType } of updates) {
+    const nextAttrs = { ...node.attrs, align: targetAlign || null };
+    nextTr = nextTr.setNodeMarkup(pos, nodeType, nextAttrs, node.marks);
+  }
+  return nextTr;
+}
 
-  tasks.forEach((task) => {
-    const { node, pos, nodeType } = task;
-    let { attrs } = node;
-    if (alignment) attrs = { ...attrs, align: alignment };
-    else attrs = { ...attrs, align: null };
-    tr = tr.setNodeMarkup(pos, nodeType, attrs, node.marks);
-  });
-
-  return tr;
-};
-
-export const alignmentCommand = (view: EditorView, alignment: string) => {
+export function alignmentCommand(view: EditorView, alignment: string): void {
   const { state } = view;
-  const { schema, selection } = state;
-  const tr = setTextAlign(state.tr.setSelection(selection), schema, alignment);
+  const tr = setTextAlign(state.tr.setSelection(state.selection), state.schema, alignment);
   view.dispatch(tr);
-};
+}

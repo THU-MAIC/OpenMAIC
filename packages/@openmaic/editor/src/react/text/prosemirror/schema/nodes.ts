@@ -1,13 +1,15 @@
-import { inlineMath } from './inlineMath';
-import { nodes } from 'prosemirror-schema-basic';
 import type { Node, NodeSpec } from 'prosemirror-model';
-import { listItem as _listItem } from 'prosemirror-schema-list';
+import { nodes as basicNodes } from 'prosemirror-schema-basic';
+import { listItem as baseListItem } from 'prosemirror-schema-list';
+import { inlineMath } from './inlineMath';
 
-type Attr = Record<string, number | string>;
+type DomAttrs = Record<string, number | string>;
 
-const CSS_LENGTH_PATTERN =
-  /^-?(?:\d+|\d*\.\d+)(?:px|pt|pc|mm|cm|in|rem|em|ex|ch|vw|vh|vmin|vmax|%)$/i;
-const WHITE_SPACE_VALUES = new Set([
+const CSS_LENGTH_RE = /^-?(?:\d+|\d*\.\d+)(?:px|pt|pc|mm|cm|in|rem|em|ex|ch|vw|vh|vmin|vmax|%)$/i;
+const EM_LENGTH_RE = /^-?(?:\d+|\d*\.\d+)em$/i;
+const ALIGN_RE = /(left|right|center|justify)/;
+
+const ALLOWED_WHITE_SPACE = new Set([
   'normal',
   'nowrap',
   'pre',
@@ -16,8 +18,73 @@ const WHITE_SPACE_VALUES = new Set([
   'break-spaces',
 ]);
 
-// Tab columns own their text so adjacent equal-width columns cannot coalesce
-// as marks, and formatting part of the text cannot duplicate the column box.
+const INLINE_BOX_STYLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['height', 'height'],
+  ['verticalAlign', 'vertical-align'],
+  ['margin', 'margin'],
+  ['marginTop', 'margin-top'],
+  ['marginRight', 'margin-right'],
+  ['marginBottom', 'margin-bottom'],
+  ['marginLeft', 'margin-left'],
+  ['padding', 'padding'],
+  ['paddingTop', 'padding-top'],
+  ['paddingRight', 'padding-right'],
+  ['paddingBottom', 'padding-bottom'],
+  ['paddingLeft', 'padding-left'],
+  ['boxSizing', 'box-sizing'],
+];
+
+const PARAGRAPH_STYLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['fontsize', 'font-size'],
+  ['lineHeight', 'line-height'],
+  ['marginLeft', 'margin-left'],
+  ['marginTop', 'margin-top'],
+  ['marginBottom', 'margin-bottom'],
+  ['paddingTop', 'padding-top'],
+  ['whiteSpace', 'white-space'],
+];
+
+function serializeStyleEntries(entries: ReadonlyArray<readonly [string, string]>): string {
+  let css = '';
+  for (const [prop, val] of entries) {
+    if (val) css += `${prop}: ${val};`;
+  }
+  return css;
+}
+
+function readListStyleAttrs(element: HTMLElement): DomAttrs {
+  const attrs: DomAttrs = {};
+  const { listStyleType, fontSize, color } = element.style;
+  if (listStyleType) attrs.listStyleType = listStyleType;
+  if (fontSize) attrs.fontsize = fontSize;
+  if (color) attrs.color = color;
+  return attrs;
+}
+
+function serializeListStyle(node: Node): string {
+  return serializeStyleEntries([
+    ['list-style-type', node.attrs.listStyleType],
+    ['font-size', node.attrs.fontsize],
+    ['color', node.attrs.color],
+  ]);
+}
+
+function parseParagraphTextIndent(raw: string): { textIndent: number; textIndentCss: string } {
+  if (!raw) return { textIndent: 0, textIndentCss: '' };
+  if (EM_LENGTH_RE.test(raw)) {
+    return { textIndent: parseFloat(raw), textIndentCss: '' };
+  }
+  if (/px/i.test(raw)) {
+    const level = Math.floor(parseFloat(raw) / 16) || 1;
+    return { textIndent: level, textIndentCss: raw };
+  }
+  if (CSS_LENGTH_RE.test(raw)) {
+    return { textIndent: 0, textIndentCss: raw };
+  }
+  return { textIndent: 0, textIndentCss: '' };
+}
+
+/** Fixed-width tab column node that owns its inline content without coalescing adjacent columns. */
 const pptxTabColumn: NodeSpec = {
   inline: true,
   group: 'inline',
@@ -34,11 +101,11 @@ const pptxTabColumn: NodeSpec = {
       preserveWhitespace: 'full',
       getAttrs: (dom) => {
         const { width } = (dom as HTMLElement).style;
-        return CSS_LENGTH_PATTERN.test(width) ? { width } : false;
+        return CSS_LENGTH_RE.test(width) ? { width } : false;
       },
     },
   ],
-  toDOM: (node: Node) => [
+  toDOM: (node) => [
     'span',
     {
       'data-pptx-tab-column': 'true',
@@ -48,8 +115,7 @@ const pptxTabColumn: NodeSpec = {
   ],
 };
 
-// A fixed-width box owns its contents, even when font marks differ inside it.
-// Keeping it as a node prevents font-mark ordering from splitting the box.
+/** Editable fixed-width inline box that preserves layout styling even across mixed inner marks. */
 const inlineTextBox: NodeSpec = {
   inline: true,
   group: 'inline',
@@ -79,76 +145,58 @@ const inlineTextBox: NodeSpec = {
       tag: 'span',
       priority: 60,
       getAttrs: (dom) => {
-        const element = dom as HTMLElement;
-        const {
-          display,
-          width,
-          minWidth,
-          height,
-          verticalAlign,
-          margin,
-          marginTop,
-          marginRight,
-          marginBottom,
-          marginLeft,
-          padding,
-          paddingTop,
-          paddingRight,
-          paddingBottom,
-          paddingLeft,
-          textIndent,
-          boxSizing,
-        } = element.style;
+        const el = dom as HTMLElement;
+        const { style } = el;
+        const hasEditableBody =
+          Boolean(el.textContent?.trim()) || el.dataset.inlineTextBox === 'true';
         if (
-          (!element.textContent?.trim() && element.dataset.inlineTextBox !== 'true') ||
-          display !== 'inline-block' ||
-          !CSS_LENGTH_PATTERN.test(width)
-        )
+          !hasEditableBody ||
+          style.display !== 'inline-block' ||
+          !CSS_LENGTH_RE.test(style.width)
+        ) {
           return false;
+        }
         return {
-          width,
-          minWidth: minWidth === 'max-content' ? minWidth : '',
-          textAlign: element.style.textAlign === 'left' ? 'left' : '',
-          height,
-          verticalAlign,
-          margin,
-          marginTop,
-          marginRight,
-          marginBottom,
-          marginLeft,
-          padding,
-          paddingTop,
-          paddingRight,
-          paddingBottom,
-          paddingLeft,
-          textIndent: textIndent === '0px' || textIndent === '0' ? '0' : '',
-          boxSizing: boxSizing === 'border-box' ? boxSizing : '',
+          width: style.width,
+          minWidth: style.minWidth === 'max-content' ? 'max-content' : '',
+          textAlign: style.textAlign === 'left' ? 'left' : '',
+          height: style.height,
+          verticalAlign: style.verticalAlign,
+          margin: style.margin,
+          marginTop: style.marginTop,
+          marginRight: style.marginRight,
+          marginBottom: style.marginBottom,
+          marginLeft: style.marginLeft,
+          padding: style.padding,
+          paddingTop: style.paddingTop,
+          paddingRight: style.paddingRight,
+          paddingBottom: style.paddingBottom,
+          paddingLeft: style.paddingLeft,
+          textIndent: style.textIndent === '0px' || style.textIndent === '0' ? '0' : '',
+          boxSizing: style.boxSizing === 'border-box' ? 'border-box' : '',
         };
       },
     },
   ],
-  toDOM: (mark) => {
-    let style = `display: inline-block; width: ${mark.attrs.width};`;
-    if (mark.attrs.minWidth === 'max-content') style += 'min-width: max-content;';
-    if (mark.attrs.textAlign === 'left') style += 'text-align: left;';
-    if (mark.attrs.height) style += `height: ${mark.attrs.height};`;
-    if (mark.attrs.verticalAlign) style += `vertical-align: ${mark.attrs.verticalAlign};`;
-    if (mark.attrs.margin) style += `margin: ${mark.attrs.margin};`;
-    if (mark.attrs.marginTop) style += `margin-top: ${mark.attrs.marginTop};`;
-    if (mark.attrs.marginRight) style += `margin-right: ${mark.attrs.marginRight};`;
-    if (mark.attrs.marginBottom) style += `margin-bottom: ${mark.attrs.marginBottom};`;
-    if (mark.attrs.marginLeft) style += `margin-left: ${mark.attrs.marginLeft};`;
-    if (mark.attrs.padding) style += `padding: ${mark.attrs.padding};`;
-    if (mark.attrs.paddingTop) style += `padding-top: ${mark.attrs.paddingTop};`;
-    if (mark.attrs.paddingRight) style += `padding-right: ${mark.attrs.paddingRight};`;
-    if (mark.attrs.paddingBottom) style += `padding-bottom: ${mark.attrs.paddingBottom};`;
-    if (mark.attrs.paddingLeft) style += `padding-left: ${mark.attrs.paddingLeft};`;
-    if (mark.attrs.textIndent) style += 'text-indent: 0;';
-    if (mark.attrs.boxSizing) style += `box-sizing: ${mark.attrs.boxSizing};`;
-    return ['span', { 'data-inline-text-box': 'true', style }, 0];
+  toDOM: (node) => {
+    const entries: Array<[string, string]> = [
+      ['display', 'inline-block'],
+      ['width', node.attrs.width],
+    ];
+    if (node.attrs.minWidth === 'max-content') entries.push(['min-width', 'max-content']);
+    if (node.attrs.textAlign === 'left') entries.push(['text-align', 'left']);
+    for (const [attrKey, cssProp] of INLINE_BOX_STYLE_PAIRS) {
+      if (attrKey === 'boxSizing') continue;
+      if (node.attrs[attrKey]) entries.push([cssProp, node.attrs[attrKey]]);
+    }
+    if (node.attrs.textIndent) entries.push(['text-indent', '0']);
+    if (node.attrs.boxSizing) entries.push(['box-sizing', node.attrs.boxSizing]);
+
+    return ['span', { 'data-inline-text-box': 'true', style: serializeStyleEntries(entries) }, 0];
   },
 };
 
+/** Empty inline-block spacer atom used for fixed horizontal spacing. */
 const inlineSpacer: NodeSpec = {
   inline: true,
   group: 'inline',
@@ -161,22 +209,19 @@ const inlineSpacer: NodeSpec = {
     {
       tag: 'span',
       getAttrs: (dom) => {
-        const element = dom as HTMLElement;
-        const { display, width } = element.style;
-        if (
-          element.textContent?.trim() ||
-          display !== 'inline-block' ||
-          !CSS_LENGTH_PATTERN.test(width)
-        ) {
+        const el = dom as HTMLElement;
+        const { display, width } = el.style;
+        if (el.textContent?.trim() || display !== 'inline-block' || !CSS_LENGTH_RE.test(width)) {
           return false;
         }
         return { width };
       },
     },
   ],
-  toDOM: (node: Node) => ['span', { style: `display: inline-block; width: ${node.attrs.width};` }],
+  toDOM: (node) => ['span', { style: `display: inline-block; width: ${node.attrs.width};` }],
 };
 
+/** Block wrapper preserving imported text frame padding and inset metadata. */
 const textContainer: NodeSpec = {
   defining: true,
   isolating: true,
@@ -190,261 +235,144 @@ const textContainer: NodeSpec = {
     {
       tag: 'div',
       getAttrs: (dom) => {
-        const padding = (dom as HTMLElement).style.padding;
-        const pptxTextInsets =
-          (dom as HTMLElement).getAttribute('data-pptx-text-insets') === 'true';
+        const el = dom as HTMLElement;
+        const padding = el.style.padding;
+        const pptxTextInsets = el.getAttribute('data-pptx-text-insets') === 'true';
         return padding || pptxTextInsets ? { padding, pptxTextInsets } : false;
       },
     },
   ],
-  toDOM: (node: Node) => [
-    'div',
-    {
-      ...(node.attrs.padding ? { style: `padding: ${node.attrs.padding};` } : {}),
-      ...(node.attrs.pptxTextInsets ? { 'data-pptx-text-insets': 'true' } : {}),
-    },
-    0,
-  ],
+  toDOM: (node) => {
+    const attrs: DomAttrs = {};
+    if (node.attrs.padding) attrs.style = `padding: ${node.attrs.padding};`;
+    if (node.attrs.pptxTextInsets) attrs['data-pptx-text-insets'] = 'true';
+    return ['div', attrs, 0];
+  },
 };
 
 const orderedList: NodeSpec = {
-  attrs: {
-    order: {
-      default: 1,
-    },
-    listStyleType: {
-      default: '',
-    },
-    fontsize: {
-      default: '',
-    },
-    color: {
-      default: '',
-    },
-  },
   content: 'list_item+',
   group: 'block',
+  attrs: {
+    order: { default: 1 },
+    listStyleType: { default: '' },
+    fontsize: { default: '' },
+    color: { default: '' },
+  },
   parseDOM: [
     {
       tag: 'ol',
       getAttrs: (dom) => {
-        const order =
-          ((dom as HTMLElement).hasAttribute('start')
-            ? (dom as HTMLElement).getAttribute('start')
-            : 1) || 1;
-        const attr: Attr = { order: +order };
-
-        const { listStyleType, fontSize, color } = (dom as HTMLElement).style;
-        if (listStyleType) attr['listStyleType'] = listStyleType;
-        if (fontSize) attr['fontsize'] = fontSize;
-        if (color) attr['color'] = color;
-
-        return attr;
+        const el = dom as HTMLElement;
+        const rawStart = el.hasAttribute('start') ? el.getAttribute('start') : null;
+        return {
+          order: rawStart ? +rawStart : 1,
+          ...readListStyleAttrs(el),
+        };
       },
     },
   ],
-  toDOM: (node: Node) => {
-    const { order, listStyleType, fontsize, color } = node.attrs;
-    let style = '';
-    if (listStyleType) style += `list-style-type: ${listStyleType};`;
-    if (fontsize) style += `font-size: ${fontsize};`;
-    if (color) style += `color: ${color};`;
-
-    const attr: Attr = { style };
-    if (order !== 1) attr['start'] = order;
-
-    return ['ol', attr, 0];
+  toDOM: (node) => {
+    const attrs: DomAttrs = { style: serializeListStyle(node) };
+    if (node.attrs.order !== 1) attrs.start = node.attrs.order;
+    return ['ol', attrs, 0];
   },
 };
 
 const bulletList: NodeSpec = {
-  attrs: {
-    listStyleType: {
-      default: '',
-    },
-    fontsize: {
-      default: '',
-    },
-    color: {
-      default: '',
-    },
-  },
   content: 'list_item+',
   group: 'block',
+  attrs: {
+    listStyleType: { default: '' },
+    fontsize: { default: '' },
+    color: { default: '' },
+  },
   parseDOM: [
     {
       tag: 'ul',
-      getAttrs: (dom) => {
-        const attr: Attr = {};
-
-        const { listStyleType, fontSize, color } = (dom as HTMLElement).style;
-        if (listStyleType) attr['listStyleType'] = listStyleType;
-        if (fontSize) attr['fontsize'] = fontSize;
-        if (color) attr['color'] = color;
-
-        return attr;
-      },
+      getAttrs: (dom) => readListStyleAttrs(dom as HTMLElement),
     },
   ],
-  toDOM: (node: Node) => {
-    const { listStyleType, fontsize, color } = node.attrs;
-    let style = '';
-    if (listStyleType) style += `list-style-type: ${listStyleType};`;
-    if (fontsize) style += `font-size: ${fontsize};`;
-    if (color) style += `color: ${color};`;
-
-    return ['ul', { style }, 0];
-  },
+  toDOM: (node) => ['ul', { style: serializeListStyle(node) }, 0],
 };
 
 const listItem: NodeSpec = {
-  ..._listItem,
+  ...baseListItem,
   content: 'paragraph block*',
   group: 'block',
 };
 
 const paragraph: NodeSpec = {
-  attrs: {
-    align: {
-      default: '',
-    },
-    indent: {
-      default: 0,
-    },
-    textIndent: {
-      default: 0,
-    },
-    // PPTX import serializes first-line indentation in px. Keep that exact
-    // CSS length while editing so it does not drift when the paragraph uses a
-    // font size other than the editor's historical 16px conversion base.
-    textIndentCss: {
-      default: '',
-    },
-    fontsize: {
-      default: '',
-    },
-    lineHeight: {
-      default: '',
-    },
-    marginLeft: {
-      default: '',
-    },
-    marginTop: {
-      default: '',
-    },
-    marginBottom: {
-      default: '',
-    },
-    paddingTop: {
-      default: '',
-    },
-    whiteSpace: {
-      default: '',
-    },
-  },
   content: 'inline*',
   group: 'block',
+  attrs: {
+    align: { default: '' },
+    indent: { default: 0 },
+    textIndent: { default: 0 },
+    // Preserves imported non-em CSS lengths (such as px or rem) verbatim so
+    // editing does not distort indentation relative to non-16px font sizes.
+    textIndentCss: { default: '' },
+    fontsize: { default: '' },
+    lineHeight: { default: '' },
+    marginLeft: { default: '' },
+    marginTop: { default: '' },
+    marginBottom: { default: '' },
+    paddingTop: { default: '' },
+    whiteSpace: { default: '' },
+  },
   parseDOM: [
     {
       tag: 'p',
       getAttrs: (dom) => {
-        const {
-          textAlign,
-          textIndent,
-          fontSize,
-          lineHeight,
-          marginLeft,
-          marginTop,
-          marginBottom,
-          paddingTop,
-          whiteSpace,
-        } = (dom as HTMLElement).style;
-
-        let align = (dom as HTMLElement).getAttribute('align') || textAlign || '';
-        align = /(left|right|center|justify)/.test(align) ? align : '';
-
-        let textIndentLevel = 0;
-        let textIndentCss = '';
-        if (textIndent) {
-          if (/^-?(?:\d+|\d*\.\d+)em$/i.test(textIndent)) {
-            textIndentLevel = parseFloat(textIndent);
-          } else if (/px/.test(textIndent)) {
-            textIndentLevel = Math.floor(parseFloat(textIndent) / 16);
-            if (!textIndentLevel) textIndentLevel = 1;
-            textIndentCss = textIndent;
-          } else if (CSS_LENGTH_PATTERN.test(textIndent)) {
-            textIndentCss = textIndent;
-          }
-        }
-
-        const indent = +((dom as HTMLElement).getAttribute('data-indent') || 0);
+        const el = dom as HTMLElement;
+        const { style } = el;
+        const rawAlign = el.getAttribute('align') || style.textAlign || '';
+        const align = ALIGN_RE.test(rawAlign) ? rawAlign : '';
+        const { textIndent, textIndentCss } = parseParagraphTextIndent(style.textIndent);
+        const indent = Number(el.getAttribute('data-indent') || 0);
 
         return {
           align,
           indent,
-          textIndent: textIndentLevel,
+          textIndent,
           textIndentCss,
-          fontsize: fontSize,
-          lineHeight,
-          marginLeft,
-          marginTop,
-          marginBottom,
-          paddingTop,
-          whiteSpace: WHITE_SPACE_VALUES.has(whiteSpace) ? whiteSpace : '',
+          fontsize: style.fontSize,
+          lineHeight: style.lineHeight,
+          marginLeft: style.marginLeft,
+          marginTop: style.marginTop,
+          marginBottom: style.marginBottom,
+          paddingTop: style.paddingTop,
+          whiteSpace: ALLOWED_WHITE_SPACE.has(style.whiteSpace) ? style.whiteSpace : '',
         };
       },
     },
-    {
-      tag: 'img',
-      ignore: true,
-    },
-    {
-      tag: 'pre',
-      skip: true,
-    },
+    { tag: 'img', ignore: true },
+    { tag: 'pre', skip: true },
   ],
-  toDOM: (node: Node) => {
-    const {
-      align,
-      indent,
-      textIndent,
-      textIndentCss,
-      fontsize,
-      lineHeight,
-      marginLeft,
-      marginTop,
-      marginBottom,
-      paddingTop,
-      whiteSpace,
-    } = node.attrs;
-    let style = '';
-    // Explicit left alignment must override a centered table cell ancestor.
-    if (align) style += `text-align: ${align};`;
-    if (textIndentCss) style += `text-indent: ${textIndentCss};`;
-    else if (textIndent) style += `text-indent: ${textIndent}em;`;
-    if (fontsize) style += `font-size: ${fontsize};`;
-    if (lineHeight) style += `line-height: ${lineHeight};`;
-    if (marginLeft) style += `margin-left: ${marginLeft};`;
-    if (marginTop) style += `margin-top: ${marginTop};`;
-    if (marginBottom) style += `margin-bottom: ${marginBottom};`;
-    if (paddingTop) style += `padding-top: ${paddingTop};`;
-    if (whiteSpace) style += `white-space: ${whiteSpace};`;
+  toDOM: (node) => {
+    const entries: Array<[string, string]> = [];
+    if (node.attrs.align) entries.push(['text-align', node.attrs.align]);
+    if (node.attrs.textIndentCss) {
+      entries.push(['text-indent', node.attrs.textIndentCss]);
+    } else if (node.attrs.textIndent) {
+      entries.push(['text-indent', `${node.attrs.textIndent}em`]);
+    }
+    for (const [attrKey, cssProp] of PARAGRAPH_STYLE_PAIRS) {
+      if (node.attrs[attrKey]) entries.push([cssProp, node.attrs[attrKey]]);
+    }
 
-    const attr: Attr = { style };
-    if (indent) attr['data-indent'] = indent;
-
-    return ['p', attr, 0];
+    const attrs: DomAttrs = { style: serializeStyleEntries(entries) };
+    if (node.attrs.indent) attrs['data-indent'] = node.attrs.indent;
+    return ['p', attrs, 0];
   },
 };
 
-const { doc, blockquote, hard_break, text } = nodes;
-
 const schemaNodes = {
-  doc,
+  doc: basicNodes.doc,
   paragraph,
-  blockquote,
-  hard_break,
-  text,
+  blockquote: basicNodes.blockquote,
+  hard_break: basicNodes.hard_break,
+  text: basicNodes.text,
   inline_math: inlineMath,
   text_container: textContainer,
   ordered_list: orderedList,
