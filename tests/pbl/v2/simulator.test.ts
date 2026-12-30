@@ -258,7 +258,7 @@ describe('PBL v2 — buildSimulatorHistory audience split (role-bleed root-cause
   it('INCLUDES system narration (as Scene context) in the DIRECTOR history so scene-keeping stays continuous', () => {
     const out = buildSimulatorHistory(thread(), 'director');
     expect(out).toContainEqual({
-      role: 'system',
+      role: 'user',
       content: '(Scene: 她皱了皱眉，身体往后靠了靠。)',
     });
     expect(out).toContainEqual({ role: 'assistant', content: '你这话什么意思？' });

@@ -95,15 +95,16 @@ export type SimulatorAudience = 'character' | 'director';
 /** Map the Simulator thread into LLM messages for a given audience. Character
  *  lines are the assistant voice; learner lines are user; neutral system
  *  narration is passed as scene context ONLY to the director (see
- *  `SimulatorAudience`). */
+ *  `SimulatorAudience`). Both callers supply the sole system prompt separately.
+ *  Strict chat templates reject additional system messages in the history. */
 export function buildSimulatorHistory(
   thread: PBLAgentThread | undefined,
   audience: SimulatorAudience,
-): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
-  const out: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const out: Array<{ role: 'user' | 'assistant'; content: string }> = [];
   if (!thread) return out;
   if (thread.earlierSummary) {
-    out.push({ role: 'system', content: `## Earlier in the scene\n${thread.earlierSummary}` });
+    out.push({ role: 'user', content: `## Earlier in the scene\n${thread.earlierSummary}` });
   }
   for (const m of thread.messages.slice(-MAX_HISTORY_MESSAGES)) {
     const content = trimmedPBLText(m.content);
@@ -113,7 +114,7 @@ export function buildSimulatorHistory(
     else if (m.roleType === 'system' && audience === 'director') {
       // ONLY the director sees prior narration — never the character (it would
       // imitate the third-person prose and bleed it into its spoken line).
-      out.push({ role: 'system', content: `(Scene: ${content})` });
+      out.push({ role: 'user', content: `(Scene: ${content})` });
     }
   }
   return out;
