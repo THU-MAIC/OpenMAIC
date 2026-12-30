@@ -77,6 +77,50 @@ describe('standalone exporter', () => {
     }
   });
 
+  it('keeps chart legends paired with their series through PowerPoint export and reimport', async () => {
+    const data = {
+      labels: ['Q1', 'Q2'],
+      legends: ['R&D', '销售额\u000b📈', 'X-Axis Cost', '\u0001'],
+      series: [
+        [12, 18],
+        [40, 37],
+        [4, 9],
+        [7, 3],
+      ],
+    };
+    const chartSlide: Slide = {
+      ...slide,
+      elements: [
+        {
+          id: 'chart-1',
+          type: 'chart',
+          chartType: 'bar',
+          left: 80,
+          top: 40,
+          width: 600,
+          height: 300,
+          rotate: 0,
+          themeColors: ['#1875bc'],
+          data,
+        },
+      ],
+    };
+
+    const file = await exportPptx([chartSlide]);
+    const deck = await JSZip.loadAsync(await file.arrayBuffer());
+    const [workbook] = deck.file(/^ppt\/embeddings\/.*\.xlsx$/);
+    const sheet = await JSZip.loadAsync(await workbook.async('uint8array'));
+    const headers = await sheet.file('xl/sharedStrings.xml')!.async('string');
+    expect(headers).toContain('<t>X-Axis Cost</t>');
+    expect(headers).toContain('<t>销售额 📈</t>');
+
+    const [result] = await importPptx(file);
+    expect(result.elements.find((element) => element.type === 'chart')?.data).toMatchObject({
+      legends: ['R&D', '销售额 📈', 'X-Axis Cost', 'Series 4'],
+      series: data.series,
+    });
+  });
+
   it('archives a portable manifest and its supplied media bytes in Node', async () => {
     const manifest = {
       formatVersion: 1,

@@ -35,6 +35,15 @@ function isXmlCharacter(code: number): boolean {
   );
 }
 
+/** The same plain-text name goes into the chart cache and the embedded workbook. */
+export function chartSeriesName(legend: string | undefined, index: number): string {
+  let name = '';
+  if (typeof legend === 'string') {
+    for (const char of legend) name += isXmlCharacter(char.codePointAt(0)!) ? char : ' ';
+  }
+  return name.trim() ? name : `Series ${index + 1}`;
+}
+
 /** Decode the character references sanitizers and serializers emit. */
 export function decodeHtmlEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity: string) => {
