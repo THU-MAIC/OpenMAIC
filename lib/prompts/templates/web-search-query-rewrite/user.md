@@ -1,14 +1,11 @@
-## User Requirement
-
+<requirement>
 {{requirement}}
+</requirement>
 
-## PDF Excerpt
-
+<document_excerpt>
 {{pdfExcerpt}}
+</document_excerpt>
 
-## Task
+Write the search query as JSON with only the query field. Give no explanation or Markdown fences.
 
-Write the single best web search query as a JSON object with a `query` field only.
-
-Output JSON directly (no explanation, no code fences).
-Example: {"query":"Attention Is All You Need transformer Vaswani 2017"}
+{"query":"Katherine Johnson orbital mechanics Mercury flight trajectory"}

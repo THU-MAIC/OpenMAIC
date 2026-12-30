@@ -733,9 +733,8 @@ export function getServerWebSearchProviders(): Record<string, { disabled?: boole
  * concurrency quotas, where a bursty default would surface as 429s.
  */
 export function getParallelSceneConcurrency(): number {
-  const raw = Number.parseInt(process.env.PARALLEL_SCENE_CONCURRENCY ?? '', 10);
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
-  return Math.min(raw, 10);
+  const limit = Number.parseInt(process.env.PARALLEL_SCENE_CONCURRENCY ?? '', 10);
+  return Number.isFinite(limit) && limit > 0 ? Math.min(10, limit) : 0;
 }
 
 /** Legacy media requests may use only this deployment's capability models. */

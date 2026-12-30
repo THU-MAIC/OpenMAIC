@@ -475,3 +475,37 @@ it.each(['KIMI', 'DEEPSEEK'])('retains the %s search force-off switch', async (p
     vi.unstubAllEnvs();
   }
 });
+
+it('reads the base-ten scene limit afresh and bounds it for generation and health', async () => {
+  const { getParallelSceneConcurrency } = await import('@/lib/server/provider-config');
+  const cases: Array<[string | undefined, number]> = [
+    [undefined, 0],
+    ['', 0],
+    ['  ', 0],
+    ['0', 0],
+    ['-100', 0],
+    ['abc', 0],
+    ['NaN', 0],
+    ['Infinity', 0],
+    ['9'.repeat(400), 0],
+    ['1', 1],
+    ['2', 2],
+    [' 4 ', 4],
+    ['3.9', 3],
+    ['1e2', 1],
+    ['10', 10],
+    ['11', 10],
+    ['999999', 10],
+    ['0', 0],
+    ['5', 5],
+    [undefined, 0],
+  ];
+  try {
+    for (const [raw, expected] of cases) {
+      vi.stubEnv('PARALLEL_SCENE_CONCURRENCY', raw);
+      expect(getParallelSceneConcurrency(), String(raw)).toBe(expected);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
