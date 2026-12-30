@@ -155,7 +155,6 @@
       "stage-design": "Conception de classe",
       "style-clone": "Clonage de style",
       "teacher-style-clone": "Style de l'enseignant",
-      "vocational": "Formation professionnelle",
       "workshop-style": "Atelier interactif"
     },
     "description": {
@@ -185,7 +184,6 @@
       "style-clone": "Réutilisez les mises en page d’une présentation modèle.",
       "teacher-style-clone": "Reprenez le style d’un enseignant à partir de vidéos ou de notes.",
       "understanding-by-design": "Partez des objectifs pour définir les évaluations et les activités.",
-      "vocational": "Exercez-vous à un geste professionnel en toute sécurité.",
       "workshop-style": "Guidez les élèves dans de courts exercices pratiques."
     }
   },

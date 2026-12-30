@@ -34,14 +34,6 @@ import {
   testMiniMaxVideoConnectivity,
 } from '@/lib/media/adapters/minimax-video-adapter';
 import {
-  generateWithGrokVideo,
-  testGrokVideoConnectivity,
-} from '@/lib/media/adapters/grok-video-adapter';
-import {
-  generateWithHappyHorse,
-  testHappyHorseConnectivity,
-} from '@/lib/media/adapters/happyhorse-adapter';
-import {
   generateWithOliveVideo,
   testOliveVideoConnectivity,
 } from '@/lib/media/adapters/olive-video-adapter';
@@ -87,14 +79,6 @@ export const VIDEO_REGISTRY: Record<VideoProviderId, VideoRegistryEntry> = {
   'minimax-video': {
     catalog: VIDEO_PROVIDERS['minimax-video'],
     adapter: { generate: generateWithMiniMaxVideo, testConnectivity: testMiniMaxVideoConnectivity },
-  },
-  'grok-video': {
-    catalog: VIDEO_PROVIDERS['grok-video'],
-    adapter: { generate: generateWithGrokVideo, testConnectivity: testGrokVideoConnectivity },
-  },
-  happyhorse: {
-    catalog: VIDEO_PROVIDERS.happyhorse,
-    adapter: { generate: generateWithHappyHorse, testConnectivity: testHappyHorseConnectivity },
   },
   'olive-video': {
     catalog: VIDEO_PROVIDERS['olive-video'],

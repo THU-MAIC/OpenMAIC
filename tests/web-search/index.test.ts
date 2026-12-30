@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const searchWithBochaMock = vi.hoisted(() => vi.fn());
-const searchWithBraveMock = vi.hoisted(() => vi.fn());
 const searchWithClaudeMock = vi.hoisted(() => vi.fn());
-const searchWithBaiduMock = vi.hoisted(() => vi.fn());
 const searchWithTavilyMock = vi.hoisted(() => vi.fn());
 const searchWithDeepSeekMock = vi.hoisted(() => vi.fn());
 const searchWithKimiMock = vi.hoisted(() => vi.fn());
@@ -18,16 +16,8 @@ vi.mock('@/lib/web-search/bocha', () => ({
   searchWithBocha: searchWithBochaMock,
 }));
 
-vi.mock('@/lib/web-search/brave', () => ({
-  searchWithBrave: searchWithBraveMock,
-}));
-
 vi.mock('@/lib/web-search/claude', () => ({
   searchWithClaude: searchWithClaudeMock,
-}));
-
-vi.mock('@/lib/web-search/baidu', () => ({
-  searchWithBaidu: searchWithBaiduMock,
 }));
 
 vi.mock('@/lib/web-search/tavily', () => ({
@@ -70,9 +60,7 @@ import type { WebSearchProviderId } from '@/lib/web-search/types';
 describe('searchWeb', () => {
   beforeEach(() => {
     searchWithBochaMock.mockReset();
-    searchWithBraveMock.mockReset();
     searchWithClaudeMock.mockReset();
-    searchWithBaiduMock.mockReset();
     searchWithTavilyMock.mockReset();
     searchWithMiniMaxMock.mockReset();
     searchWithKimiMock.mockReset();
@@ -278,27 +266,6 @@ describe('searchWeb', () => {
     });
   });
 
-  it('dispatches Brave provider requests without an API key', async () => {
-    searchWithBraveMock.mockResolvedValueOnce({
-      answer: '',
-      sources: [],
-      query: 'q',
-      responseTime: 0.3,
-    });
-
-    await expect(searchWeb({ providerId: 'brave', query: 'q' })).resolves.toEqual({
-      answer: '',
-      sources: [],
-      query: 'q',
-      responseTime: 0.3,
-    });
-    expect(searchWithBraveMock).toHaveBeenCalledWith({
-      query: 'q',
-      maxResults: undefined,
-      baseUrl: undefined,
-    });
-  });
-
   it('dispatches MiniMax provider requests', async () => {
     searchWithMiniMaxMock.mockResolvedValueOnce({
       answer: '',
@@ -401,8 +368,6 @@ describe('searchWeb', () => {
       { providerId: 'firecrawl', adapter: searchWithFirecrawlMock },
       { providerId: 'jina', adapter: searchWithJinaMock },
       { providerId: 'bocha', adapter: searchWithBochaMock },
-      { providerId: 'brave', adapter: searchWithBraveMock },
-      { providerId: 'baidu', adapter: searchWithBaiduMock },
       { providerId: 'claude', adapter: searchWithClaudeMock },
       { providerId: 'kimi', adapter: searchWithKimiMock },
       { providerId: 'deepseek', adapter: searchWithDeepSeekMock },

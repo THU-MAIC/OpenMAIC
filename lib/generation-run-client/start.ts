@@ -80,7 +80,7 @@ export async function startClassicRun(input: {
   /** The composer's ready materials (uploaded and extracted), in bundle order. */
   materialIds: readonly string[];
   interactive: boolean;
-  taskEngine: boolean;
+  taskEngine?: boolean;
   capabilities: ModelCapabilities;
 }): Promise<{ id: string }> {
   const agents = await selectedRunAgents();
@@ -109,7 +109,7 @@ export async function startClassicRun(input: {
     requirement: input.requirement,
     materialIds,
     interactive: input.interactive,
-    taskEngine: input.taskEngine,
+    taskEngine: input.taskEngine ?? false,
     agents,
     ...(learnerProfile ? { learnerProfile } : {}),
     ...(voice ? { voice } : {}),

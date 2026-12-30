@@ -155,7 +155,6 @@
       "stage-design": "수업 설계",
       "style-clone": "덱 스타일 복제",
       "teacher-style-clone": "강사 스타일",
-      "vocational": "직업 실습",
       "workshop-style": "인터랙티브 워크숍"
     },
     "description": {
@@ -185,7 +184,6 @@
       "style-clone": "참고 자료의 슬라이드 배치를 다시 활용합니다.",
       "teacher-style-clone": "녹화 영상이나 강의 자료로 교사의 수업 방식을 재현합니다.",
       "understanding-by-design": "학습 목표를 정한 뒤 평가와 활동을 설계합니다.",
-      "vocational": "안전을 확인하며 업무 절차를 단계별로 연습합니다.",
       "workshop-style": "짧은 실습을 통해 학습을 안내합니다."
     }
   },

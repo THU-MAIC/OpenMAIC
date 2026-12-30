@@ -572,7 +572,7 @@ describe('generate_video parameters from the configured model', () => {
   });
 
   function toolFor(
-    providerId: 'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'openrouter-video',
+    providerId: 'seedance' | 'kling' | 'minimax-video' | 'openrouter-video',
     model: string,
     videoOptions?: GenerateVideoToolDeps['videoOptions'],
   ) {
@@ -728,27 +728,6 @@ describe('generate_video parameters from the configured model', () => {
     expect(startVideo).toHaveBeenCalledWith(
       expect.stringMatching(/^gen_vid_/),
       expect.objectContaining({ aspectRatio: '16:9', resolution: '720p', duration: 6 }),
-    );
-  });
-
-  it('offers the Grok values, the added aspect ratios included, and sends them', async () => {
-    const { tool, startVideo } = toolFor('grok-video', 'grok-imagine-video');
-    expect(tool.description).toContain(
-      'The configured video model accepts aspect ratio 16:9, 1:1, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2; duration whole seconds 1–15; resolution 480p, 720p.',
-    );
-    for (const args of [
-      { resolution: '1080p' },
-      { durationSec: 16 },
-      { aspectRatio: 'adaptive' },
-    ]) {
-      expect(() => validated(tool, args)).toThrow();
-    }
-    const args = validated(tool, { aspectRatio: '5:2', resolution: '720p', durationSec: 15 });
-    const result = (await tool.execute('call-1', args)) as ToolResult;
-    expect(result.isError).toBeUndefined();
-    expect(startVideo).toHaveBeenCalledWith(
-      expect.stringMatching(/^gen_vid_/),
-      expect.objectContaining({ aspectRatio: '5:2', resolution: '720p', duration: 15 }),
     );
   });
 

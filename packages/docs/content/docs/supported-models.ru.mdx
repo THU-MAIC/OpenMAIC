@@ -41,9 +41,9 @@ Olive подключается входом в аккаунт, а не ключ�
 | Чат | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible` и пресеты Token Plan |
 | TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
 | ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
-| Изображения | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
-| Видео | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
-| Веб-поиск | `tavily`, `exa`, `firecrawl`, `jina`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
+| Изображения | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
+| Видео | `seedance`, `kling`, `minimax-video`, `openrouter-video` |
+| Веб-поиск | `tavily`, `exa`, `firecrawl`, `jina`, `bocha`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
 | Загрузка веб-страниц | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `jina`, `kimi`, `kimi-coding-plan` |
 | Разбор документов | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind`, `minicpm-ocr`, `deepseek-ocr` |
 
@@ -85,7 +85,6 @@ Olive подключается входом в аккаунт, а не ключ�
 | Qwen Image           | `qwen-image`    | Qwen Image 3.0 (`qwen-image-3.0`)<br />Qwen Image 2.0 Pro (`qwen-image-2.0-pro`)<br />Qwen Image 2.0 Pro 2026-03-03 (`qwen-image-2.0-pro-2026-03-03`)<br />Qwen Image 2.0 (`qwen-image-2.0`)<br />Qwen Image 2.0 2026-03-03 (`qwen-image-2.0-2026-03-03`)<br />Z-Image Turbo (`z-image-turbo`) |
 | Nano Banana (Gemini) | `nano-banana`   | Nano Banana 2.1 (`gemini-nano-banana-2.1`)<br />Gemini 3 Pro Image (`gemini-3-pro-image`)<br />Gemini 2.5 Flash Image (Nano Banana) (`gemini-2.5-flash-image`) |
 | MiniMax Image        | `minimax-image` | Image 01 (`image-01`)<br />Image 01 Live (`image-01-live`)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Grok Image           | `grok-image`    | Grok Imagine Image (`grok-imagine-image`) |
 | GLM Image (Zhipu)    | `glm-image`     | CogView-3-Flash (`cogview-3-flash`)<br />CogView-4 (`cogview-4`)                                                                                                                                                                                                                                                                                                                                   |
 | ComfyUI Image        | `comfyui-image` | Нет предустановленных ID моделей; во время работы обнаруживает и выбирает workflow ComfyUI из `public/`.                                                                                                                                                                                                                                                                                                                                                                                          |
 | Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />SD Turbo (`SD-Turbo`) |
@@ -98,8 +97,6 @@ Olive подключается входом в аккаунт, а не ключ�
 | Seedance         | `seedance`      | Seedance 2.0 (`doubao-seedance-2-0-260128`)<br />Seedance 2.0 Fast (`doubao-seedance-2-0-fast-260128`)<br />Seedance 2.0 Mini (`doubao-seedance-2-0-mini-260615`) |
 | Kling            | `kling`         | Kling V2.6 (`kling-v2-6`)<br />Kling V1.6 (`kling-v1-6`)                                                                                                                                                                                                                                                                                                                                                                          |
 | MiniMax Video    | `minimax-video` | Hailuo 2.3 (`MiniMax-Hailuo-2.3`)<br />Hailuo 02 (`MiniMax-Hailuo-02`)<br />T2V-01 Director (`T2V-01-Director`)<br />T2V-01 (`T2V-01`)<br />MiniMax H3 (`MiniMax-H3`)<br />MiniMax H3 Max (`MiniMax-H3-Max`)                                                                                                                                                                                                                                                                                            |
-| Grok Video       | `grok-video`    | Grok Imagine Video (`grok-imagine-video`)                                                                                                                                                                                                                                                                                                                                                                                       |
-| HappyHorse       | `happyhorse`    | HappyHorse 1.0 T2V (`happyhorse-1.0-t2v`)                                                                                                                                                                                                                                                                                                                                                                                     |
 | OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
 
 ## TTS модели и бэкенды
@@ -167,8 +164,6 @@ Olive подключается входом в аккаунт, а не ключ�
 | Firecrawl       | `firecrawl`       | No preset model IDs. |
 | Jina AI         | `jina`            | No preset model IDs. |
 | Bocha           | `bocha`     | No preset model IDs. |
-| Brave Search    | `brave`     | No preset model IDs. |
-| Baidu           | `baidu`     | No preset model IDs. |
 | MiniMax         | `minimax`   | No preset model IDs. |
 | Kimi         | `kimi`      | No preset model IDs. |
 | DeepSeek | `deepseek` | No preset model IDs. |

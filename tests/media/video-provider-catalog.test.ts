@@ -21,8 +21,6 @@ const adapterMocks = vi.hoisted(() => {
     seedance: { generate: vi.fn(), test: vi.fn(connectivity) },
     kling: { generate: vi.fn(), test: vi.fn(connectivity) },
     'minimax-video': { generate: vi.fn(), test: vi.fn(connectivity) },
-    'grok-video': { generate: vi.fn(), test: vi.fn(connectivity) },
-    happyhorse: { generate: vi.fn(), test: vi.fn(connectivity) },
     'openrouter-video': { generate: vi.fn(), test: vi.fn(connectivity) },
     'olive-video': { generate: vi.fn(), test: vi.fn(connectivity) },
   };
@@ -39,14 +37,6 @@ vi.mock('@/lib/media/adapters/kling-adapter', () => ({
 vi.mock('@/lib/media/adapters/minimax-video-adapter', () => ({
   generateWithMiniMaxVideo: adapterMocks['minimax-video'].generate,
   testMiniMaxVideoConnectivity: adapterMocks['minimax-video'].test,
-}));
-vi.mock('@/lib/media/adapters/grok-video-adapter', () => ({
-  generateWithGrokVideo: adapterMocks['grok-video'].generate,
-  testGrokVideoConnectivity: adapterMocks['grok-video'].test,
-}));
-vi.mock('@/lib/media/adapters/happyhorse-adapter', () => ({
-  generateWithHappyHorse: adapterMocks.happyhorse.generate,
-  testHappyHorseConnectivity: adapterMocks.happyhorse.test,
 }));
 vi.mock('@/lib/media/adapters/openrouter-video-adapter', () => ({
   generateWithOpenRouterVideo: adapterMocks['openrouter-video'].generate,

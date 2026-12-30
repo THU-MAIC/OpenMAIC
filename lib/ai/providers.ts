@@ -1304,7 +1304,6 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     type: 'openai',
     defaultBaseUrl: 'https://api.x.ai/v1',
     requiresApiKey: true,
-    icon: '/logos/grok.svg',
     models: [
       {
         id: 'grok-4.6',

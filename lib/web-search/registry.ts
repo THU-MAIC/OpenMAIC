@@ -9,9 +9,7 @@
 import 'server-only';
 
 import type { WebSearchResult } from '@/lib/types/web-search';
-import { searchWithBaidu } from './baidu';
 import { searchWithBocha } from './bocha';
-import { searchWithBrave } from './brave';
 import { searchWithClaude } from './claude';
 import { searchWithDeepSeek } from './deepseek';
 import { searchWithDoubao } from './doubao';
@@ -57,16 +55,7 @@ function standardAdapter(
 
 /** Composition root: one entry per catalog id, checked exhaustive by the type. */
 export const WEB_SEARCH_REGISTRY: Readonly<Record<WebSearchProviderId, WebSearchAdapter>> = {
-  baidu: standardAdapter(searchWithBaidu),
   bocha: standardAdapter(searchWithBocha),
-  brave: ({ query, apiKey, maxResults, baseUrl, signal }) =>
-    searchWithBrave({
-      query,
-      apiKey: apiKey || undefined,
-      maxResults,
-      baseUrl,
-      ...(signal ? { signal } : {}),
-    }),
   claude: ({ query, apiKey, maxResults, baseUrl, modelId, signal }) =>
     searchWithClaude({
       query,

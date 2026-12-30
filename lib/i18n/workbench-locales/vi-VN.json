@@ -155,7 +155,6 @@
       "stage-design": "Thiết kế lớp học",
       "style-clone": "Nhân bản phong cách bộ slide",
       "teacher-style-clone": "Phong cách giảng viên",
-      "vocational": "Đào tạo nghề",
       "workshop-style": "Workshop tương tác"
     },
     "description": {
@@ -185,7 +184,6 @@
       "style-clone": "Dùng lại bố cục của bài trình chiếu mẫu.",
       "teacher-style-clone": "Tái hiện phong cách dạy từ bản ghi hoặc giáo án.",
       "understanding-by-design": "Xác định mục tiêu trước khi thiết kế đánh giá và hoạt động.",
-      "vocational": "Thực hành từng bước công việc và kiểm tra an toàn.",
       "workshop-style": "Hướng dẫn học sinh làm các bài thực hành ngắn."
     }
   },

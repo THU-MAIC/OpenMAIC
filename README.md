@@ -676,7 +676,7 @@ blobs:
 | **Configure the classroom** | List available voices, set the agent roster, and clone/register voices when supported by the speech provider |
 
 Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
-lecture, workshop, vocational, Journal Style, Papercraft GenUI, and other teaching styles, slide/stage craft,
+lecture, workshop, Journal Style, Papercraft GenUI, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
 and can be created, read, and patched through the Runtime.
 

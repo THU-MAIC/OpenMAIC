@@ -1,7 +1,7 @@
 # `lib/prompts`
 
-File-based prompt loader + templates for app-only prompts (the interactive
-and task-engine outline modes, and web-search query rewriting). Generation
+File-based prompt loader + templates for app-only prompts (interactive
+outlines, material chapters, and web-search query rewriting). Generation
 templates live in `@openmaic/generation`.
 
 ## Directory layout
@@ -39,7 +39,7 @@ Conditional blocks read from the same `variables` record passed to
 ## Naming conventions
 
 - **Placeholder names use `camelCase`.** Example: `{{agentName}}`, `{{stateContext}}`.
-- **Template IDs use `kebab-case`.** Example: `task-engine-outlines`, `interactive-outlines`.
+- **Template IDs use `kebab-case`.** Example: `material-chapters`, `interactive-outlines`.
 - Package-owned generation templates follow the same placeholder conventions;
   edit them under `packages/@openmaic/generation/templates/`.
 
@@ -76,8 +76,7 @@ placeholder name ships literal `{{…}}` text to the LLM. Defence:
 
 - `tests/prompts/templates.test.ts` lints placeholder naming in the app
   templates. Rendered-prompt tests assert that no `{{…}}` tokens survive, for
-  app templates (for example `tests/prompts/task-engine-outlines.test.ts`) and
-  for generation prompts (in `tests/prompts/` and
+  app templates and for generation prompts (in `tests/prompts/` and
   `packages/@openmaic/generation/test/`). Keep those checks passing when adding
   variables.
 - `{{snippet:name}}` lookups **throw** on a missing snippet file rather than
