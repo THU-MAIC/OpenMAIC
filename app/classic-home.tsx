@@ -208,6 +208,14 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
   >(undefined);
+  const [voiceSettingsError, setVoiceSettingsError] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('settings') !== 'tts') return;
+    setSettingsSection('tts');
+    setSettingsOpen(true);
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
 
   // Generation needs the course slots it resolves (outline, content, actions)
   // to name a model, whether or not the llm root does (the server's view;
@@ -613,6 +621,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     }
 
     setError(null);
+    setVoiceSettingsError(false);
 
     // The set is frozen while the run starts (`preparingGenerate` makes add,
     // remove and Retry inert), from the ready materials in their order.
@@ -644,6 +653,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               code: err instanceof RunApiError ? err.errorCode : undefined,
             },
       );
+      if (err instanceof RunApiError) {
+        setVoiceSettingsError(err.errorCode === 'QWEN_VC_RECLONE_REQUIRED');
+      }
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
       // this is normally a no-op on the way out).
@@ -1103,6 +1115,18 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                 />
                 <p className="min-w-0 break-words text-sm">{error.text}</p>
               </div>
+              {voiceSettingsError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsSection('tts');
+                    setSettingsOpen(true);
+                  }}
+                  className="shrink-0 text-sm font-medium text-destructive underline"
+                >
+                  {t('settings.title')}
+                </button>
+              )}
               <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
