@@ -96,7 +96,7 @@ import {
 } from '@/lib/workbench/onboarding';
 import { usePromptSeed } from '@/lib/workbench/prompt-seed';
 import { useAccessCodeGateOpen } from '@/components/access-code-guard';
-import { useTourViewport, WorkspaceTour, type TourEnd } from './WorkspaceTour';
+import { useTourViewport, WorkspaceTour } from './WorkspaceTour';
 import { TOUR_STEPS, type TourView } from './tour-steps';
 import {
   clampRailWidth,
@@ -1181,19 +1181,12 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       if (guideCourseId && (panes.courseId !== guideCourseId || render.view))
         browseCourse(guideCourseId, true);
     } else if (!render.home) {
-      leaveTourCourse();
+      goHome();
     }
   };
-  /** Back to an empty home: the course the tour opened is closed again. */
-  const leaveTourCourse = () => goHome();
-  const endTour = (how: TourEnd) => {
+  const endTour = () => {
     setTourRunning(false);
     markOnboardingSeen('home');
-    if (how === 'guide' && guideCourseId) {
-      browseCourse(guideCourseId, true);
-      return;
-    }
-    if (!render.home) leaveTourCourse();
   };
   const sendTourExample = (prompt: string) => promptSeeds.send(prompt);
 

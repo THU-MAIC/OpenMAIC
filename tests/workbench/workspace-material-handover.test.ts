@@ -708,6 +708,45 @@ describe('the phone’s bottom tabs', () => {
   });
 });
 
+it('keeps a session started 24 ms after skipping the first-run tour', async () => {
+  vi.useFakeTimers();
+  try {
+    serve(async () => sessionReceipt('session-created'));
+    mocks.searchParams = new URLSearchParams();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 768px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: { guideCourse: false } },
+        createElement(WorkspaceShell),
+      ),
+    );
+    await act(async () =>
+      document.querySelector<HTMLElement>('[data-testid="workspace-tour-skip"]')!.click(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(24));
+    await type(container!.querySelector<HTMLElement>(COMPOSER_INPUT)!, 'Teach A');
+    await act(async () =>
+      container!.querySelector<HTMLButtonElement>('[data-testid="pro-launch-start"]')!.click(),
+    );
+    expect(mocks.routerPush).toHaveBeenLastCalledWith('/workspace?session=session-created');
+    mocks.routerPush.mockClear();
+    mocks.routerReplace.mockClear();
+
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(document.querySelector('[data-testid="workspace-tour"]')).toBeNull();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    expect(container!.querySelector('[data-testid="pro-launch-panel"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('a home conversation created while the knowledge base was opened', () => {
   async function sendFromHome() {
     mocks.searchParams = new URLSearchParams();
