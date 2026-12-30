@@ -66,19 +66,18 @@ export async function submitCourseTask(
   headers = new Headers(),
 ): Promise<CourseTaskReceipt> {
   const task = validate(principal, input);
-  const executionPolicy = await selectCoursePolicy(principal, task);
   const { ownerId, operationId, mode, text } = task;
   const command = {
     type: 'course-task',
     action: mode,
     key: operationId,
-    // A retry may receive a fresh grant. Only the original binding can execute.
     request: task,
   };
   const db = await getSessionMaterialQueryable();
   try {
     const previous = await findAcceptedCommand(db, ownerId, command);
     if (!previous) {
+      const executionPolicy = await selectCoursePolicy(principal, task);
       if (!isAgentRuntimeConfigured()) throw new CourseTaskError('TASK_DISABLED');
       await assertWorkspaceModelsAuthorized(null, ['agent']);
       const stageId = task.stageId ?? 'stage-' + randomUUID();

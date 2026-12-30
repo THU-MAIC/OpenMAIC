@@ -194,9 +194,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('single-course tasks', () => {
     expect(admitted).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: task.operationId }),
     );
-    // A grant returned on retry cannot change an already accepted binding.
-    select.mockResolvedValueOnce({ policy: 'single-course-v1', authorizationRef: 'another' });
+    const selections = select.mock.calls.length;
     expect(await submit(task)).toEqual(first);
+    expect(select).toHaveBeenCalledTimes(selections);
     expect(admitted).toHaveBeenCalledTimes(count);
     await expect(submit({ ...task, text: 'change' })).rejects.toMatchObject({
       code: 'TASK_CONFLICT',
@@ -267,6 +267,50 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('single-course tasks', () => {
     expect(findSkill).not.toHaveBeenCalled();
     expect(prompts.join(' ')).not.toMatch(/ask_user|search_library|personal_history/);
   }, 30_000);
+
+  it.each(['TASK_FORBIDDEN', 'TASK_AUTHORIZATION_UNAVAILABLE'])(
+    'recovers an accepted receipt when new grants fail with %s',
+    async (code) => {
+      const admitted = vi.fn(async () => ({ allow: true as const }));
+      configureGenerationRunHooks({ name: 'test', authorizeSessionTurn: admitted });
+      const task = create();
+      const first = await submit(task);
+      const deny = vi.fn(async () => {
+        if (code === 'TASK_AUTHORIZATION_UNAVAILABLE') throw new Error('Unavailable');
+        return null;
+      });
+      resetCourseTaskHostForTests();
+      configureCourseTaskHost({ selectPolicy: deny, authorizeExecution: async () => false });
+
+      expect(await submit(task)).toEqual(first);
+      await expect(
+        submitCourseTask({ ...principal, ownerId: 'other' }, task),
+      ).rejects.toMatchObject({
+        code: 'TASK_FORBIDDEN',
+      });
+      await expect(submit({ ...task, text: 'Different' })).rejects.toMatchObject({
+        code: 'TASK_CONFLICT',
+      });
+      expect(deny).not.toHaveBeenCalled();
+      await expect(submit(create())).rejects.toMatchObject({ code });
+      expect(deny).toHaveBeenCalledTimes(1);
+
+      await run(first.sessionId);
+      expect(await submit(task)).toMatchObject({
+        sessionId: first.sessionId,
+        stageId: first.stageId,
+        state: 'failed',
+        errorCode: 'TASK_FORBIDDEN',
+      });
+      expect(admitted).toHaveBeenCalledTimes(1);
+      const sessions = await kernel.pool.query('SELECT id FROM agent_sessions WHERE stage_id=$1', [
+        first.stageId,
+      ]);
+      expect(sessions.rows).toEqual([{ id: first.sessionId }]);
+      expect(prompts).toEqual([]);
+      expect(await scenes(first.stageId)).toEqual([]);
+    },
+  );
 
   it('rejects active content patched into saved choice feedback', async () => {
     const task = create();
