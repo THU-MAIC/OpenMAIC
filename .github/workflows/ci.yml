@@ -642,6 +642,10 @@ jobs:
       # layout reads) while the rest of the CSS was current. The phone e2e
       # specs then failed on every attempt and ran the job out of time.
 
+      # Files the build must not copy; the check after it looks for them.
+      - name: Plant markers for the standalone output check
+        run: node scripts/check-standalone-output.mjs --plant
+
       # Dedicated so a cold `next build` is not charged against Playwright's
       # webServer readiness budget (120s). NEXT_PUBLIC_MAIC_EDITOR_ENABLED is a
       # build-time flag and must be set here, not only on `pnpm start`.
