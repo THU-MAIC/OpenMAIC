@@ -51,7 +51,7 @@ import type {
   ThinkingConfig,
 } from '@/lib/types/provider';
 import { applyModelMetadata, getCatalogThinkingCapability } from './model-metadata';
-import { findModelById, getCatalogAliasModelId } from './model-aliases';
+import { findModelById, getCatalogAliasModelId, stripDatedModelSuffix } from './model-aliases';
 import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import {
   getDefaultThinkingConfig,
@@ -2411,6 +2411,37 @@ export function isProviderKeyRequired(providerId: string): boolean {
 }
 
 /**
+ * Fallback max output tokens for Anthropic-protocol models when neither the
+ * caller nor the built-in catalog provides one. Anthropic's Messages API
+ * requires `max_tokens` on every request, and `@ai-sdk/anthropic` otherwise
+ * defaults unknown model IDs to 4096.
+ */
+export const ANTHROPIC_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS = 16_384;
+
+function hasBuiltInAnthropicSdkOutputDefault(modelId: string): boolean {
+  return (
+    modelId.includes('claude-opus-4-') ||
+    modelId.includes('claude-sonnet-4-') ||
+    modelId.includes('claude-haiku-4-5') ||
+    modelId.includes('claude-3-haiku')
+  );
+}
+
+function usesCustomCatalogEndpoint(providerId: ProviderId, baseUrl?: string): boolean {
+  if (providerId !== 'openai' && providerId !== 'anthropic') return false;
+  if (!baseUrl?.trim()) return false;
+  const key = endpointKey(baseUrl);
+  if (key === undefined) return true;
+  const provider = PROVIDERS[providerId];
+  if (!provider) return true;
+  const officialUrls = [
+    provider.defaultBaseUrl,
+    ...(provider.alternateBaseUrls?.map((entry) => entry.url) ?? []),
+  ].filter((url): url is string => !!url);
+  return !officialUrls.some((url) => endpointKey(url) === key);
+}
+
+/**
  * Get a configured language model instance with its info
  * Accepts individual parameters for flexibility and security
  */
@@ -2419,6 +2450,14 @@ export function getModel(config: ModelConfig): ModelWithInfo {
   let providerType = config.providerType;
   const provider = getProviderConfig(config.providerId);
   const requiresApiKey = config.requiresApiKey ?? provider?.requiresApiKey ?? true;
+
+  // Catalog metadata only. config.modelId is still the id sent on the wire.
+  const modelInfo =
+    getModelInfo(config.providerId, config.modelId) ??
+    (usesCustomCatalogEndpoint(config.providerId, config.baseUrl)
+      ? findCatalogModelById(config.modelId)
+      : undefined) ??
+    null;
 
   if (provider?.serverAdapter) {
     throw new Error(
@@ -2773,6 +2812,23 @@ export function getModel(config: ModelConfig): ModelWithInfo {
 
       const anthropic = createAnthropic(anthropicOptions);
       model = anthropic.chat(config.modelId);
+      const defaultMaxOutputTokens =
+        modelInfo?.outputWindow ??
+        (hasBuiltInAnthropicSdkOutputDefault(config.modelId)
+          ? undefined
+          : ANTHROPIC_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS);
+      if (defaultMaxOutputTokens !== undefined) {
+        model = wrapLanguageModel({
+          model,
+          middleware: {
+            specificationVersion: 'v3',
+            transformParams: async ({ params }) =>
+              params.maxOutputTokens !== undefined
+                ? params
+                : { ...params, maxOutputTokens: defaultMaxOutputTokens },
+          },
+        });
+      }
       break;
     }
 
@@ -2833,9 +2889,6 @@ export function getModel(config: ModelConfig): ModelWithInfo {
     default:
       throw new Error(`Unsupported provider type: ${providerType}`);
   }
-
-  // Catalog metadata only. config.modelId is still the id sent on the wire.
-  const modelInfo = getModelInfo(config.providerId, config.modelId) ?? null;
 
   return { model, modelInfo };
 }
@@ -3026,11 +3079,79 @@ const PLAN_ONLY_MODELS: Partial<Record<ProviderId, readonly ModelInfo[]>> = {
 };
 
 /**
+ * Search built-in provider catalogs (and plan-only rows) by model ID for custom
+ * providers or custom-endpoint gateways where the provider ID does not match
+ * the model's native catalog. Prefers entries that define `outputWindow` so
+ * native rows win over windowless gateway copies (e.g. TokenDance).
+ */
+function findCatalogModelById(modelId: string): ModelInfo | undefined {
+  const catalogGroups: readonly (readonly ModelInfo[])[] = [
+    ...Object.values(PROVIDERS).map((provider) => provider.models),
+    ...Object.values(PLAN_ONLY_MODELS).filter((models): models is readonly ModelInfo[] => !!models),
+  ];
+
+  const matchInCatalogs = (predicate: (model: ModelInfo) => boolean): ModelInfo | undefined => {
+    let fallbackWithoutOutput: ModelInfo | undefined;
+    for (const models of catalogGroups) {
+      for (const model of models) {
+        if (!predicate(model)) continue;
+        if (model.outputWindow !== undefined) return model;
+        fallbackWithoutOutput ??= model;
+      }
+    }
+    return fallbackWithoutOutput;
+  };
+
+  const slashIndex = modelId.lastIndexOf('/');
+  const bareId = slashIndex >= 0 ? modelId.slice(slashIndex + 1) : modelId;
+  const candidates = [
+    modelId,
+    stripDatedModelSuffix(modelId),
+    ...(bareId !== modelId ? [bareId, stripDatedModelSuffix(bareId)] : []),
+  ].filter((id, index, arr) => id.length > 0 && arr.indexOf(id) === index);
+
+  for (const candidate of candidates) {
+    const exact = matchInCatalogs((model) => model.id === candidate);
+    if (exact) return exact;
+  }
+  for (const candidate of candidates) {
+    const lower = candidate.toLowerCase();
+    const insensitive = matchInCatalogs((model) => model.id.toLowerCase() === lower);
+    if (insensitive) return insensitive;
+  }
+  for (const candidate of candidates) {
+    for (const provider of Object.values(PROVIDERS)) {
+      const aliased = findModelById(provider.id, provider.models, candidate);
+      if (aliased) return aliased;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Get model info
  */
 export function getModelInfo(providerId: ProviderId, modelId: string): ModelInfo | undefined {
   const provider = PROVIDERS[providerId];
-  const local = findModelById(providerId, provider?.models, modelId);
+  if (!provider) {
+    const customLocal = findModelById(providerId, getProviderConfig(providerId)?.models, modelId);
+    if (customLocal?.outputWindow !== undefined) return customLocal;
+    const catalogMatch = findCatalogModelById(modelId);
+    if (customLocal && catalogMatch) {
+      return {
+        ...catalogMatch,
+        ...customLocal,
+        outputWindow: customLocal.outputWindow ?? catalogMatch.outputWindow,
+        contextWindow: customLocal.contextWindow ?? catalogMatch.contextWindow,
+        capabilities: catalogMatch.capabilities
+          ? { ...catalogMatch.capabilities, ...customLocal.capabilities }
+          : customLocal.capabilities,
+      };
+    }
+    return customLocal ?? catalogMatch;
+  }
+
+  const local = findModelById(providerId, provider.models, modelId);
   if (local) return local;
 
   const planOnly = findModelById(providerId, PLAN_ONLY_MODELS[providerId], modelId);
