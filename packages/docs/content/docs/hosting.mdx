@@ -55,6 +55,10 @@ PostgreSQL, the app always stores courses there, and the app is published on
 - If you served the app to other machines, start with
   `OPENMAIC_PUBLISH_ADDRESS=0.0.0.0`, and set `ACCESS_CODE`: every visitor
   is now the same single owner.
+- If you open the app under your own domain without `ACCESS_CODE`, set
+  `OPENMAIC_APP_ORIGIN` in `.env.local` to that address, for example
+  `https://openmaic.example.com` (see
+  [Required configuration](./deployment.mdx#required-configuration)).
 - `--profile server-persistence` is still accepted and changes nothing;
   PostgreSQL always starts.
 - Courses an earlier browser-only deployment stored in the browser are not
