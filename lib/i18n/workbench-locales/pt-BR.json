@@ -155,7 +155,6 @@
       "stage-design": "Design da sala",
       "style-clone": "Clonar estilo do deck",
       "teacher-style-clone": "Estilo do professor",
-      "vocational": "Formação profissional",
       "workshop-style": "Oficina interativa"
     },
     "description": {
@@ -185,7 +184,6 @@
       "style-clone": "Reaproveite os layouts de uma apresentação de referência.",
       "teacher-style-clone": "Reproduza o estilo de um professor com gravações ou anotações.",
       "understanding-by-design": "Defina os objetivos antes de planejar avaliações e atividades.",
-      "vocational": "Pratique uma tarefa profissional por etapas e verifique a segurança.",
       "workshop-style": "Oriente a turma em exercícios práticos curtos."
     }
   },

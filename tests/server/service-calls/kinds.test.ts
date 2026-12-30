@@ -86,7 +86,7 @@ const CALLS: Record<string, { told: object; call: () => Promise<unknown> }> = {
     call: () =>
       generateImage(
         withMediaProviderFetch(
-          { providerId: 'grok-image', model: 'grok-image', ...connection() } as const,
+          { providerId: 'openai-image', model: 'gpt-image-2', ...connection() } as const,
           true,
         ),
         { prompt: 'A river' },
@@ -145,10 +145,9 @@ it.each(['speech', 'document parsing'])(
 );
 
 describe('a search', () => {
-  it.each(['baidu', 'claude'] as const)('by %s is a search, also when refused', async (id) => {
+  it.each(['tavily', 'claude'] as const)('by %s is a search, also when refused', async (id) => {
     const search = () => searchWeb({ providerId: id, query: 'tides', ...connection() } as never);
     const calls = registerHost(async () => REFUSAL);
-    // Baidu's adapter makes an empty result of a failed request.
     const error = await search().catch((caught: unknown) => caught);
     expect(serviceCallRefusal(error)).toMatchObject({ code: 'QUOTA_USED_UP' });
     expect(calls.length).toBeGreaterThan(0);
@@ -163,8 +162,8 @@ describe('a video', () => {
       {
         options: { prompt: 'A river' },
         connection: {
-          providerId: 'grok-video',
-          modelId: 'grok-imagine-video',
+          providerId: 'seedance',
+          modelId: 'doubao-seedance-2-0-260128',
           ...connection(),
           managed: false,
         } as never,
@@ -176,15 +175,21 @@ describe('a video', () => {
     sendJson(
       response,
       method === 'POST'
-        ? { request_id: 'task-1' }
-        : { status: 'done', video: { url: 'https://cdn.example.com/a.mp4', duration: 5 } },
+        ? { id: 'task-1' }
+        : {
+            id: 'task-1',
+            model: 'doubao-seedance-2-0-260128',
+            status: 'succeeded',
+            content: { video_url: 'https://cdn.example.com/a.mp4' },
+            duration: 5,
+          },
     );
 
   it('keeps the id of its submission while it is waited for, after a restart too', async () => {
     // Only the wait between two polls is cut short: the requests go over a real socket.
     const later = globalThis.setTimeout;
     vi.stubGlobal('setTimeout', (run: () => void, delay?: number, ...rest: []) =>
-      later(run, delay === 10_000 ? 0 : delay, ...rest),
+      later(run, delay === 5_000 ? 0 : delay, ...rest),
     );
     service.answer = answerVideo;
     const calls = registerHost();
@@ -204,7 +209,7 @@ describe('a video', () => {
     await step({ resume: older });
     expect(calls.map((call) => [call.callId, call.followUp])).toEqual([
       [callId, true],
-      ['grok-video:task-1', true],
+      ['seedance:task-1', true],
     ]);
   });
 });

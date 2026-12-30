@@ -1,5 +1,5 @@
 /**
- * Repo-wide invariant: `validateUrlForSSRF` runs at every call site in every
+ * Repo-wide invariant: URL validation runs at every call site in every
  * environment.
  *
  * The guard itself owns the documented self-hosting escape hatch
@@ -8,13 +8,13 @@
  * disables the check. That gate was once applied at several API routes from a
  * hand-written list that drifted from the code. This test makes the gap
  * un-reintroducible: it walks the repository source, finds every
- * `validateUrlForSSRF` call site, and fails if any call site sits inside an
+ * URL guard call site, and fails if any call site sits inside an
  * `if` block whose condition references `NODE_ENV`. The failure names the
  * offending file and line so the reintroduction is caught at review time, not
  * in production.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -45,7 +45,8 @@ const SKIPPED_DIRECTORIES = new Set([
  */
 function findCallLines(content: string): number[] {
   const lines: number[] = [];
-  const callPattern = /validateUrlForSSRF\s*\(/g;
+  const callPattern =
+    /\b(?:validateUrlForSSRF(?:WithPolicy)?|validateClientBaseUrl|validatePublicUrlForSSRF|normalizeUrlForStrictFetch)\s*\(/g;
   let match: RegExpExecArray | null;
   while ((match = callPattern.exec(content)) !== null) {
     let line = 1;
@@ -231,20 +232,37 @@ function collectSourceFiles(dir: string): string[] {
   return files;
 }
 
-describe('validateUrlForSSRF call sites are never gated by NODE_ENV', () => {
+describe('URL guard call sites are never gated by NODE_ENV', () => {
+  it.each([
+    'validateUrlForSSRF',
+    'validateUrlForSSRFWithPolicy',
+    'validateClientBaseUrl',
+    'validatePublicUrlForSSRF',
+    'normalizeUrlForStrictFetch',
+  ])('detects a production-only call to %s', (guard) => {
+    const source = [
+      "if (process.env.NODE_ENV === 'production') {",
+      `  ${guard}(url);`,
+      '}',
+      `${guard}(url);`,
+    ].join('\n');
+    const guarded = findNodeEnvGuardedBodyLines(source);
+    expect(findCallLines(source).filter((line) => guarded.has(line))).toEqual([2]);
+  });
   it('finds no call site inside a NODE_ENV-conditional block in the repository source', () => {
     const offenders: string[] = [];
     const scanned: string[] = [];
-    let callSites = 0;
+    const callerRoots = new Set<string>();
 
     for (const file of collectSourceFiles(ROOT)) {
-      const rel = relative(ROOT, file);
+      const rel = relative(ROOT, file).split(sep).join('/');
       if (rel === 'tests/server/url-guard-unconditional-invariant.test.ts') continue;
       scanned.push(rel);
       const content = readFileSync(file, 'utf-8');
       const callLines = findCallLines(content);
       if (callLines.length === 0) continue;
-      callSites += callLines.length;
+      // Check coverage of real consumers independently of test layout and guard definitions.
+      if (rel !== 'lib/server/ssrf-guard.ts') callerRoots.add(rel.split('/')[0]);
       const guardedLines = findNodeEnvGuardedBodyLines(content);
       for (const callLine of callLines) {
         if (guardedLines.has(callLine)) {
@@ -254,7 +272,8 @@ describe('validateUrlForSSRF call sites are never gated by NODE_ENV', () => {
     }
 
     expect(scanned.length).toBeGreaterThan(500);
-    expect(callSites).toBeGreaterThanOrEqual(30);
+    expect(callerRoots).toContain('app');
+    expect(callerRoots).toContain('lib');
     expect(offenders).toEqual([]);
   });
 });

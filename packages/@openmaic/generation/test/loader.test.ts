@@ -78,7 +78,6 @@ describe('loader semantics', () => {
       PROMPT_IDS.CODE_CONTENT,
       PROMPT_IDS.GAME_CONTENT,
       PROMPT_IDS.VISUALIZATION3D_CONTENT,
-      PROMPT_IDS.PROCEDURAL_SKILL_CONTENT,
     ];
 
     for (const promptId of interactivePromptIds) {

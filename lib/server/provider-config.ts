@@ -130,7 +130,6 @@ const IMAGE_ENV_MAP: Record<string, string> = {
   IMAGE_QWEN_IMAGE: 'qwen-image',
   IMAGE_NANO_BANANA: 'nano-banana',
   IMAGE_MINIMAX: 'minimax-image',
-  IMAGE_GROK: 'grok-image',
   IMAGE_GLM: 'glm-image',
   IMAGE_LEMONADE: 'lemonade',
   IMAGE_OPENROUTER: 'openrouter-image',
@@ -140,8 +139,6 @@ const VIDEO_ENV_MAP: Record<string, string> = {
   VIDEO_SEEDANCE: 'seedance',
   VIDEO_KLING: 'kling',
   VIDEO_MINIMAX: 'minimax-video',
-  VIDEO_GROK: 'grok-video',
-  VIDEO_HAPPYHORSE: 'happyhorse',
   VIDEO_OPENROUTER: 'openrouter-video',
 };
 
@@ -155,8 +152,6 @@ const WEB_SEARCH_ENV_MAP: Record<string, string> = {
     ),
   ),
   BOCHA: 'bocha',
-  BRAVE: 'brave',
-  BAIDU: 'baidu',
   // WEB_SEARCH_ prefix avoids colliding with ANTHROPIC_* LLM provider vars.
   WEB_SEARCH_CLAUDE: 'claude',
   WEB_SEARCH_MINIMAX: 'minimax',
@@ -733,9 +728,8 @@ export function getServerWebSearchProviders(): Record<string, { disabled?: boole
  * concurrency quotas, where a bursty default would surface as 429s.
  */
 export function getParallelSceneConcurrency(): number {
-  const raw = Number.parseInt(process.env.PARALLEL_SCENE_CONCURRENCY ?? '', 10);
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
-  return Math.min(raw, 10);
+  const limit = Number.parseInt(process.env.PARALLEL_SCENE_CONCURRENCY ?? '', 10);
+  return Number.isFinite(limit) && limit > 0 ? Math.min(10, limit) : 0;
 }
 
 /** Legacy media requests may use only this deployment's capability models. */

@@ -30,19 +30,19 @@ export interface ModelRequest {
   workspaceId?: string | null;
 }
 
-export async function resolveModel(params: ModelRequest): Promise<SlotResolvedModel> {
-  const { resolveStageModel } = await import('@/lib/server/model-config/llm');
-  return resolveStageModel({
-    stage: params.stage,
-    workspaceId: params.workspaceId ?? null,
-    requireToolCalling: params.requireToolCalling,
-  });
+export async function resolveModel({
+  stage,
+  workspaceId = null,
+  requireToolCalling,
+}: ModelRequest): Promise<SlotResolvedModel> {
+  const models = await import('@/lib/server/model-config/llm');
+  return models.resolveStageModel({ stage, workspaceId, requireToolCalling });
 }
 
 export async function resolveModelFromRequest(
   req: NextRequest,
   stage: LlmStage,
 ): Promise<SlotResolvedModel> {
-  const { requestWorkspaceId } = await import('@/lib/server/model-config/runtime');
-  return resolveModel({ stage, workspaceId: await requestWorkspaceId(req) });
+  const runtime = await import('@/lib/server/model-config/runtime');
+  return resolveModel({ stage, workspaceId: await runtime.requestWorkspaceId(req) });
 }

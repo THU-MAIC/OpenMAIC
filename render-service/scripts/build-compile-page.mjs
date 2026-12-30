@@ -26,6 +26,6 @@ for (const path of Object.keys(result.metafile.inputs)) {
   )
     throw new Error('Browser storage or network dependency: ' + path);
 }
-for (const path of ['gsap.min.js', 'video-export/fonts']) {
+for (const path of ['video-export/fonts']) {
   await cp(root + 'public/vendor/' + path, out + '/vendor/' + path, { recursive: true });
 }

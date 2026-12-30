@@ -9,7 +9,7 @@ description: The baseline method for building ONE stage — a single classroom �
 A stage is one classroom: one settled plan, one roster, one deck of pages. This
 is how a stage is built here, whatever its subject.
 
-A topic skill (`deep-interactive`, `vocational`, `deep-research`,
+A topic skill (`deep-interactive`, `deep-research`,
 `teacher-style-clone`, …) may shape what the stage contains — its structure, its
 page types, how scenes are named — and where one is active its instructions win
 on those questions. The sequence below is not one of those questions: it is the

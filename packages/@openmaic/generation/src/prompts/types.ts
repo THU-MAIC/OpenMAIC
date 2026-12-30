@@ -12,7 +12,6 @@ export type PromptId =
   | 'code-content'
   | 'game-content'
   | 'visualization3d-content'
-  | 'procedural-skill-content'
   | 'slide-actions'
   | 'quiz-actions'
   | 'interactive-actions'

@@ -51,13 +51,11 @@ const ENV_PREFIXES_TO_CLEAR = [
   'IMAGE_QWEN_IMAGE',
   'IMAGE_NANO_BANANA',
   'IMAGE_MINIMAX',
-  'IMAGE_GROK',
   'VIDEO_SEEDANCE',
   'VIDEO_KLING',
   'VIDEO_VEO',
   'VIDEO_SORA',
   'VIDEO_MINIMAX',
-  'VIDEO_GROK',
   'EXA',
   'FIRECRAWL',
   'JINA',
@@ -65,7 +63,6 @@ const ENV_PREFIXES_TO_CLEAR = [
   'WEB_SEARCH_MINIMAX',
   'WEB_SEARCH_KIMI',
   'WEB_SEARCH_DEEPSEEK',
-  'BRAVE',
   'SEARXNG',
   'WEB_SEARCH_CLAUDE',
   'WEB_SEARCH_DOUBAO',
@@ -320,10 +317,10 @@ describe('provider-config', () => {
     });
 
     it('video: force-disables via VIDEO_<P>_ENABLED=false even when it has a key', async () => {
-      vi.stubEnv('VIDEO_GROK_API_KEY', 'xai-video');
-      vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
+      vi.stubEnv('VIDEO_KLING_API_KEY', 'kling-video');
+      vi.stubEnv('VIDEO_KLING_ENABLED', 'false');
       const { getServerVideoProviders } = await import('@/lib/server/provider-config');
-      expect(getServerVideoProviders()['grok-video']).toEqual({ disabled: true });
+      expect(getServerVideoProviders().kling).toEqual({ disabled: true });
     });
 
     it('video: force-disables via YAML video.<id>.enabled: false', async () => {
@@ -391,12 +388,12 @@ describe('provider-config', () => {
     it('isServerProviderDisabled reflects the per-section force-disable set', async () => {
       vi.stubEnv('IMAGE_OPENAI_API_KEY', 'sk-img');
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
-      vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
+      vi.stubEnv('VIDEO_KLING_ENABLED', 'false');
       vi.stubEnv('ASR_OPENAI_ENABLED', 'false');
       const { isServerProviderDisabled } = await import('@/lib/server/provider-config');
       expect(isServerProviderDisabled('image', 'openai-image')).toBe(true);
       expect(isServerProviderDisabled('image', 'seedream')).toBe(false);
-      expect(isServerProviderDisabled('video', 'grok-video')).toBe(true);
+      expect(isServerProviderDisabled('video', 'kling')).toBe(true);
       expect(isServerProviderDisabled('asr', 'openai-whisper')).toBe(true);
       expect(isServerProviderDisabled('tts', 'openai-tts')).toBe(false);
     });
@@ -409,9 +406,9 @@ describe('provider-config', () => {
         enabledProviderIds({
           'openai-image': { models: ['gpt-image-1'] },
           seedream: { disabled: true },
-          'grok-image': {},
+          'qwen-image': {},
         }),
-      ).toEqual(['openai-image', 'grok-image']);
+      ).toEqual(['openai-image', 'qwen-image']);
     });
 
     it('keeps object-key order and drops nothing when nothing is disabled', async () => {
@@ -471,6 +468,40 @@ it.each(['KIMI', 'DEEPSEEK'])('retains the %s search force-off switch', async (p
   try {
     const { isServerProviderDisabled } = await import('@/lib/server/provider-config');
     expect(isServerProviderDisabled('webSearch', provider.toLowerCase())).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('reads the base-ten scene limit afresh and bounds it for generation and health', async () => {
+  const { getParallelSceneConcurrency } = await import('@/lib/server/provider-config');
+  const cases: Array<[string | undefined, number]> = [
+    [undefined, 0],
+    ['', 0],
+    ['  ', 0],
+    ['0', 0],
+    ['-100', 0],
+    ['abc', 0],
+    ['NaN', 0],
+    ['Infinity', 0],
+    ['9'.repeat(400), 0],
+    ['1', 1],
+    ['2', 2],
+    [' 4 ', 4],
+    ['3.9', 3],
+    ['1e2', 1],
+    ['10', 10],
+    ['11', 10],
+    ['999999', 10],
+    ['0', 0],
+    ['5', 5],
+    [undefined, 0],
+  ];
+  try {
+    for (const [raw, expected] of cases) {
+      vi.stubEnv('PARALLEL_SCENE_CONCURRENCY', raw);
+      expect(getParallelSceneConcurrency(), String(raw)).toBe(expected);
+    }
   } finally {
     vi.unstubAllEnvs();
   }

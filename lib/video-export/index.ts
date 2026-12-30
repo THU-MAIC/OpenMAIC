@@ -66,3 +66,7 @@ export {
   type QuizQuestionListContent,
   type QuizQuestionListLabels,
 } from './emit-hyperframes/quiz-question-list';
+export {
+  DEFAULT_TIMELINE_SCRIPT_PATH,
+  NATIVE_TIMELINE_SCRIPT,
+} from './emit-hyperframes/native-timeline';

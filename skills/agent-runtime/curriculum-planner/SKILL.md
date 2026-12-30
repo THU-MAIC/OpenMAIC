@@ -197,7 +197,7 @@ Close with:
 
 `stage-design` governs each individual stage; this skill adds the layer above it
 and never replaces it — read both. If a lesson in the series has a shape of its
-own — hands-on, vocational, research-backed — the matching topic skill applies
+own — hands-on, research-backed — the matching topic skill applies
 inside that stage. And if the subject rests on facts you would have to verify
 rather than recall, run `deep-research` BEFORE Gate 2, not after: a series plan
 the user approved is a plan you then have to build.
