@@ -93,9 +93,10 @@ export function VideoExportDialog({
 }) {
   const { t, locale } = useI18n();
   const courseId = useStageStore((s) => s.stage?.id);
-  const { video, videoAvailable, videos, videoOptions } = useCourseExports();
+  const { videoByCourse, videoAvailable, videos, videoOptions } = useCourseExports();
+  const video = courseId ? videoByCourse.get(courseId) : undefined;
   const { resolution, fps, quality, burnInSubtitles } = videoOptions;
-  const busy = video !== null;
+  const busy = video !== undefined;
   const job = video?.job;
   const percent = Math.round((job?.progress ?? 0) * 100);
   const ready = videos.find((other) => other.courseId === courseId);

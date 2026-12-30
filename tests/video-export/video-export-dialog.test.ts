@@ -44,7 +44,7 @@ const click = (key: string) => act(async () => button(key)!.click());
 beforeEach(() => {
   vi.clearAllMocks();
   useStageStore.setState({ stage: { id: 'course-1' } as never });
-  useCourseExports.setState({ videoAvailable: true, video: null, videos: [] });
+  useCourseExports.setState({ videoAvailable: true, videoByCourse: new Map(), videos: [] });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -82,12 +82,16 @@ it('does not offer the video of another course', async () => {
 });
 
 it('says that the page may be closed once the server has the job, and cancels it', async () => {
-  await show({ video: { job: null, etaMs: null } });
+  await show({ videoByCourse: new Map([['course-1', { job: null, etaMs: null }]]) });
   expect(button('export.videoExportMp4')!.disabled).toBe(true);
   expect(text()).not.toContain('export.videoKeepsRendering');
   expect(button('common.cancel')).toBeUndefined();
 
-  await show({ video: { job: { ...job, status: 'queued', queuePosition: 2 }, etaMs: null } });
+  await show({
+    videoByCourse: new Map([
+      ['course-1', { job: { ...job, status: 'queued', queuePosition: 2 }, etaMs: null }],
+    ]),
+  });
   // Enter right after opening must not cancel.
   expect(document.activeElement?.getAttribute('role')).toBe('dialog');
   expect(document.querySelector('[role="status"]')!.textContent).toBe('progress');
@@ -98,11 +102,40 @@ it('says that the page may be closed once the server has the job, and cancels it
 });
 
 it('shows how far the video is, and how long it still takes', async () => {
-  await show({ video: { job: { ...job, progress: 0.4 }, etaMs: null } });
+  await show({
+    videoByCourse: new Map([['course-1', { job: { ...job, progress: 0.4 }, etaMs: null }]]),
+  });
   expect(document.querySelector('[role="progressbar"]')).not.toBeNull();
   expect(document.querySelector('[role="status"]')!.textContent).toBe('export.videoProgress');
-  await show({ video: { job: { ...job, progress: 0.5 }, etaMs: 90_000 } });
+  await show({
+    videoByCourse: new Map([['course-1', { job: { ...job, progress: 0.5 }, etaMs: 90_000 }]]),
+  });
   expect(document.querySelector('[role="status"]')!.textContent).toBe(
     'export.videoProgressWithEta',
   );
+});
+
+it('lets another course export and download its own video while the first is running', async () => {
+  const running = { job: { ...job, progress: 0.5 }, etaMs: 90_000 };
+  await show({
+    videoByCourse: new Map([['course-1', running]]),
+    videos: [{ ...job, id: 'ready', courseId: 'course-2', status: 'succeeded' }],
+  });
+  expect(button('common.cancel')).toBeDefined();
+
+  await act(async () => {
+    useStageStore.setState({ stage: { id: 'course-2' } as never });
+  });
+  expect(document.querySelector('[role="status"], [role="progressbar"], .animate-spin')).toBeNull();
+  expect(button('common.cancel')).toBeUndefined();
+  expect(text()).not.toContain('export.error.active');
+  await click('export.videoDownloadMp4');
+  expect(mocks.saveExport).toHaveBeenCalledWith(expect.objectContaining({ id: 'ready' }));
+  await click('720p');
+  await click('export.videoExportMp4');
+  await click('export.videoExportProject');
+  expect(onExport.mock.calls).toEqual([
+    [expect.objectContaining({ format: 'video', resolution: '720p' })],
+    [expect.objectContaining({ format: 'video-project', resolution: '720p' })],
+  ]);
 });

@@ -28,8 +28,8 @@ export interface VideoInProgress {
 interface CourseExports {
   /** Whether a file other than a video is being made. */
   busy: boolean;
-  /** Next to that one, since a video takes minutes. */
-  video: VideoInProgress | null;
+  /** Includes requests awaiting admission, before a job ID exists. */
+  videoByCourse: ReadonlyMap<string, VideoInProgress>;
   /** Whether the server can make videos. */
   videoAvailable: boolean;
   /** The finished videos the server still has, newest first. */
@@ -39,7 +39,7 @@ interface CourseExports {
 
 export const useCourseExports = create<CourseExports>(() => ({
   busy: false,
-  video: null,
+  videoByCourse: new Map(),
   videoAvailable: false,
   videos: [],
   videoOptions: { resolution: '1080p', fps: 30, quality: 'standard', burnInSubtitles: false },

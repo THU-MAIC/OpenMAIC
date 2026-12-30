@@ -242,13 +242,16 @@ describe('exporting a course in the browser', () => {
     const list = (videoAvailable: boolean, ...exports: object[]) =>
       runtime.listExports.mockReset().mockResolvedValue({ videoAvailable, exports });
     const state = () => useCourseExports.getState();
-    beforeEach(() => useCourseExports.setState({ video: null, videos: [], videoAvailable: false }));
+    beforeEach(() =>
+      useCourseExports.setState({ videoByCourse: new Map(), videos: [], videoAvailable: false }),
+    );
 
     it('shows where it is, next to other exports, and keeps it for a second download', async () => {
       const seen: unknown[] = [];
-      const stop = useCourseExports.subscribe(({ video, busy }) =>
-        seen.push(video && { status: video.job?.status, busy }),
-      );
+      const stop = useCourseExports.subscribe(({ videoByCourse, busy }) => {
+        const video = videoByCourse.get('course-1');
+        seen.push(video && { status: video.job?.status, busy });
+      });
       answers(
         { ...VIDEO, status: 'queued', queuePosition: 2 },
         { ...VIDEO, status: 'exporting', progress: 0.4 },
@@ -262,7 +265,7 @@ describe('exporting a course in the browser', () => {
         { status: 'exporting', busy: false },
         // The video is there.
         { status: 'exporting', busy: false },
-        null,
+        undefined,
       ]);
       // The dialog shows this, so a toast would say it twice.
       expect(toast.loading).not.toHaveBeenCalled();
@@ -270,6 +273,48 @@ describe('exporting a course in the browser', () => {
       expect(saveAs.mock.calls).toEqual([['/api/v1/exports/export-1/content', 'Tides.mp4']]);
       expect(state().videos).toEqual([VIDEO]);
     });
+
+    it.each([
+      ['video', 'ACTIVE_EXPORT_LIMIT', 'export.error.active'],
+      ['video-project', 'EXPORT_QUEUE_FULL', 'export.error.busy'],
+    ] as const)(
+      'keeps following the original video when another course gets %s refused',
+      async (format, code, message) => {
+        let finish!: (job: typeof VIDEO) => void;
+        const pending = new Promise<typeof VIDEO>((resolve) => {
+          finish = resolve;
+        });
+        runtime.getExportSnapshot
+          .mockReset()
+          .mockResolvedValueOnce({ ...VIDEO, status: 'exporting', progress: 0.4 })
+          .mockReturnValueOnce(pending);
+        const original = exportCourse('course-1', { format: 'video' }, t);
+        await vi.waitFor(() => expect(runtime.getExportSnapshot).toHaveBeenCalledTimes(2));
+        const running = state().videoByCourse.get('course-1');
+        expect(running?.job?.progress).toBe(0.4);
+        const seen: unknown[] = [];
+        const stop = useCourseExports.subscribe(({ videoByCourse }) => {
+          seen.push(videoByCourse.get('course-1'));
+        });
+        runtime.startExport.mockRejectedValueOnce(new RuntimeApiError(429, code, 'internal words'));
+        const other = exportCourse('course-2', { format }, t);
+        expect(state().videoByCourse.get('course-2')?.job).toBeNull();
+        expect(toast.error).not.toHaveBeenCalled();
+        await other;
+        stop();
+        expect(runtime.startExport).toHaveBeenLastCalledWith(
+          expect.objectContaining({ id: 'course-2', body: { format } }),
+        );
+        expect(toast.error).toHaveBeenCalledWith(message, expect.anything());
+        expect(state().videoByCourse.has('course-2')).toBe(false);
+        expect(seen.every((video) => video === running)).toBe(true);
+        expect(state().videoByCourse.get('course-1')).toBe(running);
+        finish(VIDEO);
+        await original;
+        expect(state().videoByCourse.size).toBe(0);
+        expect(state().videos).toEqual([VIDEO]);
+      },
+    );
 
     it('says how many videos of the slides it lacks', async () => {
       answers({ ...VIDEO, notices: { ...DONE.notices, skippedVideos: 2 } });
@@ -286,7 +331,8 @@ describe('exporting a course in the browser', () => {
       answers({ ...VIDEO, format, status: 'failed', errorCode });
       await exportCourse('course-1', { format }, t);
       expect(toast.error.mock.calls[0]![0]).toBe(text);
-      expect(state()).toMatchObject({ video: null, busy: false });
+      expect(state().videoByCourse.size).toBe(0);
+      expect(state().busy).toBe(false);
     });
 
     it('goes on with one that was asked for in another browser, and only with a video', async () => {
