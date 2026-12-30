@@ -1,86 +1,89 @@
 import temml from 'temml';
+import tinycolor from 'tinycolor2';
 import { safeKatexOptions } from '@openmaic/dsl';
-import { mml2omml } from '#mathml2omml';
+import { mathmlToOmml } from './vendor/tex2omml-mathml.js';
 
-/**
- * Strip MathML elements unsupported by mathml2omml (e.g. `<mpadded>`),
- * replacing them with their inner content.
- */
-function stripUnsupportedMathML(mathml: string): string {
-  const unsupported = ['mpadded'];
-  let result = mathml;
-  for (const tag of unsupported) {
-    result = result.replace(new RegExp(`<${tag}[^>]*>`, 'g'), '');
-    result = result.replace(new RegExp(`</${tag}>`, 'g'), '');
+const MAX_LATEX_LENGTH = 16_384;
+const MAX_XML_DEPTH = 64;
+
+// In display mode Temml emits an empty operator for a bare line break.
+// Leave row separators inside matrices and other environments alone.
+function wrapLines(latex: string): string {
+  let environments = 0;
+  let braces = 0;
+  for (const [token] of latex.matchAll(/\\begin\b|\\end\b|\\\\|\\[{}]|[{}]/g)) {
+    if (token === '\\begin') environments++;
+    else if (token === '\\end') environments--;
+    else if (token === '{') braces++;
+    else if (token === '}') braces--;
+    else if (token === '\\\\' && !environments && !braces) {
+      return `\\begin{gathered}${latex}\\end{gathered}`;
+    }
   }
-  return result;
+  return latex;
 }
 
-/**
- * Build <a:rPr> for math runs. PowerPoint requires Cambria Math font.
- * @param szHundredths - font size in hundredths of a point (e.g. 1200 = 12pt). Omit for no sz.
- */
-function buildMathRPr(szHundredths?: number): string {
-  const szAttr = szHundredths ? ` sz="${szHundredths}"` : '';
-  return (
-    `<a:rPr lang="en-US" i="1"${szAttr}>` +
-    '<a:latin typeface="Cambria Math" panose="02040503050406030204" charset="0"/>' +
-    '<a:cs typeface="Cambria Math" panose="02040503050406030204" charset="0"/>' +
-    '</a:rPr>'
-  );
+// Both serializers escape angle brackets in text and attributes. Check both
+// stages because a flat sequence of sums becomes nested n-ary expressions.
+function tooDeep(xml: string): boolean {
+  let depth = 0;
+  for (const [tag] of xml.matchAll(/<[^>]+>/g)) {
+    if (tag.startsWith('</')) depth--;
+    else {
+      if (++depth > MAX_XML_DEPTH) return true;
+      if (tag.endsWith('/>')) depth--;
+    }
+  }
+  return false;
 }
 
-/**
- * Post-process OMML for PPTX compatibility:
- * 1. Strip xmlns:w (wordprocessingml is DOCX-only, not valid in PPTX)
- * 2. Strip the <w:rPr> run properties mathml2omml emits for styled runs (e.g.
- *    upright Greek letters, `<m:nor/>`): the `w:` prefix is never declared in a
- *    slide part, so one such run makes the whole slide XML malformed and
- *    PowerPoint refuses to open the deck
- * 3. Strip redundant xmlns:m (already declared at <p:sld> level)
- * 4. Inject <a:rPr> with Cambria Math font (and optional sz) into <m:r> and <m:ctrlPr>
- */
-function postProcessOmml(omml: string, szHundredths?: number): string {
-  let result = omml;
-  const rpr = buildMathRPr(szHundredths);
+function slideMath(omml: string, fontSize?: number, color?: string): string {
+  const size = fontSize ? ` sz="${Math.round(fontSize * 100)}"` : '';
+  const parsed = tinycolor(color);
+  const defaultColor = parsed.isValid() ? parsed.toHex().toUpperCase() : undefined;
 
-  // Strip DOCX-only xmlns:w and redundant xmlns:m from <m:oMath>
-  result = result.replace(/ xmlns:w="[^"]*"/g, '');
-  result = result.replace(/ xmlns:m="[^"]*"/g, '');
+  function runProperties(hex = defaultColor, style = 'i'): string {
+    const fill = hex ? `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>` : '';
+    return (
+      `<a:rPr lang="en-US"${size} b="${Number(style.startsWith('b'))}" i="${Number(style.endsWith('i'))}">` +
+      fill +
+      '<a:latin typeface="Cambria Math" panose="02040503050406030204" charset="0"/>' +
+      '<a:cs typeface="Cambria Math" panose="02040503050406030204" charset="0"/>' +
+      '</a:rPr>'
+    );
+  }
 
-  // Strip DOCX-only <w:rPr> (with its <w:b/> / <w:i/> children) from styled runs
-  result = result.replace(/<w:rPr\/>|<w:rPr>[\s\S]*?<\/w:rPr>/g, '');
-
-  // Insert <a:rPr> before <m:t> inside <m:r> (only if not already present),
-  // after an <m:rPr> when the run has one (schema order: m:rPr, a:rPr, m:t)
-  result = result.replace(/<m:r>(\s*)<m:t/g, `<m:r>$1${rpr}$1<m:t`);
-  result = result.replace(/(<\/m:rPr>)(\s*)<m:t/g, `$1$2${rpr}$2<m:t`);
-
-  // Fill empty <m:ctrlPr/> with <a:rPr>
-  result = result.replace(/<m:ctrlPr\/>/g, `<m:ctrlPr>${rpr}</m:ctrlPr>`);
-
-  // Fill empty <m:ctrlPr></m:ctrlPr> with <a:rPr>
-  result = result.replace(/<m:ctrlPr><\/m:ctrlPr>/g, `<m:ctrlPr>${rpr}</m:ctrlPr>`);
-
-  return result;
+  // Consume the converter's temporary color attributes and keep schema order
+  // inside runs (m:rPr, a:rPr, m:t). Controls style fraction bars and radicals.
+  return omml
+    .replace(/<m:r(?: data-c="([0-9A-F]{6})")?>(<m:rPr>.*?<\/m:rPr>)?/g, (_, hex, props = '') => {
+      const style = props.match(/<m:sty m:val="(\w+)"/)?.[1];
+      return `<m:r>${props}${runProperties(hex, style)}`;
+    })
+    .replace(
+      /<m:ctrlPr(?: data-c="([0-9A-F]{6})")?\/>/g,
+      (_, hex) => `<m:ctrlPr>${runProperties(hex)}</m:ctrlPr>`,
+    );
 }
 
-/**
- * Convert a LaTeX string to OMML (Office Math Markup Language) XML.
- *
- * Pipeline: LaTeX → MathML (temml) → strip unsupported → OMML (mathml2omml) → inject font props
- *
- * @param latex - LaTeX math expression (without delimiters)
- * @param fontSize - Optional font size in points (e.g. 12). Applied as sz on every <a:rPr> in the OMML.
- * @returns OMML XML string (an `<m:oMath>` element), or `null` if conversion fails
- */
-export function latexToOmml(latex: string, fontSize?: number): string | null {
+/** Convert a display formula to editable slide math, or request the SVG fallback. */
+export function latexToOmml(latex: string, fontSize?: number, color?: string): string | null {
+  if (!latex || latex.length > MAX_LATEX_LENGTH) return null;
   try {
-    const mathml = temml.renderToString(latex, safeKatexOptions());
-    const cleaned = stripUnsupportedMathML(mathml);
-    const omml = String(mml2omml(cleaned));
-    const szHundredths = fontSize ? Math.round(fontSize * 100) : undefined;
-    return postProcessOmml(omml, szHundredths);
+    const mathml = temml.renderToString(
+      wrapLines(latex),
+      safeKatexOptions({
+        displayMode: true,
+        throwOnError: true,
+        // Temml otherwise treats overset on a non-operator as a superscript.
+        macros: { '\\overset': '\\mathop{#2}\\limits^{#1}' },
+      }),
+    );
+    if (tooDeep(mathml)) return null;
+    const { omml } = mathmlToOmml(mathml);
+    if (!omml || omml === '<m:oMath></m:oMath>') return null;
+    const result = slideMath(omml, fontSize, color);
+    return tooDeep(result) ? null : result;
   } catch {
     return null;
   }

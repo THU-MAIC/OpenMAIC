@@ -1007,8 +1007,7 @@ OpenMAIC/
 │   │   ├── importer/           #     PPTX → OpenMAIC 幻灯片导入
 │   │   ├── exporter/           #     OpenMAIC 课堂 → PPTX、HTML、讲稿与 ZIP 导出
 │   │   └── storage/            #     Runtime/Document/资产存储层（Postgres、S3 等）
-│   ├── pptxgenjs/              #   定制化 PowerPoint 生成
-│   └── mathml2omml/            #   MathML → Office Math 转换
+│   └── pptxgenjs/              #   定制化 PowerPoint 生成
 │
 ├── render-service/             # MP4 视频导出渲染服务（Chromium + FFmpeg，独立容器）
 │
@@ -1086,7 +1085,6 @@ OpenMAIC 遵循 [MIT License](LICENSE) 开源发布。
 
 仓库中内置的以下工作区子包保持其各自原有许可证，不适用根目录的 MIT 协议：
 
-- `packages/mathml2omml` —— [LGPL-3.0-or-later](packages/mathml2omml/LICENSE)
 - `packages/pptxgenjs` —— [MIT](packages/pptxgenjs/package.json)（第三方）
 
 整体分发本仓库时，上述子包内的文件须遵循其各自协议条款。

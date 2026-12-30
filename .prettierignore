@@ -4,7 +4,7 @@ node_modules/
 
 # Vendor packages
 packages/pptxgenjs/
-packages/mathml2omml/
+packages/@openmaic/exporter/src/vendor/
 
 # @openmaic workspace packages: the source is formatted to the root style, but skip
 # generated build output and the vendored legacy reference under the importer.

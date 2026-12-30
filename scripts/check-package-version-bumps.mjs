@@ -185,9 +185,6 @@ const exporterVendorInputs = [
   'packages/pptxgenjs/LICENSE',
   'packages/pptxgenjs/rollup.config.mjs',
   'packages/pptxgenjs/tsconfig.json',
-  'packages/mathml2omml/src',
-  'packages/mathml2omml/rollup.config.js',
-  'packages/mathml2omml/LICENSE',
 ];
 
 /** Whether any publishable input of `name` differs between `base` and HEAD. */
