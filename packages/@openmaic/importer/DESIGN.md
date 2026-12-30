@@ -1,6 +1,6 @@
 # DESIGN
 
-`maic-importer`：将 `.pptx` 文件解析为结构化 JSON，供 PPTist 等下游渲染器消费。
+`@openmaic/importer`: parses `.pptx` files into structured JSON and OpenMAIC slides for downstream renderers.
 
 ## 解析管线
 

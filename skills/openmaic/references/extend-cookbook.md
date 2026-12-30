@@ -43,7 +43,6 @@ Entry points:
 
 - Title + fonts: `app/layout.tsx` (the title metadata; fonts include `@openmaic/renderer/fonts.css`).
 - Design tokens: `app/globals.css` — Tailwind v4 (`@import 'tailwindcss'`, the `@source` directives that scope the renderer's classes, and the `@theme inline { … }` block for custom tokens).
-- Preset themes: the `PRESET_THEMES` array in `configs/theme.ts`.
 
 **Gotcha:** This is Tailwind **v4** — config lives in CSS via `@theme`/`@source`, **not** in `tailwind.config.js`. The renderer's class names are discovered through the `@source` scans of its `dist`; keep token names consistent across `@theme` and the renderer or styles silently drop.
 

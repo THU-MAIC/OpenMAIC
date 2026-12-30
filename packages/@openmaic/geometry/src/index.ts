@@ -360,4 +360,6 @@ export {
   getLineElementPath,
   getRectRotatedRange,
   getTableSubThemeColor,
+  type AxisAlignedRange,
+  type RotatedRectBoundsInput,
 } from './element.js';
