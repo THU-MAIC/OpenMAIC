@@ -1,3 +1,4 @@
+import type { TurnEvent } from './events';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { randomUUID } from 'node:crypto';
@@ -121,6 +122,7 @@ export function bounded<T extends { payload: { state: State } }>(record: T) {
 }
 
 export type Position = { seq: number; event: number; offset: number };
+export type EditSource = Pick<Position, 'seq' | 'event'>;
 export interface State {
   status: 'running' | 'stopped' | 'interrupted' | 'generated';
   turnSeq: number;
@@ -133,6 +135,11 @@ export interface State {
   position: Position | null;
   pendingTools: string[];
   historySeq: number | null;
+  lastEdit?: EditSource;
+  /** Playback boundary only. The progress record distinguishes preparation from display. */
+  confirmedEdit?: EditSource;
+  /** Private publication record still awaiting frame confirmation, even across a resume. */
+  pendingDisplay?: number;
   /** Latest publication and the cursor before its consecutive private records. */
   publication?: { seq: number; after: number };
 }
@@ -234,6 +241,16 @@ export async function appendLocked(
   id: string,
   detail: { type: string; [key: string]: unknown },
 ) {
+  // Keep the preceding edit on batches containing an edit. Their end state
+  // alone cannot tell which action precedes text earlier in the same batch.
+  if (detail.type === 'output') {
+    const events = detail.events as TurnEvent[];
+    const event = events.findLastIndex((e) => e.type === 'whiteboard_edit');
+    if (event >= 0) {
+      if (turn.state.lastEdit) detail = { ...detail, priorEdit: turn.state.lastEdit };
+      turn.state.lastEdit = { seq: turn.seq + 1, event };
+    }
+  }
   const record = bounded({
     id,
     sessionId: turn.id,

@@ -230,6 +230,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       writer,
       {
         type: 'whiteboard_base',
+        basePin: null,
         sessionId: null,
         lastSeq: null,
         digest: await sha256Canonical(null),

@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { abortable } from '@/lib/server/agent-runtime/abortable';
-import type { TurnEvent } from './events';
+import { confirmFrame, type FrameConfirmation } from './whiteboard-frame';
+import type { Entry } from './revealed-history';
 import {
   appendLocked,
   interrupt,
@@ -29,7 +30,8 @@ export type Command = {
   controlSeq: number;
 } & (
   | { type: 'continue' }
-  | { type: 'progress' | 'leave' | 'stop'; position: Position | null }
+  | { type: 'progress'; position: Position | null; frame?: FrameConfirmation }
+  | { type: 'leave' | 'stop'; position: Position | null }
   | { type: 'replace'; position: Position | null; question: string }
 );
 
@@ -46,7 +48,7 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
   const { position, turnSeq } = turn.state;
   if (next === null) {
     if (position) throw new TurnConflict();
-    return;
+    return true;
   }
   const { seq, event, offset } = next;
   if (![seq, event, offset].every((n) => Number.isSafeInteger(n) && n >= 0))
@@ -61,10 +63,10 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
   )
     throw new TurnConflict();
   const record = await at(tx, scope, turn.id, seq);
-  const payload = record.payload as { type: string; executionId?: string; events?: TurnEvent[] };
-  const source = payload.events?.[event];
+  const payload = record.payload as Entry;
+  if (payload.type !== 'output') throw new TurnConflict();
+  const source = payload.events[event];
   if (
-    payload.type !== 'output' ||
     // A resumed execution inherits the saved cutoff, never the previous buffer.
     (payload.executionId !== turn.state.executionId && !isDeepStrictEqual(next, position)) ||
     source?.type !== 'text' ||
@@ -75,6 +77,24 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
       /[\uDC00-\uDFFF]/.test(source.text[offset]))
   )
     throw new TurnConflict();
+
+  if (isDeepStrictEqual(next, position)) return true;
+  if (turn.state.pendingDisplay !== undefined) return false;
+  const last = payload.state.lastEdit;
+  if (!last) return true;
+  let required = last;
+  if (last.seq === seq && last.event > event) {
+    const prior = payload.events.slice(0, event).findLastIndex((e) => e.type === 'whiteboard_edit');
+    const earlier = prior >= 0 ? { seq, event: prior } : payload.priorEdit;
+    if (!earlier) return true;
+    required = earlier;
+  }
+  const confirmed = turn.state.confirmedEdit;
+  return (
+    !!confirmed &&
+    (confirmed.seq > required.seq ||
+      (confirmed.seq === required.seq && confirmed.event >= required.event))
+  );
 }
 
 class Expired extends Error {
@@ -116,6 +136,7 @@ export async function controlTurn(
     turnSeq,
     controlSeq,
     ...(type !== 'continue' ? { position: command.position } : {}),
+    ...(type === 'progress' && command.frame ? { frame: command.frame } : {}),
     ...(type === 'replace' ? { question: command.question } : {}),
   };
   let superseded: string | undefined;
@@ -141,7 +162,16 @@ export async function controlTurn(
         const resume = type === 'continue' && state.status === 'interrupted';
         if (state.status === 'stopped' && type !== 'replace') throw new TurnConflict();
         if (type !== 'continue') {
-          await validatePosition(tx, scope, turn, command.position);
+          const allowed = await validatePosition(tx, scope, turn, command.position);
+          if (!allowed) {
+            if (type !== 'stop' && type !== 'leave') throw new TurnConflict();
+            // Stop must remain available, but seal only the last trusted prefix.
+            command.position = state.position;
+          }
+          if (type === 'progress' && command.frame) {
+            if (!isDeepStrictEqual(command.position, state.position)) throw new TurnConflict();
+            await confirmFrame(tx, scope, turn, command.frame);
+          }
           if (
             (state.status === 'stopped' || controllerId !== state.controllerId) &&
             !isDeepStrictEqual(command.position, state.position)
@@ -184,6 +214,8 @@ export async function controlTurn(
           if (resume) {
             turn.state.turnSeq = state.turnSeq;
             turn.state.position = state.position;
+            if (state.pendingDisplay !== undefined)
+              turn.state.pendingDisplay = state.pendingDisplay;
           }
         } else if (type === 'stop' || type === 'leave') state.status = 'stopped';
         const saved = await appendLocked(tx, turn, randomUUID(), { type, command, ...selected });

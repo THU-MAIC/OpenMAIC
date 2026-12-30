@@ -14,16 +14,22 @@ import {
 import { assertWhiteboardRuntimePayload, sha256Canonical } from '@/lib/whiteboard/runtime/validate';
 import { transactionStore, TurnConflict, type Provider, type Scope } from './turn-log';
 
-export type BoardBase = { sessionId: string | null; lastSeq: number | null; digest: Sha256Digest };
+export type BoardBase = {
+  basePin: string | null;
+  sessionId: string | null;
+  lastSeq: number | null;
+  digest: Sha256Digest;
+};
 
 // A delete and recreation can reuse both the session ID and the sequence.
 // Bind the fold to the exact records read in its snapshot. Only the fixed-size
 // record hashes are aggregated, without transferring the board again under lock.
-async function prefix(tx: Queryable, id: string) {
+export async function boardPrefix(tx: Queryable, id: string, through = Number.MAX_SAFE_INTEGER) {
   const { rows } = await tx.query<{ digest: string | null }>(
-    `SELECT encode(sha256(string_agg(sha256(convert_to(data::text, 'UTF8')), ''::bytea ORDER BY seq)), 'hex') AS digest
-     FROM runtime_records WHERE session_id=$1`,
-    [id],
+    `SELECT (SELECT created_at FROM runtime_sessions WHERE id=$1) || ':' ||
+            COALESCE(encode(sha256(string_agg(sha256(convert_to(data::text, 'UTF8')), ''::bytea ORDER BY seq)), 'hex'), 'empty') AS digest
+     FROM runtime_records WHERE session_id=$1 AND seq <= $2`,
+    [id, through],
   );
   return rows[0].digest;
 }
@@ -55,7 +61,7 @@ export async function prepareBoardEdit(
         session.status !== 'active'
       )
         throw new TurnConflict();
-      return { records: await store.listRecords(id), pin: await prefix(tx, id) };
+      return { records: await store.listRecords(id), pin: await boardPrefix(tx, id) };
     });
     const current = await foldWhiteboardRuntimeRecords(id, snapshot.records);
     if (current.lastSeq !== base.lastSeq || current.operations[payload.operationId])
@@ -75,8 +81,8 @@ export async function commitBoardEdit(
 ) {
   const { stageId, learnerKey } = scope;
   const { id, base, pin, payload, digest } = edit;
-  const { rows } = await tx.query<{ id: string; status: string; kind: string }>(
-    `SELECT id,status,kind FROM runtime_sessions WHERE stage_id=$1 AND learner_key=$2
+  const { rows } = await tx.query<{ id: string; status: string; kind: string; created_at: string }>(
+    `SELECT id,status,kind,created_at FROM runtime_sessions WHERE stage_id=$1 AND learner_key=$2
        AND (kind=$3 OR id=$4)
        ORDER BY id LIMIT 2 FOR UPDATE`,
     [stageId, learnerKey, WHITEBOARD_RUNTIME_KIND, whiteboardRuntimeSessionId(stageId, learnerKey)],
@@ -101,7 +107,8 @@ export async function commitBoardEdit(
     rows[0].id !== id ||
     rows[0].kind !== WHITEBOARD_RUNTIME_KIND ||
     rows[0].status !== 'active' ||
-    (await prefix(tx, id)) !== pin
+    // Only an initially absent board may bind to a newly created empty session.
+    (await boardPrefix(tx, id)) !== (pin ?? rows[0].created_at + ':empty')
   ) {
     throw new TurnConflict();
   }
@@ -109,5 +116,12 @@ export async function commitBoardEdit(
     { id: payload.operationId, sessionId: id, createdAt: now, payload },
     { expectedLastSeq: base.lastSeq },
   );
-  return { sessionId: id, boardSeq: saved.seq, digest };
+  const framePin = await boardPrefix(tx, id);
+  if (!framePin) throw new TurnConflict();
+  return {
+    sessionId: id,
+    boardSeq: saved.seq,
+    digest,
+    framePin,
+  };
 }

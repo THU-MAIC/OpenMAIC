@@ -12,8 +12,14 @@ import { getRenderServiceCapability } from '@/lib/server/render-service';
 import { resolveModel } from '@/lib/server/resolve-model';
 import { resolveWebFetchCapability } from '@/lib/server/web-fetch-config';
 import { resolveClassroomWebSearchConfig } from '@/lib/server/web-search-config';
+import { withRuntimeStorageSharedLock } from '@/lib/utils/chat-storage-lock';
 import {
-  createWhiteboardRuntimeService,
+  EMPTY_WHITEBOARD_RUNTIME_STATE,
+  foldWhiteboardRuntimeRecords,
+  publicWhiteboardRuntimeState,
+} from '@/lib/whiteboard/runtime/fold';
+import {
+  selectWhiteboardSession,
   whiteboardRuntimeSessionId,
   WhiteboardRuntimeSessionAmbiguousError,
   WhiteboardRuntimeSessionInvariantError,
@@ -22,7 +28,8 @@ import { controlClassroomTurn, startClassroomTurn } from './admission';
 import { classroomState } from './classroom-context';
 import { executeNativeTurn, type PreparedTurn } from './execute-turn';
 import { superviseTurn } from './turn-control';
-import type { Provider } from './turn-log';
+import { boardPrefix } from './publication-board';
+import { transactionStore, type Provider } from './turn-log';
 import type { Material } from './turn-material';
 
 const log = createLogger('NativeClassroom');
@@ -80,16 +87,24 @@ function agents({ agents, selection }: Material, withBoard: boolean): PreparedTu
   }));
 }
 
-// Read once per execution, including after an interruption. The tools only
-// receive the private view, never this write-capable classroom service.
+// Pin the records and their identity together, then release the connection before folding.
 async function prepareBoard(provider: Provider, stageId: string, ownerId: string, vision: boolean) {
-  const source = createWhiteboardRuntimeService({
-    store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool),
-    resolveLearnerKey: () => ownerId,
-  });
+  const snapshot = withRuntimeStorageSharedLock(() =>
+    provider.withTransaction(async (tx) => {
+      await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const store = guardedServerRuntimeStore(transactionStore(tx), tx);
+      const session = await selectWhiteboardSession(store, stageId, ownerId);
+      if (!session) return { sessionId: null, basePin: null, records: [] };
+      return {
+        sessionId: session.id,
+        basePin: await boardPrefix(tx, session.id),
+        records: await store.listRecords(session.id),
+      };
+    }),
+  );
   // Never pick a winner after an identity merge or treat an invalid board
   // as blank. A board-independent explanation can still proceed.
-  const base = await source.read(stageId).catch((error: unknown) => {
+  const board = await snapshot.catch((error: unknown) => {
     const ambiguous = error instanceof WhiteboardRuntimeSessionAmbiguousError;
     if (!ambiguous && !(error instanceof WhiteboardRuntimeSessionInvariantError)) throw error;
     log.warn('Whiteboard unavailable for this turn', {
@@ -97,11 +112,18 @@ async function prepareBoard(provider: Provider, stageId: string, ownerId: string
     });
     return undefined;
   });
-  if (!base) return;
+  if (!board) return;
+  const base =
+    board.sessionId === null
+      ? EMPTY_WHITEBOARD_RUNTIME_STATE
+      : publicWhiteboardRuntimeState(
+          await foldWhiteboardRuntimeRecords(board.sessionId, board.records),
+        );
   return {
     stageId,
-    sessionId: base.sessionId ?? whiteboardRuntimeSessionId(stageId, ownerId),
+    sessionId: board.sessionId ?? whiteboardRuntimeSessionId(stageId, ownerId),
     base,
+    basePin: board.basePin,
     preview:
       vision && (await getRenderServiceCapability()).enabled
         ? createWhiteboardPreview(ownerId, stageId)
