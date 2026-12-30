@@ -11,6 +11,8 @@ import {
   anonymousOwnerForNavigation,
   type NavigationIdentity,
 } from '@/lib/server/identity/navigation';
+import { isPersonalInstallation } from '@/lib/server/identity';
+import { isFromThisSite, isKnownHost } from '@/lib/server/request-origin';
 import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 
 /**
@@ -46,6 +48,14 @@ function apiError(pathname: string, status: number, contractCode: string, messag
   );
 }
 
+function forbidden(pathname: string, message: string): NextResponse {
+  return pathname.startsWith('/api/')
+    ? apiError(pathname, 403, 'FORBIDDEN', message)
+    : new NextResponse(message, { status: 403 });
+}
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 export async function proxy(request: NextRequest): Promise<Response> {
   // This machine-only route verifies its own signed gateway request.
   if (request.nextUrl.pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
@@ -77,6 +87,36 @@ async function handle(
     return new NextResponse('Not found', { status: 404 });
   }
 
+  // A write a browser sends for another site's page is refused. `none` is the
+  // user's own action, and a client that is not a browser says nothing.
+  if (
+    !READ_METHODS.has(request.method) &&
+    request.headers.get('sec-fetch-site') !== 'none' &&
+    !isFromThisSite(request)
+  ) {
+    return forbidden(
+      pathname,
+      'Writes are accepted from this site only. Behind a reverse proxy that changes the Host ' +
+        "header, set OPENMAIC_APP_ORIGIN to this site's address and restart.",
+    );
+  }
+
+  const accessCode = process.env.ACCESS_CODE;
+
+  // A personal installation without an access code answers only to its own address.
+  if (
+    !accessCode &&
+    pathname !== '/api/health' &&
+    !isKnownHost(request.headers) &&
+    isPersonalInstallation()
+  ) {
+    return forbidden(
+      pathname,
+      "This server does not know this host name. Set OPENMAIC_APP_ORIGIN to this site's address, " +
+        'for example https://openmaic.example.com, and restart.',
+    );
+  }
+
   // One anonymous owner per browser, established on the page response before
   // any API request can mint its own.
   const identity =
@@ -104,7 +144,6 @@ async function handle(
     return next(request, identity, changedByHost);
   };
 
-  const accessCode = process.env.ACCESS_CODE;
   if (!accessCode) {
     return forward();
   }
