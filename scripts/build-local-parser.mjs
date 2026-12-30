@@ -43,9 +43,9 @@ export async function buildLocalParser() {
     platform: 'node',
     format: 'esm',
     target: 'node24',
-    // Native: loaded from node_modules beside the server. The canvas is optional
-    // in unpdf, and nothing here renders pages.
-    external: ['sharp', '@napi-rs/canvas'],
+    // Keep native bindings out of the bundle. Let unpdf and the importer's
+    // PDF.js load their optional canvas backends at runtime.
+    external: ['sharp', '@napi-rs/canvas', 'canvas'],
     // CommonJS dependencies inside the bundle call `require` for Node's modules.
     banner: {
       js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
