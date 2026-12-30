@@ -23,6 +23,9 @@
  */
 import { AgentSessionLeaseLostError, type PersistedAgentSessionEvent } from '@openmaic/storage';
 import type { AgentOptions } from '@earendil-works/pi-agent-core';
+import enUS from '@/lib/i18n/locales/en-US.json';
+import jaJP from '@/lib/i18n/locales/ja-JP.json';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
@@ -1224,9 +1227,9 @@ describe('runSession NOTIFY wakeup wiring', () => {
  */
 describe('runSession material wording follows the consumed message', () => {
   const REASON = {
-    'zh-CN': '解析服务不可用',
-    'en-US': 'Parsing service unavailable',
-    'ja-JP': '解析サービスを利用できません',
+    'zh-CN': zhCN.workspace.knowledgeBase.failure.service_unavailable.label,
+    'en-US': enUS.workspace.knowledgeBase.failure.service_unavailable.label,
+    'ja-JP': jaJP.workspace.knowledgeBase.failure.service_unavailable.label,
   } as const;
   const message = (seq: number, locale?: string) => ({
     seq,
