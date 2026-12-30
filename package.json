@@ -28,6 +28,7 @@
     "check:node-engine": "node scripts/check-node-engine-contract.mjs",
     "check:package-versions": "node scripts/check-package-version-bumps.mjs",
     "check:runtime-contract": "node --import tsx runtime/contract/build.ts --check",
+    "check:licenses": "node scripts/check-licenses.mjs",
     "check": "prettier . --check",
     "format": "prettier . --write",
     "test": "vitest run",
