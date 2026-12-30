@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import {
   createInteractiveMediaSession,
   mediaDocumentId,
@@ -220,57 +213,6 @@ interface PooledIframeProps {
 }
 
 /**
- * Manage interactive media playback coordination for a pooled iframe.
- *
- * Pooled iframes stay mounted while hidden so scene state survives switches.
- * Whenever a frame leaves active visibility (or unmounts), this hook sends a
- * pause directive to silence any in-frame audio/video and detaches the play
- * listener so hidden frames cannot signal playback events to the host.
- */
-function usePooledIframeMediaGuard(
-  iframeRef: RefObject<HTMLIFrameElement | null>,
-  srcDoc: string | undefined,
-  visible: boolean,
-  onMediaPlay?: () => void,
-) {
-  const sessionRef = useRef<ReturnType<typeof createInteractiveMediaSession> | null>(null);
-  const onMediaPlayRef = useRef(onMediaPlay);
-
-  useLayoutEffect(() => {
-    onMediaPlayRef.current = onMediaPlay;
-  }, [onMediaPlay]);
-
-  const mediaId = mediaDocumentId(srcDoc);
-
-  useLayoutEffect(() => {
-    const frame = iframeRef.current;
-    if (!visible || !frame || !mediaId) return;
-
-    const session = createInteractiveMediaSession(frame, mediaId, () => {
-      onMediaPlayRef.current?.();
-    });
-    sessionRef.current = session;
-
-    return () => {
-      session.pause();
-      session.dispose();
-      if (sessionRef.current === session) {
-        sessionRef.current = null;
-      }
-    };
-  }, [iframeRef, mediaId, visible]);
-
-  return useMemo(
-    () => ({
-      pause() {
-        sessionRef.current?.pause();
-      },
-    }),
-    [],
-  );
-}
-
-/**
  * One persisted iframe. Stays mounted as long as its pool entry exists (only
  * evicted by LRU), so its document is preserved across scene/mode changes.
  * `srcDoc` / `src` come straight from the entry and only change when the
@@ -294,7 +236,37 @@ function PooledIframe({
 }: PooledIframeProps) {
   const { t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const mediaGuard = usePooledIframeMediaGuard(iframeRef, entry.srcDoc, visible, onMediaPlay);
+  const activeMediaSessionRef = useRef<ReturnType<typeof createInteractiveMediaSession> | null>(
+    null,
+  );
+  const onMediaPlayRef = useRef(onMediaPlay);
+
+  useLayoutEffect(() => {
+    onMediaPlayRef.current = onMediaPlay;
+  }, [onMediaPlay]);
+
+  const mediaDocumentToken = mediaDocumentId(entry.srcDoc);
+
+  // Pooled iframes stay mounted when hidden so scene state survives switches.
+  // Silence active in-frame media and detach play listeners whenever the frame
+  // leaves active visibility or unmounts.
+  useLayoutEffect(() => {
+    const frame = iframeRef.current;
+    if (!visible || !frame || !mediaDocumentToken) return;
+
+    const session = createInteractiveMediaSession(frame, mediaDocumentToken, () => {
+      onMediaPlayRef.current?.();
+    });
+    activeMediaSessionRef.current = session;
+
+    return () => {
+      session.pause();
+      session.dispose();
+      if (activeMediaSessionRef.current === session) {
+        activeMediaSessionRef.current = null;
+      }
+    };
+  }, [mediaDocumentToken, visible]);
   // `srcDoc` already carries every shim, the observation reader included; the
   // reader is installed for each pooled document and one that publishes no
   // outlet answers `no-interface`. This reads the identity baked into that
@@ -380,13 +352,13 @@ function PooledIframe({
   useLayoutEffect(() => {
     const send = (type: string, payload: Record<string, unknown>) => {
       if (type === MEDIA_CONTROL) {
-        mediaGuard.pause();
+        activeMediaSessionRef.current?.pause();
         return;
       }
       iframeRef.current?.contentWindow?.postMessage({ type, ...payload }, '*');
     };
     return registerIframe(sceneId, send, documentToken);
-  }, [documentToken, mediaGuard, sceneId, registerIframe]);
+  }, [documentToken, sceneId, registerIframe]);
 
   useEffect(() => {
     const send = getSendMessage(sceneId);
