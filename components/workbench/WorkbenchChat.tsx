@@ -1633,7 +1633,7 @@ export function WorkbenchChat({
               >
                 {shownChat.length > 0 ? (
                   <ChatTimeline
-                    sessionId={sessionId}
+                    sessionId={retainedTranscript ? retainedTranscript.sessionId : sessionId}
                     chat={shownChat}
                     plan={displayedPlan}
                     turnActive={live}
