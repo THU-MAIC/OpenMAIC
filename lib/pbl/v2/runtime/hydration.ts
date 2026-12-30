@@ -156,13 +156,14 @@ function preserveDocumentTransients(
   hydrated: PBLProjectV2,
   documentProject: PBLProjectV2,
 ): PBLProjectV2 {
-  return {
-    ...hydrated,
-    runtimeEvents: documentProject.runtimeEvents ? clone(documentProject.runtimeEvents) : undefined,
-    pendingOpenTaskPriorQuizResults: documentProject.pendingOpenTaskPriorQuizResults
-      ? clone(documentProject.pendingOpenTaskPriorQuizResults)
-      : undefined,
-  };
+  const result: PBLProjectV2 = { ...hydrated };
+  if (documentProject.runtimeEvents) {
+    result.runtimeEvents = clone(documentProject.runtimeEvents);
+  }
+  if (documentProject.pendingOpenTaskPriorQuizResults) {
+    result.pendingOpenTaskPriorQuizResults = clone(documentProject.pendingOpenTaskPriorQuizResults);
+  }
+  return result;
 }
 
 export function documentContainsLearnerState(project: unknown): boolean {
