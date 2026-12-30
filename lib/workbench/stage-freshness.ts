@@ -201,18 +201,28 @@ async function withReadTimeout<T>(read: (signal: AbortSignal) => Promise<T>): Pr
  * D3-F3). A response where EVERY chunk failed resolves `[]`, which the caller
  * must treat as "could not fetch, do not advance the baseline" (cr D3-F1).
  */
-export async function fetchScenesByIds(stageId: string, ids: readonly string[]): Promise<Scene[]> {
+export async function fetchScenesByIds(
+  stageId: string,
+  ids: readonly string[],
+  onTransientFailure?: () => void,
+): Promise<Scene[]> {
   if (ids.length === 0) return [];
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += SCENE_BATCH_CHUNK_IDS) {
     chunks.push(ids.slice(i, i + SCENE_BATCH_CHUNK_IDS));
   }
-  const perChunk = await Promise.all(chunks.map((chunk) => fetchSceneChunk(stageId, chunk)));
+  const perChunk = await Promise.all(
+    chunks.map((chunk) => fetchSceneChunk(stageId, chunk, onTransientFailure)),
+  );
   return perChunk.flat();
 }
 
 /** One chunk, which the server may answer in several parts: large scenes do not fit in one. */
-async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise<Scene[]> {
+async function fetchSceneChunk(
+  stageId: string,
+  ids: readonly string[],
+  onTransientFailure?: () => void,
+): Promise<Scene[]> {
   const scenes: Scene[] = [];
   let wanted = ids;
   while (wanted.length > 0) {
@@ -223,10 +233,20 @@ async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise
         runtime.getCourseScenes({ id: stageId, ids: encoded }, { signal }),
       );
     } catch (error) {
-      if (error instanceof RuntimeApiError) return scenes;
-      throw error;
+      // A run needs to tell an outage from an omitted page without losing
+      // successful chunks or earlier parts of this response.
+      if (!(error instanceof RuntimeApiError)) {
+        if (!onTransientFailure) throw error;
+        onTransientFailure();
+      } else if (error.status >= 500 || error.status === 408 || error.status === 429) {
+        onTransientFailure?.();
+      }
+      return scenes;
     }
-    if (!Array.isArray(batch.scenes)) return scenes;
+    if (!Array.isArray(batch?.scenes)) {
+      onTransientFailure?.();
+      return scenes;
+    }
     scenes.push(...batch.scenes.map((scene) => scene.content as unknown as Scene));
     const remaining = batch.remaining ?? [];
     // Each part has to bring the end closer.

@@ -185,18 +185,26 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   // finished run lifts it once the classroom holds the run's last writes. The
   // document was loaded before the run was read, so even a run that was over
   // when the classroom opened is read once more first.
-  const [reconciled, setReconciled] = useState(false);
+  const [reconciledSync, setReconciledSync] = useState<RunCourseSceneSync | null>(null);
+  const reconciled = sync !== null && reconciledSync === sync;
   const finished = !!view && isFinishedRunState(view.state);
   useEffect(() => {
     if (!finished || reconciled || !sync) return;
     let cancelled = false;
-    void sync.reconcile().then(() => {
-      if (!cancelled) setReconciled(true);
+    const onStalled = () => {
+      if (cancelled) return;
+      const state = useStageStore.getState();
+      if (state.stage?.id === input.classroomId && state.generatingOutlines.length > 0) {
+        useStageStore.setState({ generationInterrupted: true });
+      }
+    };
+    void sync.reconcile(onStalled).then(() => {
+      if (!cancelled) setReconciledSync(sync);
     });
     return () => {
       cancelled = true;
     };
-  }, [finished, reconciled, sync]);
+  }, [finished, reconciled, sync, input.classroomId]);
 
   const fenced = courseFenced({ runId, status, view, reconciled });
   useEffect(() => {
@@ -224,9 +232,10 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const scenesCompleted = view?.progress.scenesCompleted ?? 0;
   const scenesReported = view ? Object.keys(view.readyScenes).length : 0;
   useEffect(() => {
-    if (sync && view) void sync.sync();
+    // Reconciliation already covers progress delivered with the final event.
+    if (sync && view && !finished) void sync.sync();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on progress, not every event
-  }, [sync, !!view, scenesCompleted, scenesReported]);
+  }, [sync, !!view, scenesCompleted, scenesReported, finished]);
 
   // Media: the run's states in the media store; a placed image or video
   // rewrote its scene, which is read again.
@@ -243,15 +252,19 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     if (!view) return;
     const store = useStageStore.getState();
     const outlines = view.outline?.outlines ?? store.outlines;
-    const completed = view.state === 'completed';
+    // Keep the placeholder selectable until the last read can replace it.
+    // Clearing it sooner makes playback return to the previous page.
+    const completed = view.state === 'completed' && reconciled;
     useStageStore.setState({
       generationStatus: generationStatusOfRun(view.state),
       failedOutlines: signedOut
         ? store.generatingOutlines.slice(0, 1)
         : failedOutlinesOfRun(view, outlines),
-      ...(completed ? { generationComplete: true, generatingOutlines: [] } : {}),
+      ...(completed
+        ? { generationComplete: true, generatingOutlines: [], generationInterrupted: false }
+        : {}),
     });
-  }, [view?.state, view?.error, view?.skippedScenes, view?.outline, signedOut]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view?.state, view?.error, view?.skippedScenes, view?.outline, signedOut, reconciled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Media Retry is the run's command while this classroom follows the run.
   useEffect(() => {
