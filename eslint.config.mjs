@@ -35,7 +35,7 @@ const eslintConfig = defineConfig([
     'next-env.d.ts',
     // Third-party / vendored packages (not our code):
     'packages/docs/**',
-    'packages/mathml2omml/**',
+    'packages/@openmaic/exporter/src/vendor/**',
     'packages/pptxgenjs/**',
     // Our own @openmaic/* packages: lint the source, but skip build output,
     // installed deps, and the vendored JS sources under importer/src1.

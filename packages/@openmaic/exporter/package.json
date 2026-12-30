@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/exporter",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Export OpenMAIC slides and classroom snapshots to PowerPoint, HTML, and ZIP.",
   "type": "module",
   "main": "./dist/index.js",
@@ -28,13 +28,13 @@
     }
   },
   "imports": {
-    "#pptxgenjs": "./dist/vendor/pptxgenjs.mjs",
-    "#mathml2omml": "./dist/vendor/mathml2omml.mjs"
+    "#pptxgenjs": "./dist/vendor/pptxgenjs.mjs"
   },
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "tex2omml-LICENSE"
   ],
   "sideEffects": false,
   "scripts": {
@@ -44,6 +44,7 @@
   "dependencies": {
     "@openmaic/dsl": "workspace:^",
     "@openmaic/geometry": "workspace:^",
+    "@xmldom/xmldom": "^0.9.10",
     "es-module-lexer": "^2.0.0",
     "jszip": "^3.10.1",
     "parse-srcset": "^1.0.2",
@@ -59,7 +60,6 @@
   "devDependencies": {
     "@types/node": "^20",
     "@types/tinycolor2": "^1.4.6",
-    "mathml2omml": "workspace:*",
     "pptxgenjs": "workspace:*",
     "typescript": "^5.9.3"
   },

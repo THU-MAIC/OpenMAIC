@@ -1077,8 +1077,7 @@ OpenMAIC/
 │   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML, scripts and ZIP
 │   ├── @openmaic/generation/   #   Generation contracts, pipeline, and prompt assets
 │   ├── @openmaic/storage/      #   Browser, HTTP, PostgreSQL, and S3 persistence primitives
-│   ├── pptxgenjs/              #   Customized PowerPoint generation
-│   └── mathml2omml/            #   MathML → Office Math conversion
+│   └── pptxgenjs/              #   Customized PowerPoint generation
 │
 ├── render-service/             # MP4 video export render service (Chromium + FFmpeg, standalone container)
 │
@@ -1156,7 +1155,6 @@ OpenMAIC is distributed under the [MIT License](LICENSE).
 
 The following bundled workspace packages retain their own licenses rather than the root MIT license:
 
-- `packages/mathml2omml` — [LGPL-3.0-or-later](packages/mathml2omml/LICENSE)
 - `packages/pptxgenjs` — [MIT](packages/pptxgenjs/package.json) (third-party)
 
 Any full redistribution of this repository must comply with the license terms of each bundled package above.

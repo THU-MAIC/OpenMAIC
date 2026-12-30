@@ -934,12 +934,12 @@ function exportLatexElement(
   pptxSlide: pptxgen.Slide,
   el: PPTLatexElement,
   ctx: ExportContext,
-  convertLatexToOmml: (latex: string, fontSizePt?: number) => string | null,
+  convertLatexToOmml: typeof import('./latex-to-omml.js').latexToOmml,
 ): void {
   const lineBreakCount = (el.latex?.match(/\\\\/g) || []).length;
   const lineCount = lineBreakCount + 1;
   const fontSize = Math.round(ctx.pxToPoints(el.height) / (lineCount * 3));
-  const omml = el.latex ? convertLatexToOmml(el.latex, fontSize) : null;
+  const omml = el.latex ? convertLatexToOmml(el.latex, fontSize, el.color) : null;
 
   if (omml) {
     pptxSlide.addFormula({

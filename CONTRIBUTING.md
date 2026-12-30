@@ -236,7 +236,7 @@ OpenMAIC/
 ├── app/              # Next.js app router pages and API routes
 ├── components/       # React components
 ├── lib/              # Shared utilities and core logic (i18n in lib/i18n/locales/)
-├── packages/         # Internal packages (mathml2omml, pptxgenjs)
+├── packages/         # Workspace packages and vendored libraries
 ├── public/           # Static assets
 └── .github/          # Issue templates, PR template, CI workflows
 ```

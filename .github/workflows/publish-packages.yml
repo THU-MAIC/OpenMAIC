@@ -3,8 +3,8 @@ name: Publish @openmaic packages
 # Publishes the @openmaic/* package family (dsl, geometry, generation, storage, renderer, editor, importer) to npm.
 #
 # Scope is pinned to the owned packages by name on purpose: the workspace also
-# contains vendored forks (mathml2omml, pptxgenjs) whose names we do NOT own, so
-# a publish must never touch them.
+# contains a vendored fork (pptxgenjs) whose name we do NOT own, so
+# a publish must never touch it.
 #
 # THE ONLY RELEASE INPUT IS A VERSION BUMP THAT LANDED ON MAIN.
 #
@@ -121,9 +121,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Exporter ships the workspace's patched PPTX and OMML implementations.
-      - name: Build exporter vendor libraries
-        run: pnpm -r --filter pptxgenjs --filter mathml2omml run build
+      # Exporter ships the workspace's patched PPTX implementation.
+      - name: Build exporter vendor library
+        run: pnpm -r --filter pptxgenjs run build
 
       # Build in dependency order (dsl and geometry first); package builds
       # resolve @openmaic/dsl through the workspace link.
