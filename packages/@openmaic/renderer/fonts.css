@@ -2,9 +2,10 @@
  * GENERATED FILE — do not edit by hand.
  * Source of truth: fonts.config.mjs (run `pnpm run genfonts` to regenerate).
  *
- * Self-hosted Chinese faces for slides imported from PPTX. The importer passes
- * original font-family names through unchanged; a name renders here only if it
- * matches one of these families.
+ * Self-hosted Chinese faces for slides imported from PPTX, plus compatibility
+ * rules mapping retired non-OFL family names onto SIL OFL-1.1 replacements.
+ * The importer passes original font-family names through unchanged; a name
+ * renders here only if it matches one of these declarations.
  *
  * Consumers import this once at the app shell:
  *     import '@openmaic/renderer/fonts.css';
@@ -35,11 +36,26 @@
 }
 @font-face {
   font-display: swap;
-  font-family: 'WenDingPLKaiTi';
-  src: url('https://file.maic.chat/fonts/WenDingPLKaiTi.woff2') format('woff2');
+  font-family: 'LongCang';
+  src: url('https://file.maic.chat/fonts/LongCang.woff2') format('woff2');
 }
 @font-face {
   font-display: swap;
   font-family: 'ZcoolHappy';
-  src: url('https://file.maic.chat/fonts/ZcoolHappy.woff2') format('woff2');
+  src: url('https://file.maic.chat/fonts/LongCang.woff2') format('woff2');
+}
+@font-face {
+  font-display: swap;
+  font-family: 'ZCOOL KuaiLe';
+  src: url('https://file.maic.chat/fonts/LongCang.woff2') format('woff2');
+}
+@font-face {
+  font-display: swap;
+  font-family: 'WenDingPLKaiTi';
+  src: url('https://file.maic.chat/fonts/LXGWWenKai.woff2') format('woff2');
+}
+@font-face {
+  font-display: swap;
+  font-family: 'AR PL KaitiM GB';
+  src: url('https://file.maic.chat/fonts/LXGWWenKai.woff2') format('woff2');
 }

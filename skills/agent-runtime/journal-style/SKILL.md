@@ -37,7 +37,7 @@ Plan the visual treatment of each slide around this brief and the layout
 maps in the kit:
 
 > Journal Style: grid-paper background (it is set later — leave the top-right corner
-> x>760, y<60 empty). Titles in ZCOOL KuaiLe, body in Noto Sans SC, ink
+> x>760, y<60 empty). Titles in Long Cang, body in Noto Sans SC, ink
 > #1D1D1F. Few, large cards with thick ink outlines; one accent colour <the
 > theme's ACC>; every picture framed as a photo; at most one sticky note.
 > Left margin 50, content between y 118 and 505.
@@ -53,7 +53,7 @@ Before synthesizing narration, fix any mismatches in one `patch_stage` batch:
    covering x 760–950, y 20–60.
 2. **Restyle existing elements**, in place, so narration bindings stay valid:
    - Page title (the largest text near the top): content's `font-family` →
-     `ZCOOL KuaiLe` (also `defaultFontName`), colour `#1D1D1F`, size 32 px;
+     `Long Cang` (also `defaultFontName`), colour `#1D1D1F`, size 32 px;
      move it to `left 50, top 40, width 720`. Remove `<strong>` from it.
    - Other text: `defaultFontName` `Noto Sans SC`, colour `#1D1D1F` (captions
      `#655F66`); an accent word may be wrapped in `<span style="color:{ACC}">`.
@@ -67,7 +67,7 @@ Before synthesizing narration, fix any mismatches in one `patch_stage` batch:
    - Images: `outline` → `{"color":"#1D1D1F","width":1.5,"style":"solid"}`, then
      `add_element` a polaroid frame **before** the image (`index` = the image's
      index): a `{CARD}` roundRect 10 px larger on left/top/right and 44 px
-     larger at the bottom, plus a ZCOOL caption under the picture and a tape
+     larger at the bottom, plus a Long Cang caption under the picture and a tape
      strip on top (kit §4 Polaroid).
    - Lines and arrows: `color` → `{ACC}` (or `#1D1D1F`), width 3.
 3. **Add the furniture** the page lacks (kit §3): the eyebrow line above the
@@ -113,7 +113,7 @@ Start every interactive page from `references/genui-page.html`:
   gentle shake — never an alert dialog.
 - Hard limits: everything inside 1280 × 720 (content area x 64–1216, y 130–650),
   no network (no CDN, no web fonts, no remote images — draw with SVG/canvas or
-  use `data:` images), keep the page under ~150 KB. ZCOOL KuaiLe is not
+  use `data:` images), keep the page under ~150 KB. Long Cang is not
   available inside the interactive frame; the template falls back to a bold
   system sans on purpose — do not try to load a font.
 
@@ -144,7 +144,7 @@ Start every interactive page from `references/genui-page.html`:
 
 - Every slide has the theme background (so every page shows the OpenMAIC mark
   top-right and nothing covers it).
-- Every title is ZCOOL KuaiLe 32 px at the same position; every content page
+- Every title is Long Cang 32 px at the same position; every content page
   has the eyebrow and footer.
 - No text spills out of its box; no shadowed shape has a label; no `{TOKEN}`
   is left in any field.

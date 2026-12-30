@@ -34,7 +34,14 @@ const SELF_HOSTED: Record<string, string> = {
   'Noto Sans SC': 'SourceHanSans',
   'Noto Serif SC': 'SourceHanSerif',
   'LXGW WenKai': 'LXGWWenKai',
-  'ZCOOL KuaiLe': 'ZcoolHappy',
+  'Long Cang': 'LongCang',
+};
+
+const LEGACY_FALLBACKS: Record<string, string> = {
+  ZcoolHappy: 'LongCang',
+  'ZCOOL KuaiLe': 'LongCang',
+  WenDingPLKaiTi: 'LXGWWenKai',
+  'AR PL KaitiM GB': 'LXGWWenKai',
 };
 
 /** Picker entries labelled in Chinese: the CJK faces the renderer self-hosts. */
@@ -78,7 +85,7 @@ describe('picker fonts outside the editor', () => {
       'Noto Serif SC': '250 900',
       // Single-weight files: no range to declare.
       'LXGW WenKai': null,
-      'ZCOOL KuaiLe': null,
+      'Long Cang': null,
     });
   });
 
@@ -86,12 +93,30 @@ describe('picker fonts outside the editor', () => {
     for (const alias of Object.keys(SELF_HOSTED)) expect(faces.has(alias), alias).toBe(false);
   });
 
+  it('preserves CSS compatibility fallbacks for legacy non-OFL font names in fonts.css', () => {
+    for (const [legacy, family] of Object.entries(LEGACY_FALLBACKS)) {
+      const target = faces.get(family);
+      expect(target, `${family} is not declared in fonts.css`).toMatch(/\/fonts\/\w+\.woff2$/);
+      expect(faces.get(legacy), legacy).toBe(target);
+      expect(
+        pickerFaces.has(legacy),
+        `${legacy} should not be duplicated in picker-fonts.css`,
+      ).toBe(false);
+    }
+  });
+
   it('loads the aliases on every page, through the module the root layout imports', () => {
     expect(read('app/layout.tsx')).toMatch(/^import '\.\/slide-fonts';/m);
     expect(read('app/slide-fonts.ts')).toMatch(
       /^import '@openmaic\/renderer\/picker-fonts\.css';/m,
     );
-    for (const pkg of ['noto-sans-sc', 'noto-serif-sc', 'lxgw-wenkai', 'zcool-kuaile']) {
+    for (const pkg of [
+      'noto-sans-sc',
+      'noto-serif-sc',
+      'lxgw-wenkai',
+      'long-cang',
+      'zcool-kuaile',
+    ]) {
       expect(read('app/slide-fonts.ts'), pkg).not.toContain(`@fontsource/${pkg}`);
     }
   });
