@@ -41,6 +41,7 @@ const pinnedModelsFetch: ModelFetchTransport = createProviderFetch({
 export interface FetchedModel {
   id: string;
   ownedBy?: string;
+  eligible?: boolean;
 }
 
 /**
@@ -136,7 +137,7 @@ export function buildModelsUrlCandidates(
 
 const modelsApiResponse = z.object({
   data: z.array(
-    z.object({
+    z.looseObject({
       id: z.string().min(1),
       owned_by: z.string().optional().catch(undefined),
     }),
@@ -157,7 +158,11 @@ type ModelsApiResponse = z.infer<typeof modelsApiResponse>;
 export async function fetchModels(
   baseUrl: string,
   apiKey: string,
-  opts: { modelsUrlOverride?: string; fetchImpl?: ModelFetchTransport } = {},
+  opts: {
+    modelsUrlOverride?: string;
+    fetchImpl?: ModelFetchTransport;
+    accepts?: (row: Record<string, unknown>) => boolean;
+  } = {},
 ): Promise<FetchedModel[]> {
   const candidates = buildModelsUrlCandidates(baseUrl, opts);
   const fetchImpl = opts.fetchImpl ?? pinnedModelsFetch;
@@ -196,7 +201,11 @@ export async function fetchModels(
     }
     if (body === null) continue;
     return body.data
-      .map((m) => ({ id: m.id, ownedBy: m.owned_by }))
+      .map((m) => ({
+        id: m.id,
+        ownedBy: m.owned_by,
+        ...(opts.accepts ? { eligible: opts.accepts(m) } : {}),
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
