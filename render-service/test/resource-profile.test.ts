@@ -18,6 +18,7 @@ describe('resource profiles', () => {
       maxConcurrentExtractions: 1,
       maxPreviewPixels: 3840 * 2160,
       maxPreviewDeviceScaleFactor: 2,
+      maxPreviewConcurrency: 2,
       minimumMemoryBytes: 8 * GIB,
     });
     expect(env).toMatchObject({
@@ -43,6 +44,7 @@ describe('resource profiles', () => {
       producerWorkers: 1,
       maxPreviewPixels: 1920 * 1080,
       maxPreviewDeviceScaleFactor: 1,
+      maxPreviewConcurrency: 2,
       minimumMemoryBytes: 4 * GIB,
     });
     expect(env).toMatchObject({

@@ -19,6 +19,7 @@ const KEYS = [
   'PRODUCER_ENABLE_BROWSER_POOL',
   'RENDER_REQUIRE_BEGINFRAME',
   'RENDER_PREVIEW_TIMEOUT_MS',
+  'RENDER_PREVIEW_WAIT_MS',
   'RENDER_INTERACTIVE_RUNTIME_WAIT_MS',
   'RENDER_PREVIEW_MAX_CONCURRENCY',
   'RENDER_PREVIEW_MAX_IN_FLIGHT',
@@ -71,7 +72,7 @@ describe('config maxJobsPerUser', () => {
 describe('config preview admission', () => {
   it.each([
     ['standard', 2],
-    ['low-memory', 1],
+    ['low-memory', 2],
   ])('bounds preview execution for the %s profile', async (profile, maximum) => {
     process.env.RENDER_RESOURCE_PROFILE = String(profile);
     process.env.RENDER_PREVIEW_MAX_CONCURRENCY = String(maximum);
@@ -84,6 +85,7 @@ describe('config preview admission', () => {
   it('provides bounded defaults', async () => {
     const config = await loadConfig();
     expect(config.previewDeadlineMs).toBe(20_000);
+    expect(config.previewWaitMs).toBe(2_000);
     expect(config.interactiveRuntimeWaitMs).toBe(2_000);
     expect(config.previewMaxConcurrency).toBe(1);
     expect(config.previewMaxInFlight).toBe(8);
@@ -91,8 +93,9 @@ describe('config preview admission', () => {
     expect(config.previewMaxJsonBytes).toBe(32 * 1024 * 1024);
   });
 
-  it('accepts explicit overrides and zero to disable the per-user cap', async () => {
+  it('accepts explicit overrides and zero to disable the per-user cap or preview wait', async () => {
     process.env.RENDER_PREVIEW_TIMEOUT_MS = '15000';
+    process.env.RENDER_PREVIEW_WAIT_MS = '750';
     process.env.RENDER_INTERACTIVE_RUNTIME_WAIT_MS = '1250';
     process.env.RENDER_PREVIEW_MAX_CONCURRENCY = '2';
     process.env.RENDER_PREVIEW_MAX_IN_FLIGHT = '4';
@@ -100,11 +103,18 @@ describe('config preview admission', () => {
     process.env.RENDER_PREVIEW_MAX_JSON_BYTES = '1048576';
     const config = await loadConfig();
     expect(config.previewDeadlineMs).toBe(15_000);
+    expect(config.previewWaitMs).toBe(750);
     expect(config.interactiveRuntimeWaitMs).toBe(1_250);
     expect(config.previewMaxConcurrency).toBe(2);
     expect(config.previewMaxInFlight).toBe(4);
     expect(config.previewMaxPerUser).toBe(0);
     expect(config.previewMaxJsonBytes).toBe(1_048_576);
+
+    process.env.RENDER_PREVIEW_WAIT_MS = '0';
+    expect((await loadConfig()).previewWaitMs).toBe(0);
+
+    process.env.RENDER_PREVIEW_WAIT_MS = '-10';
+    expect((await loadConfig()).previewWaitMs).toBe(2_000);
   });
 
   it.each(['0', '-1', 'invalid'])(
