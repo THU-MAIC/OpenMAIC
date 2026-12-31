@@ -25,6 +25,7 @@ import {
   type SlotCapability,
   type SlotId,
 } from '@/lib/config/model-slots';
+import { getProvider, supportsChatSelection, type ProviderId } from '@/lib/ai/providers';
 import { getProviderPreset } from '@/lib/config/provider-presets';
 import { deploymentAuthorizedModels } from './model-authorization';
 import { retiredPresetReason } from '@/lib/config/preset-ids';
@@ -418,6 +419,18 @@ function crossCheck(
         issues.push(`${at}: unknown preset ${shown(provider.preset, at)}`);
       }
       continue;
+    }
+    const chat = preset.capabilities.chat;
+    const registry = chat && getProvider(chat.registryId as ProviderId);
+    if (
+      registry?.curatedCatalogue &&
+      !supportsChatSelection(
+        registry,
+        provider.baseUrl,
+        deploymentAuthorizedModels(config, id, 'chat'),
+      )
+    ) {
+      issues.push(`providers.${id}: use the official endpoint and catalogue models`);
     }
     if (provider.voices && !preset.capabilities.tts) {
       issues.push(`providers.${id}.voices: only TTS presets support a voice catalogue`);

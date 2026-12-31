@@ -28,7 +28,7 @@ import {
   providerModelAllowlist,
   selectsUpstreamModel,
 } from './model-authorization';
-import { getModelInfo } from '@/lib/ai/providers';
+import { getModelInfo, getProvider, supportsChatSelection } from '@/lib/ai/providers';
 import type { ProviderId } from '@/lib/types/provider';
 import { withoutThinkingEffort } from '@/lib/ai/thinking-config';
 import {
@@ -255,6 +255,10 @@ function resolveTarget(
       capability,
     );
     if (allowed && !allowed.includes(effectiveModel ?? '')) throw new ModelAuthorizationError();
+  }
+  const registry = capability === 'chat' ? getProvider(target.registryId as ProviderId) : undefined;
+  if (!supportsChatSelection(registry, provider.baseUrl, effectiveModel ? [effectiveModel] : [])) {
+    throw new SlotResolutionError(`${at}: use the official endpoint and a catalogue model`);
   }
   // A service whose official endpoint is per region (Azure Speech) names its
   // region with an endpoint of its own: one on the official host is the
