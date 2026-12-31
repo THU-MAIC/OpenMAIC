@@ -22,6 +22,7 @@ import {
   supportsInteractiveObservation,
 } from '@/lib/interactive/observation';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
+import { isFencedScriptedPage } from '@/lib/interactive/scripted-page-fence';
 import { create } from 'zustand';
 
 export const IFRAME_POOL_CAP = 3;
@@ -36,6 +37,8 @@ export interface IframeRect {
 export interface IframePoolEntry {
   /** Patched HTML for `srcDoc`, when the scene carries inline HTML. */
   readonly srcDoc?: string;
+  /** Whether `srcDoc` loads inside the navigation fence wrapper. */
+  readonly fenced: boolean;
   /**
    * Identity of the observation reader baked into `srcDoc`. Minted here, with the
    * entry, because the entry is the document's lifetime: a placeholder remount
@@ -146,6 +149,7 @@ export const useInteractiveIframePool = create<InteractiveIframePoolState>((set)
                 `media-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             })
           : undefined,
+        fenced: input.sourceHtml ? isFencedScriptedPage(input.sourceHtml) : false,
         observationIdentity,
         sourceHtml: input.sourceHtml,
         src: input.src,

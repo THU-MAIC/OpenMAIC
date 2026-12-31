@@ -288,7 +288,11 @@ before.
   (`default-src 'none'`, `form-action 'none'`, `base-uri 'none'`, plus e.g.
   `style-src 'unsafe-inline'` for inline styles, no permissive
   duplicate, element-specific or reporting directives); the page is rejected
-  otherwise, because any player renders it in an iframe.
+  otherwise, because any player renders it in an iframe. The workbench
+  player additionally loads pages that pass this check inside a wrapper whose
+  CSP restricts `frame-src` to inline documents and whose nested sandboxed
+  frame omits popups, so a page script cannot navigate the frame to the
+  network.
   Only enable `authorizeScriptedInteractive` for isolated playback that runs
   untrusted scripts in an opaque origin, blocks network access and navigation,
   and offers no privileged bridge.

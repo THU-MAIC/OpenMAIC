@@ -7,6 +7,7 @@ import {
   MEDIA_CONTROL,
 } from '@/lib/interactive/media-bridge';
 import { createObservationSession } from '@/lib/interactive/observation-bridge';
+import { fencedPageDocument } from '@/lib/interactive/scripted-page-fence';
 import { createPortal } from 'react-dom';
 import { useWidgetIframeStore } from '@/lib/store/widget-iframe';
 import {
@@ -374,7 +375,8 @@ function PooledIframe({
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (e.source !== iframeRef.current?.contentWindow) return;
+      const source = iframeRef.current?.contentWindow;
+      if (!source || e.source !== source) return;
       if (handleFitMessage(e.data)) return;
       const d = e.data as InteractivePickerMessage | undefined;
       if (!d || d.__maicInteractive !== true || d.kind === 'runtime-error') return;
@@ -452,7 +454,9 @@ function PooledIframe({
     <div className="interactive-iframe-viewport" style={wrapStyle}>
       <iframe
         ref={iframeRef}
-        srcDoc={observation.html}
+        srcDoc={
+          entry.fenced && observation.html ? fencedPageDocument(observation.html) : observation.html
+        }
         onLoad={() => {
           observationSession.current?.dispose();
           observationSession.current =
@@ -464,7 +468,9 @@ function PooledIframe({
         src={entry.srcDoc ? undefined : entry.src}
         style={iframeStyle}
         title={`Interactive Scene ${sceneId}`}
-        sandbox="allow-scripts allow-forms allow-popups"
+        sandbox={
+          entry.fenced ? 'allow-scripts allow-forms' : 'allow-scripts allow-forms allow-popups'
+        }
       />
       {shown && fit.showMoreCue && !playbackArmed ? (
         <InteractiveMoreBelowCue

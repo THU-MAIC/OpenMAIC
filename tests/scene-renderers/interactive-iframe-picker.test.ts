@@ -62,6 +62,7 @@ describe('InteractiveIframeHost picker messages', () => {
     useInteractiveIframePool.setState({
       entries: {
         'scene-web': {
+          fenced: false,
           srcDoc: '<div>Widget</div>',
           rect: { left: 0, top: 0, width: 960, height: 540 },
           clip: { left: 0, top: 0, width: 960, height: 540 },
@@ -101,6 +102,7 @@ describe('InteractiveIframeHost picker messages', () => {
     useInteractiveIframePool.setState({
       entries: {
         'scene-web': {
+          fenced: false,
           srcDoc: '<div>Widget</div>',
           rect: { left: 0, top: 0, width: 960, height: 540 },
           clip: { left: 0, top: 0, width: 960, height: 540 },
@@ -146,6 +148,7 @@ describe('InteractiveIframeHost picker messages', () => {
     useInteractiveIframePool.setState({
       entries: {
         'scene-web': {
+          fenced: false,
           srcDoc: '<div>Widget</div>',
           rect: { left: 0, top: 0, width: 960, height: 540 },
           clip: { left: 0, top: 0, width: 960, height: 540 },
@@ -193,6 +196,7 @@ describe('InteractiveIframeHost picker messages', () => {
     useInteractiveIframePool.setState({
       entries: {
         'scene-web': {
+          fenced: false,
           srcDoc: '<div id="component">Component</div>',
           rect: { left: 0, top: 0, width: 960, height: 540 },
           clip: { left: 0, top: 0, width: 960, height: 540 },

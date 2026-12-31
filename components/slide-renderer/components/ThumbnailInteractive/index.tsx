@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import type { InteractiveContent } from '@/lib/types/stage';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
+import { fencedPageDocument, isFencedScriptedPage } from '@/lib/interactive/scripted-page-fence';
 
 interface ThumbnailInteractiveProps {
   /** Interactive content to render */
@@ -54,6 +55,11 @@ export function ThumbnailInteractive({
         : undefined,
     [isVisible, content.html],
   );
+  // CSP-approved pages run untrusted script; keep them behind the navigation fence.
+  const fenced = useMemo(
+    () => (isVisible && content.html ? isFencedScriptedPage(content.html) : false),
+    [isVisible, content.html],
+  );
 
   // Calculate thumbnail height (16:9 aspect ratio)
   const height = size * 0.5625;
@@ -83,11 +89,13 @@ export function ThumbnailInteractive({
           }}
         >
           <iframe
-            srcDoc={patchedHtml}
+            srcDoc={fenced && patchedHtml ? fencedPageDocument(patchedHtml) : patchedHtml}
             src={patchedHtml ? undefined : content.url}
             className="w-full h-full border-0"
             title="Interactive Preview"
-            sandbox="allow-scripts allow-forms allow-popups"
+            sandbox={
+              fenced ? 'allow-scripts allow-forms' : 'allow-scripts allow-forms allow-popups'
+            }
           />
         </div>
       )}

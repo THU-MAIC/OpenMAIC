@@ -14,11 +14,20 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
-/** Extract all `sandbox="..."` attribute values from a source file. */
+/** Extract all sandbox values from a source file, including string literals
+ * inside a JSX expression such as `sandbox={fenced ? 'a' : 'b'}`. */
 function extractSandboxValues(filePath: string): string[] {
   const src = readFileSync(resolve(__dirname, '../../', filePath), 'utf-8');
-  const matches = [...src.matchAll(/sandbox=["'`]([^"'`]+)["'`]/g)];
-  return matches.map((m) => m[1]);
+  const values: string[] = [];
+  for (const match of src.matchAll(/sandbox=(\{[^}]*\}|["'`][^"'`]+["'`])/g)) {
+    const value = match[1];
+    if (value.startsWith('{')) {
+      for (const literal of value.matchAll(/["'`]([^"'`]+)["'`]/g)) values.push(literal[1]);
+    } else {
+      values.push(value.slice(1, -1));
+    }
+  }
+  return values;
 }
 
 /**
