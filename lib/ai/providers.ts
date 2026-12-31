@@ -1709,9 +1709,17 @@ export interface ModelWithInfo {
  * request-side gates below and the agent driver's includeReasoning gate, so the
  * two cannot drift apart again.
  */
+const KIMI_K3_MODEL_IDS = new Set(['kimi-k3', 'k3', 'k3-256k', 'k3.2-flash', 'kimi-k3.2-flash']);
+
 export function preservesReasoning(providerId: string, modelId: string): boolean {
   if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
-  if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
+  if (
+    modelId === 'k3.2-flash' ||
+    modelId === 'kimi-k3.2-flash' ||
+    ((providerId === 'kimi' || providerId === 'openai') && KIMI_K3_MODEL_IDS.has(modelId))
+  ) {
+    return true;
+  }
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
 
