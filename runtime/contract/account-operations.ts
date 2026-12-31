@@ -32,15 +32,11 @@ import {
 import {
   CompletedPlanSignIn,
   CompletePlanSignInBody,
-  OrderFromPlanBody,
   PlanConnection,
   PlanDisconnected,
   PlanId,
   PlanModels,
   PlanModelsQuery,
-  PlanOrder,
-  PlanOrderId,
-  PlanShop,
   PlanSignIn,
   PlanSignInId,
   PlanSignInOutcome,
@@ -100,9 +96,6 @@ export const accountSchemas = {
   CompletePlanSignInBody,
   CompletedPlanSignIn,
   PlanDisconnected,
-  PlanOrder,
-  PlanShop,
-  OrderFromPlanBody,
   SynthesizeSpeechBody,
   SynthesizedSpeech,
   TranscribeBody,
@@ -137,7 +130,6 @@ const receipt = (description = 'Accepted') =>
   ({ kind: 'json', status: 202, schema: CommandReceipt, description }) as const;
 
 const ProviderParams = Type.Object({ id: ProviderId });
-const OrderParams = Type.Object({ id: ProviderId, orderId: PlanOrderId });
 const PlanParams = Type.Object({ plan: PlanId });
 const SignInParams = Type.Object({ plan: PlanId, attemptId: PlanSignInId });
 const SkillParams = Type.Object({ id: SkillId });
@@ -335,46 +327,6 @@ export const accountOperations = {
     response: ok(PlanDisconnected, 'It is disconnected here'),
     errors: [403, 404, 502, 503],
   },
-  getPlanShop: {
-    method: 'GET',
-    path: '/v1/providers/{id}/shop',
-    tag: 'plans',
-    summary: 'What can be bought for the plan behind a provider, and the open orders',
-    params: ProviderParams,
-    response: ok(PlanShop, 'The shop'),
-    errors: [400, 403, 404, 409, 502, 503],
-  },
-  orderFromPlan: {
-    method: 'POST',
-    path: '/v1/providers/{id}/orders',
-    tag: 'plans',
-    summary: 'Create an order for a purchasable item',
-    description:
-      'Creates an order for an item offered through the provider and returns 409 when the item cannot be ordered.',
-    params: ProviderParams,
-    body: OrderFromPlanBody,
-    maxBodyBytes: SMALL_BODY_BYTES,
-    response: ok(PlanOrder, 'The order, to be paid'),
-    errors: [400, 403, 404, 409, 413, 502, 503],
-  },
-  checkPlanOrder: {
-    method: 'POST',
-    path: '/v1/providers/{id}/orders/{orderId}/check',
-    tag: 'plans',
-    summary: 'Ask the vendor whether an order was paid',
-    params: OrderParams,
-    response: ok(PlanOrder, 'The order'),
-    errors: [400, 403, 404, 409, 502, 503],
-  },
-  cancelPlanOrder: {
-    method: 'POST',
-    path: '/v1/providers/{id}/orders/{orderId}/cancel',
-    tag: 'plans',
-    summary: 'Give an order up that was not paid',
-    params: OrderParams,
-    response: ok(PlanOrder, 'The order; it may have been paid meanwhile'),
-    errors: [400, 403, 404, 409, 502, 503],
-  },
   synthesizeSpeech: {
     method: 'POST',
     path: '/v1/speech',
@@ -530,7 +482,7 @@ export const accountOperations = {
     tag: 'usage',
     summary: 'What the model services were used for on this installation',
     query: UsageQuery,
-    response: ok(Usage, 'Counted by model, day (UTC) and kind; without prices'),
+    response: ok(Usage, 'Counted by model, day, hour and kind; without prices'),
     errors: [400, 403, 503],
   },
   getGenerationOptions: {

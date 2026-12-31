@@ -4,13 +4,17 @@ import { readGenerationOptions } from '@/lib/server/generation-options';
 import { isOwnerKnownRetired } from '@/lib/server/identity/retirement';
 import { WorkspaceEndpointError } from '@/lib/server/model-config/media';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
-import { readUsageSummary } from '@/lib/server/usage-summary';
+import { isTimeZone, readUsageSummary } from '@/lib/server/usage-summary';
 
 import { currentOwner, ownerRetired } from './owner-command';
 
-export const getUsage: OperationHandler<'getUsage'> = currentOwner(async ({ query }) =>
-  json(200, await readUsageSummary(query.months?.split(','))),
-);
+export const getUsage: OperationHandler<'getUsage'> = currentOwner(async ({ query }) => {
+  const { months, days, timeZone } = query;
+  if (timeZone !== undefined && !isTimeZone(timeZone)) {
+    return refuse(400, 'INVALID_REQUEST', 'Unknown time zone');
+  }
+  return json(200, await readUsageSummary({ months: months?.split(','), days, timeZone }));
+});
 
 export const getGenerationOptions: OperationHandler<'getGenerationOptions'> = async ({
   caller: { principal },
