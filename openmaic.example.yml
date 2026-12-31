@@ -45,6 +45,13 @@ providers:
   #   preset: anthropic
   #   apiKey: ${ANTHROPIC_API_KEY}
 
+  # Unbound AI chat at https://api.useunbound.ai/v1. To use it for courses,
+  # set llm under slots to school:openai-gpt-4o-mini-2024-07-18.
+  # school:
+  #   preset: unbound
+  #   apiKey: ${UNBOUND_API_KEY}
+  #   models: [openai-gpt-4o-mini-2024-07-18, gemini-3-5-flash-lite]
+
   # Web search.
   # tavily:
   #   preset: tavily
