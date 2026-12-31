@@ -1,5 +1,5 @@
-import { getChapterSource, withChapterSource } from './chapter-source';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
+import { getChapterSource, withChapterSource } from './chapter-source';
 import type {
   DocumentArtifact,
   DocumentAsset,
@@ -7,55 +7,41 @@ import type {
   DocumentExtractorInput,
 } from './types';
 
-function positionToBbox(position?: {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}): DocumentBlock['bbox'] {
-  if (!position) return undefined;
-  return position;
+type LayoutKind = NonNullable<ParsedPdfContent['layout']>[number]['type'];
+
+const VALID_LAYOUT_KINDS: ReadonlySet<string> = new Set<LayoutKind>([
+  'title',
+  'text',
+  'image',
+  'table',
+  'formula',
+]);
+
+function extractDataUriMimeType(source: string): string | undefined {
+  if (!source.startsWith('data:')) {
+    return undefined;
+  }
+  const commaIdx = source.indexOf(',');
+  const descriptor = source.slice(5, commaIdx >= 0 ? commaIdx : undefined);
+  const mediaType = descriptor.split(';')[0];
+  return mediaType || undefined;
 }
 
-function bboxToPosition(
-  bbox?: DocumentBlock['bbox'],
-): { x: number; y: number; width: number; height: number } | undefined {
-  if (!bbox) return undefined;
-  return bbox;
+function hasParsedPdfShape(candidate: unknown): candidate is ParsedPdfContent {
+  if (!candidate || typeof candidate !== 'object') {
+    return false;
+  }
+  const record = candidate as Record<string, unknown>;
+  return 'text' in record && Array.isArray(record.images);
 }
 
-function dataUrlMimeType(src: string): string | undefined {
-  if (!src.startsWith('data:')) return undefined;
-  const metadataEnd = src.indexOf(',');
-  const header = src.slice(5, metadataEnd === -1 ? undefined : metadataEnd);
-  const mime = header.split(';')[0];
-  return mime || undefined;
-}
-
-function isParsedPdfContent(value: unknown): value is ParsedPdfContent {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    'text' in value &&
-    'images' in value &&
-    Array.isArray((value as ParsedPdfContent).images)
-  );
-}
-
-function pdfLayoutType(value: unknown): NonNullable<ParsedPdfContent['layout']>[number]['type'] {
-  return value === 'title' ||
-    value === 'text' ||
-    value === 'image' ||
-    value === 'table' ||
-    value === 'formula'
-    ? value
+function normalizeLayoutKind(candidate: unknown): LayoutKind {
+  return typeof candidate === 'string' && VALID_LAYOUT_KINDS.has(candidate)
+    ? (candidate as LayoutKind)
     : 'text';
 }
 
-export function parsedPdfToDocumentArtifact(
-  parsed: ParsedPdfContent,
-  input: DocumentExtractorInput,
-): DocumentArtifact {
+function collectBlocksFromParsedPdf(parsed: ParsedPdfContent): DocumentBlock[] {
   const blocks: DocumentBlock[] = [];
 
   if (parsed.text) {
@@ -66,158 +52,189 @@ export function parsedPdfToDocumentArtifact(
     });
   }
 
-  parsed.tables?.forEach((table, index) => {
+  for (const [index, table] of (parsed.tables ?? []).entries()) {
     blocks.push({
       id: `table_${index + 1}`,
       type: 'table',
       text: table.caption,
       pageNumber: table.page,
-      metadata: { data: table.data, caption: table.caption },
+      metadata: {
+        data: table.data,
+        caption: table.caption,
+      },
     });
-  });
+  }
 
-  parsed.formulas?.forEach((formula, index) => {
+  for (const [index, formula] of (parsed.formulas ?? []).entries()) {
     blocks.push({
       id: `formula_${index + 1}`,
       type: 'formula',
       text: formula.latex,
       pageNumber: formula.page,
-      bbox: positionToBbox(formula.position),
+      bbox: formula.position,
     });
-  });
+  }
 
-  parsed.layout?.forEach((layout, index) => {
+  for (const [index, item] of (parsed.layout ?? []).entries()) {
     blocks.push({
       id: `layout_${index + 1}`,
       type: 'layout',
-      text: layout.content,
-      pageNumber: layout.page,
-      bbox: positionToBbox(layout.position),
-      metadata: { layoutType: layout.type },
-    });
-  });
-
-  const pdfImages = parsed.metadata?.pdfImages;
-  const assets: DocumentAsset[] =
-    pdfImages && pdfImages.length > 0
-      ? pdfImages.map((image) => ({
-          id: image.id,
-          type: 'image',
-          mimeType: dataUrlMimeType(image.src),
-          data: image.src,
-          pageNumber: image.pageNumber,
-          description: image.description,
-          width: image.width,
-          height: image.height,
-          ...(image.path || parsed.metadata?.derivedImages
-            ? {
-                metadata: {
-                  ...(image.path ? { path: image.path } : {}),
-                  ...(parsed.metadata?.derivedImages ? { derived: true } : {}),
-                },
-              }
-            : {}),
-        }))
-      : parsed.images.map((src, index) => ({
-          id: `img_${index + 1}`,
-          type: 'image',
-          mimeType: dataUrlMimeType(src),
-          data: src,
-        }));
-
-  return withChapterSource(
-    {
+      text: item.content,
+      pageNumber: item.page,
+      bbox: item.position,
       metadata: {
-        fileName: input.fileName ?? parsed.metadata?.fileName,
-        fileSize: input.fileSize ?? parsed.metadata?.fileSize,
-        mimeType: input.mimeType,
-        pageCount: parsed.metadata?.pageCount,
-        providerId: input.config.providerId,
-        processingTime: parsed.metadata?.processingTime,
+        layoutType: item.type,
       },
-      blocks,
-      assets,
-      diagnostics: (parsed.diagnostics ?? []).map((diagnostic) => ({
-        severity: diagnostic.severity,
-        message: diagnostic.message,
-        providerId: input.config.providerId,
-      })),
-      providerRaw: parsed,
+    });
+  }
+
+  return blocks;
+}
+
+function collectImageAssetsFromParsedPdf(parsed: ParsedPdfContent): DocumentAsset[] {
+  const detailedImages = parsed.metadata?.pdfImages;
+  const hasDerivedFlag = Boolean(parsed.metadata?.derivedImages);
+
+  if (detailedImages && detailedImages.length > 0) {
+    return detailedImages.map((image) => {
+      const assetMetadata: Record<string, unknown> = {};
+      if (image.path) {
+        assetMetadata.path = image.path;
+      }
+      if (hasDerivedFlag) {
+        assetMetadata.derived = true;
+      }
+
+      return {
+        id: image.id,
+        type: 'image',
+        mimeType: extractDataUriMimeType(image.src),
+        data: image.src,
+        pageNumber: image.pageNumber,
+        description: image.description,
+        width: image.width,
+        height: image.height,
+        ...(Object.keys(assetMetadata).length > 0 ? { metadata: assetMetadata } : {}),
+      };
+    });
+  }
+
+  return parsed.images.map((src, index) => ({
+    id: `img_${index + 1}`,
+    type: 'image',
+    mimeType: extractDataUriMimeType(src),
+    data: src,
+  }));
+}
+
+export function parsedPdfToDocumentArtifact(
+  parsed: ParsedPdfContent,
+  input: DocumentExtractorInput,
+): DocumentArtifact {
+  const providerId = input.config.providerId;
+  const artifact: DocumentArtifact = {
+    metadata: {
+      fileName: input.fileName ?? parsed.metadata?.fileName,
+      fileSize: input.fileSize ?? parsed.metadata?.fileSize,
+      mimeType: input.mimeType,
+      pageCount: parsed.metadata?.pageCount,
+      providerId,
+      processingTime: parsed.metadata?.processingTime,
     },
-    input.config.providerId === 'mineru' ? getChapterSource(parsed) : undefined,
-  );
+    blocks: collectBlocksFromParsedPdf(parsed),
+    assets: collectImageAssetsFromParsedPdf(parsed),
+    diagnostics: (parsed.diagnostics ?? []).map((entry) => ({
+      severity: entry.severity,
+      message: entry.message,
+      providerId,
+    })),
+    providerRaw: parsed,
+  };
+
+  const chapterSource = providerId === 'mineru' ? getChapterSource(parsed) : undefined;
+  return withChapterSource(artifact, chapterSource);
 }
 
 export function documentArtifactToParsedPdfContent(artifact: DocumentArtifact): ParsedPdfContent {
-  const raw = isParsedPdfContent(artifact.providerRaw) ? artifact.providerRaw : undefined;
-  const rawMetadata = raw?.metadata;
+  const rawParsed = hasParsedPdfShape(artifact.providerRaw) ? artifact.providerRaw : undefined;
+  const rawMeta = rawParsed?.metadata;
 
-  const text = artifact.blocks
-    .filter((block) => block.type === 'text' || block.type === 'markdown')
-    .map((block) => block.text)
-    .filter(Boolean)
-    .join('\n\n');
+  const textParts: string[] = [];
+  const tables: NonNullable<ParsedPdfContent['tables']> = [];
+  const formulas: NonNullable<ParsedPdfContent['formulas']> = [];
+  const layout: NonNullable<ParsedPdfContent['layout']> = [];
+
+  for (const block of artifact.blocks) {
+    if ((block.type === 'text' || block.type === 'markdown') && block.text) {
+      textParts.push(block.text);
+    } else if (block.type === 'table') {
+      tables.push({
+        page: block.pageNumber ?? 0,
+        data: Array.isArray(block.metadata?.data) ? (block.metadata.data as string[][]) : [],
+        caption: typeof block.metadata?.caption === 'string' ? block.metadata.caption : block.text,
+      });
+    } else if (block.type === 'formula' && block.text) {
+      formulas.push({
+        page: block.pageNumber ?? 0,
+        latex: block.text,
+        position: block.bbox,
+      });
+    } else if (block.type === 'layout') {
+      layout.push({
+        page: block.pageNumber ?? 0,
+        type: normalizeLayoutKind(block.metadata?.layoutType),
+        content: block.text ?? '',
+        position: block.bbox,
+      });
+    }
+  }
 
   const imageAssets = artifact.assets.filter(
     (asset): asset is DocumentAsset & { data: string } =>
       asset.type === 'image' && typeof asset.data === 'string',
   );
-  const images = imageAssets.map((asset) => asset.data as string);
-  const imageMapping = Object.fromEntries(imageAssets.map((asset) => [asset.id, asset.data]));
-  const tables = artifact.blocks
-    .filter((block) => block.type === 'table')
-    .map((block) => ({
-      page: block.pageNumber ?? 0,
-      data: Array.isArray(block.metadata?.data) ? (block.metadata.data as string[][]) : [],
-      caption: typeof block.metadata?.caption === 'string' ? block.metadata.caption : block.text,
-    }));
-  const formulas = artifact.blocks
-    .filter((block) => block.type === 'formula' && block.text)
-    .map((block) => ({
-      page: block.pageNumber ?? 0,
-      latex: block.text as string,
-      position: bboxToPosition(block.bbox),
-    }));
-  const layout = artifact.blocks
-    .filter((block) => block.type === 'layout')
-    .map((block) => ({
-      page: block.pageNumber ?? 0,
-      type: pdfLayoutType(block.metadata?.layoutType),
-      content: block.text ?? '',
-      position: bboxToPosition(block.bbox),
-    }));
-  const diagnostics = artifact.diagnostics?.length ? artifact.diagnostics : raw?.diagnostics;
+  const images = imageAssets.map((asset) => asset.data);
+  const imageMapping: Record<string, string> = {};
+  const pdfImages: NonNullable<NonNullable<ParsedPdfContent['metadata']>['pdfImages']> = [];
 
-  return withChapterSource(
-    {
-      text,
-      images,
-      ...(tables.length > 0 ? { tables } : {}),
-      ...(formulas.length > 0 ? { formulas } : {}),
-      ...(layout.length > 0 ? { layout } : {}),
-      ...(diagnostics?.length
-        ? {
-            diagnostics: diagnostics.map(({ severity, message }) => ({ severity, message })),
-          }
-        : {}),
-      metadata: {
-        ...rawMetadata,
-        fileName: artifact.metadata.fileName,
-        fileSize: artifact.metadata.fileSize,
-        pageCount: artifact.metadata.pageCount ?? rawMetadata?.pageCount ?? 0,
-        parser: rawMetadata?.parser,
-        processingTime: artifact.metadata.processingTime ?? rawMetadata?.processingTime,
-        imageMapping,
-        pdfImages: imageAssets.map((asset) => ({
-          id: asset.id,
-          src: asset.data as string,
-          pageNumber: asset.pageNumber ?? 0,
-          description: asset.description,
-          width: asset.width,
-          height: asset.height,
-        })),
-      },
+  for (const asset of imageAssets) {
+    imageMapping[asset.id] = asset.data;
+    pdfImages.push({
+      id: asset.id,
+      src: asset.data,
+      pageNumber: asset.pageNumber ?? 0,
+      description: asset.description,
+      width: asset.width,
+      height: asset.height,
+    });
+  }
+
+  const sourceDiagnostics = artifact.diagnostics?.length
+    ? artifact.diagnostics
+    : rawParsed?.diagnostics;
+
+  const result: ParsedPdfContent = {
+    text: textParts.join('\n\n'),
+    images,
+    ...(tables.length > 0 ? { tables } : {}),
+    ...(formulas.length > 0 ? { formulas } : {}),
+    ...(layout.length > 0 ? { layout } : {}),
+    ...(sourceDiagnostics?.length
+      ? {
+          diagnostics: sourceDiagnostics.map(({ severity, message }) => ({ severity, message })),
+        }
+      : {}),
+    metadata: {
+      ...rawMeta,
+      fileName: artifact.metadata.fileName,
+      fileSize: artifact.metadata.fileSize,
+      pageCount: artifact.metadata.pageCount ?? rawMeta?.pageCount ?? 0,
+      parser: rawMeta?.parser,
+      processingTime: artifact.metadata.processingTime ?? rawMeta?.processingTime,
+      imageMapping,
+      pdfImages,
     },
-    getChapterSource(artifact),
-  );
+  };
+
+  return withChapterSource(result, getChapterSource(artifact));
 }

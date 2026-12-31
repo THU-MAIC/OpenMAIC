@@ -1,45 +1,62 @@
 import { useMemo } from 'react';
 import type { PPTImageElement } from '@openmaic/dsl';
-import { CLIPPATHS, ClipPathTypes } from './clipPaths';
+import { CLIPPATHS, ClipPathTypes, type ClipPathDef } from './clipPaths';
+
+interface ImageCropPosition {
+  top: string;
+  left: string;
+  width: string;
+  height: string;
+}
+
+const FULL_FRAME_POSITION: ImageCropPosition = {
+  top: '0',
+  left: '0',
+  width: '100%',
+  height: '100%',
+};
+
+function resolveClipShape(
+  clip: PPTImageElement['clip'],
+  radius: PPTImageElement['radius'],
+): ClipPathDef {
+  const shapeKey = clip?.shape || ClipPathTypes.RECT;
+  const baseShape = clip ? (CLIPPATHS[shapeKey] ?? CLIPPATHS.rect) : CLIPPATHS.rect;
+
+  if (baseShape.radius !== undefined && radius !== undefined) {
+    return {
+      ...baseShape,
+      radius: `${radius}px`,
+      style: `inset(0 round ${radius}px)`,
+    };
+  }
+  return baseShape;
+}
+
+function resolveCropPosition(clip: PPTImageElement['clip']): ImageCropPosition {
+  if (!clip?.range) {
+    return FULL_FRAME_POSITION;
+  }
+
+  const [[startX, startY], [endX, endY]] = clip.range;
+  const widthRatio = (endX - startX) / 100;
+  const heightRatio = (endY - startY) / 100;
+
+  return {
+    left: `${-(startX / widthRatio)}%`,
+    top: `${-(startY / heightRatio)}%`,
+    width: `${100 / widthRatio}%`,
+    height: `${100 / heightRatio}%`,
+  };
+}
 
 export function useClipImage(element: PPTImageElement) {
-  const clipShape = useMemo(() => {
-    let _clipShape = CLIPPATHS.rect;
+  const clipShape = useMemo(
+    () => resolveClipShape(element.clip, element.radius),
+    [element.clip, element.radius],
+  );
 
-    if (element.clip) {
-      const shape = element.clip.shape || ClipPathTypes.RECT;
-      _clipShape = CLIPPATHS[shape] ?? CLIPPATHS.rect;
-    }
-    if (_clipShape.radius !== undefined && element.radius !== undefined) {
-      _clipShape = {
-        ..._clipShape,
-        radius: `${element.radius}px`,
-        style: `inset(0 round ${element.radius}px)`,
-      };
-    }
-
-    return _clipShape;
-  }, [element.clip, element.radius]);
-
-  const imgPosition = useMemo(() => {
-    if (!element.clip || !element.clip.range) {
-      return { top: '0', left: '0', width: '100%', height: '100%' };
-    }
-
-    const [start, end] = element.clip.range;
-
-    const widthScale = (end[0] - start[0]) / 100;
-    const heightScale = (end[1] - start[1]) / 100;
-    const left = start[0] / widthScale;
-    const top = start[1] / heightScale;
-
-    return {
-      left: -left + '%',
-      top: -top + '%',
-      width: 100 / widthScale + '%',
-      height: 100 / heightScale + '%',
-    };
-  }, [element.clip]);
+  const imgPosition = useMemo(() => resolveCropPosition(element.clip), [element.clip]);
 
   return { clipShape, imgPosition };
 }

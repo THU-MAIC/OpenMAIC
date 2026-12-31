@@ -1,6 +1,9 @@
 import type { ASRModelConfig } from '@/lib/audio/types';
-export type DocumentExtractorProviderId = string;
 
+export type DocumentExtractorProviderId = string;
+export type MediaExtractorProviderId = string;
+
+/** Feature flags advertised by a document extractor provider. */
 export interface DocumentExtractorCapabilities {
   text: boolean;
   images: boolean;
@@ -11,82 +14,7 @@ export interface DocumentExtractorCapabilities {
   async: boolean;
 }
 
-export interface DocumentExtractorConfig {
-  providerId: DocumentExtractorProviderId;
-  apiKey?: string;
-  baseUrl?: string;
-  /** Aliyun AccessKey ID (AliDocMind). */
-  accessKeyId?: string;
-  /** Aliyun AccessKey Secret (AliDocMind). */
-  accessKeySecret?: string;
-  /** Allow AliDocMind to use server env credentials (trusted context only). */
-  allowEnvFallback?: boolean;
-  /**
-   * The base URL is server configuration, not caller input: it may reach a
-   * local network without ALLOW_LOCAL_NETWORKS (cloud metadata stays refused).
-   */
-  managed?: boolean;
-  /** Skip image extraction when the caller needs text only. */
-  textOnly?: boolean;
-  /**
-   * The caller keeps images as derivatives (`prepareDerivedImage`). The built-in
-   * PDF parser then prepares them itself, so full-size images never reach the
-   * server's memory; other extractors ignore this.
-   */
-  derivedImages?: boolean;
-  /**
-   * The speech recognition connection, resolved by the server from its asr
-   * slot, for media extractors that transcribe an audio track.
-   */
-  asr?: ASRModelConfig;
-  /** Speech configuration failure, raised only when transcription is needed. */
-  asrError?: Error;
-  /**
-   * The caller stopped waiting (a deleted material, a deadline, shutdown): the
-   * extractor aborts its requests, polls and commands and rejects.
-   */
-  signal?: AbortSignal;
-  /**
-   * Told `true` when the extractor waits for other files before it starts, and
-   * `false` when its turn comes, so a time budget can leave the wait out.
-   */
-  onWaiting?: (waiting: boolean) => void;
-}
-
-export interface DocumentExtractorInput {
-  buffer: Buffer;
-  fileName?: string;
-  fileSize?: number;
-  mimeType: string;
-  config: DocumentExtractorConfig;
-}
-
-export interface DocumentExtractorProvider {
-  id: DocumentExtractorProviderId;
-  displayName: string;
-  supportedMimeTypes: readonly string[];
-  capabilities: DocumentExtractorCapabilities;
-  /**
-   * Whether extraction needs a server-configured service (see the extractor
-   * manifest). Absent on ad-hoc providers, which count as self-contained.
-   */
-  requiresServiceConfig?: boolean;
-  /**
-   * Provider version. Bump it whenever this provider's extraction output
-   * shape or quality changes; it is the version half of the
-   * (content identity, extractor identity) key under which extraction
-   * artifacts are derived and cached. Nothing consumes it yet.
-   */
-  version: string;
-  extract(input: DocumentExtractorInput): Promise<DocumentArtifact>;
-}
-
-/**
- * Media extractor — symmetric to DocumentExtractorProvider but for audio/video.
- * Returns MediaArtifact (timestamp-anchored transcript + keyframes).
- */
-export type MediaExtractorProviderId = string;
-
+/** Feature flags advertised by an audio/video media extractor provider. */
 export interface MediaExtractorCapabilities {
   transcript: boolean;
   keyframes: boolean;
@@ -95,6 +23,49 @@ export interface MediaExtractorCapabilities {
   async: boolean;
 }
 
+/** Runtime configuration passed to document and media extractors. */
+export interface DocumentExtractorConfig {
+  providerId: DocumentExtractorProviderId;
+  apiKey?: string;
+  baseUrl?: string;
+  /** Cloud access key ID for credential-signed document providers. */
+  accessKeyId?: string;
+  /** Cloud access key secret for credential-signed document providers. */
+  accessKeySecret?: string;
+  /** Permits falling back to server environment credentials in trusted flows. */
+  allowEnvFallback?: boolean;
+  /**
+   * Marks the endpoint as server-configured rather than caller-supplied so
+   * private network endpoints can be reached while cloud metadata stays blocked.
+   */
+  managed?: boolean;
+  /** Omits image extraction when the caller only needs textual content. */
+  textOnly?: boolean;
+  /**
+   * Requests derived images directly from the local PDF parser so full-size
+   * bitmaps never have to be held in server memory.
+   */
+  derivedImages?: boolean;
+  /** Resolved speech-to-text connection for media extractors that transcribe audio. */
+  asr?: ASRModelConfig;
+  /** Deferred ASR configuration error surfaced only if transcription is required. */
+  asrError?: Error;
+  /** Cancellation signal propagated to outbound HTTP requests, polls, and child processes. */
+  signal?: AbortSignal;
+  /** Invoked with true while queued behind other parse jobs and false once running. */
+  onWaiting?: (waiting: boolean) => void;
+}
+
+/** Binary payload and metadata supplied to a document extractor. */
+export interface DocumentExtractorInput {
+  buffer: Buffer;
+  fileName?: string;
+  fileSize?: number;
+  mimeType: string;
+  config: DocumentExtractorConfig;
+}
+
+/** Binary payload and metadata supplied to a media extractor. */
 export interface MediaExtractorInput {
   buffer: Buffer;
   fileName?: string;
@@ -103,26 +74,30 @@ export interface MediaExtractorInput {
   config: DocumentExtractorConfig;
 }
 
+/** Server-side document extractor contract paired with a browser-safe manifest entry. */
+export interface DocumentExtractorProvider {
+  id: DocumentExtractorProviderId;
+  displayName: string;
+  supportedMimeTypes: readonly string[];
+  capabilities: DocumentExtractorCapabilities;
+  /** Whether this extractor relies on a configured server service rather than local parsing. */
+  requiresServiceConfig?: boolean;
+  /** Version string paired with content identity for extraction artifact caching. */
+  version: string;
+  extract(input: DocumentExtractorInput): Promise<DocumentArtifact>;
+}
+
+/** Server-side audio/video extractor contract paired with a browser-safe manifest entry. */
 export interface MediaExtractorProvider {
   id: MediaExtractorProviderId;
   displayName: string;
-  /**
-   * Readonly for parity with `DocumentExtractorProvider` and the browser-safe
-   * manifest entries the providers spread from (RFC #1153 part 1): nothing
-   * mutates the list, and the manifest must stay a plain-data mirror.
-   */
   supportedMimeTypes: readonly string[];
   capabilities: MediaExtractorCapabilities;
-  /** Whether an audio track needs a server ASR provider (see the extractor manifest). */
+  /** Whether extracting an audio track requires a configured server ASR slot. */
   requiresServerASR?: boolean;
-  /**
-   * Provider version. Bump it whenever this provider's extraction output
-   * shape or quality changes; it is the version half of the
-   * (content identity, extractor identity) key under which extraction
-   * artifacts are derived and cached. Nothing consumes it yet.
-   */
+  /** Version string paired with content identity for extraction artifact caching. */
   version: string;
-  /** Resolve optional runtime requirements before this provider is selected. */
+  /** Checks optional local or remote prerequisites prior to provider selection. */
   availability?(input: MediaExtractorInput): Promise<{ available: boolean; reason?: string }>;
   extract(input: MediaExtractorInput): Promise<MediaArtifact>;
 }

@@ -1,28 +1,18 @@
 import { elementMinSize } from '@openmaic/dsl';
 import type { PPTElement, PPTLineElement, PPTShapeElement } from '@openmaic/dsl';
-import type { SnappingOptions } from '../types';
+import { canRecomputeShapeFormula, isValidGeneratedShapePath } from '../shape/ooxmlPresets';
 import type { ShapePathFormulaMap } from '../shape/types';
+import type { SnappingOptions } from '../types';
 import { resolveSnapping } from './drag';
 import { buildAlignLines, snapRange, type Guide } from './snapping';
 
 /**
- * Pure, store-free core for the 8-point box resize gesture. Ported from the
- * app's scale-element gesture, but with no React/store/DOM: the caller feeds
- * the ORIGINAL element plus a pointer delta already converted to canvas units,
- * and gets back the new `left/top/width/height` box plus any alignment guides.
- * No `@/` imports — this module only consumes the DSL element shape, the
- * sibling snapping/drag cores, and plain numbers.
- *
- * Scope note: `computeResize` emits ONLY the box props. Kind-specific content
- * recomputation that must track the box (a shape's `pathFormula`/`viewBox`
- * path, a table's `cellMinHeight`, an image's clip mode) is a host/app concern
- * or a later slice — the host can post-process in response to the intent.
+ * Store-free geometry kernel for eight-handle box resizing, rotation-aware
+ * handle placement, cursor mapping, and shape/table resize normalization.
  */
 
-/** A selectable element that carries a box model (`width`/`height`/`rotate`). */
 export type PPTBoxElement = Exclude<PPTElement, PPTLineElement>;
 
-/** The eight resize points on a box element's selection frame. */
 export type ResizeHandle =
   | 'left-top'
   | 'top'
@@ -33,7 +23,6 @@ export type ResizeHandle =
   | 'bottom'
   | 'right-bottom';
 
-/** All eight handles, in the app's render order (row-major, top to bottom). */
 export const RESIZE_HANDLES: readonly ResizeHandle[] = [
   'left-top',
   'top',
@@ -45,14 +34,13 @@ export const RESIZE_HANDLES: readonly ResizeHandle[] = [
   'right-bottom',
 ];
 
-const CORNER_RESIZE_HANDLES: readonly ResizeHandle[] = [
+const CORNER_HANDLES: readonly ResizeHandle[] = [
   'left-top',
   'right-top',
   'left-bottom',
   'right-bottom',
 ];
 
-/** The diagonally/axially opposite handle — the visually fixed point of a resize. */
 export const OPPOSITE_HANDLE: Record<ResizeHandle, ResizeHandle> = {
   'left-top': 'right-bottom',
   top: 'bottom',
@@ -64,103 +52,79 @@ export const OPPOSITE_HANDLE: Record<ResizeHandle, ResizeHandle> = {
   'right-bottom': 'left-top',
 };
 
-interface Box {
+interface BoxFrame {
   left: number;
   top: number;
   width: number;
   height: number;
 }
 
-interface Point {
+interface CanvasPoint {
   left: number;
   top: number;
 }
 
-/**
- * Positions (canvas units) of the eight resize points of a ROTATED box: each
- * un-rotated frame point rotated about the box center by `angle` (degrees,
- * CSS-clockwise). At `angle === 0` this degenerates to the plain frame points
- * (e.g. `left-top` = `(left, top)`), so it also serves as the single source of
- * truth for handle placement at any rotation.
- */
-export function getRotateElementPoints(element: Box, angle: number): Record<ResizeHandle, Point> {
-  const { left, top, width, height } = element;
-
-  const radius = Math.sqrt(Math.pow(width, 2) + Math.pow(height, 2)) / 2;
-  const auxiliaryAngle = (Math.atan(height / width) * 180) / Math.PI;
-
-  const tlbraRadian = ((180 - angle - auxiliaryAngle) * Math.PI) / 180;
-  const trblaRadian = ((auxiliaryAngle - angle) * Math.PI) / 180;
-  const taRadian = ((90 - angle) * Math.PI) / 180;
-  const raRadian = (angle * Math.PI) / 180;
-
-  const halfWidth = width / 2;
-  const halfHeight = height / 2;
-
-  const middleLeft = left + halfWidth;
-  const middleTop = top + halfHeight;
-
-  return {
-    'left-top': {
-      left: middleLeft + radius * Math.cos(tlbraRadian),
-      top: middleTop - radius * Math.sin(tlbraRadian),
-    },
-    top: {
-      left: middleLeft + halfHeight * Math.cos(taRadian),
-      top: middleTop - halfHeight * Math.sin(taRadian),
-    },
-    'right-top': {
-      left: middleLeft + radius * Math.cos(trblaRadian),
-      top: middleTop - radius * Math.sin(trblaRadian),
-    },
-    right: {
-      left: middleLeft + halfWidth * Math.cos(raRadian),
-      top: middleTop + halfWidth * Math.sin(raRadian),
-    },
-    'right-bottom': {
-      left: middleLeft - radius * Math.cos(tlbraRadian),
-      top: middleTop + radius * Math.sin(tlbraRadian),
-    },
-    bottom: {
-      left: middleLeft - halfHeight * Math.sin(raRadian),
-      top: middleTop + halfHeight * Math.cos(raRadian),
-    },
-    'left-bottom': {
-      left: middleLeft - radius * Math.cos(trblaRadian),
-      top: middleTop + radius * Math.sin(trblaRadian),
-    },
-    left: {
-      left: middleLeft - halfWidth * Math.cos(raRadian),
-      top: middleTop - halfWidth * Math.sin(raRadian),
-    },
-  };
+interface HandleAxisDescriptor {
+  readonly xDir: -1 | 0 | 1;
+  readonly yDir: -1 | 0 | 1;
 }
 
+const HANDLE_AXES: Record<ResizeHandle, HandleAxisDescriptor> = {
+  'left-top': { xDir: -1, yDir: -1 },
+  top: { xDir: 0, yDir: -1 },
+  'right-top': { xDir: 1, yDir: -1 },
+  left: { xDir: -1, yDir: 0 },
+  right: { xDir: 1, yDir: 0 },
+  'left-bottom': { xDir: -1, yDir: 1 },
+  bottom: { xDir: 0, yDir: 1 },
+  'right-bottom': { xDir: 1, yDir: 1 },
+};
+
+const DEG_TO_RAD = Math.PI / 180;
+
 /**
- * The point opposite the operated handle on a rotated box — the base point
- * that must stay visually fixed while the box resizes (e.g. dragging
- * `right-bottom` keeps the rotated `left-top` corner in place).
+ * Compute canvas-space positions of all eight resize handles on a box rotated
+ * clockwise by `angle` degrees around its center.
  */
-function getOppositePoint(handle: ResizeHandle, points: Record<ResizeHandle, Point>): Point {
-  return points[OPPOSITE_HANDLE[handle]];
+export function getRotateElementPoints(
+  box: BoxFrame,
+  angle: number,
+): Record<ResizeHandle, CanvasPoint> {
+  const halfW = box.width / 2;
+  const halfH = box.height / 2;
+  const centerX = box.left + halfW;
+  const centerY = box.top + halfH;
+  const rad = angle * DEG_TO_RAD;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  const rotateOffset = (dx: number, dy: number): CanvasPoint => ({
+    left: centerX + dx * cos - dy * sin,
+    top: centerY + dx * sin + dy * cos,
+  });
+
+  return {
+    'left-top': rotateOffset(-halfW, -halfH),
+    top: rotateOffset(0, -halfH),
+    'right-top': rotateOffset(halfW, -halfH),
+    right: rotateOffset(halfW, 0),
+    'right-bottom': rotateOffset(halfW, halfH),
+    bottom: rotateOffset(0, halfH),
+    'left-bottom': rotateOffset(-halfW, halfH),
+    left: rotateOffset(-halfW, 0),
+  };
 }
 
 export type ResizeCursor = 'nwse-resize' | 'ns-resize' | 'nesw-resize' | 'ew-resize';
 
-/**
- * The visual cursor cycle a handle's cursor advances through as the element
- * rotates: every +45deg of rotation shifts a handle's on-screen direction one
- * step clockwise (nwse -> ns -> nesw -> ew -> nwse ...).
- */
-const CURSOR_CYCLE: readonly ResizeCursor[] = [
+const CURSOR_RING: readonly ResizeCursor[] = [
   'nwse-resize',
   'ns-resize',
   'nesw-resize',
   'ew-resize',
 ];
 
-/** Each handle's cursor at rotation 0 as an index into {@link CURSOR_CYCLE}. */
-const CURSOR_BASE_INDEX: Record<ResizeHandle, number> = {
+const HANDLE_BASE_CURSOR_INDEX: Record<ResizeHandle, number> = {
   'left-top': 0,
   'right-bottom': 0,
   top: 1,
@@ -171,52 +135,23 @@ const CURSOR_BASE_INDEX: Record<ResizeHandle, number> = {
   right: 3,
 };
 
-/**
- * Rotation-aware resize cursor for a handle: bucket `rotate` to the nearest of
- * 0/45/90/135 (mod 180, +-22.5deg thresholds, negatives wrap the same way),
- * then advance the handle's rotation-0 cursor one {@link CURSOR_CYCLE} step per
- * 45deg bucket. Reproduces the app's full handle x bucket cursor table.
- */
+/** Select the CSS resize cursor matching a handle's rotated screen orientation. */
 export function getResizeCursor(handle: ResizeHandle, rotate: number): ResizeCursor {
-  let bucket: 0 | 45 | 90 | 135;
-  if (rotate > -22.5 && rotate <= 22.5) bucket = 0;
-  else if (rotate > 22.5 && rotate <= 67.5) bucket = 45;
-  else if (rotate > 67.5 && rotate <= 112.5) bucket = 90;
-  else if (rotate > 112.5 && rotate <= 157.5) bucket = 135;
-  else if (rotate > 157.5 || rotate <= -157.5) bucket = 0;
-  else if (rotate > -157.5 && rotate <= -112.5) bucket = 45;
-  else if (rotate > -112.5 && rotate <= -67.5) bucket = 90;
-  else bucket = 135; // (-67.5, -22.5]
-
-  return CURSOR_CYCLE[(CURSOR_BASE_INDEX[handle] + bucket / 45) % 4];
+  const normalized = ((rotate % 180) + 180) % 180;
+  const step = Math.ceil((normalized - 22.5) / 45) & 3;
+  return CURSOR_RING[(HANDLE_BASE_CURSOR_INDEX[handle] + step) & 3];
 }
 
-/**
- * Which resize handles a box element exposes, by kind (app parity):
- * - `code`: none — the app renders no resize points for code blocks.
- * - `text`: only the width axis, since text height follows content — `left`/
- *   `right`, or `top`/`bottom` when the text is vertical.
- * - `video`: only corners, so video canvases cannot be stretched off-ratio.
- * - everything else: all eight points.
- * Line elements never reach here (they have endpoint handles, not a box).
- */
+/** Return the active resize handles supported by the given box element kind. */
 export function getResizeHandles(element: PPTBoxElement): readonly ResizeHandle[] {
   if (element.type === 'code') return [];
   if (element.type === 'text') {
     return element.vertical ? ['top', 'bottom'] : ['left', 'right'];
   }
-  if (element.type === 'video') return CORNER_RESIZE_HANDLES;
+  if (element.type === 'video') return CORNER_HANDLES;
   return RESIZE_HANDLES;
 }
 
-/**
- * Single-element resize input for one gesture tick: the ORIGINAL element (as
- * captured at pointer-down — deltas always apply to the origin, never to a
- * previous tick's output), the operated handle, its siblings (`others`, snap
- * candidates), the viewport (canvas bounds for `toCanvas` snapping), the
- * pointer delta already converted to canvas units, whether the aspect-lock
- * modifier (Ctrl/Shift/Meta) is held at THIS tick, and the snapping config.
- */
 export interface ResizeInput {
   element: PPTBoxElement;
   handle: ResizeHandle;
@@ -225,11 +160,9 @@ export interface ResizeInput {
   deltaCanvas: { x: number; y: number };
   aspectModifier?: boolean;
   snapping?: boolean | SnappingOptions;
-  /** Host-owned Shape formula registry. No registry means plain box resize. */
   shapePathFormulas?: ShapePathFormulaMap;
 }
 
-/** The resized element's new box plus the guides to render, if any. */
 export interface ResizeResult {
   props: {
     left: number;
@@ -243,70 +176,93 @@ export interface ResizeResult {
   guides: Guide[];
 }
 
-function normalizeShapeResizeProps(
+function clampAxisSize(
+  candidate: number,
+  axis: 'width' | 'height',
+  minSize: number,
+  aspectRatio: number,
+  lockAspect: boolean,
+): number {
+  if (!lockAspect) return Math.max(minSize, candidate);
+  const minWidth = aspectRatio > 1 ? minSize * aspectRatio : minSize;
+  const minHeight = aspectRatio < 1 ? minSize / aspectRatio : minSize;
+  return Math.max(axis === 'width' ? minWidth : minHeight, candidate);
+}
+
+function applyShapeFormulaResize(
   element: PPTBoxElement,
   props: ResizeResult['props'],
   shapePathFormulas: ShapePathFormulaMap | undefined,
 ): ResizeResult['props'] {
   if (element.type !== 'shape' || !element.pathFormula) return props;
   const formula = shapePathFormulas?.[element.pathFormula];
-  if (!formula) return props;
+  if (!canRecomputeShapeFormula(element, formula, props.width, props.height)) {
+    // Keep stored path + viewBox intact for lossless affine scaling on legacy shapes.
+    return props;
+  }
+
+  let nextPath: string;
+  try {
+    nextPath = formula!.formula(props.width, props.height, element.keypoints);
+  } catch {
+    return props;
+  }
+  if (!isValidGeneratedShapePath(nextPath)) return props;
 
   return {
     ...props,
     viewBox: [props.width, props.height],
-    path: formula.formula(props.width, props.height, element.keypoints),
+    path: nextPath,
   };
 }
 
-function normalizeTableResizeProps(
+function applyTableHeightResize(
   element: PPTBoxElement,
   props: ResizeResult['props'],
 ): ResizeResult['props'] {
   if (element.type !== 'table' || props.height === element.height) return props;
-
   const rowCount = Math.max(1, Array.isArray(element.data) ? element.data.length : 0);
-  const originCellMinHeight = Number.isFinite(element.cellMinHeight) ? element.cellMinHeight : 40;
-
+  const baseCellHeight = Number.isFinite(element.cellMinHeight) ? element.cellMinHeight : 40;
   return {
     ...props,
-    cellMinHeight: Math.max(36, originCellMinHeight + (props.height - element.height) / rowCount),
+    cellMinHeight: Math.max(36, baseCellHeight + (props.height - element.height) / rowCount),
   };
 }
 
-function normalizeResizeProps(
+function finalizeResizeProps(
   element: PPTBoxElement,
-  props: ResizeResult['props'],
+  box: BoxFrame,
   shapePathFormulas: ShapePathFormulaMap | undefined,
 ): ResizeResult['props'] {
-  return normalizeTableResizeProps(
-    element,
-    normalizeShapeResizeProps(element, props, shapePathFormulas),
-  );
+  const withShape = applyShapeFormulaResize(element, box, shapePathFormulas);
+  return applyTableHeightResize(element, withShape);
+}
+
+function applyHandleDelta(
+  origin: BoxFrame,
+  axis: HandleAxisDescriptor,
+  dx: number,
+  dy: number,
+  minSize: number,
+  aspectRatio: number,
+  lockAspect: boolean,
+): BoxFrame {
+  const width =
+    axis.xDir !== 0
+      ? clampAxisSize(origin.width + axis.xDir * dx, 'width', minSize, aspectRatio, lockAspect)
+      : origin.width;
+  const height =
+    axis.yDir !== 0
+      ? clampAxisSize(origin.height + axis.yDir * dy, 'height', minSize, aspectRatio, lockAspect)
+      : origin.height;
+  const left = axis.xDir === -1 ? origin.left - (width - origin.width) : origin.left;
+  const top = axis.yDir === -1 ? origin.top - (height - origin.height) : origin.top;
+  return { left, top, width, height };
 }
 
 /**
- * Apply a resize delta to a single box element. Composition, per the app:
- *
- * - **Un-rotated**: the moving edge(s) follow the pointer delta directly; the
- *   moving corner/edge position is snapped against `others`/the canvas BEFORE
- *   min-size clamping (aspect lock recomputes the other axis from whichever
- *   axis snapped); resizing from a left/top edge shifts `left`/`top` so the
- *   opposite edge stays put. Rotated siblings and lines are excluded from the
- *   snap candidates (their axis-aligned bboxes are not meaningful snap edges).
- * - **Rotated**: the pointer delta is first rotated into the element's local
- *   axes; the same per-handle size math applies; then the position is
- *   corrected so the point OPPOSITE the operated handle stays visually fixed
- *   (resizing changes where the rotated opposite corner lands, so `left`/`top`
- *   must compensate). No snapping for rotated elements (app parity).
- *
- * Aspect lock (`aspectModifier` held, an element's own `fixedRatio`, or a
- * video element) only affects the four CORNER handles: the vertical delta is
- * recomputed from the horizontal one at the origin's aspect ratio. Edge
- * handles ignore it.
- *
- * Min-size clamping uses the per-type minimum from the DSL edit rules ({@link elementMinSize}); under aspect
- * lock the limit is scaled so both axes reach their minimum together.
+ * Compute the next box geometry and snap guides for a single resize drag tick.
+ * Deltas are always relative to the element's initial geometry at drag start.
  */
 export function computeResize(input: ResizeInput): ResizeResult {
   const {
@@ -320,232 +276,91 @@ export function computeResize(input: ResizeInput): ResizeResult {
     shapePathFormulas,
   } = input;
 
-  const originLeft = element.left;
-  const originTop = element.top;
-  const originWidth = element.width;
-  const originHeight = element.height;
-
+  const origin: BoxFrame = {
+    left: element.left,
+    top: element.top,
+    width: element.width,
+    height: element.height,
+  };
   const rotate = element.rotate || 0;
-  const rotateRadian = (Math.PI * rotate) / 180;
-
-  const fixedRatio =
+  const axis = HANDLE_AXES[handle];
+  const isCorner = axis.xDir !== 0 && axis.yDir !== 0;
+  const lockAspect =
     element.type === 'video' ||
     Boolean(aspectModifier) ||
     ('fixedRatio' in element && Boolean(element.fixedRatio));
-  const aspectRatio = originWidth / originHeight;
-
+  const aspectRatio = origin.width / origin.height;
   const minSize = elementMinSize(element.type);
-  // Clamp a candidate size to the per-type minimum. Under aspect lock the
-  // shorter axis governs: scale the limits so width and height hit their
-  // minimums at the same aspect-locked step (app parity).
-  const getSizeWithinRange = (size: number, axis: 'width' | 'height'): number => {
-    if (!fixedRatio) return size < minSize ? minSize : size;
+  const aspectSign = (axis.xDir * axis.yDir) as 1 | -1;
 
-    let minWidth = minSize;
-    let minHeight = minSize;
-    const ratio = originWidth / originHeight;
-    if (ratio < 1) minHeight = minSize / ratio;
-    if (ratio > 1) minWidth = minSize * ratio;
-
-    if (axis === 'width') return size < minWidth ? minWidth : size;
-    return size < minHeight ? minHeight : size;
-  };
-
-  let left = originLeft;
-  let top = originTop;
-  let width = originWidth;
-  let height = originHeight;
-  let guides: Guide[] = [];
-
-  // ROTATED path: rotate the pointer delta into element-local axes, apply the
-  // per-handle size math, then correct the position so the opposite point
-  // stays fixed. No alignment snapping for rotated elements (app parity —
-  // axis-aligned snap lines are meaningless against a rotated frame).
   if (rotate) {
-    const revisedX =
-      Math.cos(rotateRadian) * deltaCanvas.x + Math.sin(rotateRadian) * deltaCanvas.y;
-    let revisedY = Math.cos(rotateRadian) * deltaCanvas.y - Math.sin(rotateRadian) * deltaCanvas.x;
+    const rad = rotate * DEG_TO_RAD;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const localDx = cos * deltaCanvas.x + sin * deltaCanvas.y;
+    const localDy =
+      lockAspect && isCorner
+        ? (aspectSign * localDx) / aspectRatio
+        : cos * deltaCanvas.y - sin * deltaCanvas.x;
 
-    // Aspect lock (corners only): derive the local vertical delta from the
-    // horizontal one so the box scales at the origin's ratio.
-    if (fixedRatio) {
-      if (handle === 'right-bottom' || handle === 'left-top') revisedY = revisedX / aspectRatio;
-      if (handle === 'left-bottom' || handle === 'right-top') revisedY = -revisedX / aspectRatio;
-    }
-
-    // Per-handle size/position math in the local frame. The position computed
-    // here still needs the opposite-point correction below: resizing a rotated
-    // box moves where its rotated opposite point lands, and only a `left`/`top`
-    // shift keeps it visually fixed. The SIZE needs no correction — the delta
-    // was already rotated into local axes above.
-    if (handle === 'right-bottom') {
-      width = getSizeWithinRange(originWidth + revisedX, 'width');
-      height = getSizeWithinRange(originHeight + revisedY, 'height');
-    } else if (handle === 'left-bottom') {
-      width = getSizeWithinRange(originWidth - revisedX, 'width');
-      height = getSizeWithinRange(originHeight + revisedY, 'height');
-      left = originLeft - (width - originWidth);
-    } else if (handle === 'left-top') {
-      width = getSizeWithinRange(originWidth - revisedX, 'width');
-      height = getSizeWithinRange(originHeight - revisedY, 'height');
-      left = originLeft - (width - originWidth);
-      top = originTop - (height - originHeight);
-    } else if (handle === 'right-top') {
-      width = getSizeWithinRange(originWidth + revisedX, 'width');
-      height = getSizeWithinRange(originHeight - revisedY, 'height');
-      top = originTop - (height - originHeight);
-    } else if (handle === 'top') {
-      height = getSizeWithinRange(originHeight - revisedY, 'height');
-      top = originTop - (height - originHeight);
-    } else if (handle === 'bottom') {
-      height = getSizeWithinRange(originHeight + revisedY, 'height');
-    } else if (handle === 'left') {
-      width = getSizeWithinRange(originWidth - revisedX, 'width');
-      left = originLeft - (width - originWidth);
-    } else if (handle === 'right') {
-      width = getSizeWithinRange(originWidth + revisedX, 'width');
-    }
-
-    // Opposite-point correction: capture where the opposite point sat on the
-    // ORIGINAL box, recompute it on the resized box, and shift `left`/`top`
-    // back by the drift so the opposite handle stays visually fixed.
-    const basePoint = getOppositePoint(
-      handle,
-      getRotateElementPoints(
-        { left: originLeft, top: originTop, width: originWidth, height: originHeight },
-        rotate,
-      ),
-    );
-    const currentPoint = getOppositePoint(
-      handle,
-      getRotateElementPoints({ left, top, width, height }, rotate),
+    const resized = applyHandleDelta(
+      origin,
+      axis,
+      localDx,
+      localDy,
+      minSize,
+      aspectRatio,
+      lockAspect,
     );
 
-    left -= currentPoint.left - basePoint.left;
-    top -= currentPoint.top - basePoint.top;
+    const anchorHandle = OPPOSITE_HANDLE[handle];
+    const originAnchor = getRotateElementPoints(origin, rotate)[anchorHandle];
+    const nextAnchor = getRotateElementPoints(resized, rotate)[anchorHandle];
+    const corrected: BoxFrame = {
+      ...resized,
+      left: resized.left - (nextAnchor.left - originAnchor.left),
+      top: resized.top - (nextAnchor.top - originAnchor.top),
+    };
 
     return {
-      props: normalizeResizeProps(element, { left, top, width, height }, shapePathFormulas),
-      guides,
+      props: finalizeResizeProps(element, corrected, shapePathFormulas),
+      guides: [],
     };
   }
 
-  // UN-ROTATED path: the pointer delta applies directly, with alignment
-  // snapping of the moving corner/edge and simple left/top shifts.
   let moveX = deltaCanvas.x;
-  let moveY = deltaCanvas.y;
+  let moveY = lockAspect && isCorner ? (aspectSign * moveX) / aspectRatio : deltaCanvas.y;
+  let guides: Guide[] = [];
 
-  // Aspect lock (corners only), pre-snap: same derivation as the rotated path.
-  if (fixedRatio) {
-    if (handle === 'right-bottom' || handle === 'left-top') moveY = moveX / aspectRatio;
-    if (handle === 'left-bottom' || handle === 'right-top') moveY = -moveX / aspectRatio;
-  }
+  const snapConfig = resolveSnapping(snapping);
+  if (snapConfig) {
+    const snapCandidates = others.filter((el) => el.type !== 'line' && !(el.rotate ?? 0));
+    const alignLines = buildAlignLines(snapCandidates, viewport, snapConfig.opts);
+    const probeX = axis.xDir === 1 ? origin.left + origin.width + moveX : origin.left + moveX;
+    const probeY = axis.yDir === 1 ? origin.top + origin.height + moveY : origin.top + moveY;
 
-  const resolved = resolveSnapping(snapping);
-  const lines = resolved
-    ? buildAlignLines(
-        // Rotated siblings and lines are excluded from resize snap candidates
-        // (app parity): a rotated element's axis-aligned bbox edges are not
-        // where anything visually aligns, and a line has no box to align to.
-        others.filter((o) => o.type !== 'line' && !(o.rotate ?? 0)),
-        viewport,
-        resolved.opts,
-      )
-    : null;
-
-  // Snap the MOVING point (the operated corner, or the moving edge on one
-  // axis) against the candidate lines, BEFORE clamping. A degenerate
-  // single-point range makes `snapRange` probe exactly that point; edge
-  // handles suppress the non-moving axis by passing it no candidate lines.
-  const snapPoint = (
-    probeX: number,
-    probeY: number,
-    axes: 'both' | 'x' | 'y',
-  ): { dx: number; dy: number } => {
-    if (!lines || !resolved) return { dx: 0, dy: 0 };
-    const {
-      dx,
-      dy,
-      guides: g,
-    } = snapRange(
+    const snapped = snapRange(
       { minX: probeX, maxX: probeX, minY: probeY, maxY: probeY },
       {
-        vertical: axes === 'y' ? [] : lines.vertical,
-        horizontal: axes === 'x' ? [] : lines.horizontal,
+        vertical: axis.xDir === 0 ? [] : alignLines.vertical,
+        horizontal: axis.yDir === 0 ? [] : alignLines.horizontal,
       },
-      resolved.range,
+      snapConfig.range,
     );
-    guides = g;
-    return { dx, dy };
-  };
 
-  // Post-snap aspect re-lock (corners): if the vertical axis snapped, it wins
-  // and the horizontal delta is recomputed from it; otherwise the horizontal
-  // delta drives, exactly as in the pre-snap derivation.
-  const relockAspect = (dy: number, sign: 1 | -1) => {
-    if (!fixedRatio) return;
-    if (dy !== 0) moveX = sign * moveY * aspectRatio;
-    else moveY = (sign * moveX) / aspectRatio;
-  };
+    guides = snapped.guides;
+    moveX += snapped.dx;
+    moveY += snapped.dy;
 
-  if (handle === 'right-bottom') {
-    const { dx, dy } = snapPoint(
-      originLeft + originWidth + moveX,
-      originTop + originHeight + moveY,
-      'both',
-    );
-    moveX += dx;
-    moveY += dy;
-    relockAspect(dy, 1);
-    width = getSizeWithinRange(originWidth + moveX, 'width');
-    height = getSizeWithinRange(originHeight + moveY, 'height');
-  } else if (handle === 'left-bottom') {
-    const { dx, dy } = snapPoint(originLeft + moveX, originTop + originHeight + moveY, 'both');
-    moveX += dx;
-    moveY += dy;
-    relockAspect(dy, -1);
-    width = getSizeWithinRange(originWidth - moveX, 'width');
-    height = getSizeWithinRange(originHeight + moveY, 'height');
-    left = originLeft - (width - originWidth);
-  } else if (handle === 'left-top') {
-    const { dx, dy } = snapPoint(originLeft + moveX, originTop + moveY, 'both');
-    moveX += dx;
-    moveY += dy;
-    relockAspect(dy, 1);
-    width = getSizeWithinRange(originWidth - moveX, 'width');
-    height = getSizeWithinRange(originHeight - moveY, 'height');
-    left = originLeft - (width - originWidth);
-    top = originTop - (height - originHeight);
-  } else if (handle === 'right-top') {
-    const { dx, dy } = snapPoint(originLeft + originWidth + moveX, originTop + moveY, 'both');
-    moveX += dx;
-    moveY += dy;
-    relockAspect(dy, -1);
-    width = getSizeWithinRange(originWidth + moveX, 'width');
-    height = getSizeWithinRange(originHeight - moveY, 'height');
-    top = originTop - (height - originHeight);
-  } else if (handle === 'left') {
-    const { dx } = snapPoint(originLeft + moveX, originTop, 'x');
-    moveX += dx;
-    width = getSizeWithinRange(originWidth - moveX, 'width');
-    left = originLeft - (width - originWidth);
-  } else if (handle === 'right') {
-    const { dx } = snapPoint(originLeft + originWidth + moveX, originTop, 'x');
-    moveX += dx;
-    width = getSizeWithinRange(originWidth + moveX, 'width');
-  } else if (handle === 'top') {
-    const { dy } = snapPoint(originLeft, originTop + moveY, 'y');
-    moveY += dy;
-    height = getSizeWithinRange(originHeight - moveY, 'height');
-    top = originTop - (height - originHeight);
-  } else if (handle === 'bottom') {
-    const { dy } = snapPoint(originLeft, originTop + originHeight + moveY, 'y');
-    moveY += dy;
-    height = getSizeWithinRange(originHeight + moveY, 'height');
+    if (lockAspect && isCorner) {
+      if (snapped.dy !== 0) moveX = aspectSign * moveY * aspectRatio;
+      else moveY = (aspectSign * moveX) / aspectRatio;
+    }
   }
 
+  const nextBox = applyHandleDelta(origin, axis, moveX, moveY, minSize, aspectRatio, lockAspect);
   return {
-    props: normalizeResizeProps(element, { left, top, width, height }, shapePathFormulas),
+    props: finalizeResizeProps(element, nextBox, shapePathFormulas),
     guides,
   };
 }

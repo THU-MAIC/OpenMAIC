@@ -25,7 +25,7 @@ caption grey `#655F66`; rule grey `#8E949C` with light grey card `#E4E6E9`; red 
 green (right) `#1E7B45` with light green `#E1F0D5`; chat bubbles `#DCE8F3` (learner) / `#F5F5F2` (AI).
 
 Fonts (both are on the platform's slide font list): titles, big words, captions,
-stamps → `ZCOOL KuaiLe`; everything else → `Noto Sans SC`. Never bold ZCOOL.
+stamps → `Long Cang`; everything else → `Noto Sans SC`. Never bold Long Cang.
 
 ## 2. Page background (grid paper + pixel OpenMAIC mark)
 
@@ -56,7 +56,7 @@ keep that corner empty, never add the mark as an element, never paint over it.
 Eyebrow (section · step) + title (≤ 20 characters, one line) + footer (course name, page n / N).
 ```json
 {"type":"text","left":50,"top":14,"width":620,"height":41,"rotate":0,"content":"<p style=\"font-size:14px;\"><strong>Part 1 · Intro</strong></p>","defaultFontName":"Noto Sans SC","defaultColor":"#1F4E79"}
-{"type":"text","left":50,"top":40,"width":720,"height":70,"rotate":0,"content":"<p style=\"font-size:32px;\">What can you see?</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#1D1D1F"}
+{"type":"text","left":50,"top":40,"width":720,"height":70,"rotate":0,"content":"<p style=\"font-size:32px;\">What can you see?</p>","defaultFontName":"Long Cang","defaultColor":"#1D1D1F"}
 {"type":"text","left":50,"top":515,"width":600,"height":39,"rotate":0,"content":"<p style=\"font-size:13px;\">Course · Section</p>","defaultFontName":"Noto Sans SC","defaultColor":"#655F66"}
 {"type":"text","left":800,"top":515,"width":150,"height":39,"rotate":0,"content":"<p style=\"font-size:13px;text-align:right;\">2 / 7</p>","defaultFontName":"Noto Sans SC","defaultColor":"#655F66"}
 ```
@@ -71,7 +71,7 @@ stamps and number circles have no shadow, so they carry their label inside.
 **Card** (any size; `fill` = `{CARD}` normal, `{ACCL}` the key idea, `#E4E6E9` background info / rules people wrote, `#E1F0D5` right answer) + its text:
 ```json
 {"type":"shape","left":50,"top":120,"width":435,"height":270,"rotate":0,"viewBox":[435,270],"path":"M12,0 L423,0 A12,12 0 0,1 435,12 L435,258 A12,12 0 0,1 423,270 L12,270 A12,12 0 0,1 0,258 L0,12 A12,12 0 0,1 12,0 Z","fixedRatio":false,"fill":"{CARD}","pathFormula":"roundRect","keypoints":[0.0444],"outline":{"color":"#1D1D1F","width":2.5,"style":"solid"},"shadow":{"h":3,"v":3,"blur":0,"color":"#1D1D1F"}}
-{"type":"text","left":68,"top":134,"width":400,"height":58,"rotate":0,"content":"<p style=\"font-size:24px;\">Card title</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#1D1D1F"}
+{"type":"text","left":68,"top":134,"width":400,"height":58,"rotate":0,"content":"<p style=\"font-size:24px;\">Card title</p>","defaultFontName":"Long Cang","defaultColor":"#1D1D1F"}
 {"type":"text","left":68,"top":186,"width":400,"height":110,"rotate":0,"content":"<p style=\"font-size:16.5px;\">One to three sentences.</p>","defaultFontName":"Noto Sans SC","defaultColor":"#1D1D1F","lineHeight":1.65}
 ```
 **Kicker** (cover only, rotated sticky label; box and text move together):
@@ -82,7 +82,7 @@ stamps and number circles have no shadow, so they carry their label inside.
 **Sticky note** (the question, the one-line takeaway; 1–2 lines):
 ```json
 {"type":"shape","left":470.0,"top":262.0,"width":480,"height":72,"rotate":-1,"viewBox":[480,72],"path":"M8,0 L472,0 A8,8 0 0,1 480,8 L480,64 A8,8 0 0,1 472,72 L8,72 A8,8 0 0,1 0,64 L0,8 A8,8 0 0,1 8,0 Z","fixedRatio":false,"fill":"{STICKY}","pathFormula":"roundRect","keypoints":[0.1111],"outline":{"color":"#1D1D1F","width":2.5,"style":"solid"},"shadow":{"h":3,"v":3,"blur":0,"color":"#1D1D1F"}}
-{"type":"text","left":470.0,"top":268.5,"width":480,"height":59.0,"rotate":-1,"content":"<p style=\"font-size:26px;text-align:center;\">What will we find out?</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#1D1D1F"}
+{"type":"text","left":470.0,"top":268.5,"width":480,"height":59.0,"rotate":-1,"content":"<p style=\"font-size:26px;text-align:center;\">What will we find out?</p>","defaultFontName":"Long Cang","defaultColor":"#1D1D1F"}
 ```
 **Pill** (tags, options A/B/C; width ≈ 16 × characters + 40):
 ```json
@@ -93,7 +93,7 @@ stamps and number circles have no shadow, so they carry their label inside.
 ```json
 {"type":"shape","left":50.0,"top":120.0,"width":380,"height":340,"rotate":0,"viewBox":[380,340],"path":"M3,0 L377,0 A3,3 0 0,1 380,3 L380,337 A3,3 0 0,1 377,340 L3,340 A3,3 0 0,1 0,337 L0,3 A3,3 0 0,1 3,0 Z","fixedRatio":false,"fill":"{CARD}","pathFormula":"roundRect","keypoints":[0.0088],"outline":{"color":"#1D1D1F","width":2.5,"style":"solid"},"shadow":{"h":4,"v":4,"blur":0,"color":"#1D1D1F"}}
 {"type":"image","left":60.0,"top":130.0,"width":360,"height":286,"rotate":0,"src":"<IMAGE_SRC>","fixedRatio":true,"outline":{"color":"#1D1D1F","width":1.5,"style":"solid"}}
-{"type":"text","left":50.0,"top":417.2,"width":380,"height":45.5,"rotate":0,"content":"<p style=\"font-size:17px;text-align:center;\">Caption</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#1D1D1F"}
+{"type":"text","left":50.0,"top":417.2,"width":380,"height":45.5,"rotate":0,"content":"<p style=\"font-size:17px;text-align:center;\">Caption</p>","defaultFontName":"Long Cang","defaultColor":"#1D1D1F"}
 {"type":"shape","left":200.0,"top":108.0,"width":80,"height":24,"rotate":-4,"viewBox":[80,24],"path":"M2,0 L78,0 A2,2 0 0,1 80,2 L80,22 A2,2 0 0,1 78,24 L2,24 A2,2 0 0,1 0,22 L0,2 A2,2 0 0,1 2,0 Z","fixedRatio":false,"fill":"{ACCL}","pathFormula":"roundRect","keypoints":[0.0833],"outline":{"color":"#1D1D1F","width":1,"style":"solid"},"opacity":0.9}
 ```
 **Numbered steps** (2–4 steps; row gap 80–100):
@@ -106,23 +106,23 @@ stamps and number circles have no shadow, so they carry their label inside.
 **Band** (one per course section at most; the conclusion line). Dark ink in cream/sky; in blush use `"fill":"{STICKY}"` with ink outline, title `#1D1D1F`, subline `{ACCT}`:
 ```json
 {"type":"shape","left":50,"top":432,"width":900,"height":80,"rotate":0,"viewBox":[900,80],"path":"M6,0 L894,0 A6,6 0 0,1 900,6 L900,74 A6,6 0 0,1 894,80 L6,80 A6,6 0 0,1 0,74 L0,6 A6,6 0 0,1 6,0 Z","fixedRatio":false,"fill":"#1D1D1F","pathFormula":"roundRect","keypoints":[0.075]}
-{"type":"text","left":68,"top":436,"width":864,"height":53,"rotate":0,"content":"<p style=\"font-size:22px;\">One conclusion</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"{BG}"}
+{"type":"text","left":68,"top":436,"width":864,"height":53,"rotate":0,"content":"<p style=\"font-size:22px;\">One conclusion</p>","defaultFontName":"Long Cang","defaultColor":"{BG}"}
 {"type":"text","left":68,"top":472,"width":864,"height":40,"rotate":0,"content":"<p style=\"font-size:13.5px;\">Add an example.</p>","defaultFontName":"Noto Sans SC","defaultColor":"{STICKY}"}
 ```
 **Quote bar** (closing line under two cards):
 ```json
 {"type":"line","left":50,"top":424,"start":[0,0],"end":[0,76],"width":6,"style":"solid","color":"{ACC}","points":["",""]}
-{"type":"text","left":66,"top":416,"width":884,"height":53,"rotate":0,"content":"<p style=\"font-size:22px;\">Conclusion</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#1D1D1F"}
+{"type":"text","left":66,"top":416,"width":884,"height":53,"rotate":0,"content":"<p style=\"font-size:22px;\">Conclusion</p>","defaultFontName":"Long Cang","defaultColor":"#1D1D1F"}
 {"type":"text","left":66,"top":454,"width":884,"height":42,"rotate":0,"content":"<p style=\"font-size:14px;\">A detail.</p>","defaultFontName":"Noto Sans SC","defaultColor":"#655F66"}
 ```
 **Stamp** (right = green `#1E7B45`, wrong / “not this” = red `#B3261E`; one per page):
 ```json
-{"type":"shape","left":770,"top":440,"width":160,"height":51.2,"rotate":-6,"viewBox":[160,51.2],"path":"M6,0 L154,0 A6,6 0 0,1 160,6 L160,45.2 A6,6 0 0,1 154,51.2 L6,51.2 A6,6 0 0,1 0,45.2 L0,6 A6,6 0 0,1 6,0 Z","fixedRatio":false,"fill":"{BG}","pathFormula":"roundRect","keypoints":[0.1172],"outline":{"color":"#B3261E","width":3,"style":"solid"},"text":{"content":"<p style=\"font-size:22px;text-align:center;\">Vegetable</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#B3261E","align":"middle"}}
-{"type":"shape","left":68,"top":306,"width":150,"height":51.2,"rotate":-4,"viewBox":[150,51.2],"path":"M6,0 L144,0 A6,6 0 0,1 150,6 L150,45.2 A6,6 0 0,1 144,51.2 L6,51.2 A6,6 0 0,1 0,45.2 L0,6 A6,6 0 0,1 6,0 Z","fixedRatio":false,"fill":"{BG}","pathFormula":"roundRect","keypoints":[0.1172],"outline":{"color":"#1E7B45","width":3,"style":"solid"},"text":{"content":"<p style=\"font-size:22px;text-align:center;\">Fruit</p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"#1E7B45","align":"middle"}}
+{"type":"shape","left":770,"top":440,"width":160,"height":51.2,"rotate":-6,"viewBox":[160,51.2],"path":"M6,0 L154,0 A6,6 0 0,1 160,6 L160,45.2 A6,6 0 0,1 154,51.2 L6,51.2 A6,6 0 0,1 0,45.2 L0,6 A6,6 0 0,1 6,0 Z","fixedRatio":false,"fill":"{BG}","pathFormula":"roundRect","keypoints":[0.1172],"outline":{"color":"#B3261E","width":3,"style":"solid"},"text":{"content":"<p style=\"font-size:22px;text-align:center;\">Vegetable</p>","defaultFontName":"Long Cang","defaultColor":"#B3261E","align":"middle"}}
+{"type":"shape","left":68,"top":306,"width":150,"height":51.2,"rotate":-4,"viewBox":[150,51.2],"path":"M6,0 L144,0 A6,6 0 0,1 150,6 L150,45.2 A6,6 0 0,1 144,51.2 L6,51.2 A6,6 0 0,1 0,45.2 L0,6 A6,6 0 0,1 6,0 Z","fixedRatio":false,"fill":"{BG}","pathFormula":"roundRect","keypoints":[0.1172],"outline":{"color":"#1E7B45","width":3,"style":"solid"},"text":{"content":"<p style=\"font-size:22px;text-align:center;\">Fruit</p>","defaultFontName":"Long Cang","defaultColor":"#1E7B45","align":"middle"}}
 ```
 **Big number** (one per page; number in `{ACC}`, unit in ink):
 ```json
-{"type":"text","left":50,"top":108,"width":420,"height":140.0,"rotate":0,"content":"<p style=\"font-size:100px;\"><span style=\"color:{ACC};\">1893</span><span style=\"font-size:34px;color:#1D1D1F;font-family:'Noto Sans SC';\"><strong> yr</strong></span></p>","defaultFontName":"ZCOOL KuaiLe","defaultColor":"{ACC}","lineHeight":1.2}
+{"type":"text","left":50,"top":108,"width":420,"height":140.0,"rotate":0,"content":"<p style=\"font-size:100px;\"><span style=\"color:{ACC};\">1893</span><span style=\"font-size:34px;color:#1D1D1F;font-family:'Noto Sans SC';\"><strong> yr</strong></span></p>","defaultFontName":"Long Cang","defaultColor":"{ACC}","lineHeight":1.2}
 ```
 **Paper sheet** (original wording, a rule, a source; grey shadow) + label pill + text + source line:
 ```json
@@ -165,22 +165,22 @@ map on two pages in a row.
 
 | Map | When | Boxes |
 |---|---|---|
-| **Cover** | page 1 | kicker 50,104,300 · title text 50,158,520,155 (ZCOOL 54 px, two `<p>`, key word in `{ACC}`, `lineHeight` 1.25) · sub-headline 50,318,520,47 (18 px bold `#1F4E79`) · 3 pills at top 378 (x 50/168/286) · note 50,430,500,41 (14 px grey) · polaroid 585,96,360,380 rotate 2 |
+| **Cover** | page 1 | kicker 50,104,300 · title text 50,158,520,155 (Long Cang 54 px, two `<p>`, key word in `{ACC}`, `lineHeight` 1.25) · sub-headline 50,318,520,47 (18 px bold `#1F4E79`) · 3 pills at top 378 (x 50/168/286) · note 50,430,500,41 (14 px grey) · polaroid 585,96,360,380 rotate 2 |
 | **Hook** | the opening question | polaroid 50,120,380,340 rotate −1.5 · story card 470,120,480,118 + text · sticky question 470,262,480,72 · option pills at top 362 · hint 470,420,480,41 |
 | **Picture + steps** | a process, how something works | polaroid 50,122,380,300 · steps x 475 from top 128, gap 88 · band 50,432,900,80 |
 | **Two cards** | compare, two views, right vs wrong | cards 50,120,435,270 and 515,120,435,270 (`{ACCL}` vs `#E4E6E9`) · heading + body inside · one stamp each at top 306 · quote bar 50,420 |
 | **Three in a row** | sequence, three examples | polaroids or cards at x 50 / 360 / 670, width 280, top 120, height 220 · arrows between at y 230 · text under each at top 350 · `{ACCL}` strip 50,448,900,46 |
 | **Big number** | one fact or date | big number 50,108,420 · explanation 50,250,420,130 · small polaroid 60,392,190,118 · paper sheet 500,118,450,300 · stamp 770,440 |
 | **Dialogue** | asking an AI, an app, a chat | Mac window 50,118,540,350 · sticky 625,128,325,150 rotate 2 · dashed box 625,314,325,184 |
-| **Summary** | last content page | band 50,118,900,86 · three cards at x 50 / 360 / 670, top 232, 280 × 206 (pill + ZCOOL 38 px word in `{ACC}` + one line) · next-page line 50,458,900,46 (16.5 px bold `{ACCT}`, ends with ▸) |
+| **Summary** | last content page | band 50,118,900,86 · three cards at x 50 / 360 / 670, top 232, 280 × 206 (pill + Long Cang 38 px word in `{ACC}` + one line) · next-page line 50,458,900,46 (16.5 px bold `{ACCT}`, ends with ▸) |
 
 ## 6. Text sizes (1000-wide canvas)
 
 | Role | Size | Font | Height for 1 / 2 / 3 lines |
 |---|---|---|---|
-| Cover title | 54 px, `lineHeight` 1.25 | ZCOOL | 88 / 155 / — |
-| Page title | 32 px | ZCOOL | 70 |
-| Card heading, band title, quote | 22–26 px | ZCOOL | 53–59 |
+| Cover title | 54 px, `lineHeight` 1.25 | Long Cang | 88 / 155 / — |
+| Page title | 32 px | Long Cang | 70 |
+| Card heading, band title, quote | 22–26 px | Long Cang | 53–59 |
 | Body | 16–18 px, `lineHeight` 1.6–1.75 | Noto Sans SC | 46–52 / 72–83 / 98–115 |
 | Eyebrow | 14 px bold `#1F4E79` | Noto Sans SC | 41 |
 | Caption, footer, source | 12.5–14 px grey | Noto Sans SC | 39–41 |

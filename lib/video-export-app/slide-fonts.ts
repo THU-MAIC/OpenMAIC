@@ -1,6 +1,7 @@
 import {
   FONT_ALIASES,
   FONT_FAMILIES,
+  LEGACY_FONT_ALIASES,
   fontUrl,
 } from '../../packages/@openmaic/renderer/fonts.config.mjs';
 
@@ -11,6 +12,7 @@ import {
  */
 export const SLIDE_FONT_FILES: Readonly<Record<string, string>> = Object.fromEntries([
   ...FONT_FAMILIES.map((family) => [family, fontUrl(family)]),
+  ...Object.entries(LEGACY_FONT_ALIASES).map(([legacy, family]) => [legacy, fontUrl(family)]),
   ...Object.entries(FONT_ALIASES).map(([alias, family]) => [alias, fontUrl(family)]),
 ]);
 

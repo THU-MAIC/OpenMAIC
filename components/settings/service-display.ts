@@ -29,7 +29,6 @@ const IMAGE_PROVIDER_ICONS: Record<string, string> = {
   'qwen-image': '/logos/bailian.svg',
   'nano-banana': '/logos/gemini.svg',
   'minimax-image': '/logos/minimax.svg',
-  'grok-image': '/logos/grok.svg',
   'glm-image': '/logos/glm.svg',
   'comfyui-image': '/logos/comfyui.svg',
   'openrouter-image': '/logos/openrouter.svg',
@@ -40,9 +39,7 @@ const VIDEO_PROVIDER_ICONS: Record<string, string> = {
   seedance: '/logos/doubao.svg',
   kling: '/logos/kling.svg',
   'minimax-video': '/logos/minimax.svg',
-  'grok-video': '/logos/grok.svg',
   'openrouter-video': '/logos/openrouter.svg',
-  happyhorse: '/logos/qwen.svg',
   'olive-video': '/logos/olive.svg',
 };
 

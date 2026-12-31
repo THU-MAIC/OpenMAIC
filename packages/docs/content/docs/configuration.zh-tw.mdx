@@ -202,9 +202,9 @@ IMAGE_COMFYUI_ENABLED=false
 | --- | --- |
 | TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
-| 圖像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
-| 影片 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| 網路搜尋 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小寫）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| 圖像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| 影片 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| 網路搜尋 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小寫）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### 預設值、鎖定與模型設定
 
@@ -493,12 +493,6 @@ NEXT_PUBLIC_MAIC_EDITOR_ENABLED=true
 # Pi 播放態中的 PPT 與互動頁課件引用（建置時開關；不影響編輯態引用）
 NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED=true
 
-# 職業教育任務引擎（伺服器端開關）
-OPENMAIC_ENABLE_VOCATIONAL=true
-
-# 顯示職業教育實驗開關
-NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
-
 # 顯示影片匯出入口
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
@@ -681,7 +675,7 @@ slots:
 
 圖像生成供應商使用 `IMAGE_<PROVIDER>_API_KEY`，可選 `IMAGE_<PROVIDER>_BASE_URL`。支援的字首包括：
 
-`IMAGE_OPENAI_`、`IMAGE_SEEDREAM_`、`IMAGE_QWEN_IMAGE_`、`IMAGE_NANO_BANANA_`、`IMAGE_MINIMAX_`、`IMAGE_GROK_`、`IMAGE_GLM_` 和 `IMAGE_LEMONADE_`。
+`IMAGE_OPENAI_`、`IMAGE_SEEDREAM_`、`IMAGE_QWEN_IMAGE_`、`IMAGE_NANO_BANANA_`、`IMAGE_MINIMAX_`、`IMAGE_GLM_` 和 `IMAGE_LEMONADE_`。
 
 GLM 圖像（智譜 CogView）使用 CogView 模型（`cogview-3-flash`、`cogview-4`）產生圖片：
 
@@ -729,7 +723,7 @@ slots:
 
 影片生成供應商使用 `VIDEO_<PROVIDER>_API_KEY`，可選 `VIDEO_<PROVIDER>_BASE_URL`。支援的字首包括：
 
-`VIDEO_SEEDANCE_`、`VIDEO_KLING_`、`VIDEO_SORA_`、`VIDEO_MINIMAX_`、`VIDEO_GROK_` 和 `VIDEO_HAPPYHORSE_`。
+`VIDEO_SEEDANCE_`、`VIDEO_KLING_`、`VIDEO_SORA_` 和 `VIDEO_MINIMAX_`。
 
 ### 文件和媒體解析
 
@@ -771,7 +765,7 @@ AliDocMind 的文件解析支援 PDF、DOCX、PPTX、XLSX，以及 PNG、JPG/JPE
 
 ### 聯網搜尋
 
-設定 Tavily、Exa、Firecrawl、Jina AI、Bocha、Brave、Baidu、SearXNG 或 MiniMax：
+設定 Tavily、Exa、Firecrawl、Jina AI、Bocha、SearXNG 或 MiniMax：
 
 ```bash
 TAVILY_API_KEY=
@@ -789,9 +783,6 @@ JINA_BASE_URL=https://s.jina.ai  # 選填覆寫值
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 選填覆寫值
 
-BAIDU_API_KEY=
-BAIDU_BASE_URL=https://qianfan.baidubce.com  # 選填覆寫值
-
 # 自託管 SearXNG，不需要 API key
 SEARXNG_BASE_URL=
 
@@ -799,12 +790,11 @@ WEB_SEARCH_MINIMAX_API_KEY=
 WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # 選填覆寫值
 ```
 
-Brave 和 SearXNG 不需要 API key。網路搜尋沒有逐次生成的開關：只要工作區的 `webSearch` 插槽能解析就會執行；關閉它（在 `openmaic.yml` 中寫 `webSearch: null`，或在 **設定 → 課程模型設定** 中關閉搜尋開關）會影響該工作區之後的生成。Grok 的聯網搜尋透過 Grok LLM 的搜尋工具提供，不是獨立的聯網搜尋 provider。
+SearXNG 不需要 API key。網路搜尋沒有逐次生成的開關：只要工作區的 `webSearch` 插槽能解析就會執行；關閉它（在 `openmaic.yml` 中寫 `webSearch: null`，或在 **設定 → 課程模型設定** 中關閉搜尋開關）會影響該工作區之後的生成。Grok 的聯網搜尋透過 Grok LLM 的搜尋工具提供，不是獨立的聯網搜尋 provider。
 
 ### server-providers.yml
 
 已退役。供應商從 1.6.0 起遷移至 `openmaic.yml`；1.7.0 起其中的 `enabled: false` 項目也已退役：請將每一項都改為[關閉某個供應商](#關閉某個供應商)中的對應變數，再刪除檔案。在此之前這些項目仍然有效，啟動時會逐項以 error 等級記錄。以下舊格式範例供遷移時參考。
-
 
 ```yaml title="server-providers.yml"
 providers:
@@ -851,7 +841,6 @@ web-search:
   searxng:
     baseUrl: http://localhost:8080
 ```
-
 
 ## 伺服器端託管供應商的模型授權
 
@@ -907,7 +896,6 @@ slots:
 ```
 
 使用 Coding Plan 金鑰時，請設定 `preset: kimi-coding-plan` 和 `llm: kimi:kimi-for-coding`；其預設位址為 `https://api.kimi.com/coding/v1`。 在 `openmaic.yml` 中宣告供應商，並將它指派給 `llm` / `webSearch`。 `WEB_SEARCH_KIMI_ENABLED=false` 仍可強制停用搜尋。
-
 
 端點選擇取決於基礎路徑：移除結尾斜線後，以 `/coding/v1` 結尾的路徑使用 `/search`，其他路徑使用 `/tools/search_pro`。部署設定的自訂代理必須保留此路徑配置。精靈只為官方帳號位址推薦搜尋，因此工作區自訂對話代理不會自動取得搜尋指派。
 

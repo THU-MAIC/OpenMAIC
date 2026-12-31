@@ -7,8 +7,8 @@ export function PatternDefs({ id, src }: PatternDefsProps) {
   return (
     <pattern
       id={id}
-      patternContentUnits="objectBoundingBox"
       patternUnits="objectBoundingBox"
+      patternContentUnits="objectBoundingBox"
       width="1"
       height="1"
     >

@@ -223,7 +223,6 @@ export const workbenchEn = {
       'style-clone': 'Deck style clone',
       'teacher-style-clone': 'Teacher style',
       'understanding-by-design': 'Understanding by Design (UbD)',
-      vocational: 'Vocational training',
       'workshop-style': 'Interactive workshop',
     },
     description: {
@@ -253,7 +252,6 @@ export const workbenchEn = {
       'style-clone': 'Reuse the layouts of a reference deck.',
       'teacher-style-clone': 'Follow a teacher’s style using recordings or notes.',
       'understanding-by-design': 'Start with learning goals, then plan assessments and activities.',
-      vocational: 'Practice a job task step by step and check safety.',
       'workshop-style': 'Guide learners through short hands-on exercises.',
     },
   },
@@ -709,7 +707,6 @@ export const workbenchZh = {
       'style-clone': '名师复刻',
       'teacher-style-clone': '名师风格',
       'understanding-by-design': '理解本位设计（UbD）',
-      vocational: '职业实训',
       'workshop-style': '互动工作坊',
     },
     description: {
@@ -739,7 +736,6 @@ export const workbenchZh = {
       'style-clone': '沿用参考幻灯片的版式制作新课。',
       'teacher-style-clone': '根据录像或讲义模仿教师的授课风格。',
       'understanding-by-design': '先明确学习目标，再设计评估和活动。',
-      vocational: '分步练习岗位任务，检查操作安全。',
       'workshop-style': '通过简短的动手练习引导学生学习。',
     },
   },

@@ -3,17 +3,22 @@
 import { BrowserSpeechPlayer } from '@/lib/audio/browser-speech-player';
 import { getBrowserVoiceCatalog } from '@/lib/audio/browser-speech-synthesis';
 
-const PREVIEW_TIMEOUT_MS = 30000;
+const BROWSER_PREVIEW_TIMEOUT_MS = 30_000;
 
-type PlayBrowserTTSPreviewOptions = {
+export interface PlayBrowserTTSPreviewOptions {
   text: string;
   voice?: string;
   rate?: number;
-  /** UI language for the Chinese region or text without a strong language signal. */
+  /** Preferred UI locale when the text lacks a clear language signal. */
   locale?: string;
-};
+}
 
-function createAbortError(): Error {
+export interface BrowserTTSPreviewHandle {
+  promise: Promise<void>;
+  cancel: () => void;
+}
+
+function buildAbortError(): Error {
   const error = new Error('Browser TTS preview canceled');
   error.name = 'AbortError';
   return error;
@@ -24,19 +29,15 @@ export function isBrowserTTSAbortError(error: unknown): boolean {
 }
 
 /**
- * Play a short browser-native TTS preview.
+ * Speak a short preview utterance through the browser Web Speech API.
  *
- * Notes:
- * - Uses the global speechSynthesis queue, so starting a preview cancels
- *   whatever the page was speaking, and other speech cancels the preview
- *   (which then rejects with an AbortError).
- * - Resolves only after the speech has started and then ended successfully;
- *   rejects on the first failed sentence or after 30 seconds.
+ * Resolves only after playback actually begins and finishes cleanly; rejects
+ * with an `AbortError` when canceled or preempted by another utterance, or
+ * with a standard `Error` on timeout, missing voices, or synthesis failure.
  */
-export function playBrowserTTSPreview(options: PlayBrowserTTSPreviewOptions): {
-  promise: Promise<void>;
-  cancel: () => void;
-} {
+export function playBrowserTTSPreview(
+  options: PlayBrowserTTSPreviewOptions,
+): BrowserTTSPreviewHandle {
   const player = new BrowserSpeechPlayer({ stallGuard: false });
 
   if (!player.isSupported()) {
@@ -46,56 +47,79 @@ export function playBrowserTTSPreview(options: PlayBrowserTTSPreviewOptions): {
     };
   }
 
-  let settled = false;
-  let started = false;
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  let settle: (error?: unknown) => void = () => {};
+  let finished = false;
+  let playbackStarted = false;
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+  let complete: (failure?: unknown) => void = () => {};
 
   const promise = new Promise<void>((resolve, reject) => {
-    settle = (error) => {
-      if (settled) return;
-      settled = true;
-      if (timeoutId !== null) {
-        clearTimeout(timeoutId);
-        timeoutId = null;
+    complete = (failure?: unknown) => {
+      if (finished) return;
+      finished = true;
+
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
       }
+
       player.destroy();
-      if (error === undefined) resolve();
-      else reject(error);
+
+      if (failure === undefined) {
+        resolve();
+      } else {
+        reject(failure);
+      }
     };
   });
 
-  const startPlayback = async () => {
-    const voices = await getBrowserVoiceCatalog().load();
-    if (settled) return;
-    if (voices.length === 0) {
-      settle(new Error('No browser TTS voices available'));
+  const runPreview = async () => {
+    const availableVoices = await getBrowserVoiceCatalog().load();
+    if (finished) return;
+
+    if (availableVoices.length === 0) {
+      complete(new Error('No browser TTS voices available'));
       return;
     }
 
     player.onStart(() => {
-      started = true;
+      playbackStarted = true;
     });
-    player.onEnded(() => {
-      settle(started ? undefined : new Error('Browser TTS preview ended before playback started'));
-    });
-    player.onError(({ code }) => {
-      settle(code === 'canceled' || code === 'interrupted' ? createAbortError() : new Error(code));
-    });
-    timeoutId = setTimeout(() => {
-      settle(new Error('Browser TTS preview timed out'));
-    }, PREVIEW_TIMEOUT_MS);
 
-    const playing = await player.play(options.text, {
+    player.onEnded(() => {
+      complete(
+        playbackStarted
+          ? undefined
+          : new Error('Browser TTS preview ended before playback started'),
+      );
+    });
+
+    player.onError(({ code }) => {
+      const error =
+        code === 'canceled' || code === 'interrupted' ? buildAbortError() : new Error(code);
+      complete(error);
+    });
+
+    timeoutHandle = setTimeout(() => {
+      complete(new Error('Browser TTS preview timed out'));
+    }, BROWSER_PREVIEW_TIMEOUT_MS);
+
+    const accepted = await player.play(options.text, {
       voice: options.voice,
       rate: options.rate ?? 1,
       locale: options.locale,
     });
-    if (!playing) settle(new Error('Browser TTS preview ended before playback started'));
+
+    if (!accepted) {
+      complete(new Error('Browser TTS preview ended before playback started'));
+    }
   };
-  startPlayback().catch((error: unknown) => settle(error));
 
-  const cancel = () => settle(createAbortError());
+  void runPreview().catch((error: unknown) => {
+    complete(error);
+  });
 
-  return { promise, cancel };
+  return {
+    promise,
+    cancel: () => complete(buildAbortError()),
+  };
 }

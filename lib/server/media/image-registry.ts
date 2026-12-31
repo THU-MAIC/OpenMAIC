@@ -38,10 +38,6 @@ import {
   testMiniMaxImageConnectivity,
 } from '@/lib/media/adapters/minimax-image-adapter';
 import {
-  generateWithGrokImage,
-  testGrokImageConnectivity,
-} from '@/lib/media/adapters/grok-image-adapter';
-import {
   generateWithGlmImage,
   testGlmImageConnectivity,
 } from '@/lib/media/adapters/glm-image-adapter';
@@ -95,10 +91,6 @@ export const IMAGE_REGISTRY: Record<ImageProviderId, ImageRegistryEntry> = {
   'minimax-image': {
     catalog: IMAGE_PROVIDERS['minimax-image'],
     adapter: { generate: generateWithMiniMaxImage, testConnectivity: testMiniMaxImageConnectivity },
-  },
-  'grok-image': {
-    catalog: IMAGE_PROVIDERS['grok-image'],
-    adapter: { generate: generateWithGrokImage, testConnectivity: testGrokImageConnectivity },
   },
   'glm-image': {
     catalog: IMAGE_PROVIDERS['glm-image'],

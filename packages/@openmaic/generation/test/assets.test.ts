@@ -21,7 +21,6 @@ const PROMPT_IDS = [
   'code-content',
   'game-content',
   'visualization3d-content',
-  'procedural-skill-content',
   'slide-actions',
   'quiz-actions',
   'interactive-actions',

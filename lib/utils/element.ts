@@ -1,118 +1,16 @@
-import tinycolor from 'tinycolor2';
 import { nanoid } from 'nanoid';
 import type { PPTElement, PPTLineElement, Slide } from '@openmaic/dsl';
-import { getElementRange } from '@openmaic/renderer';
+import {
+  getElementRange,
+  getLineElementPath,
+  getRectRotatedRange,
+  getTableSubThemeColor,
+  type RotatedRectBoundsInput,
+} from '@openmaic/geometry';
 
-export { getElementRange, getLineElementPath } from '@openmaic/renderer';
+export { getElementRange, getLineElementPath, getRectRotatedRange, getTableSubThemeColor };
 
-interface RotatedElementData {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  rotate: number;
-}
-
-interface IdMap {
-  [id: string]: string;
-}
-
-/**
- * 计算元素在画布中的矩形范围旋转后的新位置范围
- * @param element 元素的位置大小和旋转角度信息
- */
-export const getRectRotatedRange = (element: RotatedElementData) => {
-  const { left, top, width, height, rotate = 0 } = element;
-
-  const radius = Math.sqrt(Math.pow(width, 2) + Math.pow(height, 2)) / 2;
-  const auxiliaryAngle = (Math.atan(height / width) * 180) / Math.PI;
-
-  const tlbraRadian = ((180 - rotate - auxiliaryAngle) * Math.PI) / 180;
-  const trblaRadian = ((auxiliaryAngle - rotate) * Math.PI) / 180;
-
-  const middleLeft = left + width / 2;
-  const middleTop = top + height / 2;
-
-  const xAxis = [
-    middleLeft + radius * Math.cos(tlbraRadian),
-    middleLeft + radius * Math.cos(trblaRadian),
-    middleLeft - radius * Math.cos(tlbraRadian),
-    middleLeft - radius * Math.cos(trblaRadian),
-  ];
-  const yAxis = [
-    middleTop - radius * Math.sin(tlbraRadian),
-    middleTop - radius * Math.sin(trblaRadian),
-    middleTop + radius * Math.sin(tlbraRadian),
-    middleTop + radius * Math.sin(trblaRadian),
-  ];
-
-  return {
-    xRange: [Math.min(...xAxis), Math.max(...xAxis)],
-    yRange: [Math.min(...yAxis), Math.max(...yAxis)],
-  };
-};
-
-/**
- * 计算元素在画布中的矩形范围旋转后的新位置与旋转之前位置的偏离距离
- * @param element 元素的位置大小和旋转角度信息
- */
-export const getRectRotatedOffset = (element: RotatedElementData) => {
-  const { xRange: originXRange, yRange: originYRange } = getRectRotatedRange({
-    left: element.left,
-    top: element.top,
-    width: element.width,
-    height: element.height,
-    rotate: 0,
-  });
-  const { xRange: rotatedXRange, yRange: rotatedYRange } = getRectRotatedRange({
-    left: element.left,
-    top: element.top,
-    width: element.width,
-    height: element.height,
-    rotate: element.rotate,
-  });
-  return {
-    offsetX: rotatedXRange[0] - originXRange[0],
-    offsetY: rotatedYRange[0] - originYRange[0],
-  };
-};
-
-/**
- * 计算一组元素在画布中的位置范围
- * @param elementList 一组元素信息
- */
-export const getElementListRange = (elementList: PPTElement[]) => {
-  const leftValues: number[] = [];
-  const topValues: number[] = [];
-  const rightValues: number[] = [];
-  const bottomValues: number[] = [];
-
-  elementList.forEach((element) => {
-    const { minX, maxX, minY, maxY } = getElementRange(element);
-    leftValues.push(minX);
-    topValues.push(minY);
-    rightValues.push(maxX);
-    bottomValues.push(maxY);
-  });
-
-  const minX = Math.min(...leftValues);
-  const maxX = Math.max(...rightValues);
-  const minY = Math.min(...topValues);
-  const maxY = Math.max(...bottomValues);
-
-  return { minX, maxX, minY, maxY };
-};
-
-/**
- * 计算线条元素的长度
- * @param element 线条元素
- */
-export const getLineElementLength = (element: PPTLineElement) => {
-  const deltaX = element.end[0] - element.start[0];
-  const deltaY = element.end[1] - element.start[1];
-  const len = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
-  return len;
-};
+type IdRemap = Record<string, string>;
 
 export interface AlignLine {
   value: number;
@@ -120,86 +18,108 @@ export interface AlignLine {
 }
 
 /**
- * 将一组对齐吸附线进行去重：同位置的的多条对齐吸附线仅留下一条，取该位置所有对齐吸附线的最大值和最小值为新的范围
- * @param lines 一组对齐吸附线信息
+ * Compute how far a rectangle's top-left bounding corner shifts after rotation.
  */
-export const uniqAlignLines = (lines: AlignLine[]) => {
-  // Dedupe by `value` in O(n) via a Map keyed on value, instead of an
-  // O(n²) `findIndex` over the accumulating result. This runs on every
-  // drag/scale mousemove with one snap line per nearby element edge, so the
-  // quadratic version janks on element-dense canvases. A Map preserves
-  // first-occurrence insertion order (re-`set`-ting an existing key keeps its
-  // position), so the output order and merge semantics are unchanged.
-  const byValue = new Map<number, AlignLine>();
+export function getRectRotatedOffset(element: RotatedRectBoundsInput): {
+  offsetX: number;
+  offsetY: number;
+} {
+  const { xRange, yRange } = getRectRotatedRange(element);
+  return {
+    offsetX: xRange[0] - element.left,
+    offsetY: yRange[0] - element.top,
+  };
+}
+
+/**
+ * Compute the enclosing axis-aligned bounds across a list of slide elements.
+ */
+export function getElementListRange(elementList: readonly PPTElement[]): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+} {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const element of elementList) {
+    const bounds = getElementRange(element);
+    if (bounds.minX < minX) minX = bounds.minX;
+    if (bounds.maxX > maxX) maxX = bounds.maxX;
+    if (bounds.minY < minY) minY = bounds.minY;
+    if (bounds.maxY > maxY) maxY = bounds.maxY;
+  }
+
+  return { minX, maxX, minY, maxY };
+}
+
+/**
+ * Compute the straight-line Euclidean distance between a line element's endpoints.
+ */
+export function getLineElementLength(element: PPTLineElement): number {
+  return Math.hypot(element.end[0] - element.start[0], element.end[1] - element.start[1]);
+}
+
+/**
+ * Merge alignment snap lines sharing the same coordinate in linear time,
+ * preserving first-seen order and expanding each entry to its outer range.
+ */
+export function uniqAlignLines(lines: readonly AlignLine[]): AlignLine[] {
+  const merged = new Map<number, AlignLine>();
   for (const line of lines) {
-    const existing = byValue.get(line.value);
-    if (!existing) {
-      byValue.set(line.value, line);
+    const prev = merged.get(line.value);
+    if (!prev) {
+      merged.set(line.value, line);
     } else {
-      byValue.set(line.value, {
+      merged.set(line.value, {
         value: line.value,
-        range: [
-          Math.min(existing.range[0], line.range[0]),
-          Math.max(existing.range[1], line.range[1]),
-        ],
+        range: [Math.min(prev.range[0], line.range[0]), Math.max(prev.range[1], line.range[1])],
       });
     }
   }
-  return Array.from(byValue.values());
-};
+  return Array.from(merged.values());
+}
 
 /**
- * 以页面列表为基础，为每一个页面生成新的ID，并关联到旧ID形成一个字典
- * 主要用于页面元素时，维持数据中各处页面ID原有的关系
- * @param slides 页面列表
+ * Generate a mapping from each existing slide ID to a fresh unique ID.
  */
-export const createSlideIdMap = (slides: Slide[]) => {
-  const slideIdMap: IdMap = {};
+export function createSlideIdMap(slides: readonly Slide[]): IdRemap {
+  const slideIdMap: IdRemap = {};
   for (const slide of slides) {
     slideIdMap[slide.id] = nanoid(10);
   }
   return slideIdMap;
-};
+}
 
 /**
- * 以元素列表为基础，为每一个元素生成新的ID，并关联到旧ID形成一个字典
- * 主要用于复制元素时，维持数据中各处元素ID原有的关系
- * 例如：原本两个组合的元素拥有相同的groupId，复制后依然会拥有另一个相同的groupId
- * @param elements 元素列表数据
+ * Generate fresh element and group IDs while keeping elements that shared a
+ * groupId paired under a single newly generated groupId.
  */
-export const createElementIdMap = (elements: PPTElement[]) => {
-  const groupIdMap: IdMap = {};
-  const elIdMap: IdMap = {};
+export function createElementIdMap(elements: readonly PPTElement[]): {
+  groupIdMap: IdRemap;
+  elIdMap: IdRemap;
+} {
+  const groupIdMap: IdRemap = {};
+  const elIdMap: IdRemap = {};
+
   for (const element of elements) {
-    const groupId = element.groupId;
-    if (groupId && !groupIdMap[groupId]) {
-      groupIdMap[groupId] = nanoid(10);
+    if (element.groupId && !groupIdMap[element.groupId]) {
+      groupIdMap[element.groupId] = nanoid(10);
     }
     elIdMap[element.id] = nanoid(10);
   }
-  return {
-    groupIdMap,
-    elIdMap,
-  };
-};
+
+  return { groupIdMap, elIdMap };
+}
 
 /**
- * 根据表格的主题色，获取对应用于配色的子颜色
- * @param themeColor 主题色
+ * Return whether an element's vertical bounds sit fully inside its scroll container.
  */
-export const getTableSubThemeColor = (themeColor: string) => {
-  const rgba = tinycolor(themeColor);
-  return [rgba.setAlpha(0.3).toRgbString(), rgba.setAlpha(0.1).toRgbString()];
-};
-
-/**
- * 判断一个元素是否在可视范围内
- * @param element 元素
- * @param parent 父元素
- */
-export const isElementInViewport = (element: HTMLElement, parent: HTMLElement): boolean => {
+export function isElementInViewport(element: HTMLElement, parent: HTMLElement): boolean {
   const elementRect = element.getBoundingClientRect();
   const parentRect = parent.getBoundingClientRect();
-
   return elementRect.top >= parentRect.top && elementRect.bottom <= parentRect.bottom;
-};
+}

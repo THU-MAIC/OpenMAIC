@@ -77,7 +77,7 @@ export async function openCompilePage(page: Page, source: string) {
           body: '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/bundle.css"><body><script src="/bundle.js"></script>',
         });
       const asset =
-        /^(?:bundle\.(?:js|css)|fonts\/[\w.-]+\.woff2?|vendor\/gsap\.min\.js|vendor\/video-export\/fonts\/[\w.-]+\.woff2)$/.test(
+        /^(?:bundle\.(?:js|css)|fonts\/[\w.-]+\.woff2?|vendor\/video-export\/fonts\/[\w.-]+\.woff2)$/.test(
           path,
         );
       if (!asset && path !== 'source.json') return await request.abort();

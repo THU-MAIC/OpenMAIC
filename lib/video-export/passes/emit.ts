@@ -7,7 +7,7 @@
  * downstream in the (future) Hyperframes emitter. The returned object is plain,
  * JSON-serializable data — the export report and the render input in one.
  *
- * (The composition HTML / GSAP emitter is the next phase, P1d; this pass stops
+ * (The composition HTML / timeline emitter is the next phase, P1d; this pass stops
  * at the manifest, as the issue scopes it.)
  *
  * Pure: validation only, no IO.

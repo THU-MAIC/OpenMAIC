@@ -1,33 +1,23 @@
-import { EditorView } from 'prosemirror-view';
-import { Mark, NodeType, Node } from 'prosemirror-model';
+import type { Mark, Node, NodeType } from 'prosemirror-model';
+import type { EditorView } from 'prosemirror-view';
 
-export const replaceText = (view: EditorView, newText: string) => {
+export function replaceText(view: EditorView, text: string): void {
   const { state } = view;
   const { schema, doc } = state;
 
-  let marks: Mark[] = [];
-  let nodeType: NodeType = schema.nodes.paragraph;
+  let inheritedMarks: readonly Mark[] = [];
+  let blockType: NodeType = schema.nodes.paragraph;
 
   if (doc.content.size > 2) {
-    const firstCharPos = doc.resolve(1);
-
-    marks = [...firstCharPos.marks()];
-
-    nodeType = firstCharPos.parent.type;
+    const $start = doc.resolve(1);
+    inheritedMarks = $start.marks();
+    blockType = $start.parent.type;
   }
 
-  const lines = newText.split('\n');
-
-  const newNodes: Node[] = lines.map((line: string) => {
-    if (line.trim() === '') return nodeType.create();
-
-    const textNode = schema.text(line, marks);
-    return nodeType.create(null, textNode);
+  const blocks: Node[] = text.split('\n').map((line) => {
+    if (line.trim() === '') return blockType.create();
+    return blockType.create(null, schema.text(line, inheritedMarks));
   });
 
-  const tr = state.tr;
-
-  tr.replaceWith(0, doc.content.size, newNodes);
-
-  view.dispatch(tr);
-};
+  view.dispatch(state.tr.replaceWith(0, doc.content.size, blocks));
+}

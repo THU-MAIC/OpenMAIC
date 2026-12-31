@@ -66,33 +66,62 @@ function collectOmmlNodes(node: SafeXmlNode): SafeXmlNode[] {
   return out;
 }
 
+function findRunFillColorNode(runNode: SafeXmlNode): SafeXmlNode | undefined {
+  // Inside <m:r>, <m:rPr> precedes <a:rPr> in OOXML schema order, so check
+  // every rPr child rather than only the first one.
+  for (const rPr of runNode.children('rPr')) {
+    const fill = rPr.child('solidFill');
+    if (!fill.exists()) continue;
+    const srgb = fill.child('srgbClr');
+    if (srgb.exists()) return srgb;
+    const scheme = fill.child('schemeClr');
+    if (scheme.exists()) return scheme;
+    return fill;
+  }
+  return undefined;
+}
+
 /**
- * If every math run (`m:r`) carries the same explicit color
- * (`a:rPr > a:solidFill > a:srgbClr|a:schemeClr`), return that color node so
- * the serializer can resolve + apply it. Returns undefined when there's no
- * explicit color or the runs use mixed colors (then the formula keeps the
- * default color — partial per-run coloring isn't reconstructed).
+ * Resolve the base explicit color node for an OMML expression by inspecting
+ * DrawingML run fills (`a:rPr > a:solidFill > a:srgbClr|a:schemeClr`).
+ *
+ * When all colored runs share one color, returns that color node. When runs
+ * carry mixed colors (e.g. an element default color with inline `\textcolor`
+ * highlights), returns the dominant base color (most frequent, breaking ties
+ * by shallowest nesting depth so outer default runs win over nested highlights).
  */
 export function uniformMathColorNode(ommlNode: SafeXmlNode): SafeXmlNode | undefined {
-  const colors: SafeXmlNode[] = [];
-  const walk = (n: SafeXmlNode) => {
+  const counts = new Map<string, { node: SafeXmlNode; count: number; minDepth: number }>();
+  const walk = (n: SafeXmlNode, depth: number) => {
     if (n.localName === 'r') {
-      const fill = n.child('rPr').child('solidFill');
-      if (fill.exists()) {
-        const srgb = fill.child('srgbClr');
-        const scheme = fill.child('schemeClr');
-        if (srgb.exists()) colors.push(srgb);
-        else if (scheme.exists()) colors.push(scheme);
-        else colors.push(fill); // some other fill child — still counts as "has color"
+      const colorNode = findRunFillColorNode(n);
+      if (colorNode) {
+        const key = `${colorNode.localName}:${colorNode.attr('val') ?? ''}`;
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count++;
+          if (depth < existing.minDepth) existing.minDepth = depth;
+        } else {
+          counts.set(key, { node: colorNode, count: 1, minDepth: depth });
+        }
       }
     }
-    for (const child of n.allChildren()) walk(child);
+    for (const child of n.allChildren()) walk(child, depth + 1);
   };
-  walk(ommlNode);
-  if (colors.length === 0) return undefined;
-  const key = (x: SafeXmlNode) => `${x.localName}:${x.attr('val') ?? ''}`;
-  const first = key(colors[0]);
-  return colors.every((c) => key(c) === first) ? colors[0] : undefined;
+  walk(ommlNode, 0);
+  if (counts.size === 0) return undefined;
+
+  let best: { node: SafeXmlNode; count: number; minDepth: number } | undefined;
+  for (const entry of counts.values()) {
+    if (
+      !best ||
+      entry.count > best.count ||
+      (entry.count === best.count && entry.minDepth < best.minDepth)
+    ) {
+      best = entry;
+    }
+  }
+  return best?.node;
 }
 
 /**

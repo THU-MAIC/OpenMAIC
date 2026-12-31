@@ -166,6 +166,29 @@ describe('BaseLatexElement — fit-scale re-measures after fonts settle', () => 
     expect(formula.style.transformOrigin).toBe('right center');
     expect(formula.parentElement?.style.justifyContent).toBe('flex-end');
   });
+
+  it('falls back to scaled SVG path rendering when html is absent', () => {
+    const { container } = render(
+      <BaseLatexElement
+        elementInfo={latex('', {
+          html: undefined,
+          path: 'M 0 0 L 20 10',
+          viewBox: [20, 10],
+          color: '#0f172a',
+          strokeWidth: 2,
+        })}
+      />,
+    );
+
+    const svg = container.querySelector('svg');
+    const group = svg?.querySelector('g');
+    const path = svg?.querySelector('path');
+
+    expect(svg?.getAttribute('stroke')).toBe('#0f172a');
+    expect(svg?.getAttribute('stroke-width')).toBe('2');
+    expect(group?.getAttribute('transform')).toContain('scale(5, 10)');
+    expect(path?.getAttribute('d')).toBe('M 0 0 L 20 10');
+  });
 });
 
 // Restore the prototype descriptors so other suites see real jsdom behavior.

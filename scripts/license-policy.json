@@ -1,0 +1,204 @@
+{
+  "allowed": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unlicense"
+  ],
+  "fontPackages": ["@fontsource/", "@fontsource-variable/", "geist"],
+  "exceptions": [
+    {
+      "name": "geist",
+      "version": "1.7.0",
+      "path": "pnpm-lock.yaml",
+      "license": "SIL OPEN FONT LICENSE",
+      "reason": "The distributed LICENSE.txt identifies the SIL Open Font License version 1.1."
+    },
+    {
+      "name": "@darabonba/typescript",
+      "version": "1.0.4",
+      "path": "pnpm-lock.yaml",
+      "license": "Apache License 2.0",
+      "reason": "The published README identifies the Apache License 2.0. Include the standard license text."
+    },
+    {
+      "name": "sax",
+      "version": "1.6.0",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "jackspeak",
+      "version": "4.2.3",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "minimatch",
+      "version": "10.2.4",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "minipass",
+      "version": "7.1.3",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "path-scurry",
+      "version": "2.0.2",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "lru-cache",
+      "version": "11.5.1",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "tar",
+      "version": "7.5.22",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "@img/sharp-libvips-darwin-arm64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-darwin-x64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-arm",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-arm64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-ppc64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-riscv64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-s390x",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-x64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linuxmusl-arm64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "@img/sharp-libvips-linuxmusl-x64",
+      "version": "1.3.5",
+      "path": "pnpm-lock.yaml",
+      "license": "LGPL-3.0-or-later",
+      "reason": "Only for unmodified, dynamically linked server runtime libraries. Retain notices and meet replacement and source obligations."
+    },
+    {
+      "name": "isexe",
+      "version": "3.1.5",
+      "path": "pnpm-lock.yaml",
+      "license": "BlueOak-1.0.0",
+      "reason": "Verified Blue Oak Model License 1.0.0 in LICENSE.md. Include the license text or link."
+    },
+    {
+      "name": "@openmaic/pg16-darwin-arm64",
+      "version": "16.16.1",
+      "path": "pnpm-lock.yaml",
+      "license": "PostgreSQL",
+      "reason": "Reviewed native distribution. Preserve LICENSE and THIRD_PARTY_NOTICES.txt and review the platform SBOM at release."
+    },
+    {
+      "name": "@openmaic/pg16-darwin-x64",
+      "version": "16.16.1",
+      "path": "pnpm-lock.yaml",
+      "license": "PostgreSQL",
+      "reason": "Reviewed native distribution. Preserve LICENSE and THIRD_PARTY_NOTICES.txt and review the platform SBOM at release."
+    },
+    {
+      "name": "@openmaic/pg16-linux-arm64",
+      "version": "16.16.1",
+      "path": "pnpm-lock.yaml",
+      "license": "PostgreSQL",
+      "reason": "Reviewed native distribution. Preserve LICENSE and THIRD_PARTY_NOTICES.txt and review the platform SBOM at release."
+    },
+    {
+      "name": "@openmaic/pg16-linux-x64",
+      "version": "16.16.1",
+      "path": "pnpm-lock.yaml",
+      "license": "PostgreSQL",
+      "reason": "Reviewed native distribution. Preserve LICENSE and THIRD_PARTY_NOTICES.txt and review the platform SBOM at release."
+    },
+    {
+      "name": "@openmaic/pg16-win32-x64",
+      "version": "16.16.1",
+      "path": "pnpm-lock.yaml",
+      "license": "PostgreSQL",
+      "reason": "Reviewed native distribution. Preserve LICENSE and THIRD_PARTY_NOTICES.txt and review the platform SBOM at release."
+    },
+    {
+      "name": "caniuse-lite",
+      "version": "1.0.30001777",
+      "path": "pnpm-lock.yaml",
+      "license": "CC-BY-4.0",
+      "reason": "Browser compatibility dataset licensed under CC-BY-4.0 in LICENSE. Preserve attribution notice per CC-BY-4.0 terms."
+    },
+    {
+      "name": "xml-name-validator",
+      "version": "2.0.1",
+      "path": "pnpm-lock.yaml",
+      "license": "WTFPL",
+      "reason": "Verified WTFPL-2.0 public-domain-equivalent permissive terms in LICENSE.txt."
+    }
+  ]
+}

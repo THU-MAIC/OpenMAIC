@@ -35,7 +35,6 @@ RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts \
   && pnpm --filter @openmaic/renderer build
 COPY lib ./lib
 COPY app/slide-fonts.ts app/inter-alias.css ./app/
-COPY public/vendor/gsap.min.js ./public/vendor/
 COPY public/vendor/video-export/fonts ./public/vendor/video-export/fonts
 COPY render-service/scripts/build-compile-page.mjs ./render-service/scripts/
 RUN node render-service/scripts/build-compile-page.mjs

@@ -1,6 +1,6 @@
 /**
- * Serializer layer: converts PresentationData (and render context) into
- * pptxtojson/PPTist JSON using the same resolution flow as the reference renderer.
+ * Serializer layer: converts PresentationData and render context into
+ * structured presentation JSON.
  */
 
 export { createRenderContext, type RenderContext } from './RenderContext';

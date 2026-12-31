@@ -3,6 +3,7 @@ import type { PPTShapeElement } from '@openmaic/dsl';
 
 import type { ViewportStyles } from '@openmaic/renderer';
 import type { ShapeKeypointRelative, ShapePathFormulaMap } from '../shape/types';
+import { canRecomputeShapeFormula } from '../shape/ooxmlPresets';
 
 interface Point {
   left: number;
@@ -54,7 +55,14 @@ export function ShapeKeypointHandles({
 }: ShapeKeypointHandlesProps) {
   if (element.lock || !element.pathFormula || !element.keypoints) return null;
   const formula = shapePathFormulas?.[element.pathFormula];
-  if (!formula?.editable || !formula.getBaseSize || !formula.relative) return null;
+  if (
+    !formula?.editable ||
+    !formula.getBaseSize ||
+    !formula.relative ||
+    !canRecomputeShapeFormula(element, formula, element.width, element.height)
+  ) {
+    return null;
+  }
 
   const width = element.width * canvasScale;
   const height = element.height * canvasScale;

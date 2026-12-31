@@ -13,7 +13,6 @@
  * Currently Supported Video Providers (Phase 2):
  * - Seedance (ByteDance video generation)
  * - Kling (Kuaishou video generation)
- * - HappyHorse (Alibaba Cloud Model Studio video generation)
  *
  * HOW TO ADD A NEW PROVIDER:
  *
@@ -82,7 +81,6 @@ export type ImageProviderId =
   | 'qwen-image'
   | 'nano-banana'
   | 'minimax-image'
-  | 'grok-image'
   | 'glm-image'
   | 'comfyui-image'
   | 'openrouter-image'
@@ -270,9 +268,7 @@ export type VideoProviderId =
   | 'seedance'
   | 'kling'
   | 'minimax-video'
-  | 'grok-video'
   | 'openrouter-video'
-  | 'happyhorse'
   | 'olive-video';
 // Add new video providers below (uncomment and modify):
 // | 'runway'

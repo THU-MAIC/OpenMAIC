@@ -1,68 +1,68 @@
-/**
- * Whiteboard History Store
- *
- * Lightweight in-memory store that saves snapshots of whiteboard elements
- * before destructive operations (clear, replace). Allows users to browse
- * and restore previous whiteboard states.
- *
- * History is per-session (not persisted to IndexedDB) to keep things simple.
- */
-
-import { create } from 'zustand';
 import type { PPTElement } from '@openmaic/dsl';
+import { create } from 'zustand';
 import { elementFingerprint } from '@/lib/utils/element-fingerprint';
 
+const DEFAULT_HISTORY_LIMIT = 20;
+
 export interface WhiteboardSnapshot {
-  /** Deep copy of whiteboard elements at the time of capture */
+  /** Deep-cloned whiteboard elements captured before a destructive mutation. */
   elements: PPTElement[];
-  /** Timestamp when the snapshot was taken */
+  /** Epoch timestamp (ms) when this snapshot was recorded. */
   timestamp: number;
-  /** Cached fingerprint used for deduplication and no-op restore checks */
+  /** Structural fingerprint used to skip duplicate entries and no-op restores. */
   fingerprint: string;
 }
 
-interface WhiteboardHistoryState {
-  /** Stack of snapshots, newest last */
+interface WhiteboardHistoryStore {
+  /** Ordered snapshots from oldest to newest. */
   snapshots: WhiteboardSnapshot[];
-  /** Maximum number of snapshots to keep */
+  /** Upper bound on retained in-memory snapshots for the active session. */
   maxSnapshots: number;
-  // Actions
-  /** Save a snapshot of the current whiteboard elements */
+  /** Records a deduplicated snapshot of non-empty whiteboard elements. */
   pushSnapshot: (elements: PPTElement[]) => void;
-  /** Get a snapshot by index */
+  /** Retrieves a snapshot by zero-based index, or null when out of range. */
   getSnapshot: (index: number) => WhiteboardSnapshot | null;
-  /** Clear all history */
+  /** Discards all recorded snapshots for the current session. */
   clearHistory: () => void;
 }
 
-export const useWhiteboardHistoryStore = create<WhiteboardHistoryState>((set, get) => ({
+function cloneWhiteboardElements(elements: PPTElement[]): PPTElement[] {
+  return JSON.parse(JSON.stringify(elements)) as PPTElement[];
+}
+
+function appendBoundedSnapshot(
+  existing: WhiteboardSnapshot[],
+  entry: WhiteboardSnapshot,
+  limit: number,
+): WhiteboardSnapshot[] {
+  const next = [...existing, entry];
+  return next.length > limit ? next.slice(next.length - limit) : next;
+}
+
+export const useWhiteboardHistoryStore = create<WhiteboardHistoryStore>((set, get) => ({
   snapshots: [],
-  maxSnapshots: 20,
+  maxSnapshots: DEFAULT_HISTORY_LIMIT,
 
   pushSnapshot: (elements) => {
-    // Don't save empty snapshots
-    if (!elements || elements.length === 0) return;
-
-    const { snapshots } = get();
-    const newFingerprint = elementFingerprint(elements);
-    if (snapshots.some((s) => s.fingerprint === newFingerprint)) {
+    if (!elements || elements.length === 0) {
       return;
     }
 
-    const snapshot: WhiteboardSnapshot = {
-      elements: JSON.parse(JSON.stringify(elements)), // Deep copy
+    const fingerprint = elementFingerprint(elements);
+    const hasDuplicate = get().snapshots.some((item) => item.fingerprint === fingerprint);
+    if (hasDuplicate) {
+      return;
+    }
+
+    const entry: WhiteboardSnapshot = {
+      elements: cloneWhiteboardElements(elements),
       timestamp: Date.now(),
-      fingerprint: newFingerprint,
+      fingerprint,
     };
 
-    set((state) => {
-      const newSnapshots = [...state.snapshots, snapshot];
-      // Enforce limit: drop oldest snapshots first.
-      if (newSnapshots.length > state.maxSnapshots) {
-        return { snapshots: newSnapshots.slice(-state.maxSnapshots) };
-      }
-      return { snapshots: newSnapshots };
-    });
+    set((state) => ({
+      snapshots: appendBoundedSnapshot(state.snapshots, entry, state.maxSnapshots),
+    }));
   },
 
   getSnapshot: (index) => {
@@ -70,5 +70,7 @@ export const useWhiteboardHistoryStore = create<WhiteboardHistoryState>((set, ge
     return snapshots[index] ?? null;
   },
 
-  clearHistory: () => set({ snapshots: [] }),
+  clearHistory: () => {
+    set({ snapshots: [] });
+  },
 }));

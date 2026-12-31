@@ -19,7 +19,6 @@ export const PROMPT_IDS = {
   CODE_CONTENT: 'code-content',
   GAME_CONTENT: 'game-content',
   VISUALIZATION3D_CONTENT: 'visualization3d-content',
-  PROCEDURAL_SKILL_CONTENT: 'procedural-skill-content',
   SLIDE_ACTIONS: 'slide-actions',
   QUIZ_ACTIONS: 'quiz-actions',
   INTERACTIVE_ACTIONS: 'interactive-actions',

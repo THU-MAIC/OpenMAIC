@@ -200,7 +200,7 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/web-fetch/providers/kimi.ts': { calledBy: 'lib/server/agent-runtime/fetch-url.ts' },
   ...Object.fromEntries(
     [
-      ...['baidu', 'bocha', 'brave', 'claude', 'deepseek', 'doubao', 'exa', 'firecrawl', 'jina'],
+      ...['bocha', 'claude', 'deepseek', 'doubao', 'exa', 'firecrawl', 'jina'],
       ...['kimi', 'minimax', 'olive', 'searxng', 'tavily'],
     ].map((name) => [`lib/web-search/${name}.ts`, { calledBy: 'lib/web-search/index.ts' }]),
   ),

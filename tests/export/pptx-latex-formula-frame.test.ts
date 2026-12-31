@@ -25,6 +25,7 @@ function latexSlide(latex: string): Slide {
     height: FORMULA_BOX.height,
     rotate: 0,
     latex,
+    color: '#ffeecc',
     align: 'center',
   };
   return {
@@ -60,6 +61,7 @@ describe('PPTX block formula frames (#1905)', () => {
       expect(xml).not.toContain('[Formula]');
       expect(xml).not.toContain('<m:brk');
       expect(xml).toContain('<m:oMath');
+      expect(xml).toContain('<a:srgbClr val="FFEECC"/>');
 
       // The first a:ext on the slide is the group transform (cx="0"). The
       // equation lives in mc:Choice and mc:Fallback p:sp shapes.
@@ -83,4 +85,15 @@ describe('PPTX block formula frames (#1905)', () => {
       }
     },
   );
+});
+
+it('uses the SVG fallback for invalid input without writing undefined into slide XML', async () => {
+  const slide = latexSlide('\\frac{1}');
+  (slide.elements[0] as PPTLatexElement).path = 'M0 0 L20 20';
+  const blob = await exportPptx([slide]);
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+  expect(xml).toContain('<p:pic>');
+  expect(xml).not.toContain('<m:oMath');
+  expect(xml).not.toContain('undefined');
 });

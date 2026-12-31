@@ -312,7 +312,7 @@ export type ImageClipDataRange = [[number, number], [number, number]];
  *
  * range: 裁剪范围，例如：[[10, 10], [90, 90]] 表示裁取原图从左上角 10%, 10% 到 90%, 90% 的范围
  *
- * shape: 裁剪形状，见 configs/image-clip.ts CLIPPATHS
+ * shape: image clip path key (defined by `@openmaic/renderer` clip path presets)
  */
 export interface ImageElementClip {
   range: ImageClipDataRange;
@@ -690,7 +690,7 @@ export interface TableCell {
    * CSS-native `vertical-align` value applied to the cell. When undefined the
    * renderer applies no vertical alignment (browser baseline).
    *
-   * NOTE: the importer currently also emits the PPTist aliases `up | mid | down`.
+   * NOTE: legacy importer outputs may also emit the aliases `up | mid | down`.
    * Those are *not* part of this canonical contract — the importer must
    * normalize them to `top | middle | bottom` before producing DSL output.
    */

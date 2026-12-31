@@ -4,9 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { generateWithComfyuiImage } from '@/lib/media/adapters/comfyui-image-adapter';
 import { generateWithGlmImage } from '@/lib/media/adapters/glm-image-adapter';
-import { generateWithGrokImage } from '@/lib/media/adapters/grok-image-adapter';
-import { generateWithGrokVideo } from '@/lib/media/adapters/grok-video-adapter';
-import { generateWithHappyHorse } from '@/lib/media/adapters/happyhorse-adapter';
 import { generateWithKling } from '@/lib/media/adapters/kling-adapter';
 import { generateWithLemonadeImage } from '@/lib/media/adapters/lemonade-image-adapter';
 import { generateWithMiniMaxImage } from '@/lib/media/adapters/minimax-image-adapter';
@@ -76,10 +73,6 @@ const cases: RedirectCase[] = [
     run: () => generateWithQwenImage(imageConfig('qwen-image'), imageOptions),
   },
   {
-    name: 'Grok image generation',
-    run: () => generateWithGrokImage(imageConfig('grok-image'), imageOptions),
-  },
-  {
     name: 'GLM image generation',
     run: () => generateWithGlmImage(imageConfig('glm-image'), imageOptions),
   },
@@ -122,14 +115,6 @@ const cases: RedirectCase[] = [
     // Kling builds a JWT from an "accessKey:secretKey" pair.
     run: () =>
       generateWithKling({ ...videoConfig('kling'), apiKey: 'access-key:secret-key' }, videoOptions),
-  },
-  {
-    name: 'Grok video submission',
-    run: () => generateWithGrokVideo(videoConfig('grok-video'), videoOptions),
-  },
-  {
-    name: 'HappyHorse video submission',
-    run: () => generateWithHappyHorse(videoConfig('happyhorse'), videoOptions),
   },
   {
     name: 'MiniMax video submission',

@@ -13,16 +13,6 @@ describe('procedural-skill content gates', () => {
     expect(safeOutline.widgetOutline?.task).toBeUndefined();
     expect(safeOutline.widgetOutline?.errorConsequences).toBeUndefined();
   });
-
-  test('applyOutlineFallbacks retains procedural-skill only when explicitly allowed', () => {
-    const outline = createProceduralSkillOutline();
-    const safeOutline = applyOutlineFallbacks(outline, true, { allowProceduralSkill: true });
-
-    expect(safeOutline.widgetType).toBe('procedural-skill');
-    expect(safeOutline.widgetOutline?.errorConsequences).toEqual([
-      'Unsafe readings require stopping and rechecking',
-    ]);
-  });
 });
 
 function createProceduralSkillOutline(): SceneOutline {

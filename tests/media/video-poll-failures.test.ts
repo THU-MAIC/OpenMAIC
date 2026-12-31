@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { generateWithGrokVideo } from '@/lib/media/adapters/grok-video-adapter';
-import { generateWithHappyHorse } from '@/lib/media/adapters/happyhorse-adapter';
 import { generateWithKling } from '@/lib/media/adapters/kling-adapter';
 import { generateWithMiniMaxVideo } from '@/lib/media/adapters/minimax-video-adapter';
 import { generateWithOliveVideo } from '@/lib/media/adapters/olive-video-adapter';
@@ -37,16 +35,6 @@ const providers = {
     finished: [
       json({ code: 0, data: { task_status: 'succeed', task_result: { videos: [{ url }] } } }),
     ],
-  },
-  happyhorse: {
-    generate: generateWithHappyHorse,
-    submitted: { output: { task_id: 'task-1' } },
-    finished: [json({ output: { task_status: 'SUCCEEDED', video_url: url } })],
-  },
-  'grok-video': {
-    generate: generateWithGrokVideo,
-    submitted: { request_id: 'task-1' },
-    finished: [json({ status: 'done', video: { url } })],
   },
   'minimax-video': {
     generate: generateWithMiniMaxVideo,
