@@ -1731,7 +1731,7 @@ export function preservesReasoningForModel(model: LanguageModel | string): boole
   if (!provider || !modelId) return false;
   const separator = provider.indexOf('.');
   const providerId = separator > 0 ? provider.slice(0, separator) : provider;
-  return providerId in PROVIDERS && preservesReasoning(providerId, modelId);
+  return preservesReasoning(providerId, modelId);
 }
 
 /**
