@@ -85,6 +85,8 @@ export const config = {
   jobDeadlineMs: intEnv('RENDER_JOB_DEADLINE_MS', 45 * 60 * 1000),
   /** Independent wall-clock deadline for synchronous single-page previews. */
   previewDeadlineMs: intEnv('RENDER_PREVIEW_TIMEOUT_MS', 20 * 1000),
+  /** Maximum FIFO wait for a shared preview execution slot on POST /preview; 0 disables waiting. */
+  previewWaitMs: intEnvAllowZero('RENDER_PREVIEW_WAIT_MS', 2_000),
   /** Maximum wait for a shared preview execution slot during a runtime check. */
   interactiveRuntimeWaitMs: intEnv('RENDER_INTERACTIVE_RUNTIME_WAIT_MS', 2_000),
   /** Files produced by scripts/sync-interactive-assets.mjs. Relative overrides use the working directory. */

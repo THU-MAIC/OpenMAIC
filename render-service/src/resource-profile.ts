@@ -48,7 +48,7 @@ function defineProfile(
     ...COMMON_LIMITS,
     maxPreviewPixels: name === 'low-memory' ? 1920 * 1080 : 3840 * 2160,
     maxPreviewDeviceScaleFactor: name === 'low-memory' ? 1 : 2,
-    maxPreviewConcurrency: name === 'low-memory' ? 1 : 2,
+    maxPreviewConcurrency: 2,
     minimumMemoryBytes,
     maxChunkWorkers: 1,
     maxParallelChunks,
