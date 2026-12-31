@@ -75,6 +75,11 @@ export function directPageAuthoringGuide(task?: { interactive: boolean }) {
           'Interactive pages:',
           '',
           '- Put complete standalone HTML in `content.html`, with `widgetType` and `widgetConfig.type` consistent. The page runs in a sandboxed srcDoc iframe whose size varies: fill its full width and height instead of fixing a pixel size, in the course style, and make everything fit at 1280x720 without clipping or scrolling. Prefer self-contained HTML, CSS, SVG, Canvas and JavaScript. Never load third-party CDN scripts or remote fonts.',
+          ...(task?.interactive
+            ? [
+                "- Begin the head with a `Content-Security-Policy` meta tag before any script, style or link element, e.g. `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`; it must block network access under browser CSP rules.",
+              ]
+            : []),
           '- Guide the activity with speech paired with widget actions. In the HTML, use `window.addEventListener("message", ...)` to handle them: widget_highlight sends HIGHLIGHT_ELEMENT, widget_annotation sends ANNOTATE_ELEMENT and widget_reveal sends REVEAL_ELEMENT, each with { type, target, content }; widget_setState sends SET_WIDGET_STATE with { type, state, content }. Check targets, guard unexpected payloads and avoid undeclared globals.',
           '- For each adjustment the teacher demonstrates, put a `widget_setState` with the full intended control values before the speech describing the result. A highlight only points. When the learner explores, ask what they see without assuming a result.',
           '- Derive readouts and graphics from the same calculation for manual and scripted inputs, and convert units to pixels only for drawing. Trace the initial state, the control limits and the demonstrated steps: direction and scale must agree with the values and stay in view.',
