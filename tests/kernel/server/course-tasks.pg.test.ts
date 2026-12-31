@@ -500,6 +500,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       { src: '../other/file.png' },
       { label: 'https://example.org/external' },
       { icon: '//example.org/external' },
+      { label: '<a href="../other">link</a>' },
+      { label: '<a title="x > y" href="../other">link</a>' },
+      { label: '<img alt="x < y" src="../plot.png">' },
+      { label: '<a onclick="run()">link</a>' },
     ]) {
       const page = insert(stageId);
       Object.assign(page.input.content.widgetConfig, { variables: [resource] });
@@ -507,7 +511,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     }
     steps.push(insert(stageId, '<svg><rect fill="url(other.svg#grid)"/></svg>'));
     await run(sessionId);
-    expect(requests).toHaveLength(7);
+    expect(requests).toHaveLength(11);
     expect(await pages(stageId)).toEqual([]);
   });
 
@@ -533,7 +537,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
         type: 'slide',
         title: 'High tide',
         content: { canvas: { elements: [element] } },
-        actions: [{ type: 'speech', text: 'Read the last_name column.' }],
+        actions: [{ type: 'speech', text: 'Read last_name if (online === true && retries < 3).' }],
       },
     });
     steps.push(slide({ ...shape, pattern: '//elsewhere/secret.png' }), slide(shape), {
@@ -548,7 +552,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
             {
               id: 'q1',
               type: 'single',
-              question: 'Which value satisfies 0<a<1?',
+              question: 'Which values satisfy 0<a<1, x<a and y>b?',
               options: [
                 { label: 'Alpha', value: 'A' },
                 { label: 'Beta', value: 'B' },

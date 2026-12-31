@@ -79,7 +79,11 @@ export async function unattendedCourse(
     if (typeof value === 'string') {
       if (
         (inWidgetConfig && /^\s*\/\/\S/.test(value)) ||
-        /\bast_[a-z0-9]+|(?:https?:\/\/|data:[^,\s]*,|blob:|file:\/|javascript:)|\/api\/|\burl\s*\(|<(?:a|img|iframe|script|audio|video|object|embed|link|style)(?=[\s/>])|!\[.*?\]\(/i.test(
+        // A comparison like "x<a and y>b" has no link or event attributes.
+        // Quoted attributes may themselves contain angle brackets.
+        (/<a(?=[\s/>])/i.test(value) && /\b(?:href|on[a-z]+)\s*=/i.test(value)) ||
+        /<(?:img|iframe|script|audio|video|object|embed|link|style)(?=[\s/>])/i.test(value) ||
+        /\bast_[a-z0-9]+|(?:https?:\/\/|data:[^,\s]*,|blob:|file:\/|javascript:)|\/api\/|\burl\s*\(|!\[.*?\]\(/i.test(
           value,
         )
       )
