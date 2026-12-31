@@ -62,6 +62,7 @@ import {
 import { createLogger } from '@/lib/logger';
 import { withAppAttributionInit } from '@/lib/config/app-attribution';
 import { normalizeAzureBaseUrl } from './azure';
+import { unbound } from './unbound';
 // NOTE: Do NOT import thinking-context.ts here — it uses node:async_hooks
 // which is server-only, and this file is also used on the client via
 // settings.ts. The thinking context is read from globalThis instead
@@ -76,6 +77,7 @@ export type { ProviderId, ProviderConfig, ModelInfo, ModelConfig };
 export const MONO_LOGO_PROVIDERS: ReadonlySet<string> = new Set([
   'openai',
   'openrouter',
+  'unbound',
   'ollama',
   'chatgpt-plan',
 ]);
@@ -1273,6 +1275,8 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     ],
   },
 
+  unbound,
+
   openrouter: {
     id: 'openrouter',
     name: 'OpenRouter',
@@ -2441,6 +2445,20 @@ function usesCustomCatalogEndpoint(providerId: ProviderId, baseUrl?: string): bo
   return !officialUrls.some((url) => endpointKey(url) === key);
 }
 
+/** Apply provider compatibility after the caller's own authorization checks.
+ * Only exact ids count here, never a metadata alias or a dated suffix match. */
+export function supportsChatSelection(
+  provider: ProviderConfig | undefined | null,
+  baseUrl?: string,
+  models?: readonly string[],
+): boolean {
+  if (!provider?.curatedCatalogue) return true;
+  return (
+    (!baseUrl || baseUrl === provider.defaultBaseUrl) &&
+    !models?.some((id) => !provider.models.some((model) => model.id === id))
+  );
+}
+
 /**
  * Get a configured language model instance with its info
  * Accepts individual parameters for flexibility and security
@@ -2449,7 +2467,13 @@ export function getModel(config: ModelConfig): ModelWithInfo {
   // providerType can come from client for custom providers; fall back to registry.
   let providerType = config.providerType;
   const provider = getProviderConfig(config.providerId);
-  const requiresApiKey = config.requiresApiKey ?? provider?.requiresApiKey ?? true;
+  const requiresApiKey = provider?.curatedCatalogue
+    ? provider.requiresApiKey
+    : (config.requiresApiKey ?? provider?.requiresApiKey ?? true);
+
+  if (!supportsChatSelection(provider, config.baseUrl, [config.modelId])) {
+    throw new Error('Use the official endpoint and a model in the provider catalogue.');
+  }
 
   // Catalog metadata only. config.modelId is still the id sent on the wire.
   const modelInfo =
@@ -2480,7 +2504,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
   }
 
   // Validate API key if required
-  if (requiresApiKey && !config.apiKey) {
+  if (requiresApiKey && (!config.apiKey || (provider?.curatedCatalogue && !config.apiKey.trim()))) {
     throw new Error(`API key required for provider: ${config.providerId}`);
   }
 
