@@ -90,7 +90,7 @@ const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry
   'local-pptx': {
     id: 'local-pptx',
     displayName: 'Local PPTX',
-    version: '1',
+    version: '2',
     supportedMimeTypes: LOCAL_PPTX_MIMES,
     requiresServiceConfig: false,
     capabilities: {

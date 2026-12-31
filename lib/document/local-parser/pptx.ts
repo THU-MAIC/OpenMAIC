@@ -12,11 +12,14 @@ import type {
 } from '../../../packages/@openmaic/importer/src/model/nodes/ShapeNode';
 import type { SafeXmlNode } from '../../../packages/@openmaic/importer/src/parser/XmlParser';
 import { parseZip } from '../../../packages/@openmaic/importer/src/parser/ZipParser';
-import { formatExcelSerialDate } from '../../../packages/@openmaic/importer/src/utils/excelDate';
+import {
+  formatExcelSerialDate,
+  usesDate1904,
+} from '../../../packages/@openmaic/importer/src/utils/excelDate';
 import { mapRunSymbols } from '../../../packages/@openmaic/importer/src/utils/symbolFonts';
 
-function formattedChartValue(value: string, format: string): string {
-  const date = formatExcelSerialDate(value, format);
+function formattedChartValue(value: string, format: string, date1904: boolean): string {
+  const date = formatExcelSerialDate(value, format, date1904);
   if (date !== value || !format || /^(general|0)$/i.test(format)) return date;
   return `${value} (Excel format: ${format})`;
 }
@@ -31,6 +34,7 @@ function chartPoints(node: SafeXmlNode): Map<number, string> {
     ...levels.reverse(),
   ];
   const points = new Map<number, string>();
+  const date1904 = usesDate1904(node);
   for (const cache of caches) {
     const defaultFormat = cache.child('formatCode').text();
     for (const point of cache.children('pt')) {
@@ -42,7 +46,7 @@ function chartPoints(node: SafeXmlNode): Map<number, string> {
         point.attr('c:formatCode') ??
         defaultFormat
       ).trim();
-      const value = formattedChartValue(raw, format);
+      const value = formattedChartValue(raw, format, date1904);
       const parent = points.get(index);
       points.set(index, parent ? `${parent} / ${value}` : value);
     }
