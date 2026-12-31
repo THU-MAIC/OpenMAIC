@@ -141,6 +141,28 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
       defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
     } as VideoOptionChoices,
   ],
+  [
+    'olive-video',
+    'olive-video',
+    {
+      source: 'model',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['720p'],
+      durations: { min: 4, max: 12 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+    } as VideoOptionChoices,
+  ],
+  [
+    'olive-video',
+    'custom-model',
+    {
+      source: 'provider',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['720p'],
+      durations: { min: 4, max: 12 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+    } as VideoOptionChoices,
+  ],
   ['openrouter-video', 'google/veo-3.1', { source: 'legacy', defaults: {} }],
 ];
 
@@ -218,6 +240,8 @@ describe('describeVideoOptionChoice', () => {
     expect(describeVideoOptionChoice('duration', seedance)).toBe(
       'whole seconds 4–15, or -1 (the model chooses)',
     );
+    const olive = videoOptionChoices('olive-video', 'olive-video');
+    expect(describeVideoOptionChoice('duration', olive)).toBe('whole seconds 4–12');
   });
 
   it('describes a one-value range plus extras as a list of lengths', () => {

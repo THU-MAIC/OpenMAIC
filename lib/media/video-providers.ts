@@ -108,11 +108,11 @@ const HAPPYHORSE_1_0: VideoCapabilities = {
   defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
 };
 
-/** Whole seconds 4–15; one quality tier. An unset field is what the service itself uses. */
+/** Whole seconds 4–12; one quality tier. An unset field is what the service itself uses. */
 const OLIVE_VIDEO: VideoCapabilities = {
   resolutions: ['720p'],
   aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  durations: { min: 4, max: 15 },
+  durations: { min: 4, max: 12 },
   defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
 };
 
