@@ -1,6 +1,8 @@
 /** Real Runtime, session log, tools and PG. Script only the provider responses. */
 import { randomUUID } from 'node:crypto';
+import { APICallError } from 'ai';
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
+import { attachModelFallback } from '@/lib/ai/model-fallbacks';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { runSession } from '@/lib/server/agent-runtime/runner';
@@ -51,7 +53,7 @@ vi.mock('@/lib/server/agent-runtime/user-skills', async (importOriginal) => ({
 }));
 vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
   resolveAgentDriverModel: async () => ({
-    connection: { model, modelString: 'test:driver', resolution: { registryId: 'openai' } },
+    connection: { model: driver, modelString: 'test:driver', resolution: { registryId: 'openai' } },
     piModel: {
       api: 'openai-completions',
       provider: 'test',
@@ -122,6 +124,7 @@ const model = new MockLanguageModelV3({
     };
   },
 });
+let driver = model;
 const insert = (
   stageId: string,
   html = '<button onclick="publishState({})">Try</button><script>publishState({})</script>',
@@ -168,6 +171,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     vi.clearAllMocks();
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
     requests.length = steps.length = 0;
+    driver = model;
     revoked = false;
     interactive = true;
     allowMedia = false;
@@ -276,6 +280,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       summary: { speech: 1, interactive: 1 },
     });
     expect(await submit(input)).toEqual(done);
+    const { rows } = await kernel.pool.query(
+      `SELECT generation_complete, data->'generationComplete' AS outline_complete
+         FROM stage_meta JOIN document_outlines USING (stage_id) WHERE stage_id=$1`,
+      [stageId],
+    );
+    expect(rows[0]).toEqual({ generation_complete: true, outline_complete: true });
     expect((await pages(stageId))[0].data.content.html).toContain('Updated');
     expect(listUserSkills).not.toHaveBeenCalled();
     expect(requests).toHaveLength(4);
@@ -386,6 +396,30 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     expect(requests).toHaveLength(1);
     expect(await pages(next.stageId)).toEqual([]);
     expect(await readCourseTask(next)).toMatchObject({ state: 'failed' });
+  });
+
+  it.each(['retry', 'fallback'])('rechecks revocation before a provider %s', async (kind) => {
+    const start = await submit();
+    driver = new MockLanguageModelV3({
+      doStream: async () => {
+        revoked = true;
+        if (kind === 'fallback') throw Object.assign(new Error('Busy'), { statusCode: 503 });
+        throw new APICallError({
+          message: 'Busy',
+          url: 'https://example.org',
+          requestBodyValues: {},
+          responseHeaders: { 'retry-after-ms': '1' },
+          statusCode: 503,
+          isRetryable: true,
+        });
+      },
+    });
+    if (kind === 'fallback')
+      attachModelFallback(driver, async () => ({ model, modelString: 'test:backup' }));
+    await run(start.sessionId);
+    expect(driver.doStreamCalls).toHaveLength(1);
+    expect(requests).toHaveLength(0);
+    expect(await readCourseTask(start)).toMatchObject({ state: 'failed' });
   });
 
   it.each([false, true])(
@@ -499,7 +533,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
         type: 'slide',
         title: 'High tide',
         content: { canvas: { elements: [element] } },
-        actions: [{ type: 'speech', text: 'Watch the sea.' }],
+        actions: [{ type: 'speech', text: 'Read the last_name column.' }],
       },
     });
     steps.push(slide({ ...shape, pattern: '//elsewhere/secret.png' }), slide(shape), {
@@ -514,7 +548,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
             {
               id: 'q1',
               type: 'single',
-              question: 'Which answer?',
+              question: 'Which value satisfies 0<a<1?',
               options: [
                 { label: 'Alpha', value: 'A' },
                 { label: 'Beta', value: 'B' },

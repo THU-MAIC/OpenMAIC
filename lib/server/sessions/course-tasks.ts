@@ -53,7 +53,7 @@ function validate(principal: OwnerPrincipal, input: CourseTask): CourseTask {
     (stageId !== undefined &&
       (typeof stageId !== 'string' ||
         !/^[a-zA-Z0-9_-]{1,128}$/.test(stageId) ||
-        /ast_[a-z0-9]+/i.test(stageId)))
+        /\bast_[a-z0-9]+/i.test(stageId)))
   )
     throw new CourseTaskError('TASK_INVALID');
   return Object.freeze({ ...input });

@@ -504,10 +504,6 @@ async function pump(
       : opts.maxOutputTokens && requestedMaxTokens
         ? Math.min(opts.maxOutputTokens, requestedMaxTokens)
         : (requestedMaxTokens ?? opts.maxOutputTokens);
-    if (opts.beforeRequest) {
-      await opts.beforeRequest();
-      if (combinedAbort.signal?.aborted) return;
-    }
     armIdleTimer();
     const result = await streamLLM(
       {
@@ -530,6 +526,14 @@ async function pump(
       },
       opts.source ?? 'maic-agent',
       typeof opts.thinkingConfig === 'function' ? opts.thinkingConfig() : opts.thinkingConfig,
+      opts.beforeRequest
+        ? {
+            beforeRequest: async () => {
+              await opts.beforeRequest!();
+              combinedAbort.signal?.throwIfAborted();
+            },
+          }
+        : undefined,
     );
 
     for await (const part of result.fullStream as AsyncIterable<Record<string, unknown>>) {

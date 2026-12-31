@@ -79,7 +79,7 @@ export async function unattendedCourse(
     if (typeof value === 'string') {
       if (
         (inWidgetConfig && /^\s*\/\/\S/.test(value)) ||
-        /ast_[a-z0-9]+|(?:https?:\/\/|data:[^,\s]*,|blob:|file:\/|javascript:)|\/api\/|\burl\s*\(|<(?:a|img|iframe|script|audio|video|object|embed|link|style)\b|!\[.*?\]\(/i.test(
+        /\bast_[a-z0-9]+|(?:https?:\/\/|data:[^,\s]*,|blob:|file:\/|javascript:)|\/api\/|\burl\s*\(|<(?:a|img|iframe|script|audio|video|object|embed|link|style)(?=[\s/>])|!\[.*?\]\(/i.test(
           value,
         )
       )
@@ -92,7 +92,7 @@ export async function unattendedCourse(
       if (value === htmlOwner && key === 'html' && typeof child === 'string') {
         if (
           !interactive ||
-          /ast_[a-z0-9]+|\/api\//i.test(child) ||
+          /\bast_[a-z0-9]+|\/api\//i.test(child) ||
           collectAssetRefs(child, { includeRelative: true }).length
         )
           refuse();
@@ -235,6 +235,13 @@ export async function unattendedCourse(
     async receipt() {
       const doc = await store.loadDocument(stageId);
       if (!doc?.scenes.length) throw new CourseTaskError('COURSE_TASK_INCOMPLETE');
+      // The owner store records completion on both the outline and stage metadata.
+      await documents.editDocument(stageId, {
+        scenes: [],
+        moved: [],
+        removed: [],
+        outline: { generationComplete: true },
+      });
       const pages = doc.scenes;
       const lines = pages
         .flatMap((page) => page.actions ?? [])
