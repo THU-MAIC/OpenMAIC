@@ -33,7 +33,13 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/components/edit/SlideNavRail', () => ({ SlideNavRail: () => null }));
 vi.mock('@/components/edit/EditDock/EditDock', () => ({ EditDock: () => null }));
-vi.mock('@/components/stage/header-controls', () => ({ HeaderControls: () => null }));
+// The More menu stands in as its editing guide entry, which the pane hands it.
+vi.mock('@/components/stage/header-controls', () => ({
+  HeaderControls: ({ onEditGuide }: { onEditGuide?: () => void }) =>
+    onEditGuide
+      ? createElement('button', { 'data-testid': 'workspace-edit-guide', onClick: onEditGuide })
+      : null,
+}));
 vi.mock('@/lib/edit/preload-editor', () => ({
   preloadEditor: () => Promise.resolve(),
   isEditorPreloaded: () => true,
@@ -160,7 +166,7 @@ afterEach(async () => {
 
 describe('undo and redo in the classroom pane header', () => {
   it.each(['slide', 'quiz', 'interactive', 'pbl'])(
-    'sit just left of the mode group while editing a %s',
+    'lead the course controls while editing a %s',
     async (type) => {
       probe.sceneType = type;
       await renderPane();
@@ -170,17 +176,18 @@ describe('undo and redo in the classroom pane header', () => {
       const redoControl = redoButton()!;
       expect(header.contains(undoButton())).toBe(true);
       expect(header.contains(redoControl)).toBe(true);
-      // With the other editing controls between them at most: the tour's ?
-      // and the course-issues button (both are optional, order may vary).
-      const modeGroup = byTestId('workbench-mode-learning')!.parentElement;
-      const EDIT_CONTROLS = new Set(['workspace-edit-guide', 'edit-course-issues']);
-      let cursor = redoControl.parentElement!.nextElementSibling;
-      while (cursor && cursor !== modeGroup) {
-        const tid = cursor.getAttribute('data-testid');
-        expect(EDIT_CONTROLS.has(tid ?? '')).toBe(true);
-        cursor = cursor.nextElementSibling;
-      }
-      expect(cursor).toBe(modeGroup);
+      // The editing tools are one group of the course's controls, before the
+      // course actions and Learn | Edit.
+      const tools = redoControl.parentElement!;
+      expect(tools.getAttribute('data-testid')).toBe('workspace-history-slot');
+      expect(undoButton()!.parentElement).toBe(tools);
+      const toolbar = tools.parentElement!;
+      expect(toolbar.getAttribute('data-testid')).toBe('course-toolbar');
+      const modeGroup = byTestId('workbench-mode-learning')!.parentElement!;
+      expect(modeGroup.parentElement).toBe(toolbar);
+      expect(tools.compareDocumentPosition(modeGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
       expect(undoButton()!.getAttribute('aria-label')).toBe('edit.undo');
       expect(undoButton()!.title).toBe('edit.undo');
       expect(redoControl.getAttribute('aria-label')).toBe('edit.redo');
@@ -293,7 +300,7 @@ describe('undo and redo in the classroom pane header', () => {
   });
 });
 
-describe('the Edit guide (?) in the pane header', () => {
+describe('the Edit guide in the pane header', () => {
   it('opens the Edit tour in full screen too', async () => {
     markOnboardingSeen('edit');
     await renderPane();
@@ -304,7 +311,7 @@ describe('the Edit guide (?) in the pane header', () => {
     expect(byTestId('workspace-tour-skip')).toBeNull();
     await act(async () => guide.click());
     expect(byTestId('workspace-tour-skip')).not.toBeNull();
-    // Playing, the ? steps aside like it does beside the conversation.
+    // Playing, the guide's entry steps aside like it does beside the conversation.
     expect(byTestId('workspace-edit-guide')).toBeNull();
   });
 

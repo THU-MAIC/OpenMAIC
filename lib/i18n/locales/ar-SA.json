@@ -173,6 +173,7 @@
     "slideFallback": "الشريحة {{order}}",
     "mediaPending": "في انتظار انتهاء إنشاء الوسائط",
     "exporting": "جارٍ التصدير...",
+    "menu": "تصدير",
     "exportSuccess": "تم التصدير بنجاح",
     "exportFailed": "فشل التصدير",
     "keepsExporting": "يمكنك إغلاق هذه الصفحة وتنزيل الملف من هنا لاحقًا.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "افتح في مساحة العمل لمتابعة العمل على هذه الدورة في محادثة",
     "makeOwnCourse": "أنشئ درسك",
     "makeOwnCourseHint": "أنشئ درسك الخاص في مساحة العمل",
+    "moreActions": "المزيد",
     "createNewCourse": "إنشاء دورة جديدة",
     "createNewCourseDesc": "افتح مساحة العمل لبناء دورة جديدة من الصفر",
     "dock": {
@@ -818,12 +820,12 @@
       "globalTools": "أدوات عامة"
     },
     "issues": {
-      "buttonLabel": "مشكلات الدورة",
-      "buttonLabelWithCount": "مشكلات الدورة ({{count}})",
-      "summary": "عدد المشكلات: {{count}}",
-      "summary_one": "عدد المشكلات: {{count}}",
-      "summary_other": "عدد المشكلات: {{count}}",
-      "empty": "لم يتم العثور على مشكلات في هذه الدورة.",
+      "buttonLabel": "فحص الدرس",
+      "buttonLabelWithCount": "فحص الدرس ({{count}} للتحسين)",
+      "summary": "{{count}} عناصر للتحسين",
+      "summary_one": "{{count}} عنصر للتحسين",
+      "summary_other": "{{count}} عناصر للتحسين",
+      "empty": "محتوى الدرس مكتمل ولا توجد عناصر للتحسين.",
       "goToPage": "انتقال {{page}}",
       "pageLabel": "الصفحة {{index}} · {{title}}",
       "untitledPage": "صفحة بدون عنوان",
@@ -838,7 +840,7 @@
       },
       "fixWithAgent": "إصلاح بالذكاء الاصطناعي",
       "fixPrefill": "يُرجى إصلاح المشكلات المدرجة في قائمة مشكلات هذه الدورة. ابدأ بالقائمة وأصلح كل ما فيها، ولا تبحث عن مشكلات أخرى.",
-      "loadFailed": "تعذّر فحص مشكلات هذه الدورة."
+      "loadFailed": "تعذّر إجراء فحص الدرس."
     }
   },
   "whiteboard": {

@@ -24,6 +24,16 @@ import { ContainBox } from '@/components/edit/ContainBox';
 import { useStageStore } from '@/lib/store';
 import { useInWorkbenchPanel } from '@/lib/workbench/panel-context';
 import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import {
+  CourseHostAction,
+  CourseHostMenuItem,
+  useCourseHostActions,
+} from '@/components/workbench/CourseToolbar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { PPTElement, PPTElementLink } from '@openmaic/dsl';
 import type { WhiteboardElementReference } from '@/lib/types/chat';
 import { SlideElementPickOverlay } from '@/components/canvas/slide-element-pick-overlay';
@@ -51,6 +61,10 @@ interface CanvasAreaProps extends CanvasToolbarProps {
   /** A link on the slide was clicked. */
   readonly onLinkClick?: (link: PPTElementLink) => void;
 }
+
+/** The host's buttons in the row over the page on a phone: in its colour, as easy to hit. */
+const MOBILE_HOST_BUTTON =
+  'grid size-11 shrink-0 place-items-center rounded-lg disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60';
 
 export function CanvasArea({
   mobile = false,
@@ -98,9 +112,13 @@ export function CanvasArea({
   const inWorkbenchPanel = useInWorkbenchPanel();
   const [mobileControls, setMobileControls] = useState(true);
   const [captions, setCaptions] = useState(false);
-  const { courseActions, sceneActions } = useWorkbenchShellExtensions();
+  const { sceneActions } = useWorkbenchShellExtensions();
   const courseId = useStageStore((s) => s.stage?.id);
   const courseName = useStageStore((s) => s.stage?.name);
+  const host = useCourseHostActions(
+    mobile && courseId ? { id: courseId, name: courseName ?? '' } : null,
+  );
+  const hostMenuItems = host?.menuItems ?? [];
   const mobileHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // A tap that starts playback leaves the controls up until they hide by themselves.
   const canvasTapped = useRef(false);
@@ -220,7 +238,7 @@ export function CanvasArea({
   const onQuiz = currentScene?.type === 'quiz';
   // In the row over the page, or on a quiz, which never shows that row, in its bar.
   const hostActions =
-    mobile && courseId && (courseActions || sceneActions) ? (
+    mobile && courseId && (host || sceneActions) ? (
       <div
         className={cn('mobile-canvas-host', onQuiz && 'ms-auto shrink-0')}
         // Whoever uses one is not done with the row: it stays until the next tap.
@@ -230,7 +248,33 @@ export function CanvasArea({
         }}
       >
         {currentScene && !isPendingScene ? sceneActions?.(courseId, currentScene.id) : null}
-        {courseActions?.({ id: courseId, name: courseName ?? '' })}
+        {host?.primary ? (
+          <CourseHostAction
+            action={host.primary}
+            className={MOBILE_HOST_BUTTON}
+            iconClassName="size-[22px]"
+          />
+        ) : null}
+        {/* The host's More menu entries, a tap away: there is no More menu here. */}
+        {hostMenuItems.length > 0 ? (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                data-testid="mobile-course-host-menu"
+                aria-label={t('stage.moreActions')}
+                className={MOBILE_HOST_BUTTON}
+              >
+                <Ellipsis size={22} aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={8} className="min-w-[200px]">
+              {hostMenuItems.map((item) => (
+                <CourseHostMenuItem key={item.id} item={item} />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
       </div>
     ) : null;
 

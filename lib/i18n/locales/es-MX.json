@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX con marcadores + páginas interactivas (recomendado)",
     "packSlidesOnly": "PPTX solo con diapositivas + páginas interactivas",
     "exporting": "Exportando...",
+    "menu": "Exportar",
     "exportSuccess": "Exportación exitosa",
     "exportFailed": "Error al exportar",
     "keepsExporting": "Puedes cerrar esta página y descargar el archivo aquí más tarde.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "Abrir en el espacio de trabajo para seguir con este curso en una conversación",
     "makeOwnCourse": "Crear mi clase",
     "makeOwnCourseHint": "Crea tu propia clase en el espacio de trabajo",
+    "moreActions": "Más",
     "createNewCourse": "Crear un curso nuevo",
     "createNewCourseDesc": "Abre el espacio de trabajo para crear un curso desde cero",
     "dock": {
@@ -818,12 +820,12 @@
       "globalTools": "Herramientas globales"
     },
     "issues": {
-      "buttonLabel": "Problemas del curso",
-      "buttonLabelWithCount": "Problemas del curso ({{count}})",
-      "summary": "{{count}} problemas",
-      "summary_one": "{{count}} problema",
-      "summary_other": "{{count}} problemas",
-      "empty": "No se encontraron problemas en este curso.",
+      "buttonLabel": "Revisión de clase",
+      "buttonLabelWithCount": "Revisión de clase ({{count}} por pulir)",
+      "summary": "{{count}} elementos por pulir",
+      "summary_one": "{{count}} elemento por pulir",
+      "summary_other": "{{count}} elementos por pulir",
+      "empty": "Todo está completo; nada pendiente por pulir.",
       "goToPage": "Ver {{page}}",
       "pageLabel": "Página {{index}} · {{title}}",
       "untitledPage": "Página sin título",
@@ -838,7 +840,7 @@
       },
       "fixWithAgent": "Corregir con IA",
       "fixPrefill": "Por favor corrige los problemas de la lista de problemas de este curso. Empieza por la lista, corrige todo lo que contiene y no busques otros problemas.",
-      "loadFailed": "No se pudieron revisar los problemas de este curso."
+      "loadFailed": "No se pudo ejecutar la revisión de clase."
     }
   },
   "whiteboard": {

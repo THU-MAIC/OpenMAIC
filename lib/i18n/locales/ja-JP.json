@@ -111,6 +111,7 @@
     "packWithPlaceholders": "プレースホルダー付き PPTX + インタラクティブページ（推奨）",
     "packSlidesOnly": "スライドのみの PPTX + インタラクティブページ",
     "exporting": "エクスポート中...",
+    "menu": "エクスポート",
     "exportSuccess": "エクスポートが完了しました",
     "exportFailed": "エクスポートに失敗しました",
     "keepsExporting": "このページを閉じても、あとでここからファイルをダウンロードできます。",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "ワークスペースで開き、会話しながらこのコースの作業を続ける",
     "makeOwnCourse": "自分のコースを作る",
     "makeOwnCourseHint": "ワークベンチで自分のコースを作る",
+    "moreActions": "その他",
     "createNewCourse": "新しいコースを作成",
     "createNewCourseDesc": "ワークベンチを開いて最初から新しいコースを作成します",
     "dock": {
@@ -818,12 +820,12 @@
       "globalTools": "全体ツール"
     },
     "issues": {
-      "buttonLabel": "コースの問題",
-      "buttonLabelWithCount": "コースの問題（{{count}}）",
-      "summary": "{{count}} 件の問題",
-      "summary_one": "{{count}} 件の問題",
-      "summary_other": "{{count}} 件の問題",
-      "empty": "このコースに問題は見つかりませんでした。",
+      "buttonLabel": "授業チェック",
+      "buttonLabelWithCount": "授業チェック（要調整 {{count}} 件）",
+      "summary": "要調整 {{count}} 件",
+      "summary_one": "要調整 {{count}} 件",
+      "summary_other": "要調整 {{count}} 件",
+      "empty": "授業の内容は揃っており、調整が必要な項目はありません。",
       "goToPage": "移動 {{page}}",
       "pageLabel": "ページ {{index}} · {{title}}",
       "untitledPage": "無題のページ",
@@ -838,7 +840,7 @@
       },
       "fixWithAgent": "AIで修正",
       "fixPrefill": "このコースの問題リストにある問題を修正してください。まずリストの項目をすべて修正し、それ以外の問題は探さないでください。",
-      "loadFailed": "このコースの問題を確認できませんでした。"
+      "loadFailed": "授業チェックを実行できませんでした。"
     }
   },
   "whiteboard": {
