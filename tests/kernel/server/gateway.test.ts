@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ vi.mock('@/lib/server/runtime-forward/stream-owner', async (original) => {
   };
 });
 
+import { AUDIO_BODY_BYTES } from '@/runtime/contract';
 import { encodePrincipal } from '@/runtime/contract/generated/sdk';
 import type { RuntimeIdentity, RuntimeWebExtensions } from '@/runtime/extensions';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
@@ -426,7 +428,8 @@ describe('/api/v1', () => {
   });
 
   it('takes JSON only, up to the limit of the operation', async () => {
-    await serve();
+    const createFolder = vi.fn(async () => json<'createFolder'>(201, {} as never));
+    await serve({ handlers: { createFolder } });
     const form = { ...command, headers: { ...command.headers, 'content-type': 'text/plain' } };
     expect((await send('/api/v1/folders', { ...form, body: '{}' })).status).toBe(403);
     const large = await send('/api/v1/folders', {
@@ -437,6 +440,43 @@ describe('/api/v1', () => {
     // Cut while it is still being sent: the client may see that before the answer.
     if (large instanceof Error) expect(large).toHaveProperty('code');
     else expect(large.status).toBe(413);
+    expect(createFolder).not.toHaveBeenCalled();
+  });
+
+  it('leaves a recording unread until the ones before it make room', async () => {
+    const transcribe = vi.fn(async () => json<'transcribe'>(200, { text: 'heard' }));
+    await serve({ handlers: { transcribe } });
+    // A body is read through this, from its first byte.
+    const read = vi.spyOn(Readable.prototype, 'iterator');
+    const target = '/api/v1/transcriptions';
+    const headers = { 'content-type': 'application/json' };
+    // Announced, and never sent whole.
+    const open = Array.from({ length: 4 }, () => {
+      const request = httpRequest(`${base}${target}`, {
+        method: 'POST',
+        headers: { ...headers, 'content-length': AUDIO_BODY_BYTES },
+      });
+      request.on('error', () => {});
+      request.flushHeaders();
+      return request;
+    });
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+      const body = JSON.stringify({ audio: 'AAAA', mimeType: 'audio/webm' });
+      const waiting = send(target, {
+        method: 'POST',
+        headers: { ...headers, 'content-length': String(body.length) },
+        body,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(read).toHaveBeenCalledTimes(4);
+      open.pop()!.destroy();
+      expect(JSON.parse((await waiting).text)).toEqual({ text: 'heard' });
+      expect(read).toHaveBeenCalledTimes(5);
+      expect(transcribe).toHaveBeenCalledOnce();
+    } finally {
+      for (const request of open) request.destroy();
+    }
   });
 
   it('asks for the page’s own header on sandbox operations, and reads plans for this site only', async () => {

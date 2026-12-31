@@ -11,13 +11,16 @@
  *
  *     503 `RUNTIME_UNAVAILABLE` while the Runtime cannot be reached.
  */
-import { answerBrowserRequest } from '@/lib/server/runtime-forward/browser-request';
+import { answerBrowserRequest, withBodyRead } from '@/lib/server/runtime-forward/browser-request';
 import { callRuntime } from '@/lib/server/runtime-forward/forward';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const forward = (req: Request): Promise<Response> =>
-  answerBrowserRequest(req, (call) => callRuntime(call));
+  answerBrowserRequest(
+    req,
+    withBodyRead((call) => callRuntime(call)),
+  );
 
 export { forward as GET, forward as POST, forward as PUT };

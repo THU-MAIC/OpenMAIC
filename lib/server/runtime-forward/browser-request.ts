@@ -9,7 +9,7 @@ import {
   type ErrorCode,
   type OperationDefinition,
 } from '@/runtime/contract';
-import { readCappedStream } from '@/runtime/server/request';
+import { readCappedStream, type ReadBytes } from '@/runtime/server/request';
 import { matchRoute } from '@/runtime/server/router';
 import { resolveSetCookies } from '@/lib/server/identity/set-cookie';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
@@ -18,7 +18,12 @@ import { isSameOriginJsonRequest } from '@/lib/persistence/owner-claim-http';
 import { answerHeaders, RuntimeUnavailableError, type RuntimeCall } from './forward';
 import { whileOwnedBy } from './stream-owner';
 
-function refuse(status: number, code: ErrorCode, message: string, headers: Headers) {
+/** A call whose body is still on its way; without `readBytes` it has none. */
+export interface BrowserCall extends Omit<RuntimeCall, 'body'> {
+  readonly readBytes?: ReadBytes;
+}
+
+function refuse(status: number, code: ErrorCode, message: string, headers = new Headers()) {
   headers.set('cache-control', 'no-store');
   return Response.json({ error: { code, message } }, { status, headers });
 }
@@ -35,13 +40,27 @@ function isFromAnotherSite(headers: Headers): boolean {
   return type !== 'application/json' || (site !== null && site !== 'same-origin');
 }
 
+/** For a Runtime in another process: the call goes out once its whole body is here. */
+export function withBodyRead(
+  call: (call: RuntimeCall) => Promise<Response>,
+): (call: BrowserCall) => Promise<Response> {
+  return async ({ readBytes, ...rest }) => {
+    if (!readBytes) return call(rest);
+    const { maxBodyBytes }: OperationDefinition = operations[rest.operationId];
+    const body = await readBytes(maxBodyBytes!);
+    if (body) return call({ ...rest, body });
+    return refuse(413, 'INVALID_REQUEST', `The body may be at most ${maxBodyBytes} bytes`);
+  };
+}
+
 /**
  * Answers one browser request to `/api/v1/*`. `call` reaches the Runtime: over
- * HTTP from the web server, or in the same process.
+ * HTTP from the web server ({@link withBodyRead}), or in the same process,
+ * which reads the body itself once it has room for it.
  */
 export async function answerBrowserRequest(
   req: Request,
-  call: (call: RuntimeCall) => Promise<Response>,
+  call: (call: BrowserCall) => Promise<Response>,
 ): Promise<Response> {
   return withRequestOwner(req, async (principal, ownerHeaders) => {
     const url = new URL(req.url);
@@ -79,16 +98,6 @@ export async function answerBrowserRequest(
     if (operation.tag === 'plans' && site !== null && site !== 'same-origin') {
       return refuse(403, 'FORBIDDEN', 'Plans are read from this site only', ownerHeaders);
     }
-    let body: Buffer<ArrayBuffer> | undefined;
-    if (operation.body || operation.method === 'PUT') {
-      const maxBytes = operation.maxBodyBytes!;
-      const read = await readCappedStream(req, maxBytes);
-      if (!read) {
-        const message = `The body may be at most ${maxBytes} bytes`;
-        return refuse(413, 'INVALID_REQUEST', message, ownerHeaders);
-      }
-      body = read;
-    }
     const query = Object.keys(operation.query?.properties ?? {}).map(
       (name) => [name, url.searchParams.get(name) ?? undefined] as const,
     );
@@ -108,7 +117,9 @@ export async function answerBrowserRequest(
           'if-range': sent('if-range'),
         },
         caller: req.headers,
-        body,
+        ...((operation.body || operation.method === 'PUT') && {
+          readBytes: (maxBytes) => readCappedStream(req, maxBytes),
+        }),
         signal: req.signal,
       });
     } catch (error) {

@@ -9,7 +9,8 @@ import type { ErrorBody, OperationId } from '@/runtime/contract';
 import { operationUrl, OPERATIONS } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 import { jsonResponse } from '@/lib/server/http';
-import { operationHeaders, type RuntimeCall } from '@/lib/server/runtime-forward/forward';
+import type { BrowserCall } from '@/lib/server/runtime-forward/browser-request';
+import { operationHeaders } from '@/lib/server/runtime-forward/forward';
 import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -69,7 +70,7 @@ export interface InProcessRuntime {
   /** `/v1/*`: a client with a credential of its own. */
   answer(request: Request): Promise<Response>;
   /** An operation for an owner this process resolved; the counterpart of `callRuntime()`. */
-  call(call: RuntimeCall): Promise<Response>;
+  call(call: BrowserCall): Promise<Response>;
 }
 
 /** `streams` and `stopping` are the listener's: see `createRuntimeRequestListener()`. */
@@ -163,20 +164,17 @@ export function createInProcessRuntime(
         assurance,
         channel: 'runtime-service',
       };
-      const body = new Request('http://runtime.invalid', {
-        method: 'POST',
-        body: call.body,
-      });
-      const bytes = Buffer.from(await body.arrayBuffer());
       const headers = operationHeaders(call);
-      headers.set('content-length', String(bytes.byteLength));
+      // What a recording reserves before it is read.
+      const length = call.caller?.get('content-length');
+      if (length) headers.set('content-length', length);
       return perform({
         method: OPERATIONS[call.operationId].method,
         pathname,
         searchParams,
         caller: { principal, channel: 'service' },
         headers: withoutCredentials(Object.fromEntries(headers)),
-        readBytes: async (maxBytes) => (bytes.byteLength > maxBytes ? null : bytes),
+        readBytes: call.readBytes ?? (async () => Buffer.alloc(0)),
         signal: call.signal ?? new AbortController().signal,
       });
     },

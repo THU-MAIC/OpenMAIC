@@ -163,6 +163,7 @@ jobs:
             tests/kernel/server/plans.pg.test.ts \
             tests/kernel/server/profile.pg.test.ts \
             tests/kernel/server/quizzes.pg.test.ts \
+            tests/kernel/server/roles.pg.test.ts \
             tests/kernel/server/guided-studies.pg.test.ts \
             tests/kernel/server/session-run-wrapping.pg.test.ts \
             tests/kernel/server/session-turn-admission.pg.test.ts \

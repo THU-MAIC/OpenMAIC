@@ -25,7 +25,10 @@ const invalid = (message: string) => ({ refusal: refuse(400, 'INVALID_REQUEST', 
  * The body's bytes, or null as soon as more than `maxBytes` arrived: what is
  * left is not read. Rejects when the caller goes away first.
  */
-export function readCapped(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
+export function readCapped(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<Buffer<ArrayBuffer> | null> {
   if (Number(req.headers['content-length'] ?? 0) > maxBytes) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     if (req.destroyed) throw new Error('The caller closed the request');
@@ -67,7 +70,7 @@ export async function readCappedStream(
 }
 
 /** Reads a request's body; null when it is larger than `maxBytes`. */
-export type ReadBytes = (maxBytes: number) => Promise<Buffer | null>;
+export type ReadBytes = (maxBytes: number) => Promise<Buffer<ArrayBuffer> | null>;
 
 /** The body of an operation that has one: JSON, or the bytes of a `PUT` without a schema. */
 export async function readBody(
