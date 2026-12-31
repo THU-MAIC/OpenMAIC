@@ -8,7 +8,7 @@ editing other files. An upgrade then has nothing to conflict with.
 | --- | --- |
 | `server.ts` | Once at the start of the web server and of the Runtime |
 | `web.tsx` | Around every page |
-| `proxy.ts` | First for every request |
+| `proxy.ts` | First for every request, with a standard `Request`. Restart `pnpm dev` after a change |
 | `next.ts` | When Next.js reads its configuration |
 
 Build again after a change. Examples and the exact rules are in

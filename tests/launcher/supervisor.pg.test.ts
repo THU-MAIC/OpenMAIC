@@ -13,6 +13,18 @@ import { platform } from '@/launcher/postgres/platform';
 import { managedPreview } from '@/launcher/supervisor';
 import { address, interrupt, onWindows, remove } from './system';
 
+/** The website's own front, without its workers. The routes of this fixture answer by themselves. */
+const INSTRUMENTATION = `
+  const own = /^\\/api\\/(storage|grants|sandbox\\/preview\\/resolve)$/;
+  export async function register() {
+    if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+    const { webFront } = await import('../lib/server/web-front.ts');
+    const { setWebFront } = await import('../launcher/web-front.mjs');
+    setWebFront((req, res, toNext) =>
+      own.test(req.url) ? Promise.resolve(toNext()) : webFront(req, res, toNext),
+    );
+  }`;
+
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
 if (!bin && process.env.STORAGE_PG_CONTRACT_REQUIRED === '1')
   throw new Error('Missing OPENMAIC_TEST_PG_BIN');
@@ -54,15 +66,9 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
 
   beforeAll(() => {
     home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'local-')));
-    // Use the real Next dev CLI, its server child and the application's forwarding route.
+    // Use the real Next dev CLI, its server child and the application's web front.
     // Keep the fixture inside the workspace so Turbopack can resolve workspace packages.
     web = fs.mkdtempSync(join(process.cwd(), '.next-local-'));
-    const route = join(web, 'app/api/v1/capabilities');
-    fs.mkdirSync(route, { recursive: true });
-    fs.writeFileSync(
-      join(route, 'route.js'),
-      "export {GET} from '../../../../../app/api/v1/[...path]/route.ts';",
-    );
     const storage = join(web, 'app/api/storage');
     fs.mkdirSync(storage, { recursive: true });
     fs.writeFileSync(
@@ -83,7 +89,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       import {E2BCompatibleSandboxProvider as Provider} from '../../../../../../lib/server/sandbox/providers/e2b-compatible.ts';
       Provider.prototype.previewLifetime = async () => Date.now() + 600000;
       Provider.prototype.nativePreview = async () => ({url: 'https://127.0.0.1:1', headers: {'e2b-traffic-access-token': 'stand-in'}});
-      export {POST} from '../../../../../../app/api/sandbox/preview/resolve/route.ts';`,
+      export {POST} from '../../../../../../runtime/routes/sandbox-preview-resolve.ts';`,
     );
     const grants = join(web, 'app/api/grants');
     fs.mkdirSync(grants, { recursive: true });
@@ -115,7 +121,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       "module.exports={serverExternalPackages:['@napi-rs/canvas'],turbopack:{root:require('node:path').dirname(__dirname)}}",
     );
     // Do not discover the outer checkout's instrumentation or preview workers.
-    fs.writeFileSync(join(web, 'instrumentation.js'), 'export function register() {}');
+    fs.writeFileSync(join(web, 'instrumentation.js'), INSTRUMENTATION);
   });
 
   afterEach(async () => {
@@ -306,16 +312,22 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   });
 
   it('does not announce readiness for a listening web server that cannot forward', async () => {
-    const route = join(web, 'app/api/v1/capabilities/route.js');
-    const original = fs.readFileSync(route);
-    fs.writeFileSync(route, 'export function GET(){return new Response(null,{status:503})}');
+    const front = join(web, 'instrumentation.js');
+    fs.writeFileSync(
+      front,
+      `export async function register() {
+        if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+        const { setWebFront } = await import('../launcher/web-front.mjs');
+        setWebFront(async (req, res) => void res.writeHead(503).end());
+      }`,
+    );
     try {
       const stopped = await (await launch()).exit;
       expect(stopped.output).toContain('HTTP 503');
       expect(stopped.result).toBeUndefined();
       expect(fs.existsSync(pidFile())).toBe(false);
     } finally {
-      fs.writeFileSync(route, original);
+      fs.writeFileSync(front, INSTRUMENTATION);
     }
   });
 

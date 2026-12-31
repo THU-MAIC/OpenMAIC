@@ -1,6 +1,5 @@
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { POST } from '@/app/api/proxy-media/route';
+import { POST } from '@/runtime/routes/proxy-media';
 import { UnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
 
 const destroy = vi.hoisted(() => vi.fn());
@@ -11,7 +10,7 @@ const send = vi.fn();
 const source = 'https://8.8.8.8/assets/start';
 function post(url: unknown) {
   return POST(
-    new NextRequest('http://app.test/api/proxy-media', {
+    new Request('http://app.test/api/proxy-media', {
       method: 'POST',
       body: JSON.stringify({ url }),
     }),

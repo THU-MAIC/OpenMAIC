@@ -19,15 +19,14 @@ export function useChatList(schema: string) {
   let kernel: Kernel;
   const provider = () => getServerPersistenceProvider(process.env.DATABASE_URL!);
   beforeAll(async () => {
-    const { listen } = http;
-    vi.spyOn(http, 'listen').mockImplementationOnce((options, host, port) =>
-      listen(
+    const { createRuntimeRequestListener } = http;
+    vi.spyOn(http, 'createRuntimeRequestListener').mockImplementation((options, ...rest) =>
+      createRuntimeRequestListener(
         {
           ...options,
           handlers: { ...options.handlers, listClassroomChats, getClassroomChatSnapshot },
         },
-        host,
-        port,
+        ...rest,
       ),
     );
     kernel = await bootKernel(schema);

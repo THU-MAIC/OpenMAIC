@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   buildAgent: vi.fn(),
@@ -28,15 +27,12 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 
-function makeRequest(
-  body: Record<string, unknown>,
-  headers: Record<string, string> = {},
-): NextRequest {
+function makeRequest(body: Record<string, unknown>, headers: Record<string, string> = {}): Request {
   return new Request('http://localhost/api/chat/pi', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 function makeBody() {
@@ -277,7 +273,7 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
   let originalCoursewareReferenceFlag: string | undefined;
   let originalNativeFlag: string | undefined;
 
-  let POST: typeof import('@/app/api/chat/pi/route').POST;
+  let POST: typeof import('@/runtime/routes/chat-pi').POST;
 
   beforeEach(async () => {
     originalCoursewareReferenceFlag = process.env[coursewareReferenceFlag];
@@ -303,7 +299,7 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       resolution: { registryId: 'openai' },
     });
     // Load the fresh route in setup so its first module transform is outside the request timeout.
-    POST = (await import('@/app/api/chat/pi/route')).POST;
+    POST = (await import('@/runtime/routes/chat-pi')).POST;
   });
 
   afterEach(() => {

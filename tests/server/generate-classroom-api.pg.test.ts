@@ -5,7 +5,6 @@
  * upload, the run store, its leases, the owner-bound document store and the
  * routes are real.
  */
-import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,6 +33,7 @@ import type { Scene } from '@/lib/types/stage';
 
 import { startTestRuntime } from '../helpers/web-runtime';
 import { uploadMaterial } from './materials/_upload';
+import { throughWebServer } from '../helpers/web-server';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generate_classroom_api_test';
@@ -211,9 +211,8 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     uploadMaterial(`anon:${ownerCookie}`, 'notes.md', text);
 
   async function submit(ownerCookie: string, body: unknown) {
-    const { POST } = await import('@/app/api/generate-classroom/route');
-    return POST(
-      new NextRequest('http://localhost/api/generate-classroom', {
+    return throughWebServer(
+      new Request('http://localhost/api/generate-classroom', {
         method: 'POST',
         headers: { ...cookie(ownerCookie), 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -222,9 +221,8 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   }
 
   async function retryStep(ownerCookie: string, runId: string, commandId: string) {
-    const { POST } = await import('@/app/api/v1/[...path]/route');
-    return POST(
-      new NextRequest(`http://localhost/api/v1/generations/${runId}/retry`, {
+    return throughWebServer(
+      new Request(`http://localhost/api/v1/generations/${runId}/retry`, {
         method: 'POST',
         headers: {
           ...cookie(ownerCookie),
@@ -237,12 +235,10 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   }
 
   async function poll(ownerCookie: string, jobId: string) {
-    const { GET } = await import('@/app/api/generate-classroom/[jobId]/route');
-    const response = await GET(
-      new NextRequest(`http://localhost/api/generate-classroom/${jobId}`, {
+    const response = await throughWebServer(
+      new Request(`http://localhost/api/generate-classroom/${jobId}`, {
         headers: cookie(ownerCookie),
       }),
-      { params: Promise.resolve({ jobId }) },
     );
     return {
       status: response.status,

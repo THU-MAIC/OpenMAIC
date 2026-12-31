@@ -1,5 +1,3 @@
-import { NextResponse } from 'next/server';
-
 import { apiError, type ApiErrorCode } from '@/lib/server/api-response';
 
 /**
@@ -12,14 +10,14 @@ import { apiError, type ApiErrorCode } from '@/lib/server/api-response';
  */
 
 /** Attach the owner-resolution headers (e.g. a minted Set-Cookie) to a response. */
-export function withOwnerResponseHeaders(response: NextResponse, headers: Headers): NextResponse {
+export function withOwnerResponseHeaders(response: Response, headers: Headers): Response {
   for (const [key, value] of headers) response.headers.append(key, value);
   return response;
 }
 
 /** A JSON body under the owner headers. */
-export function ownerJson(body: unknown, status: number, headers: Headers): NextResponse {
-  return NextResponse.json(body, { status, headers });
+export function ownerJson(body: unknown, status: number, headers: Headers): Response {
+  return Response.json(body, { status, headers });
 }
 
 /** The repo's apiError envelope under the owner headers. */
@@ -29,7 +27,7 @@ export function ownerApiError(
   message: string,
   headers: Headers,
   details?: string,
-): NextResponse {
+): Response {
   return withOwnerResponseHeaders(apiError(code, status, message, details), headers);
 }
 
@@ -38,6 +36,6 @@ export function ownerApiError(
  * plain body as every other agent-runtime route (an existence probe must not
  * be able to distinguish "never existed" from "someone else's").
  */
-export function ownerNotFound(headers: Headers): NextResponse {
-  return new NextResponse('Not found', { status: 404, headers });
+export function ownerNotFound(headers: Headers): Response {
+  return new Response('Not found', { status: 404, headers });
 }

@@ -4,8 +4,6 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstalledProject } from '@/lib/server/pbl-v3/catalog';
-import { APPLICATION_SOURCE_HEADER } from '@/lib/pbl/v3/application';
-import { POST } from '@/app/api/pbl/v3/application/route';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
 import { SandboxService } from '@/lib/server/sandbox/service';
@@ -32,12 +30,6 @@ interface ReceiptFixture {
 }
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/server/identity/with-owner', () => ({
-  withRequestOwner: async (
-    _request: Request,
-    handle: (principal: OwnerPrincipal, headers: Headers) => Promise<Response>,
-  ) => handle(owner, new Headers()),
-}));
 const mock = vi.hoisted(() => ({
   row: {} as StudyFixture,
   receipts: new Map<string, ReceiptFixture>(),
@@ -738,27 +730,16 @@ it('discards a process-served document grant if another run supersedes it while 
   expect(mock.grant).toHaveBeenCalledOnce();
 });
 
-it('accepts the source fence on the wire without changing the strict request body or legacy receipt hash', async () => {
-  const post = (sequence?: string) =>
-    POST(
-      new Request('http://localhost/api/pbl/v3/application', {
-        method: 'POST',
-        headers: {
-          'x-openmaic-sandbox': '1',
-          'content-type': 'application/json',
-          origin: 'http://localhost',
-          ...(sequence === undefined ? {} : { [APPLICATION_SOURCE_HEADER]: sequence }),
-        },
-        body: JSON.stringify(request()),
-      }),
-    );
+it('accepts the source fence without changing the strict request body or legacy receipt hash', async () => {
+  const ask = (sequence?: string) => applicationRequest(owner, request(), sequence);
+  const changed = { status: 409 };
   // A launch originally admitted by an old replica is retriable with a new client.
-  expect((await post()).status).toBe(200);
+  await ask();
   mock.row.revision++;
-  expect((await post()).status).toBe(409);
-  expect((await post('0')).status).toBe(200);
-  expect((await post('invalid')).status).toBe(400);
-  expect((await post('2')).status).toBe(409);
+  await expect(ask()).rejects.toMatchObject(changed);
+  await ask('0');
+  await expect(ask('invalid')).rejects.toMatchObject({ status: 400 });
+  await expect(ask('2')).rejects.toMatchObject(changed);
   expect(mock.receipts.size).toBe(1);
 });
 

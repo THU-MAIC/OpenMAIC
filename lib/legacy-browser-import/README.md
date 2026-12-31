@@ -320,7 +320,8 @@ When the maintainers decide enough releases have passed:
    with its cases in `tests/settings/general-settings.test.ts`.
    The custom agents import: remove `importLegacyAgents`, its call and
    `legacyAgentsPending` in `lib/orchestration/registry/store.ts`,
-   `app/api/agents/import/` with its case in
+   `runtime/routes/agents-import.ts` with its entry in
+   `runtime/routes/index.ts`, its case in
    `tests/server/agents/agents-route.test.ts` and its entry in the handler
    table of `tests/server/identity/legacy-import-binding-route.test.ts`, and
    `LEGACY_AGENT_REGISTRY_KEY` with its retention in
@@ -329,7 +330,7 @@ When the maintainers decide enough releases have passed:
    one in `components/access-code-guard.tsx` that resumes the import once the
    access code is accepted.
 3. Remove the server side:
-   - `app/api/identity/legacy-import-binding/` and
+   - `runtime/routes/legacy-import-binding.ts`, its entry in `runtime/routes/index.ts` and
      `tests/server/identity/legacy-import-binding-route.test.ts`;
    - `lib/persistence/legacy-import-bindings.ts` and its
      `ensureLegacyImportBindingSchema` call in `ensureStageMetaSchema`

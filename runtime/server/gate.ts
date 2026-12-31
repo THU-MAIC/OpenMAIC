@@ -1,7 +1,7 @@
 /**
- * The checks every browser request passes before it is routed, when the
- * Runtime serves browsers itself. The same ones as `proxy.ts` makes in front
- * of the web server, in the same order.
+ * The checks every browser request passes before it is routed, by the
+ * Runtime where it serves browsers itself, otherwise by the web server in front
+ * of it (`lib/server/web-front.ts`).
  */
 import type { RuntimeRequestGate } from '@/runtime/extensions';
 import {
@@ -71,7 +71,9 @@ export async function passGate(
       answer.append('set-cookie', cookie);
     }
     extra.delete('set-cookie');
-    for (const [name, value] of extra) answer.set(name, value);
+    for (const [name, value] of extra) {
+      if (!name.startsWith('x-middleware-')) answer.set(name, value);
+    }
   };
   const end = (response: Response): GateResult => ({ response, headers, decorate });
 

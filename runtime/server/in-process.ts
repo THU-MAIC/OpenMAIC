@@ -9,8 +9,7 @@ import type { ErrorBody, OperationId } from '@/runtime/contract';
 import { operationUrl, OPERATIONS } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 import { jsonResponse } from '@/lib/server/http';
-import type { BrowserCall } from '@/lib/server/runtime-forward/browser-request';
-import { operationHeaders } from '@/lib/server/runtime-forward/forward';
+import { operationHeaders, type CallRuntime } from '@/lib/server/runtime-forward/forward';
 import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -69,8 +68,8 @@ function headersInit(headers: Readonly<Record<string, string | string[]>> = {}):
 export interface InProcessRuntime {
   /** `/v1/*`: a client with a credential of its own. */
   answer(request: Request): Promise<Response>;
-  /** An operation for an owner this process resolved; the counterpart of `callRuntime()`. */
-  call(call: BrowserCall): Promise<Response>;
+  /** An operation for an owner this process resolved. */
+  readonly call: CallRuntime;
 }
 
 /** `streams` and `stopping` are the listener's: see `createRuntimeRequestListener()`. */

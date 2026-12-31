@@ -7,6 +7,11 @@ import { readServiceKey, SERVICE_KEY_ENV } from '@/runtime/server/service-key';
 
 export const RUNTIME_URL_ENV = 'OPENMAIC_RUNTIME_URL';
 
+/** The service key, on a browser's request the web server passes on. */
+export const WEB_KEY_HEADER = 'x-openmaic-web-server-key';
+/** The `Host` that request named. */
+export const WEB_HOST_HEADER = 'x-openmaic-web-host';
+
 export interface RuntimeEndpoint {
   readonly url: string;
   readonly serviceKey: string;

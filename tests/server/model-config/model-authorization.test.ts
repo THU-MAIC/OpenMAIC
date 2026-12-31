@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { check } from '@/tests/helpers/model-settings-handlers';
-import { NextRequest } from 'next/server';
-import { proxy } from '@/proxy';
+import { throughGate } from '../../helpers/web-server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import {
   assertDeploymentModelAuthorized,
@@ -52,7 +51,7 @@ vi.mock('@/lib/server/model-config/runtime', async (original) => ({
 const runtime = await import('@/lib/server/model-config/runtime');
 const { resolveModel } = await import('@/lib/server/resolve-model');
 const { resolveSlot } = await import('@/lib/server/model-config/resolve-slot');
-const { POST: pi } = await import('@/app/api/chat/pi/route');
+const { POST: pi } = await import('@/runtime/routes/chat-pi');
 
 function deployment(config: ModelConfigFile, legacy = false) {
   runtime.setDeploymentConfigForTests({
@@ -62,7 +61,7 @@ function deployment(config: ModelConfigFile, legacy = false) {
   });
 }
 function request(body: unknown, routes?: unknown) {
-  return new NextRequest('http://localhost/api/test', {
+  return new Request('http://localhost/api/test', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -168,7 +167,7 @@ describe('operator model authorization', () => {
   it('rejects a forbidden body model or a retired route header before generation', async () => {
     vi.stubEnv('ACCESS_CODE', '');
     expect((await pi(request({ ...chatBody(), model: 'openai:unlisted' }))).status).toBe(400);
-    const response = await proxy(
+    const response = await throughGate(
       request(chatBody('openai:allowed'), { 'chat-adapter': 'openai:unlisted' }),
     );
     expect(response.status).toBe(400);

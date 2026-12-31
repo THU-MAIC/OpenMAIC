@@ -3,5 +3,7 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { registerNode } = await import('@/lib/server/instrumentation-node');
     await registerNode();
+    const { serveBrowsers } = await import('@/lib/server/web-front');
+    await serveBrowsers();
   }
 }

@@ -1,17 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const cookieJar = vi.hoisted(() => ({
-  values: new Map<string, string>(),
-  set: vi.fn(),
-}));
-vi.mock('next/headers', () => ({
-  cookies: async () => ({
-    get: (name: string) =>
-      cookieJar.values.has(name) ? { name, value: cookieJar.values.get(name)! } : undefined,
-    set: cookieJar.set,
-  }),
-}));
-
+import { runWithRequestHeaders } from '@/lib/server/http';
 import { anonymousCookieMethod } from '@/lib/server/identity/anonymous-cookie';
 import { OWNER_ROLES, type OwnerAuthMethodResult } from '@/lib/server/identity/types';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
@@ -34,8 +23,6 @@ function success(outcome: OwnerAuthMethodResult) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  cookieJar.values.clear();
-  cookieJar.set.mockReset();
   resetOwnerAuthenticationForTests();
 });
 
@@ -223,67 +210,29 @@ describe('anonymousCookie: renewal on route responses', () => {
 });
 
 describe('anonymousCookie: Server Actions', () => {
-  it('reuses a valid cookie and renews the same value for 400 days', async () => {
-    cookieJar.values.set('anonymous_id', EXISTING);
+  const ownerWith = (cookie?: string) =>
+    runWithRequestHeaders(new Headers(cookie ? { cookie } : {}), requireContextOwner);
 
-    await expect(requireContextOwner()).resolves.toMatchObject({
+  it('reuses the cookie of the current request', async () => {
+    await expect(ownerWith(`anonymous_id=${EXISTING}`)).resolves.toMatchObject({
       ownerId: `anon:${EXISTING}`,
       kind: 'anonymous',
     });
-    expect(cookieJar.set).toHaveBeenCalledOnce();
-    expect(cookieJar.set).toHaveBeenCalledWith('anonymous_id', EXISTING, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: MAX_AGE_400_DAYS,
-      secure: false,
-    });
   });
 
-  it('still resolves a valid cookie where next/headers refuses writes (a render)', async () => {
-    cookieJar.values.set('anonymous_id', EXISTING);
-    cookieJar.set.mockImplementation(() => {
-      throw new Error('Cookies can only be modified in a Server Action or Route Handler.');
-    });
-
-    await expect(requireContextOwner()).resolves.toMatchObject({ ownerId: `anon:${EXISTING}` });
-  });
-
-  it('mints through next/headers with the same attributes as the route cookie', async () => {
-    cookieJar.values.set('anonymous_id', 'forged');
-
-    const principal = await requireContextOwner();
-
-    const uuid = principal.ownerId.slice('anon:'.length);
-    expect(uuid).toMatch(UUID_V4);
-    expect(cookieJar.set).toHaveBeenCalledWith('anonymous_id', uuid, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: MAX_AGE_400_DAYS,
-      secure: false,
-    });
-  });
-
-  it('marks the Server Action cookie Secure in production unless COOKIE_SECURE=0', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    await requireContextOwner();
-    expect(cookieJar.set.mock.calls[0][2]).toMatchObject({ secure: true });
-
-    vi.stubEnv('COOKIE_SECURE', '0');
-    await requireContextOwner();
-    expect(cookieJar.set.mock.calls[1][2]).toMatchObject({ secure: false });
-  });
+  it.each([undefined, 'anonymous_id=forged'])(
+    'mints no owner that would be lost with its cookie (%s)',
+    async (cookie) => {
+      await expect(ownerWith(cookie)).rejects.toThrow(/anonymous owner cookie/);
+    },
+  );
 
   it('resolves the shared owner instead when one is configured', async () => {
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
     vi.stubEnv('PERSISTENCE_SHARED_OWNER_ID', 'team-alpha');
-    cookieJar.values.set('anonymous_id', EXISTING);
-
-    await expect(requireContextOwner()).resolves.toMatchObject({
+    await expect(ownerWith(`anonymous_id=${EXISTING}`)).resolves.toMatchObject({
       ownerId: 'team-alpha',
       kind: 'shared',
     });
-    expect(cookieJar.set).not.toHaveBeenCalled();
   });
 });

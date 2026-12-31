@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const { verify, target } = vi.hoisted(() => ({ verify: vi.fn(), target: vi.fn() }));
 vi.mock('@/lib/server/sandbox/preview', () => ({ verifyGatewayRequest: verify }));
 vi.mock('@/lib/server/sandbox/service', () => ({ SandboxService: { previewTarget: target } }));
-import { POST } from '@/app/api/sandbox/preview/resolve/route';
+import { POST } from '@/runtime/routes/sandbox-preview-resolve';
 import {
   SandboxError,
   sandboxConflict,

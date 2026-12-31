@@ -470,7 +470,7 @@ Protect a deployment with a site-level password in `.env.local`:
 ACCESS_CODE=your-secret-code
 ```
 
-Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `proxy.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
+Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), the request gate (`runtime/server/gate.ts`) checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
 
 ### Optional: Agent workbench and runtime
 
@@ -1017,21 +1017,14 @@ OpenMAIC/
 ├── runtime/                    # Standalone Runtime kernel & public /api/v1 contract
 │   ├── contract/               #   TypeBox schemas + generated OpenAPI spec & TypeScript SDK
 │   ├── handlers/               #   Generations, courses, folders, sessions, materials, studies, exports, settings, plans …
+│   ├── routes/                 #   The web app's /api/* routes and OAuth callbacks
 │   └── server/                 #   HTTP/SSE transport, local token & service-key auth
 │
 ├── cli/                        # `openmaic` CLI (client of the Runtime SDK)
 ├── launcher/                   # Dev/start process supervisor & bundled PostgreSQL 16 manager
 ├── host/                       # Deployment customization entry points (server, web, proxy, next)
 │
-├── app/                        # Next.js App Router
-│   ├── api/                    #   Web-facing API routes
-│   │   ├── v1/                 #     Authenticated forwarder to the standalone Runtime
-│   │   ├── generate-classroom/ #     Headless async classroom job submission + polling
-│   │   ├── chat/               #     Multi-agent classroom discussion (SSE streaming)
-│   │   ├── pbl/                #     Project-Based Learning endpoints
-│   │   ├── stages/[id]/        #     Course copy, issues, publish/unpublish, and roster routes
-│   │   ├── persistence/        #     Embedded persistence service (Runtime/Document Store HTTP contracts)
-│   │   └── ...                 #     access-code, identity, stage-meta, proxy-media, sandbox, parse-pdf, etc.
+├── app/                        # Next.js App Router (pages only)
 │   ├── classroom/[id]/         #   Classroom playback & editor page
 │   ├── workspace/              #   Agent workbench page
 │   └── page.tsx                #   Home page (workbench or classic generation input)

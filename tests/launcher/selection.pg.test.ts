@@ -76,14 +76,8 @@ it.skipIf(!bin)(
       fs.cpSync('cli', join(root, 'cli'), { recursive: true });
       for (const dir of ['launcher', 'runtime'])
         fs.symlinkSync(resolve(dir), join(root, dir), 'junction');
-      const route = join(root, 'app/api/v1/[...path]');
-      fs.mkdirSync(route, { recursive: true });
-      fs.writeFileSync(
-        join(route, 'route.js'),
-        "export {GET,POST} from '../../../../../app/api/v1/[...path]/route.ts';",
-      );
-      const profile = join(root, 'app/api/profile');
-      fs.mkdirSync(profile);
+      const profile = join(root, 'app/profile');
+      fs.mkdirSync(profile, { recursive: true });
       fs.writeFileSync(
         join(profile, 'route.js'),
         "import { homedir } from 'node:os'; export async function GET() { return new Response(homedir()); }",
@@ -93,7 +87,17 @@ it.skipIf(!bin)(
         join(root, 'next.config.js'),
         "module.exports={serverExternalPackages:['@napi-rs/canvas'],turbopack:{root:require('node:path').dirname(__dirname)}}",
       );
-      fs.writeFileSync(join(root, 'instrumentation.js'), 'export function register(){}');
+      // The website's own front, without its workers.
+      fs.writeFileSync(
+        join(root, 'instrumentation.js'),
+        [
+          'export async function register() {',
+          "  if (process.env.NEXT_RUNTIME !== 'nodejs') return;",
+          "  const { serveBrowsers } = await import('../lib/server/web-front.ts');",
+          '  await serveBrowsers();',
+          '}',
+        ].join('\n'),
+      );
       const missing = await command(serve).done;
       expect(missing).toMatchObject({
         code: 1,
@@ -128,7 +132,7 @@ it.skipIf(!bin)(
       fs.writeFileSync(join(root, '.env.local'), 'OPENAI_API_KEY=test');
       const dev = command(next('dev'));
       await dev.ready();
-      expect(await (await fetch(url + '/api/profile')).text()).toBe(user);
+      expect(await (await fetch(url + '/profile')).text()).toBe(user);
       const binding = fs.readFileSync(paths.binding, 'utf8');
       if (onWindows) {
         const saved = join(user, 'acl');
@@ -180,7 +184,7 @@ it.skipIf(!bin)(
       expect(fs.existsSync(pidFile)).toBe(false);
       const production = command(serve);
       const stdout = await production.ready();
-      expect(await (await fetch(url + '/api/profile')).text()).toBe(user);
+      expect(await (await fetch(url + '/profile')).text()).toBe(user);
       const { token, pid, url: runtime } = JSON.parse(fs.readFileSync(paths.connection, 'utf8'));
       expect(JSON.parse(stdout)).toEqual({
         status: 'started',

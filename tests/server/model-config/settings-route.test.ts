@@ -333,7 +333,7 @@ describe('model settings', () => {
   });
 
   it('imports browser settings once, keeping what the workspace already has', async () => {
-    const { POST } = await import('@/app/api/model-config/import/route');
+    const { POST } = await import('@/runtime/routes/model-config-import');
     const importFor = (user: string, body: unknown) =>
       POST(
         new Request('http://localhost/api/model-config/import', {
@@ -381,7 +381,7 @@ describe('model settings', () => {
   });
 
   it('imports the valid items of a batch and skips the malformed ones', async () => {
-    const { POST } = await import('@/app/api/model-config/import/route');
+    const { POST } = await import('@/runtime/routes/model-config-import');
     const response = await POST(
       new Request('http://localhost/api/model-config/import', {
         method: 'POST',
@@ -410,7 +410,7 @@ describe('model settings', () => {
   });
 
   it('lets the browser drop a provider only when the workspace stores the same key', async () => {
-    const { POST } = await import('@/app/api/model-config/import/route');
+    const { POST } = await import('@/runtime/routes/model-config-import');
     const importFor = (body: unknown) =>
       POST(
         new Request('http://localhost/api/model-config/import', {
@@ -484,7 +484,7 @@ describe('model settings', () => {
   });
 
   it('keeps the browser settings, keys included, when the route refuses the proposal', async () => {
-    const { POST } = await import('@/app/api/model-config/import/route');
+    const { POST } = await import('@/runtime/routes/model-config-import');
     const { runModelSettingsImport } =
       await import('@/lib/legacy-browser-import/model-settings-import');
     const { MODEL_SETTINGS_IMPORT_ENDPOINT, MODEL_SETTINGS_IMPORT_KEY } =
@@ -538,7 +538,7 @@ describe('model settings', () => {
 
   it('recomputes an import against a settings write that won the race', async () => {
     const persistence = await import('@/lib/persistence/workspace-model-config');
-    const { POST } = await import('@/app/api/model-config/import/route');
+    const { POST } = await import('@/runtime/routes/model-config-import');
     const importOnce = () =>
       POST(
         new Request('http://localhost/api/model-config/import', {

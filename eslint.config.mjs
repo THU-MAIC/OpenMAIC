@@ -602,7 +602,7 @@ const eslintConfig = defineConfig([
   //
   // Scope is every linted source extension, matching the module-boundary blocks
   // above — NOT just ts/tsx. An earlier revision guarded only ts/tsx, which left
-  // `app/api/route.js` and `scripts/*.mjs` free to import the SDK; review caught
+  // `runtime/routes/*.js` and `scripts/*.mjs` free to import the SDK; review caught
   // it. tests/lint-llm-entry-guard.test.ts pins the whole matrix so the scope
   // cannot quietly narrow again.
   {

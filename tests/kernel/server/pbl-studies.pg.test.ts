@@ -3,8 +3,6 @@ import { studyClient } from '@/lib/pbl/study-client';
 import { loseStudyResponse, studyCli } from '../../pbl/v3/study-clients';
 import { Value } from 'typebox/value';
 import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
-import { GET as preview, POST as open } from '@/app/api/pbl/v3/route';
-import { POST as activity } from '@/app/api/pbl/v3/activity/route';
 import * as identity from '@/lib/server/identity/with-owner';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
@@ -22,9 +20,14 @@ import {
 import { SandboxError } from '@/lib/sandbox/errors';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { operations } from '@/runtime/contract';
-import type { PblStudyFrame, RuntimeClient } from '@/runtime/contract/generated/sdk';
+import {
+  createRuntimeClient,
+  type PblStudyFrame,
+  type RuntimeClient,
+} from '@/runtime/contract/generated/sdk';
 import { refuseCourseReads } from '../../helpers/course-access';
 import { authorSource } from '../../pbl/v3/author-fixture';
+import { throughWebServer } from '../../helpers/web-server';
 import { bootKernel, framesUntil, SERVICE_KEY, type Kernel } from './_kernel';
 
 vi.mock('@/lib/server/courses/access', async (original) =>
@@ -337,34 +340,30 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     const owner = vi
       .spyOn(identity, 'withRequestOwner')
       .mockImplementation(async (_, handle) => handle(principal, new Headers()));
-    const scene = { stageId: body.courseId, sceneId: body.sceneId };
-    const url = 'http://localhost/api/pbl/v3';
-    const headers = {
-      'x-openmaic-sandbox': '1',
-      'content-type': 'application/json',
-      origin: 'http://localhost',
-    };
-    const webPreview = () =>
-      preview(new Request(url + '?project=1&' + new URLSearchParams(scene), { headers }));
-    const webOpen = () =>
-      open(
-        new Request(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ action: 'open', ...scene }),
-        }),
-      );
-    const webActivity = () =>
-      activity(
-        new Request(url + '/activity', { method: 'POST', headers, body: JSON.stringify(scene) }),
-      );
+    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    const page = createRuntimeClient({
+      baseUrl: '/api',
+      fetch: (url, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set('x-openmaic-sandbox', '1');
+        headers.set('origin', 'http://localhost');
+        return throughWebServer(
+          new Request(new URL(String(url), 'http://localhost'), { ...init, headers }),
+        );
+      },
+    });
+    const webPreview = () => page.getPblProject(body);
+    const webOpen = () => page.openPblStudy({ body, idempotencyKey: randomUUID() });
+    const webActivity = () => page.recordPblActivity({ body, idempotencyKey: randomUUID() });
+    const unavailable = { status: 404 };
     let readable = true;
     refuseCourseReads(
       (ownerId, assurance) => ownerId === 'web-learner' && !(readable && assurance === 'verified'),
     );
     try {
-      expect(await (await webPreview()).json()).toMatchObject({ started: false, studyId: null });
-      expect(await (await webActivity()).json()).toEqual({ recorded: false });
+      expect(await webPreview()).toMatchObject({ started: false, studyId: null });
+      expect(await webActivity()).toMatchObject({ result: { recorded: false } });
       const create = LearningStore.prototype.create;
       const revoke = vi.spyOn(LearningStore.prototype, 'create').mockImplementationOnce(function (
         this: LearningStore,
@@ -374,24 +373,23 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
         return create.apply(this, args);
       });
       try {
-        expect((await webOpen()).status).toBe(404);
+        await expect(webOpen()).rejects.toMatchObject(unavailable);
         expect(revoke).toHaveBeenCalledOnce();
       } finally {
         revoke.mockRestore();
       }
       readable = true;
       expect(await learner.getPblProject(body)).toMatchObject({ started: false });
-      const view = await (await webOpen()).json();
-      expect(view.id).toBeDefined();
+      const { resource: view } = await webOpen();
       expect(view.id).not.toBe(own.resource.id);
       expect(await learner.openPblStudy(input)).toMatchObject({ resource: { id: view.id } });
-      expect(await (await webPreview()).json()).toMatchObject({ started: true, studyId: view.id });
-      expect(await (await webOpen()).json()).toMatchObject({ id: view.id });
-      expect(await (await webActivity()).json()).toEqual({ recorded: true });
+      expect(await webPreview()).toMatchObject({ started: true, studyId: view.id });
+      expect(await webOpen()).toMatchObject({ resource: { id: view.id } });
+      expect(await webActivity()).toMatchObject({ result: { recorded: true } });
       readable = false;
-      expect((await webPreview()).status).toBe(404);
-      expect((await webOpen()).status).toBe(404);
-      expect(await (await webActivity()).json()).toEqual({ recorded: false });
+      await expect(webPreview()).rejects.toMatchObject(unavailable);
+      await expect(webOpen()).rejects.toMatchObject(unavailable);
+      await expect(webActivity()).rejects.toMatchObject(unavailable);
       await expect(learner.openPblStudy(input)).rejects.toMatchObject({ status: 404 });
       await expect(
         learner.openPblStudy({ ...input, body: { ...body, sceneId: 'other' } }),

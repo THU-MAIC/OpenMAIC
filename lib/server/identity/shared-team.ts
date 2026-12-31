@@ -69,7 +69,7 @@ export function resolveSharedOwnerId(): string | undefined {
         'cannot use the reserved "anon:" prefix or a character the key sanitiser would rewrite.',
     );
   }
-  // The gate this assumes is the middleware's: with `ACCESS_CODE` unset it lets
+  // The gate this assumes is the request gate's: with `ACCESS_CODE` unset it lets
   // every request through, and resolving them all to one owner would hand a
   // single readable, editable, publishable course library to whoever asks. That
   // is a far worse deployment than the per-browser partitioning this setting
@@ -77,7 +77,7 @@ export function resolveSharedOwnerId(): string | undefined {
   // either wants an access code or did not mean to set this.
   if (!process.env.ACCESS_CODE) {
     throw new Error(
-      `${SHARED_OWNER_ENV} requires ACCESS_CODE. Without an access code the middleware lets ` +
+      `${SHARED_OWNER_ENV} requires ACCESS_CODE. Without an access code the request gate lets ` +
         'every request through, so a single shared owner would expose one course library to ' +
         `anyone who can reach the deployment. Set ACCESS_CODE, or unset ${SHARED_OWNER_ENV}.`,
     );
@@ -106,7 +106,7 @@ function sharedOwnerIdOrThrow(): string {
  * The `sharedTeam` method: every request resolves to the validated
  * `PERSISTENCE_SHARED_OWNER_ID` (see {@link resolveSharedOwnerId}) with
  * `kind: 'shared'` and the `course:publish` role, and no cookie is minted —
- * there is nothing to remember per browser. The access-code middleware in
+ * there is nothing to remember per browser. The access-code check in
  * front of it is what admits a request; the method has no credential of its
  * own, so `assurance` is `unverified-legacy`, it never answers
  * `not-applicable`, and core never attaches a claim candidate to its

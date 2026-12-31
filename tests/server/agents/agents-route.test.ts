@@ -103,7 +103,7 @@ describe('/api/agents/import', () => {
     await createOwnerAgent(pool as never, `user:${user}`, body as never);
   }
   async function importAgents(user: string, body: unknown) {
-    const { POST } = await import('@/app/api/agents/import/route');
+    const { POST } = await import('@/runtime/routes/agents-import');
     return POST(request(user, '/api/agents/import', 'POST', body));
   }
 
@@ -193,8 +193,8 @@ describe('/api/agents/import', () => {
     const { MemoryStorage } = await import('../../legacy-browser-import/harness');
     const routes: Record<string, () => Promise<{ POST: (req: never) => Promise<Response> }>> = {
       '/api/identity/legacy-import-binding': () =>
-        import('@/app/api/identity/legacy-import-binding/route') as never,
-      '/api/agents/import': () => import('@/app/api/agents/import/route') as never,
+        import('@/runtime/routes/legacy-import-binding') as never,
+      '/api/agents/import': () => import('@/runtime/routes/agents-import') as never,
     };
     const fetchToRoutes = vi.fn(async (url: string, init?: RequestInit) => {
       const { POST } = await routes[url]!();

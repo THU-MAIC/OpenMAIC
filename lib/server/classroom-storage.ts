@@ -1,5 +1,6 @@
 import path from 'path';
-import type { NextRequest } from 'next/server';
+
+import { getUrl } from '@/lib/server/http';
 
 /**
  * The file-backed classroom directory of earlier versions: `<id>.json` course
@@ -13,10 +14,10 @@ export const CLASSROOMS_DIR = process.env.OPENMAIC_CLASSROOMS_DIR
   ? path.resolve(process.env.OPENMAIC_CLASSROOMS_DIR)
   : path.join(process.cwd(), 'data', 'classrooms');
 
-export function buildRequestOrigin(req: NextRequest): string {
+export function buildRequestOrigin(req: Request): string {
   return req.headers.get('x-forwarded-host')
     ? `${req.headers.get('x-forwarded-proto') || 'http'}://${req.headers.get('x-forwarded-host')}`
-    : req.nextUrl.origin;
+    : getUrl(req).origin;
 }
 
 export function isValidClassroomId(id: string): boolean {

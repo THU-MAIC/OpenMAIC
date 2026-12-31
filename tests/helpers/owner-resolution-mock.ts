@@ -1,5 +1,3 @@
-import type { NextRequest } from 'next/server';
-
 import type {
   AuthOutcome,
   OwnerAssurance,
@@ -30,7 +28,7 @@ export interface TestOwner {
   roles?: Iterable<string>;
   assurance?: OwnerAssurance;
 }
-export type OwnerIdStub = (req: NextRequest, responseHeaders: Headers) => string | TestOwner;
+export type OwnerIdStub = (req: Request, responseHeaders: Headers) => string | TestOwner;
 
 export function principalForTestOwner(owner: string | TestOwner): OwnerPrincipal {
   const { ownerId, ...overrides } = typeof owner === 'string' ? { ownerId: owner } : owner;
@@ -52,8 +50,8 @@ export function principalForTestOwner(owner: string | TestOwner): OwnerPrincipal
 
 export function outcomeFromOwnerIdStub(stub: OwnerIdStub, req: { headers: Headers }): AuthOutcome {
   const headers = new Headers();
-  // Route handlers receive a NextRequest; the stubs are typed for it.
-  const owner = stub(req as NextRequest, headers);
+  // Route handlers receive a Request; the stubs are typed for it.
+  const owner = stub(req as Request, headers);
   const setCookies = headers.getSetCookie();
   return {
     ok: true,

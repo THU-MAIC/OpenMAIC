@@ -4,7 +4,6 @@
  * one shows up as a type error in the host's file.
  */
 import type { NextConfig } from 'next';
-import type { NextRequest } from 'next/server';
 
 /**
  * The process that starts: `next` is the web server, the others the Runtime by
@@ -61,7 +60,7 @@ export type HostProxyResult = Response | HostProxyContinue | undefined;
  * anonymous owner is established and before `ACCESS_CODE` is checked. A
  * response from here is therefore also seen by someone without the code.
  */
-export type HostProxy = (request: NextRequest) => HostProxyResult | Promise<HostProxyResult>;
+export type HostProxy = (request: Request) => HostProxyResult | Promise<HostProxyResult>;
 
 /**
  * `host/next.ts`: core's Next.js configuration in, the one to use out. Runs

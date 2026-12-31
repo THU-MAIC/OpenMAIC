@@ -1,16 +1,11 @@
 /** What becomes of an open stream of `/api/v1/*` when its browser is signed out. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const upstream = vi.hoisted(() => ({
+const upstream = {
   response: undefined as Response | undefined,
   ended: vi.fn(),
-}));
-vi.mock('@/lib/server/runtime-forward/forward', async (original) => ({
-  ...(await original<typeof import('@/lib/server/runtime-forward/forward')>()),
-  callRuntime: async () => upstream.response!,
-}));
-
-import { GET } from '@/app/api/v1/[...path]/route';
+};
+import { answerBrowserRequest } from '@/lib/server/runtime-forward/browser-request';
 import { configureOwnerAuthentication, type OwnerAuthMethodResult } from '@/lib/server/identity';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 import { STREAM_OWNER_CHECK_MS } from '@/lib/server/runtime-forward/stream-owner';
@@ -54,7 +49,10 @@ afterEach(() => {
 });
 
 async function open(path = `/generations/${RUN}/events`) {
-  const response = await GET(new Request(`http://web.example/api/v1${path}`));
+  const response = await answerBrowserRequest(
+    new Request(`http://web.example/api/v1${path}`),
+    async () => upstream.response!,
+  );
   const reader = response.body!.getReader();
   source.enqueue(text('first'));
   expect((await reader.read()).value).toEqual(text('first'));

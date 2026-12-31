@@ -1,7 +1,6 @@
 /**
  * The browser's side of the Runtime contract, `/api/v1/*`: who the request
- * comes from, whether this site's own page sent it, and which parts of it go
- * on. The web server and the Runtime itself both answer it with this.
+ * comes from, whether this site's own page sent it, and which parts of it go on.
  */
 import {
   IDEMPOTENCY_KEY_HEADER,
@@ -9,19 +8,14 @@ import {
   type ErrorCode,
   type OperationDefinition,
 } from '@/runtime/contract';
-import { readCappedStream, type ReadBytes } from '@/runtime/server/request';
+import { readCappedStream } from '@/runtime/server/request';
 import { matchRoute } from '@/runtime/server/router';
 import { resolveSetCookies } from '@/lib/server/identity/set-cookie';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { isSameOriginJsonRequest } from '@/lib/persistence/owner-claim-http';
 
-import { answerHeaders, RuntimeUnavailableError, type RuntimeCall } from './forward';
+import { answerHeaders, type CallRuntime } from './forward';
 import { whileOwnedBy } from './stream-owner';
-
-/** A call whose body is still on its way; without `readBytes` it has none. */
-export interface BrowserCall extends Omit<RuntimeCall, 'body'> {
-  readonly readBytes?: ReadBytes;
-}
 
 function refuse(status: number, code: ErrorCode, message: string, headers = new Headers()) {
   headers.set('cache-control', 'no-store');
@@ -40,28 +34,8 @@ function isFromAnotherSite(headers: Headers): boolean {
   return type !== 'application/json' || (site !== null && site !== 'same-origin');
 }
 
-/** For a Runtime in another process: the call goes out once its whole body is here. */
-export function withBodyRead(
-  call: (call: RuntimeCall) => Promise<Response>,
-): (call: BrowserCall) => Promise<Response> {
-  return async ({ readBytes, ...rest }) => {
-    if (!readBytes) return call(rest);
-    const { maxBodyBytes }: OperationDefinition = operations[rest.operationId];
-    const body = await readBytes(maxBodyBytes!);
-    if (body) return call({ ...rest, body });
-    return refuse(413, 'INVALID_REQUEST', `The body may be at most ${maxBodyBytes} bytes`);
-  };
-}
-
-/**
- * Answers one browser request to `/api/v1/*`. `call` reaches the Runtime: over
- * HTTP from the web server ({@link withBodyRead}), or in the same process,
- * which reads the body itself once it has room for it.
- */
-export async function answerBrowserRequest(
-  req: Request,
-  call: (call: BrowserCall) => Promise<Response>,
-): Promise<Response> {
+/** Answers one browser request to `/api/v1/*`. */
+export async function answerBrowserRequest(req: Request, call: CallRuntime): Promise<Response> {
   return withRequestOwner(req, async (principal, ownerHeaders) => {
     const url = new URL(req.url);
     const route = matchRoute(req.method, url.pathname.replace(/^\/api/, ''));
@@ -102,31 +76,24 @@ export async function answerBrowserRequest(
       (name) => [name, url.searchParams.get(name) ?? undefined] as const,
     );
     const sent = (name: string) => req.headers.get(name) ?? undefined;
-    let answer: Response;
-    try {
-      answer = await call({
-        operationId: route.operationId,
-        principal,
-        input: { ...Object.fromEntries(query), ...route.params },
-        headers: {
-          accept: sent('accept'),
-          ...(route.operationId.startsWith('pblApplication') && { origin: sent('origin') }),
-          [IDEMPOTENCY_KEY_HEADER]: sent(IDEMPOTENCY_KEY_HEADER),
-          'last-event-id': sent('last-event-id'),
-          range: sent('range'),
-          'if-range': sent('if-range'),
-        },
-        caller: req.headers,
-        ...((operation.body || operation.method === 'PUT') && {
-          readBytes: (maxBytes) => readCappedStream(req, maxBytes),
-        }),
-        signal: req.signal,
-      });
-    } catch (error) {
-      if (!(error instanceof RuntimeUnavailableError)) throw error;
-      ownerHeaders.set('retry-after', '5');
-      return refuse(503, 'RUNTIME_UNAVAILABLE', error.message, ownerHeaders);
-    }
+    const answer = await call({
+      operationId: route.operationId,
+      principal,
+      input: { ...Object.fromEntries(query), ...route.params },
+      headers: {
+        accept: sent('accept'),
+        ...(route.operationId.startsWith('pblApplication') && { origin: sent('origin') }),
+        [IDEMPOTENCY_KEY_HEADER]: sent(IDEMPOTENCY_KEY_HEADER),
+        'last-event-id': sent('last-event-id'),
+        range: sent('range'),
+        'if-range': sent('if-range'),
+      },
+      caller: req.headers,
+      ...((operation.body || operation.method === 'PUT') && {
+        readBytes: (maxBytes) => readCappedStream(req, maxBytes),
+      }),
+      signal: req.signal,
+    });
     const headers = answerHeaders(answer);
     for (const cookie of ownerHeaders.getSetCookie()) headers.append('set-cookie', cookie);
     const streamed = headers.get('content-type')?.startsWith('text/event-stream');

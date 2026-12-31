@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { streamText } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
-import type { NextRequest } from 'next/server';
 import type { RuntimeRecord } from '@openmaic/dsl';
 import { BrowserRuntimeStore } from '@openmaic/storage';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
@@ -84,7 +83,7 @@ function resultFrom(parts: Array<Record<string, unknown>>) {
 function makeRequest(
   overrides: Record<string, unknown> = {},
   headers: Record<string, string> = { cookie: `anonymous_id=${OWNER_COOKIE}` },
-): NextRequest {
+): Request {
   return new Request('http://localhost/api/chat/pi', {
     method: 'POST',
     headers: {
@@ -149,7 +148,7 @@ function makeRequest(
       apiKey: '',
       ...overrides,
     }),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 async function readSseEvents(response: Response) {
@@ -239,7 +238,7 @@ describe('PR2 Native Child route production wiring', () => {
         ],
       );
     });
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         config: {
@@ -398,7 +397,7 @@ describe('PR2 Native Child route production wiring', () => {
         thinkingConfig: { mode: 'disabled', enabled: false },
       });
       mocks.streamLLM.mockImplementation((options) => streamText({ ...options, maxRetries: 0 }));
-      const { POST } = await import('@/app/api/chat/pi/route');
+      const { POST } = await import('@/runtime/routes/chat-pi');
       const response = await POST(
         makeRequest({
           config: {
@@ -502,7 +501,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [{ type: 'text-delta', text: 'unexpected' }, finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest());
     const events = await readSseEvents(response);
 
@@ -583,7 +582,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         config: {
@@ -728,7 +727,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         config: {
@@ -806,7 +805,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom([finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         config: {
@@ -945,7 +944,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         config: {
@@ -1056,7 +1055,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(request());
     expect(response.status).toBe(200);
     await response.text();
@@ -1070,7 +1069,7 @@ describe('PR2 Native Child route production wiring', () => {
   it('refuses a rejected owner credential with 401 before any model work', async () => {
     process.env.DATABASE_URL = 'postgres://shared-provider-test';
     rejectOwnerCredentials();
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest(
         {
@@ -1127,7 +1126,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         config: {
@@ -1188,7 +1187,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [{ type: 'text-delta', text: 'unexpected' }, finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest());
     const events = await readSseEvents(response);
 
@@ -1233,7 +1232,7 @@ describe('PR2 Native Child route production wiring', () => {
       return resultFrom(parts ?? [{ type: 'text-delta', text: 'unexpected' }, finish('stop')]);
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest());
     await readSseEvents(response);
     const directorPayload = payloads.find((payload) => payload.source === 'pi-chat-director');
@@ -1244,7 +1243,7 @@ describe('PR2 Native Child route production wiring', () => {
   }, 15_000);
 
   it('rejects an unsupported Toolbar Web Search base URL before starting the Pi loop', async () => {
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
 
     const response = await POST(
       makeRequest({ webSearchBaseUrl: 'https://evil.example.com/steal-key' }),

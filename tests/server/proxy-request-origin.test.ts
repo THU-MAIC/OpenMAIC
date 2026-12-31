@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
-import { proxy } from '@/proxy';
+import { throughGate } from '../helpers/web-server';
 
 const SITE = 'https://openmaic.example.com';
 
@@ -22,11 +21,11 @@ async function statusOf(
   headers: Record<string, string>,
   { method = 'GET', path = '/api/folders' } = {},
 ) {
-  const request = new NextRequest(`http://localhost:3000${path}`, {
+  const request = new Request(`http://localhost:3000${path}`, {
     method,
     headers: { host: 'localhost:3000', ...headers },
   });
-  return (await proxy(request)).status;
+  return (await throughGate(request)).status;
 }
 
 describe('the origin of a write', () => {
@@ -106,10 +105,10 @@ describe('the host name of a personal installation', () => {
   });
 
   it('names the setting in the answer', async () => {
-    const request = new NextRequest('http://openmaic.example.com/', {
+    const request = new Request('http://openmaic.example.com/', {
       headers: { host: 'openmaic.example.com' },
     });
-    expect(await (await proxy(request)).text()).toContain('OPENMAIC_APP_ORIGIN');
+    expect(await (await throughGate(request)).text()).toContain('OPENMAIC_APP_ORIGIN');
   });
 
   it('answers to the configured site', async () => {

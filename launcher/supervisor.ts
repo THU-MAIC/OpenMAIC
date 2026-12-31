@@ -7,7 +7,7 @@ import { openInstance } from './postgres/instance';
 import { currentBundle } from '../runtime/bundle.mjs';
 import { check, exists, privatePath, read, type Options } from './postgres/files';
 import { platform } from './postgres/platform';
-import { drain, processGroup } from './processes.mjs';
+import { drain, processGroup, WEB_FRONT } from './processes.mjs';
 
 interface Launch extends Options {
   mode: 'create' | 'open';
@@ -147,7 +147,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       // The bundle's errors then name the source file and line.
       execArgv: own ? ['--enable-source-maps'] : [],
       // Not the invoking user's options.
-      env: { ...env, NODE_OPTIONS: undefined },
+      env: { ...env, NODE_OPTIONS: web ? WEB_FRONT : undefined },
     });
     const result: { url?: string; applied?: number } = {};
     child.on('message', (message: { reason?: string; url?: string; applied?: number }) => {

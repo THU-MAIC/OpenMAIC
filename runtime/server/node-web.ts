@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import type { RuntimeRawHandler } from '@/runtime/extensions';
 import { isTrustedProxyIdentity } from '@/lib/server/client-identity';
 
 export function webHeaders(req: IncomingMessage): Headers {
@@ -71,16 +72,16 @@ export function webBody(req: IncomingMessage): ReadableStream<Uint8Array> {
 }
 
 /** Belong to one connection (RFC 9110, 7.6.1): this one's are Node's to set. */
-const CONNECTION_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'upgrade'];
+export const CONNECTION_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'upgrade'];
 
-/** Send a response, reading its body only as fast as the client takes it. */
-export async function sendResponse(
+/** Set an answer's status and headers, except those of the connection it came over. */
+export function setAnswer(
   req: IncomingMessage,
   res: ServerResponse,
-  response: Response,
-  headers = response.headers,
-): Promise<void> {
-  res.statusCode = response.status;
+  status: number,
+  headers: Headers,
+): void {
+  res.statusCode = status;
   for (const [name, value] of headers) {
     if (name !== 'set-cookie' && !CONNECTION_HEADERS.includes(name)) res.setHeader(name, value);
   }
@@ -89,6 +90,16 @@ export async function sendResponse(
   // The rest of a body nobody will read is still on its way: this connection
   // cannot serve another request.
   if (req.readableDidRead && !req.complete) res.setHeader('connection', 'close');
+}
+
+/** Send a response, reading its body only as fast as the client takes it. */
+export async function sendResponse(
+  req: IncomingMessage,
+  res: ServerResponse,
+  response: Response,
+  headers = response.headers,
+): Promise<void> {
+  setAnswer(req, res, response.status, headers);
   if (!response.body || req.method === 'HEAD') {
     await response.body?.cancel();
     res.end();
@@ -101,4 +112,28 @@ export async function sendResponse(
     res.flushHeaders();
   }
   await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), res);
+}
+
+/**
+ * A route that answers while its request is still arriving, on the connection
+ * itself: nothing in between waits for the body or collects it.
+ */
+export function rawHandlerOf(
+  handler: (
+    request: Request,
+    params: Readonly<Record<string, string>>,
+  ) => Response | Promise<Response>,
+): RuntimeRawHandler {
+  return async (req, res, params) => {
+    const gone = new AbortController();
+    res.once('close', () => gone.abort());
+    const request = new Request(requestUrl(req)!, {
+      method: req.method,
+      headers: webHeaders(req),
+      body: webBody(req),
+      duplex: 'half',
+      signal: gone.signal,
+    } as RequestInit);
+    await sendResponse(req, res, await handler(request, params));
+  };
 }

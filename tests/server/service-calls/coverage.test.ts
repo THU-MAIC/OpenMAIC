@@ -53,7 +53,8 @@ function packagesOf({ modules }: SourceFile): string[] {
   return [...modules]
     .filter(
       (name) =>
-        !name.includes('#') && !/^(app|host|lib|runtime|scripts|package\.json)\b/.test(name),
+        !name.includes('#') &&
+        !/^(app|host|launcher|lib|runtime|scripts|package\.json)\b/.test(name),
     )
     .map((name) => name.split('/', name.startsWith('@') ? 2 : 1).join('/'))
     .filter((name) => !name.startsWith('node:') && !builtinModules.includes(name));
@@ -63,7 +64,7 @@ const IN_BROWSER = 'runs in the browser, or reads what the page holds';
 
 /** Files that send by themselves, past the transports below. */
 const SENDERS: Record<string, string> = {
-  'app/api/proxy-media/route.ts': 'relays a media file to the page',
+  'runtime/routes/proxy-media.ts': 'relays a media file to the page',
   'lib/ai/providers.ts': 'model adapters: `languageModelFor` puts the hook around their transport',
   'lib/audio/asr-providers.ts': 'the SDK sends through `createAudioProviderFetch`',
   'lib/classroom/stage-meta-client.ts': IN_BROWSER,
@@ -106,7 +107,7 @@ const SENDERS: Record<string, string> = {
   'lib/server/llm-provider-fetch.ts': 'names of status codes only',
   'lib/server/pinned-dispatcher.ts': 'the address checks of the transports; sends nothing',
   'lib/server/proxy-fetch.ts': 'the proxy transport: sends inside `serviceFetch`',
-  'lib/server/runtime-forward/forward.ts': "the application's own Runtime",
+  'lib/server/web-front.ts': "the application's own Runtime",
   'lib/speech-client.ts': IN_BROWSER,
   'lib/utils/audio-player.ts': IN_BROWSER,
   'lib/utils/course-thumbnail-cache.ts': IN_BROWSER,
@@ -303,7 +304,7 @@ describe('the service call hook', () => {
   it('is told the owner by every route that calls a service', () => {
     const routes = pathsOf(
       ({ path, calls }) =>
-        path.startsWith('app/api/') &&
+        path.startsWith('runtime/routes/') &&
         some(calls, REACHES_A_SERVICE) &&
         !some(calls, NAMES_THE_OWNER),
     );

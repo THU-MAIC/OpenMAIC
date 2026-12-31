@@ -1,4 +1,3 @@
-import type { NextRequest } from 'next/server';
 import type { ModelWithInfo } from '@/lib/ai/providers';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { LlmStage } from '@/lib/server/model-routes';
@@ -40,7 +39,7 @@ export async function resolveModel({
 }
 
 export async function resolveModelFromRequest(
-  req: NextRequest,
+  req: Request,
   stage: LlmStage,
 ): Promise<SlotResolvedModel> {
   const runtime = await import('@/lib/server/model-config/runtime');

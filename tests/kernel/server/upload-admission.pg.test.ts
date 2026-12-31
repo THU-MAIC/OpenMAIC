@@ -22,6 +22,7 @@ import {
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 
 import { bootKernel, SERVICE_KEY, type Kernel } from './_kernel';
+import { throughWebServer } from '../../helpers/web-server';
 
 const PLAN = {
   allow: false,
@@ -205,8 +206,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeUpload', () => {
 
   it('hears what the browser sent through the web server, whose answer is the refusal', async () => {
     host(() => ({ ...PLAN, headers: { 'retry-after': '60' } }));
-    const { POST } = await import('@/app/api/v1/[...path]/route');
-    const answer = await POST(
+    const answer = await throughWebServer(
       new Request('http://localhost/api/v1/materials', {
         method: 'POST',
         headers: {

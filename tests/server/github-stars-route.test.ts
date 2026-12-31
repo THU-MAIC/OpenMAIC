@@ -5,7 +5,7 @@ import { GITHUB_STARS_FAILURE_TTL_MS, GITHUB_STARS_TTL_MS } from '@/lib/server/g
 /** Re-import the route so each test starts with an empty cache. */
 async function loadGet(): Promise<() => Promise<Response>> {
   vi.resetModules();
-  const { GET } = await import('@/app/api/github-stars/route');
+  const { GET } = await import('@/runtime/routes/github-stars');
   return GET;
 }
 

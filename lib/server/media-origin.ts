@@ -1,5 +1,5 @@
 /** Legacy classroom media URLs use the app origin. Generated assets carry only an id. */
-import type { NextRequest } from 'next/server';
+import { getUrl } from '@/lib/server/http';
 
 /** Local development fallback when no request or origin is available. */
 export const LOCAL_MEDIA_ORIGIN = 'http://localhost:3000';
@@ -23,7 +23,7 @@ export function normalizeOrigin(origin: string): string {
  */
 export function resolveMediaServingOrigin(
   threadedOrigin?: string | null,
-  request?: NextRequest | null,
+  request?: Request | null,
 ): string {
   if (threadedOrigin && threadedOrigin.trim()) return normalizeOrigin(threadedOrigin);
   if (request) return normalizeOrigin(requestOrigin(request));
@@ -34,10 +34,10 @@ export function resolveMediaServingOrigin(
  * The origin this app instance is reachable at for the given request:
  * proxy-forwarded host when present, else the request URL's own origin.
  */
-export function requestOrigin(req: NextRequest): string {
+export function requestOrigin(req: Request): string {
   const forwardedHost = req.headers.get('x-forwarded-host');
   if (forwardedHost) {
     return `${req.headers.get('x-forwarded-proto') || 'http'}://${forwardedHost}`;
   }
-  return req.nextUrl.origin;
+  return getUrl(req).origin;
 }

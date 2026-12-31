@@ -272,7 +272,7 @@ describe('URL guard call sites are never gated by NODE_ENV', () => {
     }
 
     expect(scanned.length).toBeGreaterThan(500);
-    expect(callerRoots).toContain('app');
+    expect(callerRoots).toContain('runtime');
     expect(callerRoots).toContain('lib');
     expect(offenders).toEqual([]);
   });

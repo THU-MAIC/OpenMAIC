@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { configureOwnerAuthentication } from '@/lib/server/identity';
@@ -10,7 +9,7 @@ import {
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import { isDocumentNavigation } from '@/lib/server/identity/navigation';
-import { proxy } from '@/proxy';
+import { throughGate } from '../../helpers/web-server';
 
 /**
  * The page request establishes the anonymous owner (proxy.ts,
@@ -28,12 +27,8 @@ const DOCUMENT_HEADERS = {
   'sec-fetch-mode': 'navigate',
 };
 
-function pageRequest(
-  path = '/',
-  headers: Record<string, string> = {},
-  method = 'GET',
-): NextRequest {
-  return new NextRequest(`http://localhost${path}`, {
+function pageRequest(path = '/', headers: Record<string, string> = {}, method = 'GET'): Request {
+  return new Request(`http://localhost${path}`, {
     method,
     headers: { ...DOCUMENT_HEADERS, ...headers },
   });
@@ -59,7 +54,7 @@ afterEach(() => {
 
 describe('the page request establishes the anonymous owner', () => {
   it('mints one cookie on a first page load, with the attributes a route handler uses', async () => {
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
 
     const setCookie = response.headers.get('set-cookie');
     const id = mintedId(setCookie);
@@ -67,38 +62,38 @@ describe('the page request establishes the anonymous owner', () => {
     const server = await serverMintedCookie();
     expect(setCookie).toBe(server.replace(mintedId(server), id));
     // The rest of this request (the page render) sees the same owner.
-    expect(response.headers.get('x-middleware-request-cookie')).toContain(`anonymous_id=${id}`);
+    expect(response.forwarded.get('cookie')).toContain(`anonymous_id=${id}`);
   });
 
   it('uses the Secure attribute exactly when the route handlers do', async () => {
     vi.stubEnv('NODE_ENV', 'production');
-    const secure = (await proxy(pageRequest())).headers.get('set-cookie')!;
+    const secure = (await throughGate(pageRequest())).headers.get('set-cookie')!;
     expect(secure).toMatch(/; Secure$/);
     const server = await serverMintedCookie();
     expect(secure).toBe(server.replace(mintedId(server), mintedId(secure)));
 
     vi.stubEnv('COOKIE_SECURE', '0');
-    const plain = (await proxy(pageRequest())).headers.get('set-cookie')!;
+    const plain = (await throughGate(pageRequest())).headers.get('set-cookie')!;
     expect(plain).not.toMatch(/Secure/);
     const plainServer = await serverMintedCookie();
     expect(plain).toBe(plainServer.replace(mintedId(plainServer), mintedId(plain)));
   });
 
   it('never replaces a valid anonymous cookie', async () => {
-    const response = await proxy(
+    const response = await throughGate(
       pageRequest('/', { cookie: `theme=dark; anonymous_id=${EXISTING}` }),
     );
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect(response.headers.get('x-middleware-request-cookie')).toBeNull();
+    expect(response.forwarded.get('cookie')).toBe(`theme=dark; anonymous_id=${EXISTING}`);
   });
 
   it('replaces a malformed cookie, as a route handler would, and forwards only the new one', async () => {
-    const response = await proxy(
+    const response = await throughGate(
       pageRequest('/classroom/x', { cookie: 'theme=dark; anonymous_id=not-a-uuid; lang=en' }),
     );
     const id = mintedId(response.headers.get('set-cookie'));
     expect(id).toMatch(UUID_V4);
-    const forwarded = response.headers.get('x-middleware-request-cookie')!;
+    const forwarded = response.forwarded.get('cookie')!;
     expect(forwarded).toContain(`anonymous_id=${id}`);
     expect(forwarded).not.toContain('not-a-uuid');
     expect(forwarded).toContain('theme=dark');
@@ -106,17 +101,17 @@ describe('the page request establishes the anonymous owner', () => {
   });
 
   it('mints a different owner for each browser', async () => {
-    const first = mintedId((await proxy(pageRequest())).headers.get('set-cookie'));
-    const second = mintedId((await proxy(pageRequest())).headers.get('set-cookie'));
+    const first = mintedId((await throughGate(pageRequest())).headers.get('set-cookie'));
+    const second = mintedId((await throughGate(pageRequest())).headers.get('set-cookie'));
     expect(first).not.toBe(second);
   });
 
   it('mints on a page the access-code modal guards, and nothing on a refused API request', async () => {
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
-    const page = await proxy(pageRequest());
+    const page = await throughGate(pageRequest());
     expect(mintedId(page.headers.get('set-cookie'))).toMatch(UUID_V4);
 
-    const api = await proxy(new NextRequest('http://localhost/api/stages'));
+    const api = await throughGate(new Request('http://localhost/api/stages'));
     expect(api.status).toBe(401);
     expect(api.headers.get('set-cookie')).toBeNull();
   });
@@ -129,31 +124,31 @@ describe('the page request establishes the anonymous owner', () => {
     ['a script fetch', '/', { 'sec-fetch-dest': 'empty', accept: '*/*' }],
     ['an image', '/logo.png', { 'sec-fetch-dest': 'image', accept: 'image/*' }],
   ])('does not mint for %s', async (_label, path, headers) => {
-    const response = await proxy(pageRequest(path, headers as Record<string, string>));
+    const response = await throughGate(pageRequest(path, headers as Record<string, string>));
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
   it('does not mint for a POST to a page', async () => {
-    const response = await proxy(pageRequest('/', {}, 'POST'));
+    const response = await throughGate(pageRequest('/', {}, 'POST'));
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
   it('does not mint when single-user mode resolves every request to one owner', async () => {
     vi.stubEnv('OWNER_SINGLE_USER', 'true');
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
   it('does not mint when a shared team owner resolves every request', async () => {
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
     vi.stubEnv('PERSISTENCE_SHARED_OWNER_ID', 'team');
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
   it('does not mint on a configuration the boot refuses', async () => {
     vi.stubEnv('OWNER_SINGLE_USER', 'maybe');
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
@@ -161,27 +156,27 @@ describe('the page request establishes the anonymous owner', () => {
     'does not mint when OWNER_ANONYMOUS_PREMINT=%s turns it off',
     async (value) => {
       vi.stubEnv('OWNER_ANONYMOUS_PREMINT', value);
-      const response = await proxy(pageRequest());
+      const response = await throughGate(pageRequest());
       expect(response.headers.get('set-cookie')).toBeNull();
-      expect(response.headers.get('x-middleware-request-cookie')).toBeNull();
+      expect(response.forwarded.get('cookie')).toBeNull();
     },
   );
 
   it.each(['true', '1', ''])('mints with OWNER_ANONYMOUS_PREMINT=%j', async (value) => {
     vi.stubEnv('OWNER_ANONYMOUS_PREMINT', value);
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
     expect(mintedId(response.headers.get('set-cookie'))).toMatch(UUID_V4);
   });
 
   it('does not mint on a malformed OWNER_ANONYMOUS_PREMINT, which the boot refuses', async () => {
     vi.stubEnv('OWNER_ANONYMOUS_PREMINT', 'off');
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
   it('mints when single-user mode is explicitly off', async () => {
     vi.stubEnv('OWNER_SINGLE_USER', 'false');
-    const response = await proxy(pageRequest());
+    const response = await throughGate(pageRequest());
     expect(mintedId(response.headers.get('set-cookie'))).toMatch(UUID_V4);
   });
 });

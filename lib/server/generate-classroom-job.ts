@@ -37,7 +37,7 @@ import {
 } from '@/lib/server/model-config/runtime';
 import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { resolveModel } from '@/lib/server/resolve-model';
-import { answerHeaders, type RuntimeUnavailableError } from '@/lib/server/runtime-forward/forward';
+import { answerHeaders } from '@/lib/server/runtime-forward/forward';
 import type { ErrorBody, GenerationSnapshot } from '@/runtime/contract/generated/sdk';
 
 export const CLASSROOM_JOB_POLL_INTERVAL_MS = 5000;
@@ -162,12 +162,6 @@ export async function runtimeRefusal(answer: Response, responseHeaders: Headers)
   for (const [name, value] of answerHeaders(answer)) {
     if (!ANSWER_ONLY.has(name)) response.headers.append(name, value);
   }
-  return response;
-}
-
-export function runtimeUnavailable(error: RuntimeUnavailableError, responseHeaders: Headers) {
-  const response = ownerApiError('RUNTIME_UNAVAILABLE', 503, error.message, responseHeaders);
-  response.headers.set('Retry-After', '5');
   return response;
 }
 

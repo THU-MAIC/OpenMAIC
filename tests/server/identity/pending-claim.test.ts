@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ requestHeaders: new Headers() }));
-vi.mock('next/headers', () => ({
-  headers: async () => mocks.requestHeaders,
-  cookies: async () => ({ get: () => undefined, set: vi.fn() }),
-}));
-
+import { runWithRequestHeaders } from '@/lib/server/http';
 import type {
   OwnerAuthMethod,
   OwnerAuthRequest,
@@ -63,7 +58,6 @@ describe('pendingClaim and stored owners', () => {
     vi.resetModules();
     vi.unstubAllEnvs();
     vi.stubEnv('PERSISTENCE_SHARED_OWNER_ID', '');
-    mocks.requestHeaders = new Headers();
   });
 
   afterEach(async () => {
@@ -91,12 +85,12 @@ describe('pendingClaim and stored owners', () => {
 
     it('gets one in a Server Action', async () => {
       await register();
-      mocks.requestHeaders = new Headers({
+      const headers = new Headers({
         'x-session': 'alice',
         cookie: `anonymous_id=${ANON_UUID}`,
       });
       const { requireContextOwner } = await import('@/lib/server/identity/resolve');
-      await expect(requireContextOwner()).resolves.toMatchObject({
+      await expect(runWithRequestHeaders(headers, requireContextOwner)).resolves.toMatchObject({
         ownerId: 'user:alice',
         pendingClaim: { fromOwnerId: ANON },
       });

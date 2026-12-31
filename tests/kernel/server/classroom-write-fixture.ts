@@ -44,9 +44,10 @@ export function useClassroomWrite(schema: string) {
   const hosts: ReturnType<typeof createClassroomHost>[] = [];
   beforeAll(async () => {
     // Register the commands only here. The listeners share storage and manage their tasks independently.
-    const { listen } = http;
-    vi.spyOn(http, 'listen').mockImplementationOnce(async (options, host, port) => {
-      function open(p: number) {
+    const { createRuntimeRequestListener, listenWith } = http;
+    let opening: ReturnType<typeof listenWith> | undefined;
+    vi.spyOn(http, 'createRuntimeRequestListener').mockImplementation((options, ...rest) => {
+      const open: http.ListenerFactory = (streams, stopping) => {
         const tasks = createClassroomHost(5000);
         hosts.push(tasks);
         const handlers = {
@@ -55,12 +56,13 @@ export function useClassroomWrite(schema: string) {
           getClassroomChatSnapshot,
           streamClassroomChatEvents,
         };
-        return listen({ ...options, handlers }, host, p);
-      }
-      second = await open(0);
-      return open(port);
+        return createRuntimeRequestListener({ ...options, handlers }, streams, stopping);
+      };
+      opening ??= listenWith(open, '127.0.0.1', 0);
+      return open(...(rest as Parameters<typeof open>));
     });
     kernel = await bootKernel(schema);
+    second = await opening!;
     peer = createRuntimeClient({
       baseUrl: 'http://127.0.0.1:' + second.address.port,
       token: SERVICE_KEY,

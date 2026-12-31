@@ -8,6 +8,8 @@ import path from 'node:path';
 
 import { startRuntime } from '@/runtime/start';
 
+import { throughWebServer } from './web-server';
+
 const SERVICE_KEY = 'k'.repeat(48);
 
 export async function startTestRuntime(): Promise<{
@@ -49,10 +51,9 @@ export async function v1(
   headers: Record<string, string> = {},
   body: object = {},
 ): Promise<Response> {
-  const route = await import('@/app/api/v1/[...path]/route');
   const url = `http://localhost/api/v1${path}`;
-  if (method === 'GET') return route.GET(new Request(url, { headers }));
-  return route.POST(
+  if (method === 'GET') return throughWebServer(new Request(url, { headers }));
+  return throughWebServer(
     new Request(url, {
       method,
       headers: {

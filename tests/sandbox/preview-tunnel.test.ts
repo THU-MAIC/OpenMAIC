@@ -6,7 +6,7 @@ vi.mock('@/lib/server/sandbox/service', () => ({
   SandboxService: { openPreviewConnection: open },
 }));
 import { SandboxError } from '@/lib/sandbox/errors';
-import { POST } from '@/app/api/sandbox/preview/tunnel/route';
+import { POST } from '@/runtime/routes/sandbox-preview-tunnel';
 beforeEach(() => vi.resetAllMocks());
 function request(descriptor = '{}', body = 'hello') {
   return new Request('http://localhost/api/sandbox/preview/tunnel', {

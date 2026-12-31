@@ -1,34 +1,19 @@
 /**
- * Calls the Runtime for the owner the web server resolved: the service key,
- * the owner as principal, and nothing the browser could use to be someone else.
+ * An operation called for the owner a browser's request resolved to, and
+ * nothing the browser could use to be someone else.
  *
- * What travels is built up, not filtered down: the operation's own URL and
- * parameters, the contract's request headers, and only for what a host's hook
- * may refuse the caller's other headers ({@link callerHeaders}).
+ * What travels is built up, not filtered down: the operation's own parameters,
+ * the contract's request headers, and only for what a host's hook may refuse
+ * the caller's other headers ({@link callerHeaders}).
  */
 import {
-  encodePrincipal,
   OPERATIONS,
-  operationUrl,
   PRINCIPAL_HEADER,
   type OperationId,
   type OperationInfo,
 } from '@/runtime/contract/generated/sdk';
-import { SERVICE_KEY_ENV } from '@/runtime/server/service-key';
+import type { ReadBytes } from '@/runtime/server/request';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { createLogger } from '@/lib/logger';
-
-import { runtimeEndpoint } from './endpoint';
-
-const log = createLogger('RuntimeForward');
-
-/** The Runtime did not answer, or not to this server. The caller answers 503. */
-export class RuntimeUnavailableError extends Error {
-  constructor(cause?: unknown) {
-    super('The Runtime is not available right now. Try again in a moment.', { cause });
-    this.name = 'RuntimeUnavailableError';
-  }
-}
 
 export interface RuntimeCall {
   readonly operationId: OperationId;
@@ -39,11 +24,20 @@ export interface RuntimeCall {
   readonly headers?: Readonly<Record<string, string | undefined>>;
   /** The browser's request headers. Used only for what a host's hook reads them for. */
   readonly caller?: Headers;
-  /** JSON, or the bytes of a `PUT` that takes those. */
-  readonly body?: BodyInit;
+  /** The body, still on its way: JSON, or the bytes of a `PUT` that takes those. */
+  readonly readBytes?: ReadBytes;
   /** Ends the call, and an open stream, when the browser goes away. */
   readonly signal?: AbortSignal;
 }
+
+/** Runs the operation in this process (`runtime/server/in-process.ts`). */
+export type CallRuntime = (call: RuntimeCall) => Promise<Response>;
+
+/** A JSON body that is here already. */
+export const jsonBody = (body: unknown): ReadBytes => {
+  const bytes = Buffer.from(JSON.stringify(body));
+  return async (maxBytes) => (bytes.byteLength <= maxBytes ? bytes : null);
+};
 
 /** Hop-by-hop headers belong to one connection (RFC 9110, 7.6.1). */
 const CONNECTION_HEADERS = [
@@ -58,7 +52,7 @@ const CONNECTION_HEADERS = [
 
 const NOT_FROM_THE_CALLER = new Set([
   ...CONNECTION_HEADERS,
-  // Credentials and cookies: this server's service key and principal take their place.
+  // Credentials and cookies: the owner they resolved to takes their place.
   'authorization',
   'proxy-authorization',
   'cookie',
@@ -145,7 +139,7 @@ export function operationHeaders(call: RuntimeCall): Headers {
     if (value === undefined) headers.delete(name);
     else headers.set(name, value);
   }
-  if (call.body !== undefined) {
+  if (call.readBytes) {
     const { method, json }: OperationInfo = OPERATIONS[call.operationId];
     const type = method === 'PUT' && !json ? 'application/octet-stream' : 'application/json';
     headers.set('content-type', type);
@@ -159,54 +153,4 @@ export function answerHeaders(response: Response): Headers {
   // `fetch` has decoded an encoded body: its length is another one.
   if (response.headers.has('content-encoding')) headers.delete('content-length');
   return headers;
-}
-
-/**
- * Whether a 401 is about the request, such as a host's refusal, and not about
- * this server's key: that one carries the Runtime's own challenge
- * (`runtime/server/http.ts`), or comes from a proxy in front of the Runtime
- * and is no JSON.
- */
-function isRefusalOfTheCaller({ headers }: Response): boolean {
-  return (
-    headers.get('www-authenticate') !== 'Bearer' &&
-    headers.get('content-type')?.startsWith('application/json') === true
-  );
-}
-
-/**
- * The Runtime's answer, whatever its status; a stream's body is not read
- * here. Throws {@link RuntimeUnavailableError} when there is none.
- */
-export async function callRuntime(call: RuntimeCall): Promise<Response> {
-  const endpoint = runtimeEndpoint();
-  const { method }: OperationInfo = OPERATIONS[call.operationId];
-  const headers = operationHeaders(call);
-  const { ownerId, kind, roles, assurance } = call.principal;
-  headers.set('authorization', `Bearer ${endpoint.serviceKey}`);
-  headers.set(PRINCIPAL_HEADER, encodePrincipal({ ownerId, kind, roles: [...roles], assurance }));
-
-  let response: Response;
-  try {
-    response = await fetch(operationUrl(endpoint.url, call.operationId, call.input), {
-      method,
-      headers,
-      body: call.body,
-      cache: 'no-store',
-      // The credentials are for this address only.
-      redirect: 'error',
-      signal: call.signal,
-    });
-  } catch (error) {
-    if (!call.signal?.aborted) log.warn(`${call.operationId}: the Runtime is unreachable:`, error);
-    throw new RuntimeUnavailableError(error);
-  }
-  if (response.status === 401 && !isRefusalOfTheCaller(response)) {
-    void response.body?.cancel().catch(() => {});
-    log.error(
-      `The Runtime refused this server's credentials: ${SERVICE_KEY_ENV} must be the same on both`,
-    );
-    throw new RuntimeUnavailableError();
-  }
-  return response;
 }

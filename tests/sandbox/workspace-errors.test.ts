@@ -13,13 +13,7 @@ vi.mock('@/lib/i18n', () => ({
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: vi.fn() }));
 vi.mock('@/lib/store/stage', () => ({ useStageStore: vi.fn() }));
 vi.mock('@/components/scene-renderers/pbl/v2/markdown-text', () => ({ MarkdownText: vi.fn() }));
-vi.mock('@/lib/server/identity/with-owner', () => ({
-  withRequestOwner: async (
-    _request: Request,
-    handle: (p: unknown, h: Headers) => Promise<Response>,
-  ) => handle({ ownerId: 'owner' }, new Headers()),
-}));
-import { sandboxPrincipalResponse } from '@/lib/server/sandbox/http';
+import { pblRefusal } from '@/runtime/handlers/pbl-studies';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { SandboxRequestError, sandboxRequest } from '@/components/sandbox/client';
 import { readStudy, studyClient } from '@/lib/pbl/study-client';
@@ -63,13 +57,8 @@ describe.each(['en-US', 'zh-CN'] as const)('workspace errors in %s', (locale) =>
     'localizes %s through both HTTP clients without changing status or code',
     async (error, key) => {
       await i18n.changeLanguage(locale);
-      const request = new Request('http://localhost/api/pbl/v3', {
-        headers: { 'x-openmaic-sandbox': '1' },
-      });
-      const response = await sandboxPrincipalResponse(request, async () => {
-        throw error;
-      });
-      const body = await response.json();
+      const refusal = pblRefusal(error)!;
+      const body = { error: refusal.error };
       expect(body.error).toEqual({
         code: error.code,
         message: error.message,
@@ -77,7 +66,7 @@ describe.each(['en-US', 'zh-CN'] as const)('workspace errors in %s', (locale) =>
       });
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () => Response.json(body, { status: response.status })),
+        vi.fn(async () => Response.json(body, { status: refusal.status })),
       );
       for (const client of [
         () => sandboxRequest('/api/test'),

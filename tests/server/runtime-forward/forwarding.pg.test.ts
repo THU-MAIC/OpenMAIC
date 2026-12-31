@@ -5,7 +5,6 @@
  */
 import { createHmac } from 'node:crypto';
 
-import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readFrames, type NotificationFrame } from '@/runtime/contract/generated/sdk';
@@ -27,6 +26,7 @@ import {
   SERVICE_KEY,
   type Kernel,
 } from '../../kernel/server/_kernel';
+import { throughWebServer } from '../../helpers/web-server';
 
 const ACCESS_CODE = 'demo-code-that-is-long-enough';
 
@@ -59,14 +59,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
 
   type Headers = Record<string, string>;
   const request = (method: string, url: string, headers: Headers, body?: unknown) =>
-    new NextRequest(`http://localhost${url}`, {
+    new Request(`http://localhost${url}`, {
       method,
       headers: { 'content-type': 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   async function v1(method: 'GET' | 'POST', path: string, headers: Headers, body?: unknown) {
-    const route = await import('@/app/api/v1/[...path]/route');
-    return route[method](request(method, `/api/v1${path}`, headers, body));
+    return throughWebServer(request(method, `/api/v1${path}`, headers, body));
   }
   let key = 0;
   async function start(headers: Headers, extra: object = {}): Promise<string> {
@@ -162,8 +161,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       const sent: string[] = [];
       const library = createCourseLibraryClient(async (url, init) => {
         sent.push(String(url));
-        const route = await import('@/app/api/v1/[...path]/route');
-        const answer = await route[init!.method as 'GET' | 'POST'](
+        const answer = await throughWebServer(
           new Request(`http://localhost${String(url)}`, {
             ...init,
             headers: { ...(init!.headers as Headers), ...headers },
@@ -323,8 +321,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect(await listed({})).toContain(id);
       // The cursor of the anonymous owner's stream, sent by a reconnecting EventSource.
       const leave = new AbortController();
-      const route = await import('@/app/api/v1/[...path]/route');
-      const response = await route.GET(
+      const response = await throughWebServer(
         new Request('http://localhost/api/v1/notifications', {
           headers: { 'last-event-id': '900' },
           signal: leave.signal,
@@ -388,8 +385,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       const who = browser();
       const id = await created('/courses', who, 'Before');
       const leave = new AbortController();
-      const route = await import('@/app/api/v1/[...path]/route');
-      const stream = await route.GET(
+      const stream = await throughWebServer(
         new Request('http://localhost/api/v1/notifications?tail=true', {
           headers: who,
           signal: leave.signal,
@@ -454,9 +450,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     await claimOwner(ownerOf(who), account, { toKind: 'user' });
 
     const keyed = { ...who, 'idempotency-key': 'after' };
-    const job = { params: Promise.resolve({ jobId: id }) };
-    const jobs = await import('@/app/api/generate-classroom/route');
-    const oneJob = await import('@/app/api/generate-classroom/[jobId]/route');
     const answers: Record<string, () => Promise<Response>> = {
       'v1 list': () => v1('GET', '/generations', who),
       'v1 start': () => v1('POST', '/generations', keyed, { requirement: 'x' }),
@@ -468,8 +461,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       'v1 retry': () => v1('POST', `/generations/${id}/retry`, keyed, {}),
       'v1 cancel': () => v1('POST', `/generations/${id}/cancel`, keyed),
       'job start': () =>
-        jobs.POST(request('POST', '/api/generate-classroom', who, { requirement: 'x' })),
-      'job status': () => oneJob.GET(request('GET', `/api/generate-classroom/${id}`, who), job),
+        throughWebServer(request('POST', '/api/generate-classroom', who, { requirement: 'x' })),
+      'job status': () => throughWebServer(request('GET', `/api/generate-classroom/${id}`, who)),
     };
     const seen: Record<string, unknown> = {};
     const expected: Record<string, unknown> = {};
@@ -518,10 +511,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       'x-openmaic-principal': 'e30',
       'idempotency-key': 'hook',
     };
-    const headless = await import('@/app/api/generate-classroom/route');
     const answers = [
       await v1('POST', '/generations', headers, { requirement: 'x' }),
-      await headless.POST(
+      await throughWebServer(
         request('POST', '/api/generate-classroom', headers, { requirement: 'x' }),
       ),
     ];
@@ -579,8 +571,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect(answer.status).toBe(500);
       expect(await answer.json()).toMatchObject({ error: { code: 'START_CHECK_FAILED' } });
     }
-    const { POST } = await import('@/app/api/generate-classroom/route');
-    const headless = await POST(
+    const headless = await throughWebServer(
       request('POST', '/api/generate-classroom', who, { requirement: 'x' }),
     );
     expect(headless.status).toBe(500);
@@ -608,14 +599,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
 
   describe('the headless classroom API', () => {
     async function submit(headers: Headers, body: unknown = { requirement: 'Teach' }) {
-      const { POST } = await import('@/app/api/generate-classroom/route');
-      return POST(request('POST', '/api/generate-classroom', headers, body));
+      return throughWebServer(request('POST', '/api/generate-classroom', headers, body));
     }
     async function poll(headers: Headers, jobId: string) {
-      const { GET } = await import('@/app/api/generate-classroom/[jobId]/route');
-      return GET(request('GET', `/api/generate-classroom/${jobId}`, headers), {
-        params: Promise.resolve({ jobId }),
-      });
+      return throughWebServer(request('GET', `/api/generate-classroom/${jobId}`, headers));
     }
 
     it('starts a generation of the browser’s owner with every request, whatever key it sends', async () => {
@@ -637,7 +624,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       for (const response of [await submit(who), await poll(who, jobId)]) {
         expect(response.status).toBe(503);
         expect(response.headers.get('retry-after')).toBe('5');
-        expect(response.headers.getSetCookie().join()).toContain(who.cookie);
         expect(await response.json()).toMatchObject({
           success: false,
           errorCode: 'RUNTIME_UNAVAILABLE',

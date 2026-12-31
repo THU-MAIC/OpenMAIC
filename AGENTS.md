@@ -41,3 +41,11 @@ New features must work on Windows as well as on macOS and Linux. For a change th
 - Paths contain `\` and drive letters, and often spaces or non-ASCII characters.
 
 CI checks a pull request on Windows with one job: install, types, and the CLI and the Runtime as real processes. Add a test there when it does not reach your change. The unit tests run on Windows in the merge queue and after a push to `main`. Ask a maintainer for the `windows` label when your change touches one of the areas above or adds unit tests for them: it runs the unit tests on the pull request at once, and again with every push.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

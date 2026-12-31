@@ -16,7 +16,7 @@
  * fetches or prefetches, not Server Actions, all of which a page sends after
  * its document response already set the cookie.
  *
- * The proxy uses environment settings to decide whether to mint a cookie.
+ * The gate (`runtime/server/gate.ts`) uses environment settings to decide whether to mint a cookie.
  * It skips minting for either built-in catch-all owner (`OWNER_SINGLE_USER`
  * or `PERSISTENCE_SHARED_OWNER_ID`) because no request can be anonymous.
  * With `anonymousFallback: false`, set `OWNER_ANONYMOUS_PREMINT=false` too.
@@ -30,14 +30,14 @@ import { establishAnonymousCookie } from './anonymous-cookie';
 import { resolveSharedOwnerId } from './shared-team';
 import { resolveSingleUserOwnerId } from './single-user';
 
-/** The parts of a proxy request this reads. */
+/** The parts of a request this reads. */
 export interface NavigationRequest {
   readonly method: string;
   readonly headers: Headers;
   readonly pathname: string;
 }
 
-/** What the proxy attaches: see {@link anonymousOwnerForNavigation}. */
+/** What the gate attaches: see {@link anonymousOwnerForNavigation}. */
 export interface NavigationIdentity {
   /** The `Set-Cookie` value for the page response. */
   readonly setCookie: string;
@@ -68,7 +68,7 @@ export const ANONYMOUS_PREMINT_ENV = 'OWNER_ANONYMOUS_PREMINT';
 /**
  * Whether page responses mint the anonymous cookie: `OWNER_ANONYMOUS_PREMINT`,
  * default on. Unset or blank is `true`; `true`/`1` and `false`/`0` (any case)
- * are accepted; anything else throws. Read in the proxy and validated at boot
+ * are accepted; anything else throws. Read in the gate and validated at boot
  * (`validateOwnerIdentityConfiguration`), so a typo fails the deployment
  * rather than silently leaving minting on.
  */

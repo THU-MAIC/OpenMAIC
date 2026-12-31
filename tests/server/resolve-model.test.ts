@@ -1,4 +1,3 @@
-import { NextRequest } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { resolveModel, resolveModelFromRequest } from '@/lib/server/resolve-model';
 import { InvalidOwnerCredentialError } from '@/lib/server/identity/resolve';
@@ -18,7 +17,7 @@ vi.mock('@/lib/server/model-config/runtime', async (original) => ({
 }));
 afterEach(() => vi.resetAllMocks());
 const stage = 'scene-content:slide';
-const req = new NextRequest('https://app.test/');
+const req = new Request('https://app.test/');
 function configure(
   provider: { preset: string; apiKey?: string; baseUrl?: string; proxy?: string },
   model = 'sample',

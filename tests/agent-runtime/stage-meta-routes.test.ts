@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   runtimeConfigured: true,
@@ -43,13 +42,13 @@ vi.mock('@/lib/persistence/server-provider', () => {
   };
 });
 
-import { GET as getStageMeta } from '@/app/api/stage-meta/[stageId]/route';
-import { POST as postPublish } from '@/app/api/stages/[id]/publish/route';
-import { POST as postUnpublish } from '@/app/api/stages/[id]/unpublish/route';
+import { GET as getStageMeta } from '@/runtime/routes/stage-meta';
+import { POST as postPublish } from '@/runtime/routes/stage-publish';
+import { POST as postUnpublish } from '@/runtime/routes/stage-unpublish';
 
 const STAGE_ID = 'stage-1';
-const stageMetaParams = (stageId: string) => ({ params: Promise.resolve({ stageId }) });
-const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const stageMetaParams = (stageId: string) => ({ stageId });
+const params = (id: string) => ({ id });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -70,7 +69,7 @@ beforeEach(() => {
 describe('GET /api/stage-meta/[stageId]', () => {
   it('returns the per-viewer facts for the owner', async () => {
     const response = await getStageMeta(
-      new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
+      new Request(`http://localhost/api/stage-meta/${STAGE_ID}`),
       stageMetaParams(STAGE_ID),
     );
     expect(response.status).toBe(200);
@@ -86,7 +85,7 @@ describe('GET /api/stage-meta/[stageId]', () => {
   it('reports a visitor as non-owner', async () => {
     mocks.accessRow!.meta_owner_id = 'someone-else';
     const response = await getStageMeta(
-      new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
+      new Request(`http://localhost/api/stage-meta/${STAGE_ID}`),
       stageMetaParams(STAGE_ID),
     );
     await expect(response.json()).resolves.toMatchObject({ isOwner: false });
@@ -102,7 +101,7 @@ describe('GET /api/stage-meta/[stageId]', () => {
       document_name: null,
     };
     const response = await getStageMeta(
-      new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
+      new Request(`http://localhost/api/stage-meta/${STAGE_ID}`),
       stageMetaParams(STAGE_ID),
     );
     expect(response.status).toBe(404);
@@ -117,7 +116,7 @@ describe('GET /api/stage-meta/[stageId]', () => {
   it('answers with server persistence configured and the agent runtime off', async () => {
     mocks.runtimeConfigured = false;
     const response = await getStageMeta(
-      new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
+      new Request(`http://localhost/api/stage-meta/${STAGE_ID}`),
       stageMetaParams(STAGE_ID),
     );
     expect(response.status).toBe(200);
@@ -127,7 +126,7 @@ describe('GET /api/stage-meta/[stageId]', () => {
   it('gates on configured server persistence', async () => {
     mocks.persistenceConfigured = false;
     const response = await getStageMeta(
-      new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
+      new Request(`http://localhost/api/stage-meta/${STAGE_ID}`),
       stageMetaParams(STAGE_ID),
     );
     expect(response.status).toBe(404);
@@ -137,7 +136,7 @@ describe('GET /api/stage-meta/[stageId]', () => {
 describe('POST /api/stages/[id]/publish and unpublish', () => {
   it('publishes an owner’s private course and returns the timestamp', async () => {
     const response = await postPublish(
-      new NextRequest(`http://localhost/api/stages/${STAGE_ID}/publish`, { method: 'POST' }),
+      new Request(`http://localhost/api/stages/${STAGE_ID}/publish`, { method: 'POST' }),
       params(STAGE_ID),
     );
     expect(response.status).toBe(200);
@@ -150,7 +149,7 @@ describe('POST /api/stages/[id]/publish and unpublish', () => {
     mocks.accessRow!.meta_is_public = true;
     mocks.accessRow!.meta_published_at = 1_700_000_000_000;
     const response = await postUnpublish(
-      new NextRequest(`http://localhost/api/stages/${STAGE_ID}/unpublish`, { method: 'POST' }),
+      new Request(`http://localhost/api/stages/${STAGE_ID}/unpublish`, { method: 'POST' }),
       params(STAGE_ID),
     );
     expect(response.status).toBe(200);
@@ -169,7 +168,7 @@ describe('POST /api/stages/[id]/publish and unpublish', () => {
         roles: [],
       });
       const response = await handler(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/${action}`, { method: 'POST' }),
+        new Request(`http://localhost/api/stages/${STAGE_ID}/${action}`, { method: 'POST' }),
         params(STAGE_ID),
       );
       expect(response.status).toBe(403);
@@ -180,7 +179,7 @@ describe('POST /api/stages/[id]/publish and unpublish', () => {
   it('refuses an anonymous owner of unpublish with login_required', async () => {
     mocks.resolveRequestOwnerId.mockReturnValue('anon:00000000-0000-4000-8000-000000000000');
     const response = await postUnpublish(
-      new NextRequest(`http://localhost/api/stages/${STAGE_ID}/unpublish`, { method: 'POST' }),
+      new Request(`http://localhost/api/stages/${STAGE_ID}/unpublish`, { method: 'POST' }),
       params(STAGE_ID),
     );
     expect(response.status).toBe(401);
@@ -190,7 +189,7 @@ describe('POST /api/stages/[id]/publish and unpublish', () => {
   it('refuses an anonymous owner with login_required', async () => {
     mocks.resolveRequestOwnerId.mockReturnValue('anon:00000000-0000-4000-8000-000000000000');
     const response = await postPublish(
-      new NextRequest(`http://localhost/api/stages/${STAGE_ID}/publish`, { method: 'POST' }),
+      new Request(`http://localhost/api/stages/${STAGE_ID}/publish`, { method: 'POST' }),
       params(STAGE_ID),
     );
     expect(response.status).toBe(401);

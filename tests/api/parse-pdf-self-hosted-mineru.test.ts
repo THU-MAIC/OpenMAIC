@@ -15,9 +15,8 @@
  * loopback server without ALLOW_LOCAL_NETWORKS.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
-import { POST } from '@/app/api/parse-pdf/route';
+import { POST } from '@/runtime/routes/parse-pdf';
 import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-fetch';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import {
@@ -80,7 +79,7 @@ async function postParsePdf(fields: Record<string, string> = {}) {
   form.append('pdf', new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'doc.pdf'));
   for (const [key, value] of Object.entries(fields)) form.append(key, value);
   const request = new Request('http://localhost/api/parse-pdf', { method: 'POST', body: form });
-  const res = await POST(request as unknown as NextRequest);
+  const res = await POST(request as unknown as Request);
   return { status: res.status, json: await res.json() };
 }
 

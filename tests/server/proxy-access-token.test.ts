@@ -1,8 +1,7 @@
 import { createHmac } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
-import { proxy } from '@/proxy';
+import { throughGate } from '../helpers/web-server';
 import { ACCESS_TOKEN_MAX_AGE_MS } from '@/lib/server/access-token-shared';
 
 const CODE = 'demo-code-that-is-long-enough';
@@ -15,12 +14,12 @@ function tokenFor(timestamp: number): string {
 }
 
 /** An API request carrying (or not) the access cookie. */
-function apiRequest(cookieValue?: string): NextRequest {
+function apiRequest(cookieValue?: string): Request {
   const headers = new Headers();
   if (cookieValue !== undefined) {
     headers.set('cookie', `openmaic_access=${cookieValue}`);
   }
-  return new NextRequest('http://localhost/api/foo', { method: 'GET', headers });
+  return new Request('http://localhost/api/foo', { method: 'GET', headers });
 }
 
 describe('proxy access-token gate', () => {
@@ -35,7 +34,7 @@ describe('proxy access-token gate', () => {
   it('rejects a correctly signed cookie older than the max age', async () => {
     const stale = tokenFor(Date.now() - ACCESS_TOKEN_MAX_AGE_MS - 1000);
 
-    const response = await proxy(apiRequest(stale));
+    const response = await throughGate(apiRequest(stale));
 
     expect(response.status).toBe(401);
   });
@@ -43,7 +42,7 @@ describe('proxy access-token gate', () => {
   it('lets a fresh, correctly signed cookie through', async () => {
     const fresh = tokenFor(Date.now());
 
-    const response = await proxy(apiRequest(fresh));
+    const response = await throughGate(apiRequest(fresh));
 
     expect(response.status).not.toBe(401);
   });
@@ -51,13 +50,13 @@ describe('proxy access-token gate', () => {
   it('rejects an uppercase-hex signature', async () => {
     const [timestamp, signature] = tokenFor(Date.now()).split('.');
 
-    const response = await proxy(apiRequest(`${timestamp}.${signature.toUpperCase()}`));
+    const response = await throughGate(apiRequest(`${timestamp}.${signature.toUpperCase()}`));
 
     expect(response.status).toBe(401);
   });
 
   it('rejects a missing cookie', async () => {
-    const response = await proxy(apiRequest());
+    const response = await throughGate(apiRequest());
     expect(response.status).toBe(401);
   });
 });
@@ -65,12 +64,12 @@ describe('proxy access-token gate', () => {
 // The retired classroom chat route has no handler. The access gate still
 // answers first; once it lets the request through, Next serves its own 404.
 describe('proxy access-token gate for the retired POST /api/chat', () => {
-  function legacyChatRequest(cookieValue?: string): NextRequest {
+  function legacyChatRequest(cookieValue?: string): Request {
     const headers = new Headers({ 'content-type': 'application/json' });
     if (cookieValue !== undefined) {
       headers.set('cookie', `openmaic_access=${cookieValue}`);
     }
-    return new NextRequest('http://localhost/api/chat', { method: 'POST', headers, body: '{}' });
+    return new Request('http://localhost/api/chat', { method: 'POST', headers, body: '{}' });
   }
 
   afterEach(() => {
@@ -80,7 +79,7 @@ describe('proxy access-token gate for the retired POST /api/chat', () => {
   it('answers 401 without an access cookie when an access code is set', async () => {
     process.env.ACCESS_CODE = CODE;
 
-    const response = await proxy(legacyChatRequest());
+    const response = await throughGate(legacyChatRequest());
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({ error: 'Access code required' });
@@ -89,17 +88,17 @@ describe('proxy access-token gate for the retired POST /api/chat', () => {
   it('lets a valid access cookie through to routing', async () => {
     process.env.ACCESS_CODE = CODE;
 
-    const response = await proxy(legacyChatRequest(tokenFor(Date.now())));
+    const response = await throughGate(legacyChatRequest(tokenFor(Date.now())));
 
-    expect(response.headers.get('x-middleware-next')).toBe('1');
+    expect(response.passed).toBe(true);
   });
 
   it('lets the request through to routing when no access code is set', async () => {
     delete process.env.ACCESS_CODE;
 
-    const response = await proxy(legacyChatRequest());
+    const response = await throughGate(legacyChatRequest());
 
-    expect(response.headers.get('x-middleware-next')).toBe('1');
+    expect(response.passed).toBe(true);
   });
 });
 
@@ -110,11 +109,11 @@ describe('retired provider request headers', () => {
     'returns 400 with migration instructions for %s',
     async (name) => {
       vi.stubEnv('ACCESS_CODE', '');
-      const request = new NextRequest('http://localhost/api/generate/tts', {
+      const request = new Request('http://localhost/api/generate/tts', {
         method: 'POST',
         headers: { [name]: 'not-for-the-response' },
       });
-      const response = await proxy(request);
+      const response = await throughGate(request);
       expect(response.status).toBe(400);
       const body = await response.json();
       expect(body.error).toContain(name);
@@ -129,9 +128,9 @@ describe('retired provider request headers', () => {
       for (const code of ['', CODE]) {
         vi.stubEnv('ACCESS_CODE', code);
         const url = new URL(path, 'http://localhost');
-        const clean = await proxy(new NextRequest(url));
-        expect(clean.headers.get('x-middleware-next')).toBe('1');
-        const stale = await proxy(new NextRequest(url, { headers: { 'x-model': 'old' } }));
+        const clean = await throughGate(new Request(url));
+        expect(clean.passed).toBe(true);
+        const stale = await throughGate(new Request(url, { headers: { 'x-model': 'old' } }));
         expect(stale.status).toBe(400);
         expect((await stale.json()).error).toContain('#migrating-from-the-legacy-configuration');
       }
@@ -140,29 +139,29 @@ describe('retired provider request headers', () => {
 
   it.each(['', CODE])('ignores legacy provider headers on the health probe (%s)', async (code) => {
     vi.stubEnv('ACCESS_CODE', code);
-    const request = new NextRequest('http://localhost/api/health', {
+    const request = new Request('http://localhost/api/health', {
       headers: { 'x-api-key': 'old', 'x-model': 'old' },
     });
-    expect((await proxy(request)).headers.get('x-middleware-next')).toBe('1');
+    expect((await throughGate(request)).passed).toBe(true);
   });
 
   it('checks access before reporting deprecated headers on protected routes', async () => {
     vi.stubEnv('ACCESS_CODE', CODE);
-    const request = new NextRequest('http://localhost/api/chat/pi', {
+    const request = new Request('http://localhost/api/chat/pi', {
       headers: { 'x-model': 'old' },
     });
-    expect((await proxy(request)).status).toBe(401);
+    expect((await throughGate(request)).status).toBe(401);
   });
 
   it('checks the migration after accepting a valid access cookie', async () => {
     vi.stubEnv('ACCESS_CODE', CODE);
-    const request = new NextRequest('http://localhost/api/chat/pi', {
+    const request = new Request('http://localhost/api/chat/pi', {
       method: 'POST',
       headers: {
         cookie: `openmaic_access=${tokenFor(Date.now())}`,
         'X-Model': '',
       },
     });
-    expect((await proxy(request)).status).toBe(400);
+    expect((await throughGate(request)).status).toBe(400);
   });
 });

@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest';
-import { POST } from '@/app/api/v1/[...path]/route';
 import { run } from '@/cli/run';
+import { throughWebServer } from '../../helpers/web-server';
 
 // Drop only the last hop. The web route, Runtime listener and database really
 // handle the request; the CLI has no access to the browser's state.
@@ -17,7 +17,7 @@ export async function loseStudyResponse(
   let seq: number | undefined;
   const browser = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     if (url !== '/api/v1/pbl-studies' + path) return original(url, init);
-    const response = await POST(new Request('http://localhost' + url, init));
+    const response = await throughWebServer(new Request('http://localhost' + url, init));
     expect(response.status).toBe(202);
     const receipt = await response.json();
     expect(receipt).toMatchObject({ idempotencyKey: key, duplicate: false });
