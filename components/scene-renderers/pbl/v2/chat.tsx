@@ -645,7 +645,6 @@ export function PBLV2Chat({
           />
         )}
 
-        {guided?.error}
         {guided?.retryable && (
           <div role="alert" className="flex items-center gap-3 text-sm">
             {errorText(t, guided.failureCode, 'pblV3.run.unavailable')}
@@ -674,6 +673,7 @@ export function PBLV2Chat({
         <div ref={scrollEndRef} />
       </main>
 
+      {guided?.error}
       {/* Another client can change the task or speaker. Keep the draft and
           recorder together across revisions only while both stay the same. */}
       <ChatComposer

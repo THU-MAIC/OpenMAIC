@@ -814,7 +814,7 @@ export function buildMaterialTools(deps: MaterialToolDependencies): AgentTool<ne
     name: 'read_material',
     label: 'Read material',
     description:
-      "Read a material's text in ~8000-character pages; continue with the returned nextOffset " +
+      "Read a material's text in ~8000-character pages. For consecutive pages, use the returned nextOffset " +
       'and pass the returned revision with it. A knowledge-base source is read by its own id once ' +
       'extracted (extract_material, then wait_for_materials, then read_material with the same id). ' +
       'An uploaded image returns the image itself with any text recognized in it, before or after ' +
@@ -1316,7 +1316,7 @@ function pageMetadataText(details: {
   const span = `Characters ${details.offset}-${details.nextOffset ?? details.totalChars} of ${details.totalChars} of material ${details.materialId}, revision "${details.revision}".`;
   return details.nextOffset === undefined
     ? `${span} This is the last page.`
-    : `${span} Next page: read_material with offset ${details.nextOffset} and revision "${details.revision}".`;
+    : `${span} If needed, read the next page with read_material at offset ${details.nextOffset} and revision "${details.revision}".`;
 }
 
 /** NOT an error: the kind has no readable form (audio-track); guidance, not a failure. */

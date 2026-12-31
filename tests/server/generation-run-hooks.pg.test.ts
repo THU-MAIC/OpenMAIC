@@ -349,7 +349,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       origin: 'generation-runs',
       input: { requirement: 'Admitted' },
     });
-    expect(calls[0]!.request.headers.get('cookie')).toContain(OWNER_COOKIE);
+    expect(calls[0]!.headers.has('cookie')).toBe(false);
     expect((await readGenerationRun(run.id, OWNER))!.hostAttributes).toEqual({
       plan: 'gold-plan',
       origin: 'generation-runs',

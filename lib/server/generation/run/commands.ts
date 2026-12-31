@@ -4,7 +4,7 @@
  */
 import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
-import { GenerationStartRefusedError } from '@/lib/server/generation-run-hooks/runtime';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 
 import type { ConfirmOutlineCommand, RetryCommand } from './input';
@@ -62,7 +62,7 @@ async function admitted(
     const { attributes, limits } = admission!;
     return await apply({ ...ownerRunLimits(limits), attributes });
   } catch (error) {
-    if (!(error instanceof GenerationStartRefusedError)) throw error;
+    if (!(error instanceof HostRefusedError)) throw error;
     // The host does not refuse the repeat of a command accepted meanwhile.
     return apply({ maxActiveRunsPerOwner, refusal: error });
   }

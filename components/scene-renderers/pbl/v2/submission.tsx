@@ -721,8 +721,12 @@ export function PBLV2SubmissionPanel({
             if (!current || stale || submitLocked) return;
             if (guided) {
               const { milestoneId: _, ...submission } = args;
-              if (await guided.act({ action: 'submit', submission })) setEditing(undefined);
-              else return t('sandbox.requestFailed');
+              let refusal: string | undefined;
+              const accepted = await guided.act({ action: 'submit', submission }, (message) => {
+                refusal = message;
+              });
+              if (!accepted) return refusal ?? t('sandbox.requestFailed');
+              setEditing(undefined);
               return;
             }
             // Apply the submission to a clone so React picks up the

@@ -99,7 +99,12 @@ describe('Olive speech', () => {
     expect(format).toBe('wav');
     expect(audio.length).toBeGreaterThan(1000);
     expect(seen[0]).toMatchObject({ path: '/v1/audio/speech', authorization: 'Bearer token' });
-    expect(json(0)).toEqual({ model: 'olive-tts', input: 'Welcome to the café', voice: 'lively' });
+    expect(json(0)).toEqual({
+      model: 'olive-tts',
+      input: 'Welcome to the café',
+      voice: 'lively',
+      response_format: 'mp3',
+    });
   });
 
   it('follows a link to the audio without sending the credential along', async () => {

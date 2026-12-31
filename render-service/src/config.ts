@@ -108,13 +108,13 @@ export const config = {
 
   // ---- Archive limits (ZIP-bomb / DoS guards, enforced before extraction) ----
   /** Max compressed upload size accepted (bytes). */
-  maxUploadBytes: intEnv('RENDER_MAX_UPLOAD_BYTES', 320 * MB),
+  maxUploadBytes: intEnv('RENDER_MAX_UPLOAD_BYTES', 1024 * MB),
   /** Max number of entries in the archive. */
   maxEntries: intEnv('RENDER_MAX_ENTRIES', 5000),
   /** Max expanded size of any single entry (bytes). */
   maxEntryBytes: intEnv('RENDER_MAX_ENTRY_BYTES', 200 * MB),
   /** Max total expanded size across all entries (bytes). */
-  maxExpandedBytes: intEnv('RENDER_MAX_EXPANDED_BYTES', 512 * MB),
+  maxExpandedBytes: intEnv('RENDER_MAX_EXPANDED_BYTES', 2048 * MB),
   /** Max expanded:compressed ratio for a single entry (catches deep-compression bombs). */
   maxCompressionRatio: intEnv('RENDER_MAX_COMPRESSION_RATIO', 200),
 } as const;

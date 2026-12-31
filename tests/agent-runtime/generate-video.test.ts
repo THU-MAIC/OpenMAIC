@@ -572,7 +572,7 @@ describe('generate_video parameters from the configured model', () => {
   });
 
   function toolFor(
-    providerId: 'seedance' | 'kling' | 'minimax-video' | 'openrouter-video',
+    providerId: 'seedance' | 'kling' | 'minimax-video' | 'olive-video' | 'openrouter-video',
     model: string,
     videoOptions?: GenerateVideoToolDeps['videoOptions'],
   ) {
@@ -731,6 +731,46 @@ describe('generate_video parameters from the configured model', () => {
     );
   });
 
+  it('limits Olive video durations to whole seconds 4–12 in schema, description, and execution', async () => {
+    const { tool, startVideo } = toolFor('olive-video', 'olive-video');
+    const properties = (
+      tool.parameters as unknown as {
+        properties: Record<string, { description?: string }>;
+      }
+    ).properties;
+    expect(properties.durationSec.description).toBe(
+      'Requested duration in seconds. The configured video model accepts: whole seconds 4–12. Omit for 5.',
+    );
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9, 9:16, 1:1, 4:3, 3:4, 21:9; duration whole seconds 4–12; resolution 720p.',
+    );
+
+    for (const durationSec of [4, 8, 12]) {
+      expect(validated(tool, { durationSec }).durationSec).toBe(durationSec);
+    }
+    for (const durationSec of [3, 7.5, 13, 15, -1]) {
+      expect(() => validated(tool, { durationSec })).toThrow();
+    }
+
+    const rejected = (await tool.execute('call-reject', {
+      stageId: 'stage-1',
+      prompt: 'A sunlit classroom',
+      durationSec: 15,
+    })) as ToolResult;
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content[0].text).toBe(
+      'Unsupported video options: duration 15 is not supported (supported: 4–12 s in whole seconds).',
+    );
+    expect(startVideo).not.toHaveBeenCalled();
+
+    const args = validated(tool, { aspectRatio: '16:9', resolution: '720p', durationSec: 12 });
+    const accepted = (await tool.execute('call-accept', args)) as ToolResult;
+    expect(accepted.isError).toBeUndefined();
+    expect(startVideo).toHaveBeenCalledWith(
+      expect.stringMatching(/^gen_vid_/),
+      expect.objectContaining({ aspectRatio: '16:9', resolution: '720p', duration: 12 }),
+    );
+  });
   async function gatewayTool(fetchImpl: () => Promise<Response>) {
     const config = {
       providerId: 'openrouter-video' as const,

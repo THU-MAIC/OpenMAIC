@@ -108,6 +108,11 @@ also returns no entry because the browser does not expose the marker bounds.
 Other elements in the batch can still be measured. A fallback font can produce a valid
 measurement for the current environment.
 
+Use `measureClassroomTextMetrics(slide, ids, signal)` to also receive
+`{ naturalHeight }` for stable horizontal text with outside list markers.
+Only results with `'left' in result` include all four overflow distances.
+Missing distances are unknown. The same font, stability and cleanup checks apply.
+
 ### `<SlideCanvas slide effects? renderImage? renderVideo? onElementClick? scale? background? />`
 
 The main read-only entry. Reads slide data and rendering options from props.

@@ -9,7 +9,7 @@ import type { Scene } from '@/lib/types/stage';
 import type { DraftScope } from '@/lib/server/pbl-v3/generation/draft-store';
 import { CodingProjectError } from '@/lib/server/pbl-v3/generation/error';
 import type { ProjectOperation } from '@/lib/server/pbl-v3/generation/operations';
-import { projectModelEnabled } from '@/lib/server/pbl-v3/generation/model-client';
+import { projectModelAccess } from '@/lib/server/project-model';
 import { skillConstraintCheck } from './skills';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import type { CourseToolDeps } from './course-tools';
@@ -213,6 +213,8 @@ export function buildProjectTools(deps: CourseToolDeps) {
       const scope = projectScope(deps, target, previous);
       const projectKey = projectKeyFor(scope);
       if (operation.action !== 'read' && projectKey !== target.projectKey) return projectConflict();
+      // The draft follows a claim while the run keeps its original session owner.
+      if (deps.currentOwner) scope.ownerId = await deps.currentOwner();
       if (operation.action === 'publish') {
         const { revision, title } = operation;
         if (!Number.isSafeInteger(revision) || revision < 1 || !title?.trim())
@@ -233,7 +235,8 @@ export function buildProjectTools(deps: CourseToolDeps) {
       const result = await runStageMutation(abort, () =>
         projectOperation(scope, op, abort, (item) => extra.push(item)),
       );
-      if (op.action === 'read' && !result.error) result.modelAvailable = projectModelEnabled();
+      if (op.action === 'read' && !result.error)
+        result.modelAvailable = projectModelAccess(scope.ownerId) === 'available';
       if (wantsImages && !deps.supportsVision) result.screenshotCount = 0;
       const failed = typeof result.error === 'string';
       const details = failed ? result : { ...result, projectKey };

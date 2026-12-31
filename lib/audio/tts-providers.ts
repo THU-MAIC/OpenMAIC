@@ -1805,9 +1805,8 @@ async function generateDeepSeekTTS(
 }
 
 /**
- * Olive: an OpenAI-shaped speech request, without a format to ask for. The
- * answer is either the audio itself or `{ audioUrl, format }`, a short-lived
- * link to it.
+ * Olive: an OpenAI-shaped speech request asking for `mp3`. The answer is either
+ * the audio itself or `{ audioUrl, format }`, a short-lived link to it.
  */
 async function generateOliveTTS(
   config: TTSModelConfig,
@@ -1828,6 +1827,7 @@ async function generateOliveTTS(
         model: config.modelId || provider.defaultModelId,
         input: text,
         voice: config.voice || DEFAULT_TTS_VOICES['olive-tts'],
+        response_format: 'mp3',
       }),
       signal,
     },

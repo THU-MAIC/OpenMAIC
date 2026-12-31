@@ -100,16 +100,13 @@ function parsed<T>(result: Parsed<T>, apply: (value: T) => Promise<Accepted | Er
 const accepted = (id: string, result: CommandResult | null): Accepted | ErrorResult =>
   result ? { id, seq: result.seq, state: result.state, duplicate: result.duplicate } : notFound();
 
-/** The request the host's `authorizeStart` hook is given. */
-const hookRequest = (
-  { caller, headers }: Pick<RuntimeRequestContext, 'caller' | 'headers'>,
-  path = '',
-): StartRequest => ({
+/** The caller and headers the host's `authorizeStart` hook is given. */
+const hookRequest = ({
+  caller,
+  headers,
+}: Pick<RuntimeRequestContext, 'caller' | 'headers'>): StartRequest => ({
   principal: caller.principal,
-  request: new Request(`http://localhost/v1/generations${path}`, {
-    method: 'POST',
-    headers: requestHeaders(headers),
-  }),
+  headers: requestHeaders(headers),
   origin: 'generation-runs',
 });
 
@@ -153,7 +150,7 @@ export const startMediaGeneration: OperationHandler<'startMediaGeneration'> = (c
     const { runId, seq, state, duplicate } = await startMediaGenerationOnce(
       { courseId, elementIds },
       context.idempotencyKey,
-      hookRequest(context, '/media'),
+      hookRequest(context),
     );
     return { id: runId, seq, state, duplicate };
   });
@@ -163,11 +160,7 @@ export const confirmGenerationOutline: OperationHandler<'confirmGenerationOutlin
     const id = context.params.id!;
     return parsed(
       parseConfirmOutline({ ...context.body, commandId: context.idempotencyKey }),
-      async (value) =>
-        accepted(
-          id,
-          await confirmRunOutline(id, value, hookRequest(context, `/${id}/confirm-outline`)),
-        ),
+      async (value) => accepted(id, await confirmRunOutline(id, value, hookRequest(context))),
     );
   });
 
@@ -176,8 +169,7 @@ export const retryGeneration: OperationHandler<'retryGeneration'> = (context) =>
     const id = context.params.id!;
     return parsed(
       parseRetry({ ...context.body, commandId: context.idempotencyKey }),
-      async (value) =>
-        accepted(id, await retryRun(id, value, hookRequest(context, `/${id}/retry`))),
+      async (value) => accepted(id, await retryRun(id, value, hookRequest(context))),
     );
   });
 

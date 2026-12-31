@@ -127,7 +127,7 @@
       "slidesTooLarge": "슬라이드의 미디어 용량이 PowerPoint 파일 한도를 초과했습니다. 총 400MB 이하여야 합니다.",
       "htmlTooLarge": "이 강의실은 오프라인 파일로 내보내기에는 너무 큽니다. 내레이션과 동영상을 포함했다면 내레이션 없이 시도해 보세요.",
       "videoUnavailable": "지금은 동영상을 내보낼 수 없습니다. 잠시 후 다시 시도하세요.",
-      "videoTooLarge": "이 강의실의 미디어가 동영상 한도를 초과했습니다. 총 320MB 이하여야 합니다."
+      "videoTooLarge": "이 강의실의 미디어가 동영상 한도를 초과했습니다. 총 1GB 이하여야 합니다."
     },
     "classroomZip": "강의실 ZIP 내보내기",
     "classroomZipDesc": "강의 구조 + 미디어 파일",

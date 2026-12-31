@@ -63,14 +63,13 @@ What the forwarder does:
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
   operation's limit. A `POST` from another site's page is refused (`403`),
   and so is reading a plan or its shop, which spends the owner's credential.
-- For a start, a confirmed outline and a Retry it also passes the browser's other headers, which a host's
-  `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
-  `x-openmaic-principal`, hop-by-hop headers and what
-  describes the browser's own connection (`host`, `content-length`,
-  `content-encoding`, `accept-encoding`, `expect`). For messages to the agent,
-  project commands that can start teaching and upload registrations it passes
-  the same without `cookie`, for `authorizeSessionTurn`, `authorizePblTeaching`
-  and `authorizeUpload`.
+- For commands that consult a host's admission hooks (`authorizeStart`,
+  `authorizeExport`, `authorizeSessionTurn`, `authorizePblTeaching`,
+  `authorizeUpload`) or synchronous service-call hooks, it also passes the
+  browser's other headers except `authorization`, `proxy-authorization`,
+  `cookie`, `x-openmaic-principal`, hop-by-hop headers and what describes the
+  browser's own connection (`host`, `content-length`, `content-encoding`,
+  `accept-encoding`, `expect`).
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream

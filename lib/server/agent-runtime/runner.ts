@@ -2070,6 +2070,7 @@ async function executeSession(
           const supportsVision = driver.connection.modelInfo?.capabilities?.vision === true;
           const courseDeps: Parameters<typeof buildDslCourseToolset>[0] = {
             projectFence: mutationFence,
+            currentOwner,
             supportsVision,
             locale: () => runLocale,
             store: ownerScopedStore,
@@ -2409,6 +2410,7 @@ async function executeSession(
             contextWindow: trace.contextWindow,
             targetTokens: trace.targetTokens,
             reservedOutputTokens: trace.effectiveOutputTokens,
+            ...(trace.lastToolGroupCut ? { toolGroupCut: trace.lastToolGroupCut } : {}),
             ...((reason === 'summary_failed' || reason === 'summary_input_too_large') &&
             trace.lastSummaryFailure
               ? { summaryFailure: trace.lastSummaryFailure }

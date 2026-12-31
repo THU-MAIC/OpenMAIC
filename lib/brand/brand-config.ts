@@ -1,11 +1,9 @@
 /**
  * Brand configuration.
  *
- * The reference (live deployment) resolves the brand per vendor from the
- * desktop shell's User-Agent token. This workspace has no vendor shell: the
- * product ships with its own single brand, so the config is static and the
- * desktop flag is always off. The shape is kept so surfaces that read the
- * brand (home hero, workspace rail, site header) keep one source of truth.
+ * OpenMAIC ships with its own default brand; a host may supply another through
+ * `BrandProvider` so surfaces that read the brand (home hero, workspace rail,
+ * page rail) keep one source of truth.
  */
 
 export interface BrandConfig {
@@ -23,7 +21,7 @@ export interface BrandConfig {
   themeColor: string;
 }
 
-/** The default brand: the product itself, with no vendor overrides. */
+/** The default brand: OpenMAIC itself. */
 export const DEFAULT_BRAND: BrandConfig = {
   productName: 'OpenMAIC',
   shortName: 'OpenMAIC',

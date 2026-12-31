@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.40.0",
+    "version": "0.41.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -15893,6 +15893,7 @@
             }
           },
           "started": { "type": "boolean" },
+          "signInRequired": { "type": "boolean" },
           "studyId": {
             "anyOf": [{ "type": "string", "pattern": "^[0-9a-f-]{36}$" }, { "type": "null" }]
           },

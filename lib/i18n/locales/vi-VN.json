@@ -127,7 +127,7 @@
       "slidesTooLarge": "Nội dung đa phương tiện trên các slide quá lớn cho một tệp PowerPoint. Tổng cộng có thể tối đa 400 MB.",
       "htmlTooLarge": "Lớp học này quá lớn cho một tệp ngoại tuyến. Nếu bạn đã xuất kèm lời thuyết minh và video, hãy thử xuất không kèm lời thuyết minh.",
       "videoUnavailable": "Hiện không thể xuất video. Vui lòng thử lại sau.",
-      "videoTooLarge": "Nội dung đa phương tiện trong lớp học này quá lớn cho một video. Tổng cộng có thể tối đa 320 MB."
+      "videoTooLarge": "Nội dung đa phương tiện trong lớp học này quá lớn cho một video. Tổng cộng có thể tối đa 1 GB."
     },
     "classroomZip": "Xuất lớp học dạng ZIP",
     "classroomZipDesc": "Cấu trúc bài học + tệp phương tiện",

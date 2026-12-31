@@ -120,6 +120,8 @@ export interface CourseToolDeps {
    * allocated in this owner's asset partition.
    */
   ownerId?: string;
+  /** Resolve the author again when a project run outlives an account claim. */
+  currentOwner?: () => Promise<string>;
   /** Guard project draft transactions with the same session lease as document writes. */
   projectFence?: (tx: Queryable) => Promise<void>;
   supportsVision?: boolean;

@@ -382,7 +382,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
       expect(await jobs()).toEqual([{ id }]);
     });
 
-    it.each(['throws', 'answers with an invalid code'])(
+    it.each(['throws', 'answers with an invalid code', 'refuses with 401', 'refuses with 503'])(
       'exports nothing when the host %s',
       async (failure) => {
         const courseId = await courseOf(await packageOf());
@@ -390,6 +390,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
           name: 'host',
           async authorizeExport() {
             if (failure === 'throws') throw new Error('host failed');
+            if (failure === 'refuses with 401') {
+              return { allow: false, status: 401, code: 'SIGN_IN', message: 'Sign in' };
+            }
+            if (failure === 'refuses with 503') {
+              return { allow: false, status: 503, code: 'BUSY', message: 'Busy' };
+            }
             return { allow: false, status: 403, code: 'invalid', message: 'Refused' };
           },
         });

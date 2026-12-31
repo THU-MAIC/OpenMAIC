@@ -84,6 +84,8 @@ export interface SummaryFailure {
   errorCode?: string;
   /** Stable request-failure code from the model transport, when present. */
   providerCode?: string;
+  /** Stable local rejection reason, independent of provider failures. */
+  invalidSummary?: 'length' | 'empty' | 'unexpected';
   /** Provider HTTP status, when the error carries one. */
   httpStatus?: string;
   timeoutOrAbort: boolean;
@@ -120,6 +122,9 @@ export function describeSummaryFailure(
     primitiveCode(cause.statusCode) ??
     HTTP_STATUS.exec(raw)?.[1];
   const providerCode = REQUEST_FAILURE_CODE.exec(raw)?.[1];
+  const invalidSummary = /\[invalid_summary:(length|empty|unexpected)\]/.exec(
+    raw,
+  )?.[1] as SummaryFailure['invalidSummary'];
   const errorName =
     (typeof record.name === 'string' && record.name) ||
     (error instanceof Error ? error.constructor.name : typeof error);
@@ -127,6 +132,7 @@ export function describeSummaryFailure(
   return {
     errorName,
     ...(errorCode ? { errorCode } : {}),
+    ...(invalidSummary ? { invalidSummary } : {}),
     ...(providerCode ? { providerCode } : {}),
     ...(status ? { httpStatus: status } : {}),
     timeoutOrAbort:
@@ -152,6 +158,8 @@ export interface CompactionTrace {
   summaryCalls: number;
   failures: string[];
   events: CompactionEvent[];
+  /** Outcome of the most recent extra cut attempt, before summarization. */
+  lastToolGroupCut?: 'fit' | 'oversized' | 'no_boundary';
   /** The latest failed summary call, when there was one. */
   lastSummaryFailure?: SummaryFailure;
 }
@@ -182,6 +190,8 @@ export interface CreateCompactionRuntimeOptions {
   tools?: readonly unknown[];
   /** Include read-time protocol repairs/preambles in admission before committing a cut. */
   budgetMessages?: (messages: AgentMessage[]) => AgentMessage[];
+  /** Optional summary-only view, applied before sizing and sending chunks. */
+  messageForSummary?: (message: AgentMessage) => AgentMessage;
   /** Called after each successful compaction; keep it synchronous/cheap. */
   onCompaction?: (event: CompactionEvent) => void;
   /** Optional session tree used to derive the current context on every check. */
@@ -393,6 +403,48 @@ const LOSSY_SUMMARY =
   'Its durable identifiers and error status were retained; re-read source data if exact output is needed.';
 const OMITTED_TEXT = '[Oversized historical content omitted during emergency context compaction.]';
 
+/** Only a contiguous, fully answered group can extend the recent tail backwards. */
+function lastToolGroupStart(branch: SessionTreeEntry[], boundaryStart: number): number | undefined {
+  const results = new Map<string, string>();
+  for (let i = branch.length - 1; i > boundaryStart; i--) {
+    const entry = branch[i]!;
+    if (entry.type !== 'message') return;
+    const message = entry.message;
+    if (message.role === 'toolResult') {
+      if (!message.toolCallId || results.has(message.toolCallId)) return;
+      if (
+        message.isError &&
+        (message.details as { error?: unknown } | undefined)?.error === 'interrupted'
+      )
+        return;
+      results.set(message.toolCallId, message.toolName);
+      continue;
+    }
+    if (message.role !== 'assistant' || message.stopReason !== 'toolUse' || !results.size) return;
+    const ids = new Set(results.keys());
+    for (const block of message.content) {
+      if (block.type !== 'toolCall') continue;
+      if (!block.name || results.get(block.id) !== block.name) return;
+      results.delete(block.id);
+    }
+    if (results.size) return;
+    // Read-time repair matches by id across the active view. An earlier
+    // owner or receipt makes this group ambiguous even if it looks complete.
+    for (let j = boundaryStart; j < i; j++) {
+      const earlier = branch[j]!;
+      if (earlier.type !== 'message') continue;
+      const prior = earlier.message;
+      if (prior.role === 'toolResult' && ids.has(prior.toolCallId)) return;
+      if (
+        prior.role === 'assistant' &&
+        prior.content.some((b) => b.type === 'toolCall' && ids.has(b.id))
+      )
+        return;
+    }
+    return i;
+  }
+}
+
 function buildCompactedView(
   branch: SessionTreeEntry[],
   result: { summary: string; firstKeptEntryId: string; tokensBefore: number },
@@ -571,7 +623,27 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
       bridgeModel: Model<Api>,
       context: Context,
       streamOptions?: SimpleStreamOptions,
-    ) => (await bridge(bridgeModel, context, streamOptions)).result(),
+    ) => {
+      const message = await (await bridge(bridgeModel, context, streamOptions)).result();
+      // Pi joins split summaries with headings and feeds chunks into the next
+      // request. Check each response before either can hide a bad completion.
+      if (message.stopReason === 'error' || message.stopReason === 'aborted') return message;
+      const unexpected =
+        message.stopReason !== 'stop' || message.content.some((block) => block.type === 'toolCall');
+      if (
+        unexpected ||
+        !message.content.some((block) => block.type === 'text' && block.text.trim())
+      ) {
+        const reason =
+          message.stopReason === 'length' ? 'length' : unexpected ? 'unexpected' : 'empty';
+        return {
+          ...message,
+          stopReason: 'error',
+          errorMessage: `[invalid_summary:${reason}]`,
+        };
+      }
+      return message;
+    },
   } as unknown as Models;
 
   let disposed = false;
@@ -611,6 +683,12 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
   const summaryAllowance = Math.floor(
     Math.max(0, targetTokens - staticContextTokens) * SUMMARY_BUDGET_SHARE,
   );
+  // Pi skips the previous summary in a split with no earlier history.
+  // Keep split priority during selection but size and send one update.
+  const needsSummaryUpdate = (preparation: CompactionPreparation) =>
+    preparation.isSplitTurn &&
+    !!preparation.previousSummary &&
+    preparation.messagesToSummarize.length === 0;
   /**
    * Choose the cut before paying for a summary. pi's findCutPoint sizes the
    * kept tail with its own chars/4 estimate, which undercounts CJK text and
@@ -657,47 +735,64 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
     const tried = new Set<string>();
     let sawCut = false;
     let splitFallback: { kind: 'fit'; preparation: CompactionPreparation } | undefined;
-    for (const index of candidates.slice(start)) {
+    const tryCut = (index: number, exact = false) => {
       const result = prepareCompaction(branch, { ...settings, keepRecentTokens: piTail(index) });
       if (!result.ok) throw result.error;
       const preparation = result.value;
-      if (!preparation || tried.has(preparation.firstKeptEntryId)) continue;
+      if (!preparation || tried.has(preparation.firstKeptEntryId)) return;
+      if (exact && preparation.firstKeptEntryId !== branch[index]!.id) return;
       tried.add(preparation.firstKeptEntryId);
       const noOp =
         (preparation.messagesToSummarize.length === 0 &&
           preparation.turnPrefixMessages.length === 0) ||
         preparation.firstKeptEntryId === branch[0]?.id;
-      if (noOp) continue;
+      if (noOp) return;
       sawCut = true;
       const view = buildCompactedView(branch, {
         summary: '',
         firstKeptEntryId: preparation.firstKeptEntryId,
         tokensBefore,
       });
-      if (estimate(view) + summaryAllowance >= targetTokens) continue;
+      if (estimate(view) + summaryAllowance >= targetTokens) return;
       // Bound pi's summary output (0.8 × reserve, plus 0.5 × reserve for a
       // split turn's prefix) to 80% of the allowance the cut was sized for.
+      const split = preparation.isSplitTurn && !needsSummaryUpdate(preparation);
       const summaryReserve = Math.max(
         64,
         Math.min(
           settings.reserveTokens,
-          Math.floor((summaryAllowance * 0.8) / (preparation.isSplitTurn ? 1.3 : 0.8)),
+          Math.floor((summaryAllowance * 0.8) / (split ? 1.3 : 0.8)),
         ),
       );
-      const fit = {
+      return {
         kind: 'fit' as const,
         preparation: {
           ...preparation,
           settings: { ...preparation.settings, reserveTokens: summaryReserve },
         },
       };
+    };
+    for (const index of candidates.slice(start)) {
+      const fit = tryCut(index);
+      if (!fit) continue;
       // A split turn costs pi two summary calls (history + turn prefix). A
       // later cut at a user message keeps less but needs one, so prefer it
       // when it also fits; keep the split cut only as the fallback.
-      if (!preparation.isSplitTurn) return fit;
+      if (!fit.preparation.isSplitTurn) return fit;
       splitFallback ??= fit;
     }
     if (splitFallback) return splitFallback;
+    // When keepRecentTokens lands inside the last results, pi searches
+    // forward and can return only a no-op. Retry just their owning assistant,
+    // without changing the priority or budget of any existing cut.
+    if (!sawCut && opts.compactionSession?.required) {
+      const owner = lastToolGroupStart(branch, boundaryStart);
+      if (owner !== undefined) {
+        const fit = tryCut(owner, true);
+        trace.lastToolGroupCut = fit ? 'fit' : sawCut ? 'oversized' : 'no_boundary';
+        if (fit) return fit;
+      }
+    }
     return { kind: sawCut ? 'oversized' : 'no_boundary' };
   };
   const estimateText = (text: string) =>
@@ -725,16 +820,22 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
       estimateText(previousSummary ?? '') +
       messages.reduce((sum, message) => sum + messageTokens(message), 0) +
       output(0.8);
-    let preparation = initial;
-    // A window too small for even the prompt and output allowance cannot be
-    // helped by chunking; leave the request to the provider as before.
-    if (contextWindow - fixed - output(0.8) <= 0) return { preparation, chunkCalls: 0 };
+    let preparation = opts.messageForSummary
+      ? {
+          ...initial,
+          messagesToSummarize: initial.messagesToSummarize.map(opts.messageForSummary),
+          turnPrefixMessages: initial.turnPrefixMessages.map(opts.messageForSummary),
+        }
+      : initial;
+    const canChunk = contextWindow - fixed - output(0.8) > 0;
     if (
-      preparation.isSplitTurn &&
-      fixed +
-        preparation.turnPrefixMessages.reduce((sum, message) => sum + messageTokens(message), 0) +
-        output(0.5) >
-        contextWindow
+      needsSummaryUpdate(preparation) ||
+      (preparation.isSplitTurn &&
+        canChunk &&
+        fixed +
+          preparation.turnPrefixMessages.reduce((sum, message) => sum + messageTokens(message), 0) +
+          output(0.5) >
+          contextWindow)
     ) {
       preparation = {
         ...preparation,
@@ -746,6 +847,9 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
         isSplitTurn: false,
       };
     }
+    // A window too small for even the prompt and output allowance cannot be
+    // helped by chunking; leave the request to the provider as before.
+    if (!canChunk) return { preparation, chunkCalls: 0 };
     // Plan every chunk before paying for any: a rolling summary is bounded by
     // the summary output allowance, so the plan assumes that worst case.
     const pending = preparation.messagesToSummarize;
@@ -842,6 +946,7 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
   };
   return {
     transformContext: async (messages, signal) => {
+      delete trace.lastToolGroupCut;
       if (disposed) throw new Error('Compaction runtime is disposed');
       if (effectiveOutputTokens >= contextWindow)
         throw new ContextBudgetError('invalid_output_budget');
@@ -904,7 +1009,8 @@ export function createCompactionRuntime(opts: CreateCompactionRuntimeOptions): C
           if (signal?.aborted) throw error;
           return recordSummaryFailure(error, beforeContext.messages, signal);
         }
-        const finalCalls = preparation.isSplitTurn ? 2 : 1;
+        const finalCalls =
+          preparation.isSplitTurn && preparation.messagesToSummarize.length > 0 ? 2 : 1;
         const summaryCalls = chunkCalls + finalCalls;
         trace.summaryCalls += finalCalls;
         let compactResult: Awaited<ReturnType<typeof compact>>;

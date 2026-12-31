@@ -97,3 +97,28 @@ export function textPdf(pages: number, lines: number): Buffer {
   objects[1] = `<< /Type /Pages /Count ${pages} /Kids [${kids.join(' ')}] >>`;
   return assemble(objects);
 }
+
+/** A soft mask paints a transparency group, then the page draws that group visibly too. */
+export function pdfWithSoftMask(): Buffer {
+  const group = '/Subtype /Form /BBox [0 0 1 1] /Group << /S /Transparency /CS /DeviceGray >>';
+  const gray = '/Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Height 2';
+  return assemble([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R
+        /Resources << /ExtGState << /Fade << /SMask << /S /Luminosity /G 5 0 R >> >> >>
+                      /XObject << /Figure 8 0 R /Group 6 0 R /Icon 9 0 R >> >> >>`,
+    stream(
+      '',
+      '100 0 0 100 0 0 cm q /Fade gs /Figure Do Q 1 0 0 1 1 0 cm /Group Do 1 0 0 1 1 0 cm /Icon Do',
+    ),
+    stream(
+      `${group} /Resources << /XObject << /Nested 6 0 R /Gray 7 0 R >> >>`,
+      '/Nested Do /Gray Do',
+    ),
+    stream(`${group} /Resources << /XObject << /Gray 7 0 R >> >>`, '/Gray Do'),
+    stream(`${gray} /Width 2`, '\x00\xff\xff\x00'),
+    stream(`${gray} /Width 3`, 'abcdef'),
+    stream(`${gray} /Width 2 /SMask 7 0 R`, 'abcd'),
+  ]);
+}

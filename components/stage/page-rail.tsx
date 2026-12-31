@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useReducedMotion } from 'motion/react';
 import { ChevronRight, PanelLeftClose } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useBrand, useIsDesktop } from '@/lib/brand/brand-context';
+import { useBrand, useHideChromeBrand } from '@/lib/brand/brand-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useInWorkbenchPanel } from '@/lib/workbench/panel-context';
@@ -54,7 +54,7 @@ export function PageRail({
   const { t } = useI18n();
   const router = useRouter();
   const brand = useBrand();
-  const isDesktop = useIsDesktop();
+  const hideChromeBrand = useHideChromeBrand();
   const inWorkbenchPanel = useInWorkbenchPanel();
   const prefersReducedMotion = useReducedMotion();
   const width = useSettingsStore((s) => s.sidebarWidth);
@@ -178,8 +178,8 @@ export function PageRail({
             inWorkbenchPanel ? 'mt-2 h-7' : 'mt-3 h-10',
           )}
         >
-          {/* The Electron title bar shows the brand on a desktop build. */}
-          {inWorkbenchPanel || isDesktop ? null : (
+          {/* Omit the rail brand when an outer shell already renders it. */}
+          {inWorkbenchPanel || hideChromeBrand ? null : (
             <button
               type="button"
               onClick={() => router.push('/')}

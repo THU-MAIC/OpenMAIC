@@ -288,3 +288,77 @@ it.each(
     expect(chart.importedStyle?.valueAxis?.max).toBe(1);
   },
 );
+
+function categoryLabels(formatCode: string, values: string[], date1904 = ''): string[] {
+  const points = values.map((v, idx) => `<c:pt idx="${idx}"><c:v>${v}</c:v></c:pt>`).join('');
+  const xml = `<c:chartSpace ${NS}>${date1904}<c:chart><c:plotArea><c:lineChart><c:ser>
+    <c:cat><c:numRef><c:numCache><c:formatCode>${formatCode.replaceAll('<', '&lt;')}</c:formatCode>
+      <c:ptCount val="${values.length}"/>${points}</c:numCache></c:numRef></c:cat>
+  </c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`;
+  const ctx = minimalCtx();
+  ctx.presentation = {
+    ...ctx.presentation,
+    charts: new Map([['ppt/charts/chart1.xml', parseXml(xml)]]),
+  };
+  const data = chartToElement(chartNode(), ctx, 0).data as { xlabels: Record<string, string> }[];
+  return Object.values(data[0].xlabels);
+}
+
+it.each([
+  ['m/d/yyyy', '46082', '3/1/2026'],
+  ['yyyy\\-mm\\-dd', '46082', '2026-03-01'],
+  ['dd.mm.yyyy', '46082', '01.03.2026'],
+  ['[$-409]mmm\\-yy;@', '46082', 'Mar-26'],
+  ['[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy', '46082', 'Sunday, March 01, 2026'],
+  ['[Red]"Month "m', '46082', 'Month 3'],
+  ['yyyy"年"m"月"d"日";@', '46098', '2026年3月17日'],
+  ['m/d/yy h:mm', '46023.5625', '1/1/26 13:30'],
+  ['h:mm AM/PM', '0.347222222222222', '8:20 AM'],
+  ['mm:ss.0', '0.00035648148', '00:30.8'],
+  // Excel has a 29 February 1900, and shows 1 to 7 as Sunday to Saturday.
+  ['ddd d', '1', 'Sun 1'],
+  ['m/d/yyyy', '59', '2/28/1900'],
+  ['ddd m/d/yyyy h:mm', '60.5', 'Wed 2/29/1900 12:00'],
+  ['m/d/yyyy', '61', '3/1/1900'],
+  // The third section is for zero, unless it is the one for text.
+  ['m/d/yyyy;;"-"', '0', '-'],
+  ['m/d/yyyy;;"-"', '46082', '3/1/2026'],
+  ['h:mm;;@', '0', '0:00'],
+])('formats category dates as %s', (formatCode, value, expected) => {
+  expect(categoryLabels(formatCode, [value])).toEqual([expected]);
+});
+
+it.each([
+  ['General', '46023'],
+  ['#,##0', '46023'],
+  ['0.0%', '0.25'],
+  ['0 "days"', '12'],
+  ['0\\ \\m', '12'],
+  ['0"月"', '12'],
+  ['"Q"0', '1'],
+  ['[Red]0;[Blue]0', '5'],
+  ['[$DM-407] #,##0', '5'],
+  ['#,##0;-#,##0;"-"', '0'],
+  ['m/d/yyyy;;0', '0'],
+  ['m/d/yyyy;;', '0'],
+  ['[h]:mm', '1.25'],
+  ['[<1]m/d;0', '46023'],
+  ['TT.MM.JJJJ', '46023'],
+  ['m/d/yyyy', '-1'],
+  ['m/d/yyyy', '2958466'],
+  ['m/d/yyyy', 'Q1'],
+])('leaves category numbers with format %s unchanged', (formatCode, value) => {
+  expect(categoryLabels(formatCode, [value])).toEqual([value]);
+});
+
+it('keeps month and day of a Chinese date whose year or weekday is not supported', () => {
+  expect(categoryLabels('[$-404]e"年"m"月"d"日";@', ['46098'])).toEqual(['3月17日']);
+});
+
+it.each([
+  ['<c:date1904 val="0"/>', '1/1/2022'],
+  ['<c:date1904 val="1"/>', '1/2/2026'],
+  ['<c:date1904/>', '1/2/2026'],
+])('counts category dates from the start that %s sets', (date1904, expected) => {
+  expect(categoryLabels('m/d/yyyy', ['44562'], date1904)).toEqual([expected]);
+});
