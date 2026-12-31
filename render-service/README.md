@@ -324,10 +324,11 @@ image, frame and form egress from the untrusted documents. Two channels remain:
 ### Docker (recommended)
 
 The root `docker-compose.yml` wires this service under the `video-export`
-profile and points the app at it:
+profile and points the app at it. Enabling the profile starts both MP4 /
+Hyperframes export and agent visual page preview (`render_scene_preview`):
 
 ```bash
-docker compose --profile video-export up --build
+docker compose --profile video-export up -d --build
 ```
 
 To build only the render image, run

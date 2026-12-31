@@ -557,14 +557,14 @@ OpenMAIC can extract timestamped transcripts and prepared video keyframes locall
 
 If the executables are unavailable, the local extractor is skipped. A configured AliDocMind provider remains available as the cloud extraction path. When neither local ffmpeg extraction nor AliDocMind is available, audio/video materials are marked failed with an actionable setup message instead of hanging or completing with an empty transcript.
 
-### Optional: MP4 Video Export (Render Service)
+### Optional: MP4 Video Export & Agent Page Preview (Render Service)
 
-Exporting a classroom as an MP4, or as a [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project to render yourself, needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
+Both exporting a classroom (as an MP4 or a [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project to render yourself) and agent visual page preview (`render_scene_preview`) need Chromium + FFmpeg on Node 24, so they run in an isolated `render-service` container rather than the app.
 
-It's opt-in. Start it with the `video-export` compose profile:
+It's opt-in. Enable both with the `video-export` Compose profile:
 
 ```bash
-docker compose --profile video-export up --build
+docker compose --profile video-export up -d --build
 ```
 
 The app auto-detects the service via `RENDER_SERVICE_URL` (preset in `docker-compose.yml`) and then offers both in the export menu. Without the service the menu offers only the subtitles. See [`render-service/README.md`](render-service/README.md) for standalone setup and tuning (`RENDER_MAX_CONCURRENCY`, etc.). When upgrading, upgrade the render-service together with the app or before it: render jobs are bound to their owner, and the menu offers no video while the service is older than the app.
