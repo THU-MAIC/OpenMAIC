@@ -195,20 +195,27 @@ describe('what a browser can send to the Runtime', () => {
     expect(JSON.stringify(request)).not.toMatch(/stolen|c3RvbGVu|admin|evil/);
   });
 
-  it('gives a start, a confirmation and a Retry the page’s other headers, for the host’s hook, and any other call none', async () => {
-    const headers = {
-      cookie: `${cookie}; host_session=abc`,
+  it('gives admitted commands the page’s non-credential headers without cookies, and other calls none', async () => {
+    const forwarded = {
       'x-host-tenant': 'school-7',
       'accept-language': 'de',
       'user-agent': 'browser/1',
     };
+    const headers = {
+      cookie: `${cookie}; host_session=abc`,
+      ...forwarded,
+    };
     await command('/generations', { requirement: 'x' }, headers);
     await command(`/generations/${RUN}/confirm-outline`, { outlineRevision: 1 }, headers);
     await command(`/generations/${RUN}/retry`, {}, headers);
+    await command('/courses/course-1/exports', { format: 'course-package' }, headers);
     await command(`/generations/${RUN}/cancel`, {}, headers);
     await browser('/generations', { headers });
-    const [start, confirm, retry, cancel, list] = received;
-    for (const asked of [start!, confirm!, retry!]) expect(asked.headers).toMatchObject(headers);
+    const [start, confirm, retry, exported, cancel, list] = received;
+    for (const asked of [start!, confirm!, retry!, exported!]) {
+      expect(asked.headers).toMatchObject(forwarded);
+      expect(asked.headers).not.toHaveProperty('cookie');
+    }
     for (const other of [cancel!, list!]) {
       expect(other.headers).not.toHaveProperty('cookie');
       expect(other.headers).not.toHaveProperty('x-host-tenant');

@@ -71,12 +71,8 @@ export interface GenerationStartContext {
    * With `media`, the run only generates those images and videos of a course.
    */
   readonly input: Readonly<GenerationRunInput>;
-  /**
-   * The request, for its headers. Its body was already read. For a start
-   * through the Runtime it carries that request's headers, without the
-   * credential and principal headers the Runtime authenticated it by.
-   */
-  readonly request: Request;
+  /** The request's headers, without `authorization`, `proxy-authorization`, `cookie` and the Runtime's credentials. */
+  readonly headers: Headers;
   readonly origin: GenerationStartOrigin;
 }
 
@@ -92,6 +88,22 @@ export interface GenerationRunLimits {
   readonly maxWaiting?: number | null;
 }
 
+/** The refusal a synchronous admission hook answers when it does not let a request through. */
+export interface HostAdmissionRefusal {
+  readonly allow: false;
+  /** The HTTP status of the refusal: 400-499, but not 401. */
+  readonly status: number;
+  /** The code of the error body, one of the host's own: upper-case letters, digits and `_`. */
+  readonly code: string;
+  /**
+   * Shown to the owner as plain text, on one line. More than 300
+   * characters are cut.
+   */
+  readonly message: string;
+  /** Added to the refusal (a `Retry-After`, say). */
+  readonly headers?: HeadersInit;
+}
+
 /** The answer of {@link GenerationRunHooks.authorizeStart}. */
 export type GenerationStartDecision =
   | {
@@ -104,17 +116,7 @@ export type GenerationStartDecision =
       /** The owner's limits for this request. */
       readonly limits?: GenerationRunLimits;
     }
-  | {
-      readonly allow: false;
-      /** The HTTP status of the refusal, 400-599. */
-      readonly status: number;
-      /** The `errorCode` of the error body: upper-case letters, digits and `_`. */
-      readonly code: string;
-      /** The `error` of the error body, shown to the client. */
-      readonly message: string;
-      /** Added to the refusal (a `Retry-After`, say). */
-      readonly headers?: HeadersInit;
-    };
+  | HostAdmissionRefusal;
 
 /**
  * What {@link GenerationRunHooks.authorizeSessionTurn} is given. It holds
@@ -150,9 +152,7 @@ export interface PblTeachingContext {
   readonly headers: Headers;
 }
 
-export type PblTeachingDecision =
-  | { readonly allow: true }
-  | Extract<SessionTurnDecision, { allow: false }>;
+export type PblTeachingDecision = { readonly allow: true } | HostAdmissionRefusal;
 
 /** What {@link GenerationRunHooks.authorizeExport} is given. */
 export interface ExportContext {
@@ -162,13 +162,11 @@ export interface ExportContext {
   readonly courseId: string;
   /** What was asked for: the `format`, and the choices it has. */
   readonly options: Readonly<StartExportBody>;
-  /** The request headers as for authorizeStart through the Runtime. */
+  /** The request's headers, without `authorization`, `proxy-authorization`, `cookie` and the Runtime's credentials. */
   readonly headers: Headers;
 }
 
-export type ExportDecision =
-  | { readonly allow: true }
-  | Extract<GenerationStartDecision, { allow: false }>;
+export type ExportDecision = { readonly allow: true } | HostAdmissionRefusal;
 
 /** What {@link GenerationRunHooks.authorizeUpload} is given. */
 export interface UploadContext {
@@ -227,20 +225,7 @@ export type SessionTurnDecision =
       /** Kept with the message or the material (at most 8 KiB as JSON), and never sent to a client. */
       readonly attributes?: GenerationRunAttributes;
     }
-  | {
-      readonly allow: false;
-      /** The HTTP status of the refusal: 400-499, but not 401. */
-      readonly status: number;
-      /** The code of the error body, one of the host's own: upper-case letters, digits and `_`. */
-      readonly code: string;
-      /**
-       * Shown to the owner as plain text, on one line. More than 300
-       * characters are cut.
-       */
-      readonly message: string;
-      /** Added to the refusal (a `Retry-After`, say). */
-      readonly headers?: HeadersInit;
-    };
+  | HostAdmissionRefusal;
 
 /**
  * One claimed execution, as {@link GenerationRunHooks.wrapExecution} is told

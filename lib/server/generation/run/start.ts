@@ -22,10 +22,8 @@ import {
   ClassroomMaterialsRejectedError,
   resolveClassroomMaterials,
 } from '@/lib/server/classroom-materials';
-import {
-  authorizeGenerationStart,
-  GenerationStartRefusedError,
-} from '@/lib/server/generation-run-hooks/runtime';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
+import { authorizeGenerationStart } from '@/lib/server/generation-run-hooks/runtime';
 import type {
   GenerationRunLimits,
   GenerationStartOrigin,
@@ -233,7 +231,7 @@ export function startRefusal(error: unknown): StartRefusal | null {
     return { code: 'ACTIVE_RUN_LIMIT', status: 429, message: error.message };
   }
   // The host's own refusal, with its own code.
-  if (error instanceof GenerationStartRefusedError) {
+  if (error instanceof HostRefusedError) {
     return {
       code: hostErrorCode(error.code),
       status: error.status,
@@ -244,10 +242,10 @@ export function startRefusal(error: unknown): StartRefusal | null {
   return null;
 }
 
-/** The request a start came from, for the host's `authorizeStart`. */
+/** The caller and headers a start came from, for the host's `authorizeStart`. */
 export interface StartRequest {
   principal: OwnerPrincipal;
-  request: Request;
+  headers: Headers;
   origin: GenerationStartOrigin;
 }
 
@@ -343,7 +341,7 @@ export function ownerRunLimits({ maxActive, maxWaiting }: GenerationRunLimits = 
 export function admitRunCommand(
   action: 'confirm-outline' | 'retry',
   run: StoredRun,
-  { principal, request, origin }: StartRequest,
+  { principal, headers, origin }: StartRequest,
   media?: { elementId: string },
 ) {
   return authorizeGenerationStart({
@@ -354,7 +352,7 @@ export function admitRunCommand(
     principal,
     ownerId: principal.ownerId,
     input: run.input,
-    request,
+    headers,
     origin,
   });
 }
@@ -374,7 +372,7 @@ export async function admitStart(
     principal: start.principal,
     ownerId,
     input: prepared,
-    request: start.request,
+    headers: start.headers,
     origin: start.origin,
   });
   return {
