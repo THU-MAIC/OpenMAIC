@@ -53,6 +53,7 @@ body {
   max-width: 48rem;
   margin: 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   text-align: center;
   font-size: 15px;
   line-height: 1.4;
