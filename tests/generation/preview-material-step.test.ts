@@ -21,10 +21,14 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   }),
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: () => {}, replace: () => {} }),
-  useSearchParams: () => new URLSearchParams('run=run-1'),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+    useSearchParams: () => [new URLSearchParams('run=run-1'), vi.fn()],
+  };
+});
 
 const followed = vi.hoisted(() => ({ view: null as RunView | null, webSearch: false }));
 vi.mock('@/lib/generation-run-client/use-generation-run', () => ({
@@ -39,7 +43,7 @@ vi.mock('@/lib/model-settings/use-model-settings', () => ({
   useModelCapabilities: () => ({ webSearch: followed.webSearch }),
 }));
 
-import GenerationPreviewPage from '@/app/generation-preview/page';
+import GenerationPreviewPage from '@/web/pages/generation-preview';
 import { applyRunEvent, viewFromSnapshot } from '@/lib/generation-run-client/reducer';
 import type { RunSnapshot } from '@/lib/generation-run-client/types';
 

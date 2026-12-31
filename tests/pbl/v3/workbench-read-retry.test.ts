@@ -5,31 +5,30 @@ import { afterEach, expect, it, vi } from 'vitest';
 import en from '@/lib/i18n/locales/en-US.json';
 import type { CodePointer } from '@/lib/pbl/v3/conversation';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock('next/dynamic', () => ({
-  default: () =>
-    function Editor({
+vi.mock('@/components/scene-renderers/pbl/v3/code-editor', () => ({
+  CodeEditor: function Editor({
+    value,
+    pointer,
+    onPointerVisibility,
+    onChange,
+    readOnly,
+  }: {
+    value: string;
+    pointer?: CodePointer | null;
+    onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
+    onChange: (value: string) => void;
+    readOnly: boolean;
+  }) {
+    return createElement('textarea', {
+      'aria-label': 'source',
+      'data-pointer-line': pointer?.line,
+      'data-can-report': !!onPointerVisibility,
       value,
-      pointer,
-      onPointerVisibility,
-      onChange,
       readOnly,
-    }: {
-      value: string;
-      pointer?: CodePointer | null;
-      onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
-      onChange: (value: string) => void;
-      readOnly: boolean;
-    }) {
-      return createElement('textarea', {
-        'aria-label': 'source',
-        'data-pointer-line': pointer?.line,
-        'data-can-report': !!onPointerVisibility,
-        value,
-        readOnly,
-        onInput: (event: { currentTarget: HTMLTextAreaElement }) =>
-          onChange(event.currentTarget.value),
-      });
-    },
+      onInput: (event: { currentTarget: HTMLTextAreaElement }) =>
+        onChange(event.currentTarget.value),
+    });
+  },
 }));
 vi.mock('react-resizable-panels', () => ({
   usePanelRef: () => useRef(null),

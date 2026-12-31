@@ -8,7 +8,10 @@
     "loading": "Đang tải…",
     "loadingClassroom": "Đang tải lớp học...",
     "retry": "Thử lại",
-    "close": "Đóng"
+    "close": "Đóng",
+    "pageNotFound": "Không tìm thấy trang",
+    "pageFailed": "Không thể hiển thị trang này.",
+    "reload": "Tải lại"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "Dịch vụ tạo ảnh đã từ chối khóa API hiện tại. Vui lòng kiểm tra trong phần cài đặt.",

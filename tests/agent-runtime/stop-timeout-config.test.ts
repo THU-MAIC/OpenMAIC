@@ -35,9 +35,8 @@ describe('agent runtime stop timeout', () => {
     },
   );
 
-  // next dev kills the server 100 ms after Ctrl+C: a drain window there would
-  // only keep sessions from being handed off.
-  it('hands sessions off at once by default under next dev', async () => {
+  // Nobody waits for a development server: sessions are handed off instead.
+  it('hands sessions off at once by default in development', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     expect(await stopTimeoutMs('')).toBe(5_000);
     vi.resetModules();

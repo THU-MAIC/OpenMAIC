@@ -4,7 +4,6 @@ node_modules
 .pnpm-store
 
 # build output
-.next
 out
 build
 dist

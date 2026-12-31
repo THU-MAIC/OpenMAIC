@@ -86,7 +86,7 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
   });
 
   it('rejects retired route headers before invoking the classroom model', async () => {
-    const { throughGate } = await import('../../../helpers/web-server');
+    const { throughGate } = await import('../../../helpers/browser');
     vi.stubEnv('ACCESS_CODE', '');
     try {
       const response = await throughGate(

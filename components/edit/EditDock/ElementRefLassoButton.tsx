@@ -30,7 +30,7 @@
  * "A conversation" means the composer that owns the reference draft, NOT merely a
  * session id sitting in the workbench store. Those two come apart: the store is
  * only ever attached inside `/workspace`, but it survives a client-side navigation
- * out of it, so opening a course from the discover feed (`router.push`
+ * out of it, so opening a course from the discover feed (`navigate()`
  * `/classroom/<id>`) leaves the id behind while `WorkbenchChat` — the only caller
  * of `useElementRefsOwnerLifecycle` — unmounts and releases ownership. The button
  * used to render on the id alone and refuse to act on the missing owner, which on

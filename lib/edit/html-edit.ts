@@ -6,7 +6,7 @@
  * (the `edit` tool's pure application core). Vendored rather than imported
  * because that package only exports its root index (the apply core is internal)
  * and pulling the `edit` tool drags in `@earendil-works/pi-tui` (a terminal UI)
- * plus a CLI/bash dependency tree unsuitable for the Next.js web bundle. The
+ * plus a CLI/bash dependency tree unsuitable for the browser's bundle. The
  * `diff`-backed unified-patch/preview helpers are intentionally omitted — we only
  * need to APPLY edits. Keep this in sync with upstream if the matching algorithm
  * changes.

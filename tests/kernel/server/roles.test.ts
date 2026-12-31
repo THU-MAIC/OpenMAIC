@@ -34,7 +34,6 @@ beforeEach(() => {
   connectionFile = path.join(directory, 'connection.json');
   vi.stubEnv('DATABASE_URL', 'postgres://boot/openmaic');
   vi.stubEnv('ACCESS_CODE', undefined);
-  vi.stubEnv('OPENMAIC_ENTRY', undefined);
   vi.spyOn(process, 'once').mockReturnValue(process);
   vi.spyOn(process, 'on').mockReturnValue(process);
   ready.now = true;
@@ -132,14 +131,5 @@ describe('OPENMAIC_RUNTIME_PUBLIC', () => {
   it('refuses a value it does not know', () => {
     const env = { OPENMAIC_RUNTIME_PUBLIC: 'yes' };
     expect(() => resolveRuntimeConfiguration({ env })).toThrow(/true or false/);
-  });
-
-  it.each<Record<string, string>>([
-    { OPENMAIC_RUNTIME_PUBLIC: 'true' },
-    { OPENMAIC_RUNTIME_ROLE: 'worker' },
-  ])('does not start next to a web server that needs it (%o)', async (env) => {
-    vi.stubEnv('OPENMAIC_ENTRY', 'runtime');
-    await expect(start(env)).rejects.toThrow(/web server/);
-    expect(startBackgroundWorkers).not.toHaveBeenCalled();
   });
 });

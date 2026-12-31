@@ -37,8 +37,8 @@ export const agentRuntimeConfig = {
    * handoff writes (interrupted receipts, lease release). The platform's
    * SIGTERM grace should be longer: k8s terminationGracePeriodSeconds defaults
    * to 30 s, while docker stop_grace_period defaults to 10 s, which this
-   * default fills. `next dev` kills the server 100 ms after Ctrl+C, so there
-   * the default is the handoff margin alone: sessions are handed off at once.
+   * default fills. In development the default is the handoff margin alone:
+   * sessions are handed off at once, and Ctrl+C does not wait for them.
    */
   stopTimeoutMs: durationFromEnv(
     process.env.OPENMAIC_AGENT_RUNTIME_STOP_TIMEOUT_MS,

@@ -46,7 +46,7 @@ export const savingFetch: typeof fetch = async (url, init) => {
   }
 };
 
-/** No token: the web server resolves the owner from the page's own identity. */
+/** No token: the server resolves the owner from the page's own identity. */
 const runtime = createRuntimeClient({ baseUrl: '/api', fetch: savingFetch });
 
 export interface UnloadSave {

@@ -1,21 +1,20 @@
-import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 
-import type { ErrorSentences } from '@/lib/i18n/error-text';
+import type { HostWeb } from '@/lib/host/web-types';
 
-/** Wraps every page. Put the providers of your components here. */
+/** Wraps every page. Put the providers of your components here; `useBootstrap()` works in them. */
 export function HostProviders({ children }: { children: ReactNode }): ReactNode {
   return children;
 }
 
 /** What the web app says for your own error codes, by language and code. */
-export const errorSentences: ErrorSentences = {};
+export const errorSentences: HostWeb['errorSentences'] = {};
 
-/**
- * Replaces the title, description, icons and so on of every page. A function
- * that returns them is called for each request, so it can go by the domain.
- */
-export const metadata: Metadata | (() => Metadata | Promise<Metadata>) = {};
+/** Pages of your own, such as `[{ path: '/schools', lazy: () => import('./schools') }]`. */
+export const extraRoutes: HostWeb['extraRoutes'] = [];
 
-/** The same for the theme color and the other viewport settings. */
-export const viewport: Viewport | (() => Viewport | Promise<Viewport>) = {};
+/** Goes around the page of one course. */
+export const ClassroomWrapper: HostWeb['ClassroomWrapper'] = undefined;
+
+/** Decides what `/` is, such as by `bootstrap.homeMode` or a value your server added. */
+export const resolveHomeMode: HostWeb['resolveHomeMode'] = undefined;

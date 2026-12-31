@@ -13,7 +13,7 @@
  *
  * The slide font picker's fonts are not loaded here: a slide renders its
  * picked font everywhere, so the root layout declares them on every page
- * (`app/slide-fonts.ts`).
+ * (`web/slide-fonts.ts`).
  */
 let editorReady: Promise<void> | null = null;
 let editorLoaded = false;

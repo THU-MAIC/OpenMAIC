@@ -31,9 +31,9 @@ import type { LlmStage } from '@/lib/server/model-routes';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
-import { startTestRuntime } from '../helpers/web-runtime';
+import { startTestRuntime } from '../helpers/runtime';
 import { uploadMaterial } from './materials/_upload';
-import { throughWebServer } from '../helpers/web-server';
+import { sendAsBrowser } from '../helpers/browser';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generate_classroom_api_test';
@@ -211,7 +211,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     uploadMaterial(`anon:${ownerCookie}`, 'notes.md', text);
 
   async function submit(ownerCookie: string, body: unknown) {
-    return throughWebServer(
+    return sendAsBrowser(
       new Request('http://localhost/api/generate-classroom', {
         method: 'POST',
         headers: { ...cookie(ownerCookie), 'content-type': 'application/json' },
@@ -221,7 +221,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   }
 
   async function retryStep(ownerCookie: string, runId: string, commandId: string) {
-    return throughWebServer(
+    return sendAsBrowser(
       new Request(`http://localhost/api/v1/generations/${runId}/retry`, {
         method: 'POST',
         headers: {
@@ -235,7 +235,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   }
 
   async function poll(ownerCookie: string, jobId: string) {
-    const response = await throughWebServer(
+    const response = await sendAsBrowser(
       new Request(`http://localhost/api/generate-classroom/${jobId}`, {
         headers: cookie(ownerCookie),
       }),

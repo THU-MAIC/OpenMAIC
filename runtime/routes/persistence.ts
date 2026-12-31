@@ -262,7 +262,7 @@ async function createPersistenceHandler(
   //
   // Reclamation is not scheduled from here, and must not be: a route module
   // has no once-per-process guarantee and no shutdown hook. AssetCollector
-  // runs from instrumentation.ts instead, over the byte store this same
+  // runs from instrumentation-node.ts instead, over the byte store this same
   // lib/persistence/asset-byte-store selection produces, so the collector
   // always deletes through the layer the request path wrote through. The
   // document store this handler mounts is the other half of that mechanism:

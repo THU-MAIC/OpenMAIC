@@ -1,22 +1,63 @@
-/** The server runs without Next: its code and its tests use the standard `Request` and `Response`. */
-import { readdirSync, readFileSync } from 'node:fs';
+/** The website is a Vite build that the Runtime serves: nothing in the repository uses Next.js. */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 
+import ts from 'typescript';
 import { expect, it } from 'vitest';
 
-// Joined, so that this file does not name them either.
-const MODULES = ['next', '@next'].flatMap((name) => [`${name}/server`, `${name}/headers`]);
-/** The root layout reads the request's headers with Next, and this checks what a host gets there. */
-const PAGES = new Set(['tests/host/host-metadata.test.ts']);
+const GONE = /^(?:next|@next|eslint-config-next|geist)(?:\/|$)/;
 
-it.each(['runtime', 'lib', 'tests', 'launcher'])('%s names no request API of Next', (directory) => {
-  const files = readdirSync(directory, { recursive: true, encoding: 'utf8' })
-    .map((file) => `${directory}/${file.replaceAll('\\', '/')}`)
-    .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.includes('node_modules'));
-  expect(files.length).toBeGreaterThan(5);
-  const found = files.filter((file) => {
-    if (PAGES.has(file)) return false;
+const tracked = execFileSync(
+  'git',
+  // New files count before they are committed. The documentation site is a workspace of its own.
+  ['ls-files', '--cached', '--others', '--exclude-standard', '--', '.', ':!packages/docs'],
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+)
+  .split('\n')
+  .filter((file) => file && existsSync(file));
+
+it('imports nothing of Next.js or Geist anywhere', () => {
+  const sources = tracked.filter((file) => /\.[cm]?[jt]sx?$/.test(file));
+  expect(sources.length).toBeGreaterThan(1000);
+  const found = sources.flatMap((file) => {
     const source = readFileSync(file, 'utf8');
-    return MODULES.some((name) => source.includes(name));
+    // Parsing every file takes long; only these can have one.
+    if (!/['"`](?:@?next|eslint-config-next|geist)(?:\/|['"`])/.test(source)) return [];
+    const mocked = [...source.matchAll(/\bvi\.\w+\(\s*['"]([^'"]+)['"]/g)].map(([, name]) => name!);
+    return [
+      ...ts.preProcessFile(source, true, true).importedFiles.map((i) => i.fileName),
+      ...mocked,
+    ]
+      .filter((name) => GONE.test(name))
+      .map((name) => `${file} -> ${name}`);
   });
   expect(found).toEqual([]);
+}, 60_000);
+
+it('depends on neither', () => {
+  const manifests = tracked.filter((file) => /(?:^|\/)package\.json$/.test(file));
+  expect(manifests).toContain('package.json');
+  const found = manifests.flatMap((file) => {
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].flatMap(
+      (kind) =>
+        Object.keys(manifest[kind] ?? {})
+          .filter((name) => GONE.test(name))
+          .map((name) => `${file} -> ${name}`),
+    );
+  });
+  expect(found).toEqual([]);
+});
+
+it.each([
+  'app',
+  'host/next.ts',
+  'instrumentation.ts',
+  'launcher/next.mjs',
+  'launcher/standalone.mjs',
+  'launcher/web-front.mjs',
+  'lib/server/web-front.ts',
+  'next.config.ts',
+])('has no %s', (file) => {
+  expect(tracked.filter((name) => name === file || name.startsWith(`${file}/`))).toEqual([]);
 });

@@ -1,10 +1,6 @@
-/**
- * Core's own HTTP routes on the Runtime's listener, over real connections: with no web server in
- * front of it, and through the web server that serves the pages.
- */
+/** Core's own HTTP routes on the Runtime's listener, over real connections. */
 import { createHmac } from 'node:crypto';
 import http, { type ClientRequest, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,13 +10,11 @@ vi.mock('@/lib/server/sandbox/service', () => ({
 }));
 
 import en from '@/lib/i18n/locales/en-US.json';
-import { webFront } from '@/lib/server/web-front';
 import type { RuntimeHttpRoute } from '@/runtime/extensions';
 import { coreRoutes } from '@/runtime/routes';
 import { json, type HandlerTable } from '@/runtime/server/handler';
 
-import { startTestRuntime } from '../../helpers/web-runtime';
-import { startPublicGateway } from '../../helpers/web-server';
+import { startPublicGateway } from '../../helpers/browser';
 
 const ACCESS_CODE = 'demo-code-that-is-long-enough';
 const GATEWAY_KEY = 'g'.repeat(40);
@@ -30,23 +24,6 @@ async function serve(httpRoutes: RuntimeHttpRoute[] = [], handlers: HandlerTable
   const gateway = await startPublicGateway({ httpRoutes }, handlers);
   closing.push(gateway.close);
   return gateway;
-}
-
-/** A Runtime of its own, and a web server whose requests go through its front. */
-async function serveBehindWebServer() {
-  const runtime = await startTestRuntime();
-  const server = http.createServer((req, res) => {
-    void webFront(req, res, () => res.end('page'));
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  closing.push(
-    () => runtime.close(),
-    () => {
-      server.closeAllConnections();
-      return new Promise((resolve) => server.close(resolve));
-    },
-  );
-  return { port: (server.address() as AddressInfo).port };
 }
 
 const at = (path: string, init?: RequestInit) => new Request(`http://localhost${path}`, init);
@@ -184,10 +161,7 @@ describe('core routes', () => {
   });
 });
 
-describe.each([
-  ['the Runtime itself', () => serve()],
-  ['the web server in front of it', () => serveBehindWebServer()],
-])('the sandbox gateway, over %s', (_name, start) => {
+describe('the sandbox gateway', () => {
   const signed = (text: string) => {
     const at = String(Date.now());
     return `${at}.${createHmac('sha256', GATEWAY_KEY).update(`${at}.${text}`).digest('hex')}`;
@@ -207,7 +181,7 @@ describe.each([
 
   it('tunnels in both directions at once, whatever the access code', async () => {
     vi.stubEnv('ACCESS_CODE', ACCESS_CODE);
-    const { port } = await start();
+    const { port } = await serve();
     let output!: ReadableStreamDefaultController<Uint8Array>;
     const close = vi.fn(async () => {});
     preview.open.mockResolvedValue({
@@ -240,7 +214,7 @@ describe.each([
 
   it('resolves a signed request only, whatever the access code', async () => {
     vi.stubEnv('ACCESS_CODE', ACCESS_CODE);
-    const { port } = await start();
+    const { port } = await serve();
     preview.target.mockResolvedValue({ url: 'https://sandbox.example' });
     const body = JSON.stringify({ ticket: 'ticket', host: 'a.localhost' });
     const ask = async (signature: string) => {

@@ -2192,7 +2192,7 @@ let warnedLlmDispatcherFailure = false;
 
 function getLlmDispatcher(): Promise<unknown> {
   if (llmFetchTimeoutMs() === 0) {
-    unboundedDispatcherPromise ??= import(/* webpackIgnore: true */ 'undici')
+    unboundedDispatcherPromise ??= import('undici')
       .then(({ Agent }) => new Agent({ headersTimeout: 0, bodyTimeout: 0 }))
       .catch((error: unknown) => {
         unboundedDispatcherPromise = undefined;
@@ -2204,7 +2204,7 @@ function getLlmDispatcher(): Promise<unknown> {
   // Drop the cache on failure so a single transient undici import (or Agent
   // construction) error can't brick every transportFetch call for the life
   // of the worker; the next call retries instead of reusing the rejection.
-  llmDispatcherPromise ??= import(/* webpackIgnore: true */ 'undici')
+  llmDispatcherPromise ??= import('undici')
     .then(
       ({ Agent }) =>
         new Agent({
@@ -2822,9 +2822,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
         const proxy = config.proxy;
         const agents = new Map<number, unknown>();
         googleOptions.fetch = wrapFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
-          const { ProxyAgent, fetch: undiciFetch } = (await import(
-            /* webpackIgnore: true */ 'undici'
-          )) as {
+          const { ProxyAgent, fetch: undiciFetch } = (await import('undici')) as {
             ProxyAgent: new (options: { uri: string } & Record<string, unknown>) => unknown;
             fetch: (
               input: string | URL | Request,

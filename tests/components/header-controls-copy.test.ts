@@ -20,8 +20,10 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.routerPush }),
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => mocks.routerPush,
+  Link: ({ to, ...props }: { to: string }) => createElement('a', { href: to, ...props }),
 }));
 
 vi.mock('sonner', () => ({

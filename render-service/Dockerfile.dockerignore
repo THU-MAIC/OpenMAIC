@@ -31,9 +31,9 @@
 **/dist
 !lib/
 !lib/video-export/**
-!app/
-!app/slide-fonts.ts
-!app/inter-alias.css
+!web/
+!web/slide-fonts.ts
+!web/inter-alias.css
 !lib/video-export-app/**
 !lib/choreography/**
 !lib/quiz/math-text.ts

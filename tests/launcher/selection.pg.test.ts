@@ -16,7 +16,7 @@ if (!bin && process.env.STORAGE_PG_CONTRACT_REQUIRED === '1')
 it.skipIf(!bin)(
   'binds a checkout, discovers the same course from dev and serve, and keeps JSON clean',
   async () => {
-    const root = fs.mkdtempSync(join(process.cwd(), '.next-local-'));
+    const root = fs.mkdtempSync(join(process.cwd(), '.web-local-'));
     const user = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'local-user-')));
     const paths = localPaths(root, user);
     const server = createServer().listen(0, '127.0.0.1');
@@ -31,7 +31,6 @@ it.skipIf(!bin)(
       HOME: user,
       USERPROFILE: user, // the same on Windows
       PORT: String(port),
-      NEXT_TELEMETRY_DISABLED: '1',
       OPENMAIC_PG_BIN: bin,
     };
     const pidFile = join(paths.home, 'instance/pg/postmaster.pid');
@@ -70,33 +69,23 @@ it.skipIf(!bin)(
       return { child, done, ready };
     }
     const serve = ['cli/openmaic.mjs', 'serve', '--json'];
-    const next = (web: string, ...args: string[]) => ['launcher/next.mjs', web, ...args];
+    const app = (web: string, ...args: string[]) => ['launcher/app.mjs', web, ...args];
     try {
       // A private CLI checkout, sharing only code with the outer workspace.
       fs.cpSync('cli', join(root, 'cli'), { recursive: true });
       for (const dir of ['launcher', 'runtime'])
         fs.symlinkSync(resolve(dir), join(root, dir), 'junction');
-      const profile = join(root, 'app/profile');
-      fs.mkdirSync(profile, { recursive: true });
-      fs.writeFileSync(
-        join(profile, 'route.js'),
-        "import { homedir } from 'node:os'; export async function GET() { return new Response(homedir()); }",
-      );
       fs.writeFileSync(join(root, 'package.json'), '{"name":"test-site","private":true}');
       fs.writeFileSync(
-        join(root, 'next.config.js'),
-        "module.exports={serverExternalPackages:['@napi-rs/canvas'],turbopack:{root:require('node:path').dirname(__dirname)}}",
-      );
-      // The website's own front, without its workers.
-      fs.writeFileSync(
-        join(root, 'instrumentation.js'),
-        [
-          'export async function register() {',
-          "  if (process.env.NEXT_RUNTIME !== 'nodejs') return;",
-          "  const { serveBrowsers } = await import('../lib/server/web-front.ts');",
-          '  await serveBrowsers();',
-          '}',
-        ].join('\n'),
+        join(root, 'vite.config.mjs'),
+        `import { homedir } from 'node:os';
+        const runtime = process.env.OPENMAIC_DEV_RUNTIME_URL;
+        const configureServer = (server) =>
+          void server.middlewares.use('/profile', (_req, res) => res.end(homedir()));
+        export default {
+          plugins: [{ name: 'profile', configureServer }],
+          server: { strictPort: true, proxy: { '/api': runtime } },
+        };`,
       );
       const missing = await command(serve).done;
       expect(missing).toMatchObject({
@@ -124,13 +113,13 @@ it.skipIf(!bin)(
       ).toMatchObject(refused);
       fs.writeFileSync(join(root, '.env.local'), 'OPENMAIC_RUNTIME_CONNECTION_FILE=custom.json');
       fs.writeFileSync(join(root, '.env.development.local'), 'OPENMAIC_RUNTIME_CONNECTION_FILE=');
-      expect(await command(next('dev', '--init-local')).done).toMatchObject(refused);
+      expect(await command(app('dev', '--init-local')).done).toMatchObject(refused);
       expect(fs.existsSync(paths.home)).toBe(false);
       expect(fs.existsSync(custom)).toBe(false);
       fs.unlinkSync(join(root, '.env.development.local'));
       // What the setup steps ask for: API keys, and no database.
       fs.writeFileSync(join(root, '.env.local'), 'OPENAI_API_KEY=test');
-      const dev = command(next('dev'));
+      const dev = command(app('dev'));
       await dev.ready();
       expect(await (await fetch(url + '/profile')).text()).toBe(user);
       const binding = fs.readFileSync(paths.binding, 'utf8');
@@ -149,7 +138,7 @@ it.skipIf(!bin)(
       });
       expect(response.status).toBe(202);
       const { resource } = await response.json();
-      expect(await command(next('dev')).done).toMatchObject({
+      expect(await command(app('dev')).done).toMatchObject({
         code: 1,
         stderr: expect.stringMatching(
           /already in use.*Ctrl-C.*wait a few seconds.*exit.*start again/,
@@ -171,9 +160,10 @@ it.skipIf(!bin)(
         stderr: expect.stringContaining('do not match'),
       });
       expect(fs.existsSync(pidFile)).toBe(false);
-      const build = await command([require.resolve('next/dist/bin/next'), 'build']).done;
-      expect(build.code, build.stderr).toBe(0);
-      const start = command(next('start'));
+      const page = '<title>Test site</title><!--OPENMAIC_BOOTSTRAP-->';
+      fs.mkdirSync(join(root, 'dist/web'), { recursive: true });
+      fs.writeFileSync(join(root, 'dist/web/index.html'), page);
+      const start = command(app('start'));
       await start.ready();
       expect(await (await fetch(url + '/api/v1/courses')).json()).toMatchObject({
         courses: [{ name: 'My local lesson', id: resource.id }],
@@ -184,7 +174,7 @@ it.skipIf(!bin)(
       expect(fs.existsSync(pidFile)).toBe(false);
       const production = command(serve);
       const stdout = await production.ready();
-      expect(await (await fetch(url + '/profile')).text()).toBe(user);
+      expect(await (await fetch(url)).text()).toContain('window.__OPENMAIC_BOOTSTRAP__');
       const { token, pid, url: runtime } = JSON.parse(fs.readFileSync(paths.connection, 'utf8'));
       expect(JSON.parse(stdout)).toEqual({
         status: 'started',

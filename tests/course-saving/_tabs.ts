@@ -11,7 +11,7 @@ import { vi } from 'vitest';
 import * as persistence from '@/runtime/routes/persistence';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { Scene, Stage } from '@/lib/types/stage';
-import { throughWebServer } from '../helpers/web-server';
+import { sendAsBrowser } from '../helpers/browser';
 
 type Handler = (req: Request) => Promise<Response>;
 
@@ -49,7 +49,7 @@ function memoryStorage(): Storage {
 /** The tab whose code is running: its timers and promises keep it. */
 const running = new AsyncLocalStorage<typeof fetch>();
 const serverFetch = globalThis.fetch;
-const contract = { GET: throughWebServer, POST: throughWebServer };
+const contract = { GET: sendAsBrowser, POST: sendAsBrowser };
 
 /** Requests of a tab go through its network; the server's own go out as they are. */
 export function installTabFetch(): void {

@@ -7,8 +7,7 @@
  * A host passes its own identity here (`./extensions.ts`); without one the
  * service key identifies remote callers. With `OPENMAIC_RUNTIME_PUBLIC`, or one
  * of the web extensions, the listener serves browsers itself
- * (`./server/gateway.ts`). Without either it answers browsers through the web
- * server only (`./server/web-server-entry.ts`).
+ * (`./server/gateway.ts`). `./web-app.ts` has the extensions of the web app.
  */
 import { CONTRACT_VERSION } from '@/runtime/contract';
 import type { RuntimeIdentity, RuntimeWebExtensions } from '@/runtime/extensions';
@@ -141,7 +140,6 @@ import {
   readListenConfig,
   readPublic,
   readRole,
-  ROLE_ENV,
   type RuntimeEnv,
   type RuntimeListenConfig,
   type RuntimeRole,
@@ -161,7 +159,6 @@ import {
 } from '@/runtime/server/http';
 import { resolveLocalOwner } from '@/runtime/server/local-owner';
 import { readServiceKey, SERVICE_KEY_ENV, serviceKeyIdentity } from '@/runtime/server/service-key';
-import { withWebServerEntry } from '@/runtime/server/web-server-entry';
 import {
   InvalidBootConfigurationError,
   runConfigurationCheck,
@@ -186,7 +183,7 @@ export interface StartRuntimeOptions extends RuntimeWebExtensions {
   /**
    * What to do when the connection file cannot be made private to this account:
    * `required` refuses to start, `optional` goes on without it. By default it is
-   * optional next to a web server, whose pages work without the file.
+   * optional where browsers are served, whose pages work without the file.
    */
   localClients?: 'required' | 'optional';
   env?: RuntimeEnv;
@@ -371,9 +368,6 @@ export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): 
 }
 
 export async function startRuntime(options: StartRuntimeOptions = {}): Promise<RuntimeHandle> {
-  // Set by launcher/processes.mjs, which starts the web server as well.
-  const launched = !!process.env.OPENMAIC_ENTRY;
-  const { localClients = launched ? 'optional' : 'required' } = options;
   const {
     listen: config,
     extensions,
@@ -381,13 +375,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     isPublic,
     serviceKey,
   } = resolveRuntimeConfiguration(options);
-  if (launched && (isPublic || role === 'worker')) {
-    throw new InvalidBootConfigurationError(
-      `The web server needs a Runtime of its own next to it, which ` +
-        `${isPublic ? `${PUBLIC_ENV}=true` : `${ROLE_ENV}=worker`} is not. ` +
-        'Unset it here, and start such a Runtime with `pnpm runtime`.',
-    );
-  }
+  const { localClients = extensions.web ? 'optional' : 'required' } = options;
 
   if (options.workers !== false) {
     const { registerNode } = await import('@/lib/server/instrumentation-node');
@@ -405,7 +393,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   };
   const { web } = extensions;
   const http: RuntimeHttpOptions = { authenticator, handlers };
-  const direct: ListenerFactory =
+  const factory: ListenerFactory =
     role === 'worker'
       ? createHealthListener()
       : web
@@ -415,17 +403,9 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
             publicMode: isPublic ? { serviceKey } : undefined,
           })
         : (streams, stopping) => createRuntimeRequestListener(http, streams, stopping);
-  const behindWebServer = role !== 'worker' && !isPublic && serviceKey !== undefined;
-  const factory = behindWebServer
-    ? withWebServerEntry(
-        serviceKey,
-        createGateway({ ...http, extensions: web ?? {}, gated: true }),
-        direct,
-      )
-    : direct;
   // Node ends a request that takes over five minutes to arrive, which a large
   // upload or a tunnel does. Its headers still have to arrive within a minute.
-  const serverOptions = web || behindWebServer ? { requestTimeout: 0, headersTimeout: 60_000 } : {};
+  const serverOptions = web ? { requestTimeout: 0, headersTimeout: 60_000 } : {};
   const bound = listenWith(factory, config.host, config.port, serverOptions);
   const listener = await bound.catch((error: NodeJS.ErrnoException) => {
     // A setting the operator has to change, reported as one: the port is
@@ -488,8 +468,8 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       (connectionFile ? `; connection file ${config.connectionFile}` : ''),
   );
 
-  // The launcher gives the web server this address.
-  if (launched) process.send?.({ url });
+  // To the launcher (launcher/processes.mjs), which sets this for what it starts.
+  if (process.env.OPENMAIC_ENTRY) process.send?.({ url });
 
   // No command handler admits classroom work yet. Keep its lifetime local
   // to this listener, independent of any reader or agent worker.

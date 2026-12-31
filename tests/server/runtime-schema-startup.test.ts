@@ -76,7 +76,6 @@ afterEach(() => {
 });
 
 it('drains and exits when the first scan refuses the schema before registration completes', async () => {
-  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv('DATABASE_URL', 'postgres://runtime-schema-test/openmaic');
   vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
   vi.spyOn(process, 'once').mockReturnValue(process);

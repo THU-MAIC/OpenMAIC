@@ -1,4 +1,4 @@
-// Private fork entry. Neither the normal Runtime nor Next imports this file.
+// Private fork entry. The normal Runtime does not import this file.
 import { migrateLocal } from './migrate';
 
 async function boot() {
@@ -9,11 +9,13 @@ async function boot() {
     process.send!({ applied }, () => process.exit(0));
     return;
   }
+  const { webApp } = await import('@/runtime/web-app');
+  const web = await webApp();
   const { registerNode } = await import('@/lib/server/instrumentation-node');
   await registerNode('standalone', true);
   const { startRuntime } = await import('@/runtime/start');
   // Sends its address to the launcher, which then reads the connection file.
-  await startRuntime({ workers: false, localClients: 'required' });
+  await startRuntime({ ...web, workers: false, localClients: 'required' });
   // Keep the event loop alive through worker shutdown, as in runtime/main.ts.
   setInterval(() => {}, 60000);
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { check } from '@/tests/helpers/model-settings-handlers';
-import { throughGate } from '../../helpers/web-server';
+import { throughGate } from '../../helpers/browser';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import {
   assertDeploymentModelAuthorized,

@@ -8,9 +8,8 @@
  * taken, so a deployment learns of the rename before the old name stops
  * working. A warning, never a boot failure.
  *
- * Both names are read as literal `process.env.NEXT_PUBLIC_*` accesses, which
- * Next.js inlines at build time like the flag itself, so the warning reflects
- * the values the running build was compiled with.
+ * Both names are read as literal `process.env.NEXT_PUBLIC_*` accesses, the values
+ * the web app was built with (`runtime/web-app.ts` reads them back).
  */
 
 import { createLogger } from '@/lib/logger';

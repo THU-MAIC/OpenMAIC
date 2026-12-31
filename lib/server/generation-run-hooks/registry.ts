@@ -11,13 +11,12 @@ import type { GenerationRunHooks } from './types';
 /**
  * The process-wide generation run hooks, registered the way the persistence
  * hooks are (`lib/server/persistence-hooks/registry.ts`): once, from
- * `instrumentation.ts` `register()`, before the server serves a request or
+ * `host/server.ts` `registerHost()`, before the server serves a request or
  * the generation runner claims a run. The first read seals the registration:
  * a process must not execute some runs with a hook and others without.
  *
- * The state lives on `globalThis` because Next can evaluate this module more
- * than once in one process (the instrumentation hook and route bundles), and
- * all of them must see the one registration.
+ * The state lives on `globalThis` because a second copy of this module (a
+ * bundle, a module reset in a test) must see the one registration.
  */
 
 interface RegistryState {
@@ -48,7 +47,7 @@ const HOOK_KEYS = ['name', ...FUNCTION_HOOKS];
 
 /**
  * Register the process-wide generation run hooks. Server-only and
- * single-shot: call it once from `instrumentation.ts` `register()`. Throws --
+ * single-shot: call it once from `host/server.ts` `registerHost()`. Throws --
  * failing the boot -- when called twice, after the hooks were first read, or
  * with a value that is not a {@link GenerationRunHooks} (including an unknown
  * hook name, so a misspelled hook is reported rather than silently never
@@ -66,7 +65,7 @@ export function configureGenerationRunHooks(hooks: GenerationRunHooks): void {
   if (state.inUse) {
     throw new Error(
       'configureGenerationRunHooks was called after generation started using hooks. Call it ' +
-        'from instrumentation.ts register(), before the server serves a request.',
+        'from host/server.ts registerHost(), before the server serves a request.',
     );
   }
   if (!hooks || typeof hooks !== 'object') {

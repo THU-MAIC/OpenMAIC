@@ -2,16 +2,16 @@
  * Fonts offered in the slide editor's text-format picker.
  *
  * A slide stores the picked family name, so every entry must be declared
- * wherever slides render, not only in the editor. `app/slide-fonts.ts`,
+ * wherever slides render, not only in the editor. `web/slide-fonts.ts`,
  * imported on every page by the root layout, declares them all:
  *  - Chinese: `@openmaic/renderer/picker-fonts.css`, which declares these names
  *    over the renderer's self-hosted faces (`FONT_ALIASES` in its
  *    `fonts.config.mjs`).
  *  - Latin: `@fontsource` packages; `Inter` is declared by
- *    `app/inter-alias.css` over the UI's `Inter Variable` files.
+ *    `web/inter-alias.css` over the UI's `Inter Variable` files.
  *
  * Adding a Latin font: install its `@fontsource` package, import the weight
- * CSS in `app/slide-fonts.ts`, then add an entry here whose `value` matches the
+ * CSS in `web/slide-fonts.ts`, then add an entry here whose `value` matches the
  * package's `@font-face` family name. A Chinese font needs a self-hosted face
  * and an alias in the renderer's `fonts.config.mjs`.
  * `tests/edit/latin-picker-fonts.test.ts` and

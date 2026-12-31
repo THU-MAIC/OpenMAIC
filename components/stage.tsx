@@ -3,7 +3,7 @@
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStageStore, useCanvasStore } from '@/lib/store';
 import { settlePendingStageSave } from '@/lib/store/stage';
@@ -68,7 +68,7 @@ export function Stage({
   generationFailureDetail?: { errorCode?: string; message?: string };
 }) {
   const { mode, setMode, scenes, currentSceneId, generatingOutlines, stage } = useStageStore();
-  const router = useRouter();
+  const navigate = useNavigate();
   const mobile = useMobileLayout();
   const enteringWorkbench = useRef(false);
   const proWorkbenchFlag = isWorkbenchEnabled();
@@ -348,11 +348,11 @@ export function Stage({
     enteringWorkbench.current = true;
     try {
       setPanelOpen(true, true);
-      router.replace(workspaceHref({ sessionId: null, courseId: stage.id }));
+      navigate(workspaceHref({ sessionId: null, courseId: stage.id }), { replace: true });
     } finally {
       enteringWorkbench.current = false;
     }
-  }, [router, setPanelOpen, stage?.id]);
+  }, [navigate, setPanelOpen, stage?.id]);
 
   // A classroom hosted by the workspace has no edit control of its own: the
   // pane's Learn | Edit switch lives in its header, at both sizes. On the

@@ -106,8 +106,8 @@ describe('picker fonts outside the editor', () => {
   });
 
   it('loads the aliases on every page, through the module the root layout imports', () => {
-    expect(read('app/layout.tsx')).toMatch(/^import '\.\/slide-fonts';/m);
-    expect(read('app/slide-fonts.ts')).toMatch(
+    expect(read('web/main.tsx')).toMatch(/^import '\.\/slide-fonts';/m);
+    expect(read('web/slide-fonts.ts')).toMatch(
       /^import '@openmaic\/renderer\/picker-fonts\.css';/m,
     );
     for (const pkg of [
@@ -117,7 +117,7 @@ describe('picker fonts outside the editor', () => {
       'long-cang',
       'zcool-kuaile',
     ]) {
-      expect(read('app/slide-fonts.ts'), pkg).not.toContain(`@fontsource/${pkg}`);
+      expect(read('web/slide-fonts.ts'), pkg).not.toContain(`@fontsource/${pkg}`);
     }
   });
 });

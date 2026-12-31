@@ -1,4 +1,4 @@
-/** What the health endpoints of the web server and of the Runtime answer. */
+/** What the health endpoints answer. */
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
 import { getParallelSceneConcurrency } from '@/lib/server/provider-config';
 

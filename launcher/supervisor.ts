@@ -7,7 +7,8 @@ import { openInstance } from './postgres/instance';
 import { currentBundle } from '../runtime/bundle.mjs';
 import { check, exists, privatePath, read, type Options } from './postgres/files';
 import { platform } from './postgres/platform';
-import { drain, processGroup, WEB_FRONT } from './processes.mjs';
+import { drain, processGroup } from './processes.mjs';
+import { viteCommand } from './start.mjs';
 
 interface Launch extends Options {
   mode: 'create' | 'open';
@@ -124,7 +125,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const timeout = options.shutdownMs ?? 45000;
   const group = processGroup();
   const { signal, fail, wait } = group;
-  // The website compiles for its first request, which takes minutes on a slow computer.
+  // Building the Runtime and preparing the database take minutes on a slow computer.
   const startup = setTimeout(() => fail('Startup timed out.'), options.startupMs ?? 300000);
   let database: Awaited<ReturnType<typeof openInstance>> | undefined;
   let phase = 'Runtime build';
@@ -134,11 +135,17 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const serving = (port: number) =>
     wait(() => fs.readdirSync(dir).some((f) => f.startsWith(`port-${port}-`)));
 
-  function launch(role: 'migrate' | 'runtime' | 'web' | 'preview gateway', env: NodeJS.ProcessEnv) {
-    const web = role === 'web';
+  function launch(
+    role: 'migrate' | 'runtime' | 'website' | 'preview gateway',
+    env: NodeJS.ProcessEnv,
+  ) {
     const own = role === 'migrate' || role === 'runtime';
-    const file = web ? require.resolve('next/dist/bin/next') : own ? entry : gateway;
-    const args = web ? [options.web, '-H', host, '-p', String(webPort)] : own ? [role] : [];
+    const { file, args } =
+      role === 'website'
+        ? viteCommand({ port: webPort, hostname: host }, env)
+        : own
+          ? { file: entry, args: [role] }
+          : { file: gateway, args: [] };
     const child = group.start(role, file, args, {
       finishes: role === 'migrate',
       cwd: webDirectory,
@@ -147,7 +154,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       // The bundle's errors then name the source file and line.
       execArgv: own ? ['--enable-source-maps'] : [],
       // Not the invoking user's options.
-      env: { ...env, NODE_OPTIONS: web ? WEB_FRONT : undefined },
+      env: { ...env, NODE_OPTIONS: undefined },
     });
     const result: { url?: string; applied?: number } = {};
     child.on('message', (message: { reason?: string; url?: string; applied?: number }) => {
@@ -196,10 +203,10 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       OWNER_SINGLE_USER: 'true',
       OWNER_SINGLE_USER_ID: owner,
       OPENMAIC_CLASSROOMS_DIR: join(database.directory, 'app-data/classrooms'),
-      OPENMAIC_RUNTIME_SERVICE_KEY: randomBytes(32).toString('hex'),
       OPENMAIC_RUNTIME_CONNECTION_FILE: connectionFile,
       OPENMAIC_RUNTIME_HOST: host,
-      OPENMAIC_RUNTIME_PORT: '0',
+      // The built website is the Runtime's own; in development Vite serves it.
+      OPENMAIC_RUNTIME_PORT: production ? String(webPort) : '0',
       // Projects are taught by the agent. An explicit value, even an empty one, wins.
       OPENMAIC_AGENT_RUNTIME_ENABLED: options.appEnv?.OPENMAIC_AGENT_RUNTIME_ENABLED ?? 'true',
       ...(preview && {
@@ -207,6 +214,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
         ...preview.settings,
       }),
     };
+    check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
     const runtime = launch('runtime', shared);
     await wait(() => !!runtime.result.url);
     privatePath(connectionFile);
@@ -227,14 +235,8 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
     );
     const contract = await capabilities(url + '/v1/capabilities', owner, signal, token);
 
-    phase = 'web server and forwarding';
-    check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
-    launch('web', {
-      ...shared,
-      OPENMAIC_RUNTIME_URL: url,
-      NEXT_TELEMETRY_DISABLED: '1',
-      NEXT_EXIT_TIMEOUT_MS: '35000',
-    });
+    phase = 'website';
+    if (!production) launch('website', { ...shared, OPENMAIC_DEV_RUNTIME_URL: url });
     await serving(webPort);
     check(
       (await capabilities(webUrl + '/api/v1/capabilities', owner, signal)) === contract,

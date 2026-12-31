@@ -89,7 +89,7 @@ const OWNER_COOKIE = '11111111-1111-4111-8111-111111111111';
 
 describe('owner identity seam through the routes', () => {
   let pool: PGlitePool;
-  let web: typeof import('../../helpers/web-runtime');
+  let web: typeof import('../../helpers/runtime');
   let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>> | undefined;
 
   beforeEach(async () => {
@@ -104,7 +104,7 @@ describe('owner identity seam through the routes', () => {
     pool = new PGlitePool(db);
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
-    web = await import('../../helpers/web-runtime');
+    web = await import('../../helpers/runtime');
   });
 
   afterEach(async () => {

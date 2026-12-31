@@ -55,10 +55,7 @@ const mocks = vi.hoisted(() => ({
     reconcileSessions: (rows: readonly MockSessionRow[]) => void;
   },
   unconfirmedSessionTitles: new Map<string, string | null>(),
-  router: null as {
-    push: (...args: unknown[]) => unknown;
-    replace: (...args: unknown[]) => unknown;
-  } | null,
+  navigate: (_to: string, _options?: { replace?: boolean }): void => {},
   courses: null as Record<string, unknown> | null,
   railProps: null as Record<string, unknown> | null,
   coursesPageProps: null as Record<string, unknown> | null,
@@ -100,9 +97,10 @@ const mocks = vi.hoisted(() => ({
   loadedStage: null as { id: string; name: string } | null,
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => mocks.router,
-  useSearchParams: () => mocks.searchParams,
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => mocks.navigate,
+  useSearchParams: () => [mocks.searchParams, vi.fn()],
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -349,7 +347,8 @@ const draft = () =>
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  mocks.router = { push: mocks.routerPush, replace: mocks.routerReplace };
+  mocks.navigate = (to, options) =>
+    void (options?.replace ? mocks.routerReplace : mocks.routerPush)(to);
   vi.spyOn(window.history, 'pushState').mockImplementation((_state, _unused, url) => {
     mocks.routerPush(String(url));
   });

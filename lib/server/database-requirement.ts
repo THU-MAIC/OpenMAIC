@@ -5,7 +5,7 @@
  * the server, through the embedded persistence endpoint, in the database
  * DATABASE_URL names. There is no browser-storage fallback, so a server
  * without one could render pages but could not open, save or list a single
- * course. `instrumentation.ts` runs this check first among the fatal boot
+ * course. `instrumentation-node.ts` runs this check first among the fatal boot
  * validations, which turns a missing database into a process that exits at
  * startup with the fix in its message, rather than one that serves errors.
  */

@@ -137,7 +137,7 @@ describe('reference-fidelity stage access', () => {
       stage: { name: courseDocument(stageId).stage.name },
     });
 
-    const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
+    const { startTestRuntime, v1 } = await import('../helpers/runtime');
     const runtime = await startTestRuntime();
     try {
       const list = async (visitor: string) =>

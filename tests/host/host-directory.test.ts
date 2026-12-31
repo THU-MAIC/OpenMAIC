@@ -1,20 +1,20 @@
 /** What core does with what the files of `host/` export. */
-import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ExtendNextConfig, HostProxy, RegisterHost } from '@/lib/host/types';
+import type { HostProxy, RegisterHost } from '@/lib/host/types';
+import type { ExtendViteConfig } from '@/lib/host/vite-types';
 import { exitOnBootFailure } from '@/lib/server/boot-failure';
 import { startBackgroundWorkers } from '@/lib/server/runtime/workers';
-import type { GateAnswer } from '../helpers/web-server';
+import type { GateAnswer } from '../helpers/browser';
 
 const host = vi.hoisted(() => ({
   registerHost: vi.fn<RegisterHost>(),
   hostProxy: vi.fn<HostProxy>(),
-  extendNextConfig: vi.fn<ExtendNextConfig>(),
+  extendViteConfig: vi.fn<ExtendViteConfig>(),
 }));
 vi.mock('@/host/server', () => ({ registerHost: host.registerHost }));
 vi.mock('@/host/proxy', () => ({ hostProxy: host.hostProxy }));
-vi.mock('@/host/next', () => ({ extendNextConfig: host.extendNextConfig }));
+vi.mock('@/host/vite', () => ({ extendViteConfig: host.extendViteConfig }));
 
 vi.mock('@/lib/server/runtime/workers', () => ({ startBackgroundWorkers: vi.fn() }));
 vi.mock('@/lib/persistence/schema-boot-check', () => ({
@@ -27,7 +27,7 @@ vi.mock('@/lib/server/boot-failure', () => ({ exitOnBootFailure: vi.fn() }));
 beforeEach(() => {
   host.registerHost.mockReset();
   host.hostProxy.mockReset();
-  host.extendNextConfig.mockReset().mockImplementation((config) => config);
+  host.extendViteConfig.mockReset().mockImplementation((config) => config);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -39,13 +39,11 @@ describe('host/server.ts', () => {
   beforeEach(() => {
     vi.stubEnv('DATABASE_URL', 'postgres://boot/openmaic');
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:4000');
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', 'k'.repeat(40));
     vi.spyOn(process, 'once').mockReturnValue(process);
     vi.spyOn(process, 'on').mockReturnValue(process);
   });
 
-  it.each(['next', 'standalone'] as const)(
+  it.each(['api', 'standalone'] as const)(
     'registers before the registrations are checked (%s)',
     async (role) => {
       const identity = await import('@/lib/server/identity/registry');
@@ -64,7 +62,7 @@ describe('host/server.ts', () => {
     },
   );
 
-  it.each(['next', 'standalone'] as const)('stops the start when it throws (%s)', async (role) => {
+  it.each(['api', 'standalone'] as const)('stops the start when it throws (%s)', async (role) => {
     const { registerNode } = await import('@/lib/server/instrumentation-node');
     const failure = new Error('no account service');
     host.registerHost.mockRejectedValue(failure);
@@ -83,7 +81,7 @@ describe('host/proxy.ts', () => {
   const forwardedCookie = (response: GateAnswer) => response.forwarded.get('cookie');
 
   it('answers before the access code and the anonymous owner', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
     host.hostProxy.mockReturnValue(new Response('Unknown school', { status: 403 }));
     for (const path of ['/', '/api/stages']) {
@@ -94,7 +92,7 @@ describe('host/proxy.ts', () => {
   });
 
   it('changes the cookies of this same request, and issues its own visitor', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     const setCookie = 'my_visitor=v-7; Path=/; HttpOnly';
     host.hostProxy.mockImplementation((request) => {
       const requestHeaders = new Headers(request.headers);
@@ -110,7 +108,7 @@ describe('host/proxy.ts', () => {
   });
 
   it('keeps its changes beside an anonymous owner', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     host.hostProxy.mockReturnValue({ requestHeaders: new Headers({ ...DOCUMENT, cookie: 'a=1' }) });
     const response = await throughGate(page('/', { cookie: 'old=1' }));
     expect(forwardedCookie(response)).toMatch(/^a=1; anonymous_id=/);
@@ -118,7 +116,7 @@ describe('host/proxy.ts', () => {
   });
 
   it('decides which cookies the access code check sees', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     const { createAccessToken } = await import('@/lib/server/access-token');
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
     const cookie = `openmaic_access=${createAccessToken('demo-code-that-is-long-enough')}`;
@@ -130,7 +128,7 @@ describe('host/proxy.ts', () => {
   });
 
   it('creates no anonymous owner for a request the host recognizes', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     expect((await throughGate(page())).headers.getSetCookie()).toHaveLength(1);
     host.hostProxy.mockReturnValue({ anonymousOwner: false });
     const response = await throughGate(page());
@@ -139,23 +137,13 @@ describe('host/proxy.ts', () => {
   });
 
   it('is not asked about the sandbox gateway', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     await throughGate(page('/api/sandbox/preview/resolve'));
     expect(host.hostProxy).not.toHaveBeenCalled();
   });
 
-  it('rejects pass-through responses so core security checks cannot be skipped', async () => {
-    const { throughGate } = await import('../helpers/web-server');
-    host.hostProxy.mockReturnValue(new Response(null, { headers: { 'x-middleware-next': '1' } }));
-    await expect(throughGate(page('/api/stages'))).rejects.toThrow(/HostProxyContinue/);
-    host.hostProxy.mockReturnValue(
-      new Response(null, { headers: { 'x-middleware-rewrite': 'http://localhost/other' } }),
-    );
-    await expect(throughGate(page('/api/stages'))).rejects.toThrow(/HostProxyContinue/);
-  });
-
   it('can skip ACCESS_CODE while keeping write-origin, host-name and deprecated-header checks', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
     host.hostProxy.mockReturnValue({ skipAccessCode: true, anonymousOwner: false });
 
@@ -189,21 +177,18 @@ describe('host/proxy.ts', () => {
     expect(deprecated.status).toBe(400);
   });
 
-  it('applies responseHeaders while ignoring x-middleware-* headers and keeping cookies', async () => {
-    const { throughGate } = await import('../helpers/web-server');
+  it('applies responseHeaders beside the cookies', async () => {
+    const { throughGate } = await import('../helpers/browser');
     host.hostProxy.mockReturnValue({
       responseHeaders: {
         'Cache-Control': 'private, no-store',
         'Referrer-Policy': 'no-referrer',
-        'x-middleware-rewrite': 'http://evil.example/',
-        'x-middleware-request-cookie': 'forged=1',
       },
       setCookies: ['host_id=1; Path=/'],
     });
     const response = await throughGate(page('/'));
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
-    expect(response.headers.get('x-middleware-rewrite')).toBeNull();
     expect(response.forwarded.get('cookie')).toMatch(/^anonymous_id=/);
     expect(response.headers.getSetCookie()).toEqual([
       expect.stringMatching(/^anonymous_id=/),
@@ -212,11 +197,13 @@ describe('host/proxy.ts', () => {
   });
 });
 
-it('host/next.ts has the last word on the configuration', async () => {
-  host.extendNextConfig.mockImplementation((config) => ({ ...config, poweredByHeader: false }));
-  const { default: nextConfig } = await import('@/next.config');
-  expect(nextConfig(PHASE_PRODUCTION_BUILD)).toMatchObject({
-    output: 'standalone',
-    poweredByHeader: false,
-  });
+it('host/vite.ts has the last word on the configuration', async () => {
+  host.extendViteConfig.mockImplementation((config) => ({
+    ...config,
+    experimental: { renderBuiltUrl: (name) => `https://cdn.example.com/${name}` },
+  }));
+  const { default: viteConfig } = await import('@/vite.config');
+  const config = await viteConfig({ command: 'build', mode: 'production' });
+  expect(config.build?.outDir).toMatch(/dist.web$/);
+  expect(config.experimental?.renderBuiltUrl).toBeTypeOf('function');
 });

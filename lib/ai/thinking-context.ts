@@ -19,7 +19,7 @@ const thinkingGlobal = globalThis as typeof globalThis & {
   __thinkingContext?: AsyncLocalStorage<ThinkingConfig | undefined>;
 };
 
-// Next.js evaluates this module separately for instrumentation and API routes.
+// A bundle can hold a second copy of this module.
 // Reuse one store so a later evaluation cannot replace the context read by
 // providers.ts while the long-lived runner still uses the original export.
 export const thinkingContext = (thinkingGlobal.__thinkingContext ??= new AsyncLocalStorage<

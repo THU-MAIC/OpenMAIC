@@ -11,8 +11,8 @@ import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
 import { check } from '../helpers/model-settings-handlers';
 import { RECORDING, speechCall } from '../helpers/speech-call';
-import { startTestRuntime } from '../helpers/web-runtime';
-import { throughWebServer } from '../helpers/web-server';
+import { startTestRuntime } from '../helpers/runtime';
+import { sendAsBrowser } from '../helpers/browser';
 
 const mocks = vi.hoisted(() => ({
   upstream: vi.fn(),
@@ -273,15 +273,14 @@ const ROUTES: RouteCase[] = [
     admission: true,
     contract: true,
     invoke: async () =>
-      throughWebServer(
+      sendAsBrowser(
         request(`/api/v1/generations${action}`, body, { 'idempotency-key': 'command-1' }),
       ),
   })),
   {
     path: 'generate-classroom',
     admission: true,
-    invoke: async () =>
-      throughWebServer(request('/api/generate-classroom', { requirement: 'Teach' })),
+    invoke: async () => sendAsBrowser(request('/api/generate-classroom', { requirement: 'Teach' })),
   },
 ];
 

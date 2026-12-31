@@ -6,7 +6,7 @@ import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 import { healthReport } from '@/lib/server/health';
 import type { CallRuntime } from '@/lib/server/runtime-forward/forward';
 import { WORKBENCH_MATERIAL_MIME_TYPES } from '@/lib/workbench/material-upload-policy';
-import { throughGate } from '../helpers/web-server';
+import { throughGate } from '../helpers/browser';
 import type { Principal } from '@/runtime/contract/generated/sdk';
 
 const config = vi.hoisted(() => ({

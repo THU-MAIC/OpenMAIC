@@ -26,7 +26,7 @@ export function requestDeadline(body: object = {}): AbortSignal {
 /** Whether the command may have been applied without this client hearing of it. */
 export function isAnswerLost(error: unknown): boolean {
   if (!(error instanceof RuntimeApiError)) return true;
-  // From the web server or a proxy in front of it, which got no answer either.
+  // From a proxy in between, which got no answer either.
   return error.code === 'RUNTIME_UNAVAILABLE' || error.status === 502 || error.status === 504;
 }
 

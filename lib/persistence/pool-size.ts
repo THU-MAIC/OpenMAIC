@@ -11,18 +11,13 @@ const MIN_POOL_MAX = 5;
 
 /**
  * How many connections this process's persistence pool may open: `PG_POOL_MAX`,
- * and for the Runtime `OPENMAIC_RUNTIME_PG_POOL_MAX` before it, because one
- * command starts both processes with the same environment.
+ * or `OPENMAIC_RUNTIME_PG_POOL_MAX` before it, its earlier name.
  *
  * Read at startup, so a value that cannot work stops the process
  * instead of failing its first query.
  */
 export function resolvePersistencePoolMax(): number {
-  // Next.js sets NEXT_RUNTIME in the web server; the Runtime has none.
-  const names = process.env.NEXT_RUNTIME
-    ? ['PG_POOL_MAX']
-    : ['OPENMAIC_RUNTIME_PG_POOL_MAX', 'PG_POOL_MAX'];
-  for (const name of names) {
+  for (const name of ['OPENMAIC_RUNTIME_PG_POOL_MAX', 'PG_POOL_MAX']) {
     const raw = process.env[name]?.trim();
     if (!raw) continue;
     if (!/^[1-9]\d{0,4}$/.test(raw) || Number(raw) < MIN_POOL_MAX) {

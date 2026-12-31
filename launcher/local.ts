@@ -9,7 +9,7 @@ import { platform } from './postgres/platform';
 import { loadSettings } from './settings.mjs';
 import { supervise, type Ready } from './supervisor';
 
-/** `start` is `next start`, which only Next's settings configure. `serve` also runs without it. */
+/** `serve` is the CLI's. It also runs without the website, as `pnpm runtime`. */
 type Command = 'dev' | 'start' | 'serve';
 type Paths = ReturnType<typeof localPaths>;
 const exists = (file: string) => !!fs.lstatSync(file, { throwIfNoEntry: false });
@@ -111,7 +111,7 @@ export function configuration(root: string, command: Command, systemRoot = '/') 
   if (external(env.DATABASE_URL, source)) {
     if (command === 'serve')
       throw new Error(
-        'Next and serve have different database settings. Set DATABASE_URL in the environment or .env.local.',
+        'The website and serve have different database settings. Set DATABASE_URL in the environment or .env.local.',
       );
     return;
   }
@@ -141,10 +141,11 @@ function personal(env: NodeJS.ProcessEnv) {
   if (
     env.PERSISTENCE_SHARED_OWNER_ID ||
     env.ACCESS_CODE ||
-    env.OPENMAIC_RUNTIME_URL ||
     env.OPENMAIC_RUNTIME_SERVICE_KEY ||
     env.OPENMAIC_RUNTIME_HOST ||
-    env.OPENMAIC_RUNTIME_PORT
+    env.OPENMAIC_RUNTIME_PORT ||
+    env.OPENMAIC_RUNTIME_PUBLIC ||
+    env.OPENMAIC_RUNTIME_ROLE
   )
     return false;
   const single = env.OWNER_SINGLE_USER?.trim().toLowerCase();
@@ -246,7 +247,7 @@ export async function launchLocal(command: Command, args: string[], ready: (info
   const mode = selection(paths, owner, trace, init);
   const checkDiscovery = (settings: NodeJS.ProcessEnv) => {
     const file = join(root, 'data/runtime/connection.json');
-    // The CLI reads .env.local even when a Next-specific override masks it.
+    // The CLI reads .env.local even when a file of the current mode masks it.
     if ([settings, process.env].some((source) => connectionFilePath(source, root) !== file))
       throw new Error(
         'Unset OPENMAIC_RUNTIME_CONNECTION_FILE to use the local database, or restore DATABASE_URL.',
@@ -254,7 +255,7 @@ export async function launchLocal(command: Command, args: string[], ready: (info
     clearDiscovery(file);
   };
   checkDiscovery(env);
-  if (web === 'start' && !exists(join(root, '.next/BUILD_ID')))
+  if (web === 'start' && !exists(join(root, 'dist/web/index.html')))
     throw new Error('Build the website first with pnpm build, then start again.');
   if (command === 'serve' && !process.connected) return true;
   for (const dir of [dirname(dirname(home)), dirname(home), home]) {

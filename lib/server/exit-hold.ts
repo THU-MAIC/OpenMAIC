@@ -1,20 +1,14 @@
 /**
  * Holds the process exit for the app's own shutdown.
  *
- * Next.js handles SIGTERM and SIGINT itself: it stops accepting connections,
- * waits for open requests and pending after() work, and then calls
- * process.exit. It does not wait for the shutdown instrumentation.ts starts on
- * the same signal (the agent runner's drain, the other workers, the pool), so
- * with no request open it exits at once and cuts that shutdown off.
+ * The shutdown that `instrumentation-node.ts` starts on SIGTERM and SIGINT takes
+ * a while: open requests, the agent runner's drain, the other workers, the pool.
+ * A process.exit by anything else that listens to the same signal, such as a
+ * library of the host, would cut it off.
  *
- * holdProcessExit() defers such an exit until the shutdown has settled. Open
- * requests may still finish until `httpGraceMs` after the hold began; a
- * long-lived stream would otherwise keep the process up until the platform
- * kills it. Then, or at the latest at `deadlineMs`, the process exits with the
- * code Next.js asked for, or the signal's.
- *
- * Free of imports, so tests/server/next-signal-contract.test.ts can run it in a
- * real Next.js server.
+ * holdProcessExit() defers such an exit until the shutdown has settled. Then, or
+ * at the latest at `deadlineMs`, the process exits with the code that was asked
+ * for, or the signal's.
  */
 
 type ExitCode = Parameters<typeof process.exit>[0];
@@ -27,8 +21,6 @@ export interface ExitHoldOptions {
   shutdown: Promise<unknown>;
   /** The exit code when nothing asked for one: 128 + the signal's number. */
   signalCode: number;
-  /** Until this long after the hold began, open requests may finish once the shutdown is done. */
-  httpGraceMs: number;
   /** Exit this long after the hold began even if the shutdown has not settled. */
   deadlineMs: number;
   /**
@@ -45,10 +37,8 @@ export interface ExitHold {
 
 export function holdProcessExit(options: ExitHoldOptions): ExitHold {
   const exit = process.exit;
-  const startedAt = Date.now();
   const timers: ReturnType<typeof setTimeout>[] = [];
   let requested: { code: ExitCode } | undefined;
-  let shutdownDone = false;
   let ended = false;
   let restored = false;
 
@@ -82,16 +72,9 @@ export function holdProcessExit(options: ExitHoldOptions): ExitHold {
     // An exit is held now: Node must not end the process on its own (with code
     // 0) before the hold exits with this code, at the latest at the deadline.
     if (!ended) deadline.ref?.();
-    if (shutdownDone) finish();
     return undefined as never;
   }) as typeof process.exit;
-  void options.shutdown
-    .catch(() => {})
-    .then(() => {
-      shutdownDone = true;
-      if (requested) finish();
-      else after(startedAt + options.httpGraceMs - Date.now(), finish);
-    });
+  void options.shutdown.catch(() => {}).then(finish);
 
   return {
     release: () => {

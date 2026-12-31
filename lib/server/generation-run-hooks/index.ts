@@ -1,7 +1,7 @@
 /**
  * Generation run hooks: the host-facing surface.
  *
- * Registered once, from `instrumentation.ts` `register()`, next to the
+ * Registered once, from `host/server.ts` `registerHost()`, next to the
  * persistence hooks:
  *
  * ```ts

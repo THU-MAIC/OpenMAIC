@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const SOURCE_ROOTS = ['app', 'components', 'lib', 'runtime', 'packages', 'scripts'];
+const SOURCE_ROOTS = ['web', 'components', 'lib', 'runtime', 'packages', 'scripts'];
 const SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
 const ALIASED_GET_POOL_IMPORT =
   /import\s*\{[^}]*\bgetAssetPool\s+as\s+\w+[^}]*\}\s*from\s*['"](?:@\/lib\/media\/asset-pool|(?:\.\.?\/)+(?:[\w.-]+\/)*asset-pool(?:\.[cm]?[jt]s)?)['"]/;

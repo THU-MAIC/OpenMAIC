@@ -19,7 +19,13 @@ const probe = vi.hoisted(() => ({
   preloaded: false,
   learningMount: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+  };
+});
 vi.mock('@/lib/config/feature-flags', () => ({
   isMaicEditorEnabled: () => true,
   isWorkbenchEnabled: () => true,

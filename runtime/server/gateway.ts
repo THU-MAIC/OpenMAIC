@@ -1,5 +1,5 @@
 /**
- * The listener that serves browsers, with no web server in front of it: every
+ * The listener that serves browsers: every
  * request passes the gate (`./gate.ts`), then goes to the host's routes, the
  * contract's operations, core's own routes (`runtime/routes/`) or the web app's
  * files.
@@ -50,8 +50,6 @@ export interface GatewayOptions {
    * principal, and the service key, when there is one, is refused.
    */
   readonly publicMode?: { readonly serviceKey: string | undefined };
-  /** The web server in front sends requests that have passed the gate there. */
-  readonly gated?: true;
 }
 
 const ready = async () => {
@@ -118,7 +116,7 @@ function chain(routes: readonly CompiledRoute[], last: Route): Route {
 }
 
 export function createGateway(options: GatewayOptions): ListenerFactory {
-  const { extensions, publicMode, gated } = options;
+  const { extensions, publicMode } = options;
   const site = createStaticSite(extensions);
   const hostRoutes = compile(extensions.httpRoutes ?? []);
   const siteRoutes: RuntimeHttpRoute[] = [
@@ -201,9 +199,7 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
         }
       }
       const incoming = new Request(url, { method, headers: webHeaders(req), signal });
-      const gate: GateResult = gated
-        ? { headers: incoming.headers, decorate: () => {} }
-        : await passGate(incoming, extensions.requestGate);
+      const gate = await passGate(incoming, extensions.requestGate);
       await runWithRequestHeaders(gate.headers, async () => {
         if (!gate.response) {
           const raw = rawRoute(method, getUrl(incoming).pathname);

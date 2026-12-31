@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { startPublicGateway, throughGate } from '../helpers/web-server';
+import { startPublicGateway, throughGate } from '../helpers/browser';
 
 /** The deployment's slots behind the capabilities these tests expect. */
 async function configureSlots(slots: Record<string, unknown>) {

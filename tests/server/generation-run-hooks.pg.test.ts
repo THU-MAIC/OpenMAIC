@@ -40,8 +40,8 @@ import type { Scene } from '@/lib/types/stage';
 import type { CommandReceipt } from '@/runtime/contract/generated/sdk';
 
 import { createGenerationRun } from '../helpers/create-generation-run';
-import { startTestRuntime } from '../helpers/web-runtime';
-import { throughWebServer } from '../helpers/web-server';
+import { startTestRuntime } from '../helpers/runtime';
+import { sendAsBrowser } from '../helpers/browser';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_run_hooks_test';
@@ -261,7 +261,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   }
 
   async function post(path: '/api/v1/generations' | '/api/generate-classroom', body: unknown) {
-    return throughWebServer(
+    return sendAsBrowser(
       new Request(`http://localhost${path}`, {
         method: 'POST',
         headers: {
@@ -329,7 +329,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     expect(started.status).toBe(202);
     const run = await startedBy(started);
     // The attributes are the host's, not part of the owner's snapshot.
-    const snapshot = await throughWebServer(
+    const snapshot = await sendAsBrowser(
       new Request(`http://localhost/api/v1/generations/${run.id}/snapshot`, {
         headers: cookie(OWNER_COOKIE),
       }),

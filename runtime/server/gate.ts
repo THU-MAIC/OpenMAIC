@@ -1,7 +1,5 @@
 /**
- * The checks every browser request passes before it is routed, by the
- * Runtime where it serves browsers itself, otherwise by the web server in front
- * of it (`lib/server/web-front.ts`).
+ * The checks every browser request passes before it is routed.
  */
 import type { RuntimeRequestGate } from '@/runtime/extensions';
 import {
@@ -22,6 +20,10 @@ import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 const MACHINE_PATHS = new Set(['/api/sandbox/preview/resolve', '/api/sandbox/preview/tunnel']);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** What a page has to know before it can ask for the code. The pages carry the same values. */
+const isBootstrap = (method: string, pathname: string) =>
+  pathname === '/api/bootstrap' && (method === 'GET' || method === 'HEAD');
 
 const HEALTH_PATHS = new Set(['/api/health', '/api/health/ready']);
 
@@ -137,7 +139,8 @@ export async function passGate(
     !host?.skipAccessCode &&
     pathname.startsWith('/api/') &&
     !pathname.startsWith('/api/access-code/') &&
-    !HEALTH_PATHS.has(pathname)
+    !HEALTH_PATHS.has(pathname) &&
+    !isBootstrap(incoming.method, pathname)
   ) {
     const token = getCookie({ headers }, 'openmaic_access');
     if (!token || !verifyAccessToken(token, accessCode)) {

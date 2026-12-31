@@ -180,7 +180,7 @@ jobs:
             tests/course-saving/two-writers.pg.test.ts \
             tests/course-saving/unseen-pages.pg.test.ts
 
-  # Run in parallel so real Next starts do not consume the storage job's timeout.
+  # Run in parallel so real starts of the app do not consume the storage job's timeout.
   local-postgres:
     name: Local PostgreSQL lifecycle
     runs-on: ubuntu-24.04

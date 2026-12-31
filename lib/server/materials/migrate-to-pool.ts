@@ -46,7 +46,7 @@ import { deleteMaterialObjects } from './bytes';
  * it at once: the row lock and the empty-pointer check settle each row.
  *
  * It runs only when an operator turns it on (`MATERIALS_POOL_BACKFILL=1`, see
- * `instrumentation.ts`), after every instance runs this release: deleting an
+ * `instrumentation-node.ts`), after every instance runs this release: deleting an
  * original while an older instance can still start would put it beyond that
  * instance's reach, and an older bootstrap drops the pointers. Not running it
  * is harmless: readers fall back to `oss_key`.
@@ -287,7 +287,7 @@ export interface DeletedOriginalsReport {
  * Retry the cleanup a source deletion does right after it commits: one
  * bounded pass over deleted sources that still name an old object, deleting
  * each by step 4. It migrates nothing and writes no root. Runs on every start
- * (`instrumentation.ts`), without the backfill's flag: see the module
+ * (`instrumentation-node.ts`), without the backfill's flag: see the module
  * docstring.
  */
 export async function removeDeletedOriginals(

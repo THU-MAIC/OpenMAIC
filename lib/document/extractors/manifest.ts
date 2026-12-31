@@ -2,7 +2,7 @@
  * Browser-safe extractor manifest (RFC #1153 part 1).
  *
  * Every document and media extractor's METADATA as plain data only. The two
- * client pages (`app/page.tsx`, `app/generation-preview/page.tsx`) need the
+ * client pages (`web/pages/classic-home.tsx`, `web/pages/generation-preview.tsx`) need the
  * expected-extractor identity and version for the derivation cache
  * (`resolveExpectedExtractor` / `extractorVersionFor` in
  * `lib/document/extraction-cache.ts`) — they must NOT drag the provider

@@ -23,7 +23,7 @@ function sources(directory: string): string[] {
 
 describe('native EventSource', () => {
   it('is not constructed by app code', () => {
-    const offenders = ['app', 'components', 'lib', 'packages'].flatMap((directory) =>
+    const offenders = ['web', 'components', 'lib', 'packages'].flatMap((directory) =>
       sources(join(ROOT, directory))
         .filter((path) => !/(^|\/)(node_modules|dist)\//.test(path))
         .filter((path) => NATIVE.test(readFileSync(path, 'utf8')))

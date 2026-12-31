@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * Recognise a touch event by its `changedTouches` list instead.
  */
 const ROOT = path.resolve(__dirname, '../..');
-const SCANNED = ['app', 'components', 'lib'];
+const SCANNED = ['web', 'components', 'lib'];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

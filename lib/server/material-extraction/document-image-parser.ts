@@ -129,8 +129,8 @@ function enqueue(job: PlanJob | RewriteJob, retainedBytes: number): ParseTask {
       running++;
       let worker: Worker;
       try {
-        // Keep this literal inside new Worker: Turbopack replaces it with the
-        // bundled worker chunk used by standalone deployments.
+        // Keep this literal inside new Worker: the build of the
+        // Runtime (scripts/build-runtime.mjs) replaces it with the bundled worker.
         worker = new Worker(
           join(process.cwd(), 'lib/server/material-extraction/document-image-worker.mjs'),
           {

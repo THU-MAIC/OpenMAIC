@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const ROOT = join(__dirname, '..', '..', '..');
-const SCANNED = ['app', 'lib', 'components', 'runtime'];
+const SCANNED = ['web', 'lib', 'components', 'runtime'];
 const SOURCE = /\.(ts|tsx)$/;
 const IDENTITY_MODULE = ['lib', 'server', 'identity'].join(sep) + sep;
 

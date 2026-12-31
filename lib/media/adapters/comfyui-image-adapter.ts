@@ -12,7 +12,7 @@
  *   2. Else if config.model names a workflow, load that file (validated against
  *      the public/ allowlist server-side).
  *   3. Else default to the first workflow file discovered in public/.
- *      → Ship at least one comfyui-*.json in your Next.js public/ directory.
+ *      → Ship at least one comfyui-*.json in the public/ directory.
  *
  * Nodes patched at runtime:
  *   "String (Multiline - Prompt)"  → inputs.value  = prompt
@@ -52,9 +52,9 @@ const log = {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_BASE_URL = 'http://localhost:8188';
-/** Default workflow filename (relative to Next.js public/) */
+/** Default workflow filename (relative to public/) */
 const DEFAULT_WORKFLOW_FILENAME = 'comfyui-workflow.json';
-/** Default public path for the workflow JSON (relative to Next.js public/) */
+/** Default public path for the workflow JSON (relative to public/) */
 const DEFAULT_WORKFLOW_PUBLIC_PATH = `/${DEFAULT_WORKFLOW_FILENAME}`;
 /** Polling interval while waiting for the queue to finish (ms) */
 const POLL_INTERVAL_MS = 1500;
@@ -82,7 +82,7 @@ interface ComfyUIImageGenerationConfig extends ImageGenerationConfig {
   workflowJson?: Record<string, unknown>;
   /**
    * Public URL path to fetch the workflow JSON from.
-   * Defaults to "/comfyui-workflow.json" (served from Next.js public/).
+   * Defaults to "/comfyui-workflow.json" (served from public/).
    */
   workflowPublicPath?: string;
 }
@@ -93,7 +93,7 @@ interface ComfyUIImageGenerationConfig extends ImageGenerationConfig {
 
 /**
  * Load and deep-clone the workflow.
- * - Browser: fetch() from the Next.js public/ origin
+ * - Browser: fetch() from the public/ origin
  * - Server (API route): read directly from disk with fs — relative URLs
  *   don't work in Node fetch since there's no browser origin to resolve against
  *
@@ -184,7 +184,7 @@ async function loadWorkflow(
       log.error(`Workflow file not found at "${filePath}"`);
       throw new Error(
         `ComfyUI: workflow file not found at "${filePath}". ` +
-          'Place comfyui-workflow.json in your Next.js public/ folder.',
+          'Place comfyui-workflow.json in the public/ folder.',
       );
     }
     const raw = fs.readFileSync(filePath, 'utf-8');
@@ -221,7 +221,7 @@ async function loadWorkflow(
     log.error(`Failed to load workflow from "${url}" (HTTP ${response.status})`);
     throw new Error(
       `ComfyUI: could not load workflow from "${url}" (HTTP ${response.status}). ` +
-        'Place comfyui-workflow.json in your Next.js public/ folder.',
+        'Place comfyui-workflow.json in the public/ folder.',
     );
   }
 

@@ -62,7 +62,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 // The workspace's visual layer. Imported HERE rather than from `globals.css`
 // so it lands in this route's CSS chunk only — `/` must not receive it.
@@ -86,7 +86,6 @@ import {
   resolveCourseAccess,
 } from '@/lib/workbench/course-read-only';
 import { fetchStageMeta, type StageMetaResult } from '@/lib/classroom/stage-meta-client';
-import { useRouter } from 'next/navigation';
 import { draftCourseTitle } from '@/lib/workbench/draft-course-title';
 import { findGuideCourse, seedGuideCourse } from '@/lib/workbench/guide-course';
 import {
@@ -210,12 +209,12 @@ function syncAttachedSessionTitle(sessionId: string, title: string | null): void
 }
 
 /**
- * Route seam: capture the deep link exactly once. Native History API writes
- * update Next's search-param readers, while the controller below keeps its own
- * live pane state and never treats those mirrored values as a second writer.
+ * Route seam: capture the deep link exactly once. The controller below keeps its
+ * own live pane state and mirrors it with the native History API, which the
+ * router does not follow. A link into the workspace mounts it anew (web/routes.tsx).
  */
 export function WorkspaceShell() {
-  const searchParams = useSearchParams();
+  const [searchParams] = useSearchParams();
   const [initialPanes] = useState(() => readWorkspacePanes(searchParams));
   return <WorkspaceShellController initialPanes={initialPanes} />;
 }
@@ -1912,7 +1911,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   // exist keeps the classroom's own not-found, and one in the viewer's own list
   // (saved from Discover) stays, read-only, where they put it. Read-only above
   // is the safety net while the answer is on its way.
-  const router = useRouter();
+  const navigate = useNavigate();
   const strangerCourseId =
     !courseListed &&
     panes.courseId &&
@@ -1923,8 +1922,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const classroomHref = useClassroomHref();
   const strangerHref = strangerCourseId && classroomHref(strangerCourseId);
   useEffect(() => {
-    if (strangerHref) router.replace(strangerHref);
-  }, [router, strangerHref]);
+    if (strangerHref) navigate(strangerHref, { replace: true });
+  }, [navigate, strangerHref]);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
   const agentBuilding = useAgentBuildingCourse(panes.courseId);
   const readOnlyCourse = isCourseReadOnly({

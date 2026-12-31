@@ -8,7 +8,7 @@
  * can never drift apart — a filename the UI offers is always a filename
  * the adapter will accept, and vice versa.
  *
- * Workflow files live flat in the Next.js `public/` directory and are
+ * Workflow files live flat in the `public/` directory and are
  * recognised by filename: must end in `.json` and either start with
  * "comfyui" or contain "workflow" (case-insensitive).
  *
@@ -61,7 +61,7 @@ export function isComfyuiWorkflowFilename(filename: string): boolean {
  * Async because fs/path are loaded dynamically — callers must `await` this.
  *
  * The `typeof window === 'undefined'` guard below isn't just a runtime
- * safety check: Turbopack/webpack can statically eliminate code behind it
+ * safety check: a bundler can statically eliminate code behind it
  * for the client bundle, which is what lets the dynamic `import('fs')`
  * resolve at all. Without the guard, the bundler can't prove this branch
  * is server-only and tries to resolve 'fs' for the browser build too,
@@ -71,7 +71,7 @@ export function isComfyuiWorkflowFilename(filename: string): boolean {
 export async function listComfyuiWorkflows(): Promise<ComfyuiWorkflowEntry[]> {
   // Server-side only — see file-level note. The `typeof window === 'undefined'`
   // guard must wrap the dynamic import directly (not an early-return above
-  // it) to match the shape Turbopack already dead-code-eliminates correctly
+  // it) to match the shape bundlers eliminate as dead code
   // in comfyui-image-adapter.ts's loadWorkflow().
   if (typeof window === 'undefined') {
     try {

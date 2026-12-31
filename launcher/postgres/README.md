@@ -55,5 +55,5 @@ macOS and Linux keep the private socket. On Windows 10 version 1903 or later:
   memory, without which PostgreSQL cannot start, and `server.log`. We say so and wait for
   that file for up to two minutes.
 - There are no signals. The launcher stops on Ctrl-C, when its terminal closes and when
-  its parent disconnects. If it is killed, Windows ends the Runtime and Next.js too.
+  its parent disconnects. If it is killed, Windows ends the other processes too.
   PostgreSQL survives, and the next start retires it as on the other systems.

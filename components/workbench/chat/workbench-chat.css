@@ -55,7 +55,7 @@
     /* The Latin mono faces have no CJK coverage; name the CJK faces so a
        Chinese character inside `inline code` falls back to a chosen face. */
     --wb-font-mono:
-      var(--font-geist-mono), ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas,
+      'Geist Mono Variable', ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas,
       'Noto Sans Mono CJK SC', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', monospace;
     /* Inline-code chip strength, mixed from currentColor so one percentage
        covers every surface the prose can land on. */

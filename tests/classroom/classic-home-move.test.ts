@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listFolders, listStages } from '@/lib/utils/stage-storage';
-import { ClassicHomePage } from '@/app/classic-home';
+import { ClassicHomePage } from '@/web/pages/classic-home';
 import { I18nProvider } from '@/lib/hooks/use-i18n';
 import { ThemeProvider } from '@/lib/hooks/use-theme';
 import {
@@ -23,11 +23,13 @@ vi.mock('@/lib/utils/stage-storage', async (importOriginal) => ({
   listFolders: vi.fn(async () => [{ id: 'f1', name: 'Math', createdAt: 1, updatedAt: 1 }]),
   setStageFolder,
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+  };
+});
 
 type BeforeMove = NonNullable<WorkbenchShellExtensions['beforeMoveCourse']>;
 

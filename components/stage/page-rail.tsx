@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router-dom';
 import { useReducedMotion } from 'motion/react';
 import { ChevronRight, PanelLeftClose } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -52,7 +52,7 @@ export function PageRail({
   children,
 }: PageRailProps) {
   const { t } = useI18n();
-  const router = useRouter();
+  const navigate = useNavigate();
   const brand = useBrand();
   const hideChromeBrand = useHideChromeBrand();
   const inWorkbenchPanel = useInWorkbenchPanel();
@@ -182,7 +182,7 @@ export function PageRail({
           {inWorkbenchPanel || hideChromeBrand ? null : (
             <button
               type="button"
-              onClick={() => router.push('/')}
+              onClick={() => navigate('/')}
               title={t('generation.backToHome')}
               className="-mx-1.5 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 transition-all duration-150 hover:bg-gray-100/80 active:scale-[0.97] dark:hover:bg-gray-800/60"
             >

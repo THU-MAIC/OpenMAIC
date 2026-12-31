@@ -60,7 +60,7 @@ describe.each([
   ['on', 'true'],
 ])('course library with the agent runtime %s', (_label, runtimeFlag) => {
   let pool: PGlitePool;
-  let web: typeof import('../helpers/web-runtime');
+  let web: typeof import('../helpers/runtime');
   let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>>;
 
   beforeEach(async () => {
@@ -79,7 +79,7 @@ describe.each([
     pool = new PGlitePool(db);
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
-    web = await import('../helpers/web-runtime');
+    web = await import('../helpers/runtime');
     runtime = await web.startTestRuntime();
   }, 30_000);
 

@@ -359,8 +359,8 @@ remain usable with a generic localized retry hint when no authored hint exists.
 New attempts persist the learner's submitted `answers`; old attempts remain valid.
 Changing an unsubmitted choice does not regrade it or reveal another explanation.
 
-Report generation acknowledges its durable claim before executing analysis with
-Next.js `after`. The browser polls saved state with token-free GET requests;
+Report generation acknowledges its durable claim before executing analysis after
+the answer. The browser polls saved state with token-free GET requests;
 closing the page or the HTTP connection cannot cancel an accepted background
 analysis. The bounded report budget, owner scope, attempt fence and stale-claim
 retry remain in force, without introducing a new queue. Empty/non-JSON gateway

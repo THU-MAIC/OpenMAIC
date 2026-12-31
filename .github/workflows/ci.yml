@@ -312,7 +312,7 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      # And the web app's routes in front of the Runtime, on the same database.
+      # And the browser's side of the Runtime contract, on the same database.
       - name: CLI smoke
         env:
           PG_CONTRACT_URL: postgresql://postgres:postgres@localhost:5432/openmaic
@@ -505,7 +505,7 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: docker build --file render-service/Dockerfile --tag openmaic-render-service:ci .
 
-  # Browser checks that need Chromium but no Next build or database.
+  # Browser checks that need Chromium but no build of the web app or database.
   e2e:
     name: Browser checks & Hyperframes
     runs-on: ubuntu-latest
@@ -635,18 +635,7 @@ jobs:
       - *cache-browser
       - *install-browser
 
-      # No `.next/cache` restore: the build starts cold. The cache was keyed on
-      # the lockfile and next.config.ts only, so every run restored the
-      # Turbopack cache of an older commit, and builds from it shipped a stale
-      # app/globals.css (without the `--safe-area-*` variables the phone
-      # layout reads) while the rest of the CSS was current. The phone e2e
-      # specs then failed on every attempt and ran the job out of time.
-
-      # Files the build must not copy; the check after it looks for them.
-      - name: Plant markers for the standalone output check
-        run: node scripts/check-standalone-output.mjs --plant
-
-      # Dedicated so a cold `next build` is not charged against Playwright's
+      # Dedicated so the build is not charged against Playwright's
       # webServer readiness budget (120s). NEXT_PUBLIC_MAIC_EDITOR_ENABLED is a
       # build-time flag and must be set here, not only on `pnpm start`.
       - name: Build
@@ -654,9 +643,6 @@ jobs:
         env:
           NEXT_PUBLIC_MAIC_EDITOR_ENABLED: 'true'
           NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED: 'true'
-
-      - name: Check the standalone output
-        run: node scripts/check-standalone-output.mjs
 
       # playwright.config.ts maps E2E_SHARD to its files; the shards are
       # grouped by duration, not by test count.
@@ -697,8 +683,8 @@ jobs:
       #   - packages/, scripts/: copied into the deps stage; the builder runs
       #     build:packages under a 1 GiB V8 heap cap (#1526) and the build
       #     scripts from scripts/.
-      #   - next.config.*, tsconfig*.json: the standalone output and the
-      #     production tsconfig the builder's `next build` uses.
+      #   - vite.config.ts, index.html, tsconfig.json: how the web app and the
+      #     Runtime are built.
       #   - lib/document/local-parser/, runtime/, launcher/, docker-compose.yml
       #     and its defaults: what the last steps run in the image.
       #   - .github/workflows/ci.yml: this job itself.
@@ -727,7 +713,7 @@ jobs:
           if [ "$scope" = inputs ]; then
             inputs="$(printf '%s\n' "$changed" | grep -E \
               -e '^(Dockerfile|\.dockerignore|docker-compose(\.defaults\.env|\.yml)|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
-              -e '^(next\.config\.[^/]+|tsconfig[^/]*\.json)$' \
+              -e '^(vite\.config\.ts|index\.html|tsconfig\.json)$' \
               -e '^(packages|scripts)/' \
               -e '^(lib/document/local-parser|runtime|launcher)/' \
               -e '^\.github/workflows/ci\.yml$' \
@@ -777,7 +763,6 @@ jobs:
           docker run --rm --memory 4g --volume "$PWD/scripts:/smoke:ro" openmaic:ci
           node /smoke/smoke-test-local-parser.mjs
 
-      # `docker compose --profile runtime` runs it in a container of its own.
       - name: Start the Runtime in the image
         if: steps.changes.outputs.changed == 'true'
         run: >-
@@ -796,10 +781,10 @@ jobs:
         timeout-minutes: 8
         run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci
 
-      - name: Generate a course with the web server and the Runtime in two containers
+      - name: Generate a course with the background workers in a container of their own
         if: steps.changes.outputs.changed == 'true'
         timeout-minutes: 8
-        run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci runtime
+        run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci worker
 
       # The bundled database is for source checkouts. The image always gets a DATABASE_URL.
       - name: The image has no PostgreSQL package

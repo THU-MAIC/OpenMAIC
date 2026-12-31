@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeft, Redo2, Undo2 } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -40,8 +40,8 @@ interface CommandBarProps {
 export function CommandBar({ title, commands, trailing }: CommandBarProps) {
   const { t } = useI18n();
   const history = useCourseHistory();
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const exitHref = useClassroomExitHref();
   const exitLabel = t(classroomExitLabelKey(searchParams, exitHref));
 
@@ -53,7 +53,7 @@ export function CommandBar({ title, commands, trailing }: CommandBarProps) {
         <IconButton
           title={exitLabel}
           aria-label={exitLabel}
-          onClick={() => exitClassroom(router, searchParams, exitHref)}
+          onClick={() => exitClassroom(navigate, searchParams, exitHref)}
         >
           <ArrowLeft className="h-4 w-4" />
         </IconButton>

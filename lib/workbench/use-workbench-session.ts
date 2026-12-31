@@ -13,7 +13,7 @@
  * Anything else would put the slide DSL in the event log and give the browser
  * two disagreeing copies of the course.
  *
- * The log comes from the Runtime contract, forwarded by the web server
+ * The log comes from the Runtime contract, answered by the server
  * (`session-events.ts`).
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';

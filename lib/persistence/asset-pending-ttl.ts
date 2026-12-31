@@ -21,7 +21,7 @@ import { DEFAULT_ASSET_PENDING_TTL_MS } from '@openmaic/storage';
  * Parsed like `ASSET_QUOTA_BYTES` rather than like `ASSET_COLLECTION_GRACE_MS`:
  * a value that is not a positive integer throws instead of falling back,
  * because a deployment that typed `24h` must not silently run on a window
- * nobody chose. `instrumentation.ts` calls this before the server is ready, so
+ * nobody chose. `instrumentation-node.ts` calls this before the server is ready, so
  * the throw stops a misconfigured process from starting.
  */
 export function resolveAssetPendingTtlMs(): number {

@@ -8,7 +8,6 @@ vi.mock('@/components/sandbox/client', () => ({
   saveSandboxSettings: mocked.request,
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: mocked.t }) }));
-vi.mock('next/link', () => ({ default: 'a' }));
 import { SandboxSettings } from '@/components/settings/sandbox-settings';
 let root: Root;
 let host: HTMLElement;

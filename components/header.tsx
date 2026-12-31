@@ -2,7 +2,7 @@
 
 import { ArrowLeft } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { StageMode } from '@/lib/types/stage';
 import { classroomExitLabelKey, exitClassroom } from '@/lib/workbench/classroom-exit';
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
@@ -46,8 +46,8 @@ export function Header({
   canCopyCourse,
 }: HeaderProps) {
   const { t } = useI18n();
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const exitHref = useClassroomExitHref();
   const exitLabel = t(classroomExitLabelKey(searchParams, exitHref));
   const courseName = useStageStore((s) => s.stage?.name) || t('workspace.untitledCourse');
@@ -55,7 +55,7 @@ export function Header({
   const exitButton = (
     <button
       data-testid="classroom-exit"
-      onClick={() => exitClassroom(router, searchParams, exitHref)}
+      onClick={() => exitClassroom(navigate, searchParams, exitHref)}
       className="shrink-0 p-2 rounded-lg text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
       title={exitLabel}
       aria-label={exitLabel}

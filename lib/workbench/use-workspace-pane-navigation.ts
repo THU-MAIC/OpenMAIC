@@ -4,17 +4,13 @@
  * Client-owned navigation for the Pro workspace panes.
  *
  * `session`, `course` and `view` describe view state inside one already-mounted
- * workspace. Sending those changes through Next's router performs an App
- * Router navigation (and can request a fresh RSC payload) even though no
- * server component or route segment changed. This controller keeps the live
+ * workspace. Sending those changes through the router would make every
+ * address-bar mirror repaint the whole workbench. This controller keeps the live
  * state in React, mirrors it to the address bar with the native History API,
  * and restores it on browser back/forward.
  *
- * Next patches pushState/replaceState so its own `usePathname` and
- * `useSearchParams` readers stay in sync. The workspace itself deliberately
- * does not subscribe to those readers after its initial deep-link snapshot:
- * otherwise every address-bar mirror would make the route wrapper repaint
- * the whole workbench.
+ * The router does not notice those writes, so its own location stays that of the
+ * last link. Read `window.location` where the workspace's address matters.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';

@@ -179,8 +179,8 @@ describe('classroom surfaces feed the sidecar into the gate', () => {
   });
 
   it('the standalone route mounts the shared page variant', () => {
-    const source = readFileSync(join(process.cwd(), 'app/classroom/[id]/page.tsx'), 'utf8');
-    expect(source).toContain('import { ClassroomSurface }');
+    const source = readFileSync(join(process.cwd(), 'web/routes.tsx'), 'utf8');
+    expect(source).toContain('{ ClassroomSurface }');
     expect(source).toContain('variant="page"');
   });
 
