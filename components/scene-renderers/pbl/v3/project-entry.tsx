@@ -4,9 +4,11 @@ import { studyClient } from '@/lib/pbl/study-client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { PblProject } from '@/runtime/contract/generated/sdk';
 import { useStageStore } from '@/lib/store/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { ProjectHero } from '../project-hero';
 import { ProjectCast } from './project-cast';
 import { PBLWorkspaceLayer } from '../workspace-layer';
@@ -21,6 +23,7 @@ export function PBLV3Container({
   projectChecksum?: string;
 }) {
   const stageId = useStageStore((state) => state.stage?.id);
+  const { identity } = useWorkbenchShellExtensions();
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const [entrance, setEntrance] = useState<PblProject | null>(null);
@@ -83,6 +86,12 @@ export function PBLV3Container({
   // Only unmount detaches the host; fullscreen changes must never run this cleanup.
   useLayoutEffect(() => () => portalHost?.remove(), [portalHost]);
   const launch = () => {
+    if (entrance?.signInRequired) {
+      const signIn = identity?.signIn;
+      if (signIn) (signIn.onProjectStart ?? signIn.onSelect)();
+      else toast.info(t('workspace.account.signIn'));
+      return;
+    }
     setInitialEntry(entrance?.started === false);
     setAutoExpand(true);
     setReportOpen(false);

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 import { SandboxError, sandboxNotFound } from '@/lib/sandbox/errors';
-import { projectModelEnabled } from '@/lib/server/pbl-v3/generation/model-client';
 import { projectEnvironment } from '@/lib/server/pbl-v3/project-model';
 import {
   configureProjectModelProvider,
+  projectModelAccess,
   resetProjectModelProviderForTests,
 } from '@/lib/server/project-model';
 
@@ -37,16 +37,29 @@ afterEach(() => {
 
 it('keeps the template fallback and skips hooks for ordinary projects', async () => {
   vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
-  expect(projectModelEnabled()).toBe(false);
+  expect(projectModelAccess(study.owner_id)).toBe('unavailable');
   vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'relay');
-  expect(projectModelEnabled()).toBe(true);
+  expect(projectModelAccess(study.owner_id)).toBe('available');
   resetProjectModelProviderForTests();
   vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
   const { service, provider } = fixture();
-  expect(projectModelEnabled()).toBe(true);
+  expect(projectModelAccess(study.owner_id)).toBe('available');
   await projectEnvironment(service, study, false).prepare('env');
   expect(service.create).toHaveBeenCalledWith('env', 'pbl-study');
   expect(provider.issue).not.toHaveBeenCalled();
+});
+
+it('keeps a failed host preflight private and never falls back to the template', () => {
+  vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'relay');
+  configureProjectModelProvider({
+    baseUrl: () => endpoint,
+    access() {
+      throw new Error(secret);
+    },
+    issue: vi.fn(),
+    verify: vi.fn(),
+  });
+  expect(projectModelAccess(study.owner_id)).toBe('unavailable');
 });
 
 it('fills the project client settings and preserves additional host variables', async () => {

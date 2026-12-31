@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.40.0';
+export const CONTRACT_VERSION = '0.41.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -1519,6 +1519,7 @@ export type PblProject = {
     };
   };
   started: boolean;
+  signInRequired?: boolean;
   studyId: string | null;
   reportAvailable: boolean;
   companions: boolean;
