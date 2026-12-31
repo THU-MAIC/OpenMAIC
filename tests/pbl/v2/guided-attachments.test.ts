@@ -150,14 +150,18 @@ it('previews a pasted 5 MiB image locally and keeps both caption and original ac
   expect(host.querySelector('[role=alert]')?.textContent).toBe('upload.materialUploadFailed');
   expect(send).not.toHaveBeenCalled();
   expect(text().value).toBe('Caption');
-  send.mockResolvedValueOnce(false);
+  send.mockImplementationOnce(async (_intent, onRefused) => {
+    onRefused('Sign in to continue.');
+    return false;
+  });
   await submit();
-  expect(dialog()).toBeTruthy();
+  expect(dialog()?.querySelector('[role=alert]')?.textContent).toBe('Sign in to continue.');
+  expect(text().value).toBe('Caption');
   await submit();
   expect(putAsset).toHaveBeenCalledTimes(2);
   expect(putAsset).toHaveBeenCalledWith(file, { contentType: 'image/jpeg' });
   expect(send).toHaveBeenCalledTimes(2);
-  expect(send).toHaveBeenLastCalledWith({
+  expect(send.mock.lastCall?.[0]).toEqual({
     action: 'submit',
     submission: {
       microtaskId: 'task',
@@ -185,7 +189,7 @@ it('retains the PDF original while submitting the edited extraction', async () =
   await edit('Edited');
   await submit();
   expect(putAsset).toHaveBeenCalledWith(pdf, { contentType: 'application/pdf' });
-  expect(send).toHaveBeenCalledWith({
+  expect(send.mock.lastCall?.[0]).toEqual({
     action: 'submit',
     submission: {
       microtaskId: 'task',
@@ -217,7 +221,7 @@ it('drops the previous reference on rejected replacement and submits the final e
   await edit('edited');
   await submit();
   expect(putAsset).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenLastCalledWith({
+  expect(send.mock.lastCall?.[0]).toEqual({
     action: 'submit',
     submission: {
       microtaskId: 'task',
@@ -295,7 +299,7 @@ it('removes the local preview without uploading and preserves the typed caption'
   expect(host.querySelector('img')).toBeNull();
   await submit();
   expect(putAsset).not.toHaveBeenCalled();
-  expect(send).toHaveBeenCalledWith({
+  expect(send.mock.lastCall?.[0]).toEqual({
     action: 'submit',
     submission: { microtaskId: 'task', kind: 'text', content: 'Caption' },
   });
@@ -428,7 +432,7 @@ it.each(['project', 'scenario'])(
     expect(text().value).toBe('');
     await edit('New work');
     await submit();
-    expect(send).toHaveBeenCalledWith({
+    expect(send.mock.lastCall?.[0]).toEqual({
       action: 'submit',
       submission: { microtaskId: 'next', kind: 'text', content: 'New work' },
     });
@@ -468,7 +472,7 @@ it('keeps the PDF visible in paste mode until removed, retaining edits without u
   expect(dialog()?.textContent).not.toContain('work.pdf');
   await submit();
   expect(putAsset).not.toHaveBeenCalled();
-  expect(send).toHaveBeenCalledWith({
+  expect(send.mock.lastCall?.[0]).toEqual({
     action: 'submit',
     submission: { microtaskId: 'task', kind: 'text', content: 'New answer' },
   });
