@@ -3,13 +3,13 @@
 import { Redo2, Undo2 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCourseHistory } from '@/lib/edit/use-course-history';
-
-const BUTTON_CLASS =
-  'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60';
+import { COURSE_TOOLBAR_ICON } from '@/components/workbench/CourseToolbar';
+import { CourseIssuesPill } from '@/components/edit/CourseIssues';
 
 /**
- * Undo/redo for a host that hides the CommandBar and offers its own header
- * (the workbench's classroom pane). Portalled there by `EditShell`.
+ * The editing tools for a host that hides the CommandBar and offers its own
+ * header (the workbench's classroom pane): undo/redo, then the course issues
+ * count while there are any. Portalled there by `EditShell`.
  */
 export function HeaderHistoryControls() {
   const { t } = useI18n();
@@ -23,9 +23,9 @@ export function HeaderHistoryControls() {
         onClick={history.undo}
         aria-label={t('edit.undo')}
         title={t('edit.undo')}
-        className={BUTTON_CLASS}
+        className={COURSE_TOOLBAR_ICON}
       >
-        <Undo2 className="size-3.5" aria-hidden="true" />
+        <Undo2 className="size-4" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -34,10 +34,11 @@ export function HeaderHistoryControls() {
         onClick={history.redo}
         aria-label={t('edit.redo')}
         title={t('edit.redo')}
-        className={BUTTON_CLASS}
+        className={COURSE_TOOLBAR_ICON}
       >
-        <Redo2 className="size-3.5" aria-hidden="true" />
+        <Redo2 className="size-4" aria-hidden="true" />
       </button>
+      <CourseIssuesPill />
     </>
   );
 }

@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX com espaços reservados + páginas interativas (recomendado)",
     "packSlidesOnly": "PPTX apenas de slides + páginas interativas",
     "exporting": "Exportando...",
+    "menu": "Exportar",
     "exportSuccess": "Exportação concluída",
     "exportFailed": "Falha na exportação",
     "keepsExporting": "Você pode fechar esta página e baixar o arquivo aqui depois.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "Abra no espaço de trabalho para continuar aprimorando este curso em uma conversa",
     "makeOwnCourse": "Crie seu próprio curso",
     "makeOwnCourseHint": "Comece seu próprio curso na bancada de trabalho",
+    "moreActions": "Mais",
     "createNewCourse": "Criar um novo curso",
     "createNewCourseDesc": "Abra a bancada de trabalho para criar um novo curso do zero",
     "dock": {
@@ -818,12 +820,12 @@
       "globalTools": "Ferramentas globais"
     },
     "issues": {
-      "buttonLabel": "Problemas do curso",
-      "buttonLabelWithCount": "Problemas do curso ({{count}})",
-      "summary": "{{count}} problemas",
-      "summary_one": "{{count}} problema",
-      "summary_other": "{{count}} problemas",
-      "empty": "Nenhum problema encontrado neste curso.",
+      "buttonLabel": "Verificação da aula",
+      "buttonLabelWithCount": "Verificação da aula ({{count}} a ajustar)",
+      "summary": "{{count}} itens a ajustar",
+      "summary_one": "{{count}} item a ajustar",
+      "summary_other": "{{count}} itens a ajustar",
+      "empty": "Tudo está completo — nada a ajustar.",
       "goToPage": "Ir para {{page}}",
       "pageLabel": "Página {{index}} · {{title}}",
       "untitledPage": "Página sem título",
@@ -838,7 +840,7 @@
       },
       "fixWithAgent": "Corrigir com IA",
       "fixPrefill": "Corrija os problemas listados neste curso. Comece pela lista, resolva todos os itens dela e não procure outros problemas.",
-      "loadFailed": "Não foi possível verificar problemas neste curso."
+      "loadFailed": "Não foi possível executar a verificação da aula."
     }
   },
   "whiteboard": {

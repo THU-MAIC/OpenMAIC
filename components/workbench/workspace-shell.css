@@ -2732,7 +2732,6 @@
   flex-shrink: 0;
   align-items: center;
   gap: 6px;
-  margin-right: 6px;
   padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--ws-accent-thread);

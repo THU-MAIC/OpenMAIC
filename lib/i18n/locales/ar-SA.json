@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX بشرائح بديلة + صفحات تفاعلية (موصى به)",
     "packSlidesOnly": "PPTX شرائح فقط + صفحات تفاعلية",
     "exporting": "جارٍ التصدير...",
+    "menu": "تصدير",
     "exportSuccess": "تم التصدير بنجاح",
     "exportFailed": "فشل التصدير",
     "keepsExporting": "يمكنك إغلاق هذه الصفحة وتنزيل الملف من هنا لاحقًا.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "افتح في مساحة العمل لمتابعة تطوير هذه الدورة عبر المحادثة",
     "makeOwnCourse": "أنشئ دورتك الخاصة",
     "makeOwnCourseHint": "ابدأ دورتك الخاصة في طاولة العمل",
+    "moreActions": "المزيد",
     "createNewCourse": "إنشاء دورة جديدة",
     "createNewCourseDesc": "افتح طاولة العمل لبناء دورة جديدة من الصفر",
     "dock": {
@@ -818,12 +820,12 @@
       "globalTools": "أدوات عامة"
     },
     "issues": {
-      "buttonLabel": "مشكلات الدورة",
-      "buttonLabelWithCount": "مشكلات الدورة ({{count}})",
-      "summary": "{{count}} مشكلات",
-      "summary_one": "{{count}} مشكلة",
-      "summary_other": "{{count}} مشكلات",
-      "empty": "لم يُعثر على مشكلات في هذه الدورة.",
+      "buttonLabel": "فحص الدرس",
+      "buttonLabelWithCount": "فحص الدرس ({{count}} للتحسين)",
+      "summary": "{{count}} عناصر للتحسين",
+      "summary_one": "{{count}} عنصر للتحسين",
+      "summary_other": "{{count}} عناصر للتحسين",
+      "empty": "محتوى الدرس مكتمل ولا توجد عناصر للتحسين.",
       "goToPage": "الانتقال إلى {{page}}",
       "pageLabel": "الصفحة {{index}} · {{title}}",
       "untitledPage": "صفحة بلا عنوان",
@@ -838,7 +840,7 @@
       },
       "fixWithAgent": "إصلاح بالذكاء الاصطناعي",
       "fixPrefill": "يُرجى إصلاح المشكلات الواردة في قائمة مشكلات هذه الدورة. ابدأ بالقائمة وأصلح كل ما فيها دون البحث عن مشكلات أخرى.",
-      "loadFailed": "تعذّر فحص هذه الدورة بحثًا عن مشكلات."
+      "loadFailed": "تعذّر إجراء فحص الدرس."
     }
   },
   "whiteboard": {

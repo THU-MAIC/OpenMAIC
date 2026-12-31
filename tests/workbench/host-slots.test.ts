@@ -3,6 +3,7 @@
 /** What a host adds on the classroom page and in conversations (`WorkbenchShellExtensions`). */
 import { act, createElement, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { Share2 } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CanvasArea } from '@/components/canvas/canvas-area';
@@ -188,20 +189,30 @@ describe('sceneActions and courseActions on a phone', () => {
     useStageStore.setState(before, true);
   });
 
+  /** A button's text, or its accessible name when it is an icon. */
+  const names = (parent: Element) =>
+    [...parent.querySelectorAll('button')].map(
+      (button) => button.textContent || button.getAttribute('aria-label'),
+    );
+  const share = (id: string, name: string, onSelect = () => {}) => ({
+    primary: { id: 'share', label: `${id} ${name}`, icon: Share2, onSelect },
+  });
+
   it('are first in the row over the page, and leave playback alone', async () => {
     const pressed = vi.fn();
+    const shared = vi.fn();
     const onPlayPause = vi.fn();
     const value: WorkbenchShellExtensions = {
       sceneActions: (courseId, sceneId) =>
         createElement('button', { onClick: pressed }, `${courseId}/${sceneId}`),
-      courseActions: ({ id, name }) => createElement('button', null, `${id} ${name}`),
+      courseActions: ({ id, name }) => share(id, name, shared),
     };
     await render(area({ onPlayPause }), value);
-    expect([...row().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+    expect(names(row())).toEqual([
       'c1/p1',
       'c1 Course',
-      '',
-      '',
+      'mobileClassroom.captions',
+      'stage.fullscreen',
     ]);
 
     await act(async () => row().querySelector('button')!.click());
@@ -210,8 +221,25 @@ describe('sceneActions and courseActions on a phone', () => {
     expect(onPlayPause).not.toHaveBeenCalled();
     expect(chrome().dataset.visible).toBe('true');
 
+    await act(async () => row().querySelectorAll('button')[1].click());
+    expect(shared).toHaveBeenCalledOnce();
+    expect(onPlayPause).not.toHaveBeenCalled();
+
     await render(area({ isPendingScene: true }), value);
-    expect(row().querySelector('button')!.textContent).toBe('c1 Course');
+    expect(row().querySelector('button')!.getAttribute('aria-label')).toBe('c1 Course');
+  });
+
+  it('keep the host menu entries behind a button of their own', async () => {
+    const value: WorkbenchShellExtensions = {
+      courseActions: () => ({ menuItems: [{ id: 'save', label: 'Save', onSelect: () => {} }] }),
+    };
+    await render(area(), value);
+    expect(names(row())).toEqual([
+      'stage.moreActions',
+      'mobileClassroom.captions',
+      'stage.fullscreen',
+    ]);
+    expect(row().querySelector('[data-testid="mobile-course-host-menu"]')).not.toBeNull();
   });
 
   it('are in the bar of a quiz, which never shows that row', async () => {
@@ -219,21 +247,23 @@ describe('sceneActions and courseActions on a phone', () => {
     const value: WorkbenchShellExtensions = {
       sceneActions: (courseId, sceneId) =>
         createElement('button', { onClick: pressed }, `${courseId}/${sceneId}`),
-      courseActions: ({ id, name }) => createElement('button', null, `${id} ${name}`),
+      courseActions: ({ id, name }) => share(id, name),
     };
     const quiz = { id: 'q1', type: 'quiz', content: { type: 'quiz', questions: [] } } as never;
     const bar = () => document.querySelector('[data-testid="mobile-quiz-navigation"]')!;
     const labels = (parent: Element) =>
-      [...parent.querySelectorAll('button')].map((button) => button.textContent);
+      [...parent.querySelectorAll('button')].map(
+        (button) => button.textContent || button.getAttribute('aria-label'),
+      );
     await render(area({ currentScene: quiz }), value);
     expect(chrome().dataset.visible).toBe('false');
-    expect(labels(bar())).toEqual(['', 'c1/q1', 'c1 Course']);
-    expect(labels(row())).toEqual(['', '']);
+    expect(labels(bar())).toEqual(['common.back', 'c1/q1', 'c1 Course']);
+    expect(labels(row())).toEqual(['mobileClassroom.captions', 'stage.fullscreen']);
     await act(async () => bar().querySelectorAll('button')[1].click());
     expect(pressed).toHaveBeenCalledOnce();
 
     await render(area({ currentScene: quiz }));
-    expect(labels(bar())).toEqual(['']);
+    expect(labels(bar())).toEqual(['common.back']);
   });
 
   it('are not in the playback toolbar as well', async () => {
