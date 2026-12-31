@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX kèm giữ chỗ + trang tương tác (khuyên dùng)",
     "packSlidesOnly": "PPTX chỉ có slide + trang tương tác",
     "exporting": "Đang xuất…",
+    "menu": "Xuất",
     "exportSuccess": "Xuất thành công",
     "exportFailed": "Xuất không thành công",
     "keepsExporting": "Bạn có thể đóng trang này và tải tệp xuống tại đây sau.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "Mở trong không gian làm việc để tiếp tục khóa học này qua trò chuyện",
     "makeOwnCourse": "Tạo bài học của bạn",
     "makeOwnCourseHint": "Tạo bài học của riêng bạn trong không gian làm việc",
+    "moreActions": "Thêm",
     "createNewCourse": "Tạo khóa học mới",
     "createNewCourseDesc": "Mở không gian làm việc để xây dựng khóa học mới từ đầu",
     "dock": {

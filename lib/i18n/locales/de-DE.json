@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX mit Platzhaltern + interaktive Seiten (empfohlen)",
     "packSlidesOnly": "PPTX nur mit Folien + interaktive Seiten",
     "exporting": "Wird exportiert...",
+    "menu": "Exportieren",
     "exportSuccess": "Export erfolgreich",
     "exportFailed": "Export fehlgeschlagen",
     "keepsExporting": "Sie können diese Seite schließen und die Datei später hier herunterladen.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "Im Arbeitsbereich öffnen, um im Gespräch an diesem Kurs weiterzuarbeiten",
     "makeOwnCourse": "Eigenen Kurs erstellen",
     "makeOwnCourseHint": "Im Arbeitsbereich einen eigenen Kurs erstellen",
+    "moreActions": "Mehr",
     "createNewCourse": "Neuen Kurs erstellen",
     "createNewCourseDesc": "Workbench öffnen, um einen neuen Kurs von Grund auf zu erstellen",
     "dock": {

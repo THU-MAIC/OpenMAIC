@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX con marcadores + páginas interactivas (recomendado)",
     "packSlidesOnly": "PPTX solo con diapositivas + páginas interactivas",
     "exporting": "Exportando...",
+    "menu": "Exportar",
     "exportSuccess": "Exportación exitosa",
     "exportFailed": "Error al exportar",
     "keepsExporting": "Puedes cerrar esta página y descargar el archivo aquí más tarde.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "Abrir en el espacio de trabajo para seguir con este curso en una conversación",
     "makeOwnCourse": "Crear mi clase",
     "makeOwnCourseHint": "Crea tu propia clase en el espacio de trabajo",
+    "moreActions": "Más",
     "createNewCourse": "Crear un curso nuevo",
     "createNewCourseDesc": "Abre el espacio de trabajo para crear un curso desde cero",
     "dock": {

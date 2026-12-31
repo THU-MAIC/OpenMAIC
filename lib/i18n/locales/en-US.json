@@ -111,6 +111,7 @@
     "packWithPlaceholders": "PPTX with placeholders + interactive pages (recommended)",
     "packSlidesOnly": "Slides-only PPTX + interactive pages",
     "exporting": "Exporting...",
+    "menu": "Export",
     "exportSuccess": "Export successful",
     "exportFailed": "Export failed",
     "keepsExporting": "You can close this page and download the file here later.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "Open in the workspace, to keep working on this course in a conversation",
     "makeOwnCourse": "Make your own course",
     "makeOwnCourseHint": "Start your own course in the workbench",
+    "moreActions": "More",
     "createNewCourse": "Create a new course",
     "createNewCourseDesc": "Open the workbench to build a new course from scratch",
     "dock": {

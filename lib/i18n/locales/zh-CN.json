@@ -111,6 +111,7 @@
     "packWithPlaceholders": "含占位页的 PPTX + 交互式页面（推荐）",
     "packSlidesOnly": "仅幻灯片 PPTX + 交互式页面",
     "exporting": "正在导出...",
+    "menu": "导出",
     "exportSuccess": "导出成功",
     "exportFailed": "导出失败",
     "keepsExporting": "可以关闭页面，稍后回到这里下载文件。",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "在工作台中打开，可以继续对话修改这门课",
     "makeOwnCourse": "做一节自己的课",
     "makeOwnCourseHint": "去工作台做一节自己的课",
+    "moreActions": "更多",
     "createNewCourse": "创建新课程",
     "createNewCourseDesc": "打开工作台，从零开始制作一节新课程",
     "dock": {

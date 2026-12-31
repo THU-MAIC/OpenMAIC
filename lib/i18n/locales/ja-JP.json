@@ -111,6 +111,7 @@
     "packWithPlaceholders": "プレースホルダー付き PPTX + インタラクティブページ（推奨）",
     "packSlidesOnly": "スライドのみの PPTX + インタラクティブページ",
     "exporting": "エクスポート中...",
+    "menu": "エクスポート",
     "exportSuccess": "エクスポートが完了しました",
     "exportFailed": "エクスポートに失敗しました",
     "keepsExporting": "このページを閉じても、あとでここからファイルをダウンロードできます。",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "ワークスペースで開き、会話しながらこのコースの作業を続ける",
     "makeOwnCourse": "自分のコースを作る",
     "makeOwnCourseHint": "ワークベンチで自分のコースを作る",
+    "moreActions": "その他",
     "createNewCourse": "新しいコースを作成",
     "createNewCourseDesc": "ワークベンチを開いて最初から新しいコースを作成します",
     "dock": {

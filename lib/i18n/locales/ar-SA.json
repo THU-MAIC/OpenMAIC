@@ -173,6 +173,7 @@
     "slideFallback": "الشريحة {{order}}",
     "mediaPending": "في انتظار انتهاء إنشاء الوسائط",
     "exporting": "جارٍ التصدير...",
+    "menu": "تصدير",
     "exportSuccess": "تم التصدير بنجاح",
     "exportFailed": "فشل التصدير",
     "keepsExporting": "يمكنك إغلاق هذه الصفحة وتنزيل الملف من هنا لاحقًا.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "افتح في مساحة العمل لمتابعة العمل على هذه الدورة في محادثة",
     "makeOwnCourse": "أنشئ درسك",
     "makeOwnCourseHint": "أنشئ درسك الخاص في مساحة العمل",
+    "moreActions": "المزيد",
     "createNewCourse": "إنشاء دورة جديدة",
     "createNewCourseDesc": "افتح مساحة العمل لبناء دورة جديدة من الصفر",
     "dock": {

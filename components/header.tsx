@@ -8,6 +8,7 @@ import { classroomExitLabelKey, exitClassroom } from '@/lib/workbench/classroom-
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { HeaderControls } from './stage/header-controls';
 import { ClassroomFullHeader } from '@/components/workbench/ClassroomFullHeader';
+import { CourseToolbar } from '@/components/workbench/CourseToolbar';
 import { useStageStore } from '@/lib/store';
 
 interface HeaderProps {
@@ -29,7 +30,7 @@ interface HeaderProps {
  * Where the workbench is part of the build (`workbenchControls`), the page is
  * the workspace's full-screen classroom entered from outside, and wears its
  * header (`ClassroomFullHeader`): the course, the scene's title, then
- * the export control and — for the owner — Learn | Edit and the way into the
+ * the More menu and — for the owner — Learn | Edit and the way into the
  * workspace; for a viewer, the way to a course of their own instead. The
  * language / theme / settings pill is not part of it: the workbench keeps
  * those in its account menu. Without the workbench, the classic header below.
@@ -72,18 +73,20 @@ export function Header({
         courseName={courseName}
         sceneTitle={currentSceneTitle}
         actions={
-          <HeaderControls
-            variant="compact"
-            showGlobalControls={false}
-            showCourseActions
-            mode={mode}
-            canEdit={canEdit}
-            onToggleEditMode={onToggleEditMode}
-            workbenchControls
-            onOpenInWorkspace={onOpenInWorkspace}
-            makeOwnCourseHref={makeOwnCourseHref}
-            canCopyCourse={canCopyCourse}
-          />
+          <CourseToolbar>
+            <HeaderControls
+              variant="compact"
+              showGlobalControls={false}
+              showCourseActions
+              mode={mode}
+              canEdit={canEdit}
+              onToggleEditMode={onToggleEditMode}
+              workbenchControls
+              onOpenInWorkspace={onOpenInWorkspace}
+              makeOwnCourseHref={makeOwnCourseHref}
+              canCopyCourse={canCopyCourse}
+            />
+          </CourseToolbar>
         }
       />
     );

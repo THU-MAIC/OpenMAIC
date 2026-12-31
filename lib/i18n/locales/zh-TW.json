@@ -111,6 +111,7 @@
     "packWithPlaceholders": "含佔位頁的 PPTX + 互動式頁面（推薦）",
     "packSlidesOnly": "僅投影片 PPTX + 互動式頁面",
     "exporting": "正在匯出...",
+    "menu": "匯出",
     "exportSuccess": "匯出成功",
     "exportFailed": "匯出失敗",
     "keepsExporting": "可以關閉頁面，稍後回到這裡下載檔案。",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "在工作台中開啟，可以繼續對話修改這門課",
     "makeOwnCourse": "做一堂自己的課",
     "makeOwnCourseHint": "到工作台做一堂自己的課",
+    "moreActions": "更多",
     "createNewCourse": "建立新課程",
     "createNewCourseDesc": "開啟工作台，從零開始製作一節新課程",
     "dock": {

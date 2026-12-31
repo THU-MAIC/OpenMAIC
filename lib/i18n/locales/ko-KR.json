@@ -111,6 +111,7 @@
     "packWithPlaceholders": "자리표시 포함 PPTX + 인터랙티브 페이지 (권장)",
     "packSlidesOnly": "슬라이드만 있는 PPTX + 인터랙티브 페이지",
     "exporting": "내보내는 중...",
+    "menu": "내보내기",
     "exportSuccess": "내보내기 완료",
     "exportFailed": "내보내기 실패",
     "keepsExporting": "이 페이지를 닫아도 나중에 여기에서 파일을 다운로드할 수 있습니다.",
@@ -386,6 +387,7 @@
     "openInWorkspaceHint": "작업 공간에서 열어 대화로 이 코스 작업을 이어가기",
     "makeOwnCourse": "내 수업 만들기",
     "makeOwnCourseHint": "워크벤치에서 내 수업 만들기",
+    "moreActions": "더보기",
     "createNewCourse": "새 코스 만들기",
     "createNewCourseDesc": "워크벤치를 열어 처음부터 새 코스를 만듭니다",
     "dock": {
