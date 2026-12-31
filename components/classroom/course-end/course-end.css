@@ -40,6 +40,7 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   inset: 0;
   z-index: 130;
   display: flex;
+  align-items: safe center;
   overflow-y: auto;
   padding: 72px 16px 16px;
   background: var(--ce-scrim);
@@ -70,7 +71,7 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
 
 .ce-card {
   position: relative;
-  margin: auto;
+  margin: 0 auto;
   width: 100%;
   max-width: 420px;
   padding: 66px 24px 24px;
@@ -241,6 +242,10 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   overflow: hidden;
 }
 .ce-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   padding: 0 8px;
   font-size: 22px;
   font-weight: 650;
