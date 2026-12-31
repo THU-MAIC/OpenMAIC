@@ -300,6 +300,33 @@ describe('video step', () => {
       );
     });
 
+    it('refuses Olive video durations outside whole seconds 4–12 before any provider call', async () => {
+      const oliveConnection: MediaConnection = {
+        ...unmanaged,
+        providerId: 'olive-video',
+        modelId: 'olive-video',
+      };
+      for (const duration of [3, 7.5, 13, 15]) {
+        const failure = await generateVideoStep(
+          { options: { prompt: 'A river', duration }, connection: oliveConnection },
+          { log: testLogger() },
+        ).catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(StepRefusal);
+        expect((failure as StepRefusal).reason).toBe('invalid-options');
+        expect((failure as StepRefusal).message).toBe(
+          `Unsupported video options: duration ${duration} is not supported (supported: 4–12 s in whole seconds).`,
+        );
+      }
+      expect(mocks.generateVideo).not.toHaveBeenCalled();
+
+      await generateVideoStep(
+        { options: { prompt: 'A river', duration: 12 }, connection: oliveConnection },
+        { log: testLogger() },
+      );
+      expect(mocks.generateVideo).toHaveBeenCalledOnce();
+      expect(mocks.generateVideo.mock.calls[0]![1]).toMatchObject({ duration: 12 });
+    });
+
     it('fills unset fields with the model defaults and logs both', async () => {
       const log = testLogger();
       await generateVideoStep({ options: { prompt: 'A river' }, connection: fast }, { log });
