@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { runClearCache } from '@/components/settings/clear-cache-workflow';
 import { clearLocalStorageKeepingImportState } from '@/lib/device-storage/clear-local-cache';
 import enUS from '@/lib/i18n/locales/en-US.json';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 
 /** A Map-backed `Storage` with the enumeration the clear walks. */
 function mapStorage(storage: Map<string, string>): Storage {
@@ -18,41 +18,7 @@ function mapStorage(storage: Map<string, string>): Storage {
   };
 }
 
-describe('general settings: clear local cache', () => {
-  it('clears the device cache, then storage, then the persisted stores', async () => {
-    const order: string[] = [];
-    await runClearCache({
-      clearLocalCache: vi.fn(async () => {
-        order.push('local cache');
-      }),
-      clearLocalStorage: () => order.push('localStorage'),
-      clearSessionStorage: () => order.push('sessionStorage'),
-      clearPersistedStores: vi.fn(async () => {
-        order.push('persisted stores');
-      }),
-    });
-
-    expect(order).toEqual(['local cache', 'localStorage', 'sessionStorage', 'persisted stores']);
-  });
-
-  it('stops subsequent cleanup when the device cache cannot be cleared', async () => {
-    const clearLocalStorage = vi.fn();
-    const clearSessionStorage = vi.fn();
-    const clearPersistedStores = vi.fn().mockResolvedValue(undefined);
-
-    await expect(
-      runClearCache({
-        clearLocalCache: vi.fn().mockRejectedValue(new Error('hard failure')),
-        clearLocalStorage,
-        clearSessionStorage,
-        clearPersistedStores,
-      }),
-    ).rejects.toThrow('hard failure');
-    expect(clearLocalStorage).not.toHaveBeenCalled();
-    expect(clearSessionStorage).not.toHaveBeenCalled();
-    expect(clearPersistedStores).not.toHaveBeenCalled();
-  });
-
+describe('general settings: local storage helper and usage section copy', () => {
   it('keeps the pre-server learner key, the import ledger, model settings waiting for import and, while the import is pending, the pre-runtime quiz keys', () => {
     const storage = new Map<string, string>([
       ['maic:device:runtime.learnerKey', '"anon:legacy-device"'],
@@ -108,12 +74,8 @@ describe('general settings: clear local cache', () => {
     expect(storage.size).toBe(0);
   });
 
-  it('does not tell the user that clearing deletes their classrooms', () => {
-    // Courses and chat history are server data; clearing this browser's cache
-    // leaves them in place.
-    expect(enUS.settings.clearCacheDescription).toMatch(
-      /stored on the server and are not affected/,
-    );
-    expect(enUS.settings.clearCacheConfirmItems).not.toMatch(/Classrooms|Chat history/);
+  it('titles the usage section simply as Usage without cache clearing', () => {
+    expect(enUS.settings.grouped.storage).toBe('Usage');
+    expect(zhCN.settings.grouped.storage).toBe('用量');
   });
 });

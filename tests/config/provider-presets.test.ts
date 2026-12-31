@@ -17,6 +17,7 @@ import { getSlot, isSlotId, type SlotCapability, type SlotId } from '@/lib/confi
 import {
   PROVIDER_PRESETS,
   getProviderPreset,
+  presetModel,
   presetModels,
   tokenPlanToPreset,
 } from '@/lib/config/provider-presets';
@@ -153,16 +154,57 @@ describe('provider presets', () => {
     }
   });
 
+  it('offers a short list of current models per vendor and keeps older ids callable', () => {
+    const offered = (id: string) =>
+      presetModels(getProviderPreset(id)!, 'chat').map((model) => model.id);
+    expect(offered('openai')).toEqual([
+      'gpt-6.2-sol',
+      'gpt-6.3-astra',
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+    ]);
+    expect(offered('anthropic')).toEqual([
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
+      'claude-haiku-5-5',
+      'claude-fable-5-2',
+    ]);
+    for (const id of [
+      'openai',
+      'anthropic',
+      'google',
+      'glm',
+      'qwen',
+      'deepseek',
+      'kimi',
+      'minimax',
+      'doubao',
+    ]) {
+      expect(offered(id).length, id).toBeGreaterThanOrEqual(2);
+      expect(offered(id).length, id).toBeLessThanOrEqual(4);
+      for (const model of presetModels(getProviderPreset(id)!, 'chat')) {
+        expect(model.name, model.id).not.toBe(model.id);
+        expect(model.capabilities?.thinking, model.id).toBeDefined();
+      }
+    }
+    // Out of the list, but still a known model for a configuration that names it.
+    expect(offered('anthropic')).not.toContain('claude-opus-5');
+    expect(presetModel(getProviderPreset('anthropic')!, 'chat', 'claude-opus-5')).toMatchObject({
+      name: 'Claude Opus 5',
+      contextWindow: 1_000_000,
+    });
+  });
+
   it('offers Ark migration targets with thinking metadata at the plan endpoint', () => {
     const preset = getProviderPreset('volcengine-ark')!;
     expect(preset.capabilities.chat?.baseUrl).toBe('https://ark.cn-beijing.volces.com/api/plan/v3');
     const models = presetModels(preset, 'chat');
-    for (const id of ['doubao-seed-2.1-lite', 'glm-5.3', 'kimi-k3', 'kimi-k2.8-preview']) {
+    for (const id of ['doubao-seed-2.1-lite', 'deepseek-v4.1-flash', 'glm-5.4', 'kimi-k3.1-pro']) {
       const model = models.find((entry) => entry.id === id);
       expect(model, id).toBeDefined();
       expect(model?.capabilities?.thinking?.defaultMode, id).toBe('enabled');
     }
-    for (const id of ['glm-5.3', 'kimi-k3', 'kimi-k2.8-preview']) {
+    for (const id of ['glm-5.4', 'kimi-k3.1-pro']) {
       expect(models.find((entry) => entry.id === id)?.capabilities?.thinking?.toggleable, id).toBe(
         false,
       );
@@ -348,11 +390,6 @@ describe('token plan regions', () => {
       'MiniMax-M4',
       'MiniMax-M3.1-Flash',
       'DeepSeek-Flash',
-      'MiniMax-M3',
-      'MiniMax-M2.7',
-      'MiniMax-M2.7-highspeed',
-      'MiniMax-M2.5',
-      'MiniMax-M2.5-highspeed',
     ]);
     expect(TOKEN_PLAN_PRESETS.find((plan) => plan.id === 'minimax-intl')?.apiKeyPlaceholder).toBe(
       'sk-cp-...',
