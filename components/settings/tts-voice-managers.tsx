@@ -5,29 +5,16 @@
  * Qwen): kept per user, shown in the text-to-speech panel when the workspace
  * uses that provider.
  */
-import { useState, useEffect, useRef, type ReactNode } from 'react';
-import { Label } from '@/components/ui/label';
+import { useState, useEffect, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
 import { slotVoxCPMBackend } from '@/lib/audio/tts-selection';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { DEFAULT_TTS_VOICES, qwenVoiceNeedsReclone } from '@/lib/audio/constants';
-import {
-  Loader2,
-  Plus,
-  Trash2,
-  Upload,
-  Wand2,
-  FileAudio,
-  Mic,
-  Square,
-  AlertTriangle,
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Loader2, Mic, Square, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { createLogger } from '@/lib/logger';
 import { useTTSPreview } from '@/lib/audio/use-tts-preview';
@@ -48,6 +35,7 @@ import {
 } from '@/lib/audio/voxcpm';
 import { QWEN_MIN_REFERENCE_DURATION_SECONDS } from '@/lib/audio/wav-validate';
 import { voiceFailureText } from './voice-failure-text';
+import { SettingsGroup, SettingsNote, SettingsRow, SettingsSegments } from './settings-layout';
 import { VoicePreviewButton } from './voice-preview-button';
 
 const log = createLogger('VoiceClone');
@@ -266,238 +254,121 @@ export function VoxCPMVoiceManager() {
     }
   };
 
-  const promptCount = profiles.filter((profile) => profile.kind !== 'clone').length;
-  const cloneCount = profiles.filter((profile) => profile.kind === 'clone').length;
-
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Label className="text-base font-semibold">{t('settings.voxcpmVoicesTitle')}</Label>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('settings.voxcpmVoicesDescription')}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground/70">
-            {t('settings.voxcpmAutoVoicePrivacyNote')}
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="rounded-md border border-border/60 px-2 py-1">
-            {t('settings.voxcpmPromptCount', { count: promptCount + 1 })}
-          </span>
-          <span className="rounded-md border border-border/60 px-2 py-1">
-            {t('settings.voxcpmCloneCount', { count: cloneCount })}
-          </span>
-          {!supportsReferenceAudio && (
-            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300">
-              {t('settings.voxcpmCloneUnsupported')}
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-lg border border-border/70 bg-background">
-        <div className="grid lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.15fr)]">
-          <section className="border-b border-border/60 lg:border-b-0 lg:border-r">
-            <div className="flex h-12 items-center justify-between border-b border-border/60 px-4">
-              <span className="text-sm font-medium">{t('settings.voxcpmVoicePool')}</span>
-              <span className="text-xs text-muted-foreground">
-                {t('settings.voxcpmVoiceCount', { count: profiles.length + 1 })}
-              </span>
-            </div>
-            <div className="max-h-[420px] overflow-y-auto">
-              <VoiceProfileRow
-                icon={<Wand2 className="h-4 w-4" />}
-                title={t('settings.voxcpmAutoVoice')}
-                badge={t('toolbar.default')}
-                badgeTone="default"
-                detail={t('settings.voxcpmAutoVoiceDescription')}
-                kind="auto"
-              />
-              {profiles.length > 0 ? (
-                profiles.map((profile) => {
-                  const voiceId = getVoxCPMProfileVoiceId(profile.id);
-                  const canPreview = profile.kind !== 'clone' || supportsReferenceAudio;
-                  return (
-                    <VoiceProfileRow
-                      key={profile.id}
-                      icon={
-                        profile.kind === 'clone' ? (
-                          <FileAudio className="h-4 w-4" />
-                        ) : (
-                          <Wand2 className="h-4 w-4" />
-                        )
-                      }
-                      title={profile.name}
-                      badge={
-                        profile.kind === 'clone' && !supportsReferenceAudio
-                          ? t('settings.voxcpmUnavailable')
-                          : profile.kind === 'clone'
-                            ? t('settings.voxcpmClone')
-                            : 'Prompt'
-                      }
-                      badgeTone={
-                        profile.kind === 'clone' && !supportsReferenceAudio ? 'warning' : 'neutral'
-                      }
-                      detail={
-                        profile.kind === 'clone' && !supportsReferenceAudio
-                          ? t('settings.voxcpmCloneUnsupportedDetail')
-                          : profile.kind === 'clone'
-                            ? profile.referenceAudioName || 'reference audio'
-                            : profile.voicePrompt || ''
-                      }
-                      kind={profile.kind === 'clone' ? 'clone' : 'prompt'}
-                      muted={profile.kind === 'clone' && !supportsReferenceAudio}
-                      previewing={canPreview && previewingVoiceId === voiceId}
-                      onPreview={canPreview ? () => handlePreviewVoice(voiceId) : undefined}
-                      onDelete={async () => {
-                        await deleteVoice(profile.id);
-                      }}
-                    />
-                  );
-                })
-              ) : (
-                <div className="px-4 py-8 text-center text-sm text-muted-foreground/60">
-                  {t('settings.voxcpmNoCustomVoices')}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <section className="p-4">
-            <Tabs
-              value={createMode}
-              onValueChange={(value) => setCreateMode(value as typeof createMode)}
+    <>
+      <SettingsGroup title={t('settings.voxcpmVoicesTitle')} list>
+        <SettingsRow
+          list
+          // It sends the role's description to the user's own service.
+          label={
+            <span
+              title={`${t('settings.voxcpmAutoVoiceDescription')} ${t('settings.voxcpmAutoVoicePrivacyNote')}`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <TabsList className="h-9 rounded-md bg-muted p-1">
-                  <TabsTrigger value="prompt" className="gap-1.5 rounded-sm px-3 text-sm">
-                    <Wand2 className="h-3.5 w-3.5" />
-                    Prompt
-                  </TabsTrigger>
-                  <TabsTrigger value="clone" className="gap-1.5 rounded-sm px-3 text-sm">
-                    <Upload className="h-3.5 w-3.5" />
-                    {t('settings.voxcpmClone')}
-                  </TabsTrigger>
-                </TabsList>
-                {createMode === 'clone' && !supportsReferenceAudio && (
-                  <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300">
-                    {t('settings.voxcpmCloneSaveOnly')}
-                  </span>
-                )}
-              </div>
+              {t('settings.voxcpmAutoVoice')}
+            </span>
+          }
+        >
+          {t('toolbar.default')}
+        </SettingsRow>
+        {profiles.map((profile) => {
+          const voiceId = getVoxCPMProfileVoiceId(profile.id);
+          const clone = profile.kind === 'clone';
+          const usable = !clone || supportsReferenceAudio;
+          return (
+            <VoiceProfileRow
+              key={profile.id}
+              title={profile.name}
+              detail={(clone ? profile.referenceAudioName : profile.voicePrompt) || ''}
+              warning={usable ? undefined : t('settings.voxcpmCloneUnsupportedDetail')}
+              previewing={usable && previewingVoiceId === voiceId}
+              onPreview={usable ? () => handlePreviewVoice(voiceId) : undefined}
+              onDelete={async () => {
+                await deleteVoice(profile.id);
+              }}
+            />
+          );
+        })}
+      </SettingsGroup>
 
-              <TabsContent value="prompt" className="mt-4 space-y-3">
-                <Input
-                  value={promptName}
-                  onChange={(e) => setPromptName(e.target.value)}
-                  placeholder={t('settings.voxcpmVoiceNamePlaceholder')}
-                  className="h-10 rounded-md text-sm"
-                />
-                <Textarea
-                  value={voicePrompt}
-                  onChange={(e) => setVoicePrompt(e.target.value)}
-                  placeholder={t('settings.voxcpmPromptPlaceholder')}
-                  className="min-h-28 resize-none rounded-md text-sm"
-                />
-                <div className="flex justify-end">
-                  <Button
-                    size="sm"
-                    onClick={handleAddPromptVoice}
-                    disabled={saving === 'prompt' || !promptName.trim() || !voicePrompt.trim()}
-                    className="h-9 gap-1.5 rounded-md"
-                  >
-                    {saving === 'prompt' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    {t('settings.voxcpmAddVoice')}
-                  </Button>
-                </div>
-              </TabsContent>
-
-              <TabsContent value="clone" className="mt-4 space-y-3">
-                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                  <Input
-                    value={cloneName}
-                    onChange={(e) => setCloneName(e.target.value)}
-                    placeholder={t('settings.voxcpmCloneVoiceNamePlaceholder')}
-                    className="h-10 rounded-md text-sm"
-                  />
-                  <label className="inline-flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-background px-3 text-sm hover:bg-accent hover:text-accent-foreground">
-                    <Upload className="h-3.5 w-3.5 shrink-0" />
-                    <span className="max-w-[180px] truncate">
-                      {cloneFile ? cloneFile.name : t('settings.voxcpmUploadReferenceAudio')}
-                    </span>
-                    <input
-                      type="file"
-                      accept="audio/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        void handleCloneFileChange(e.target.files?.[0] || null);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                  <Button
-                    type="button"
-                    variant={isRecordingReference ? 'destructive' : 'outline'}
-                    size="sm"
-                    onClick={
-                      isRecordingReference ? stopReferenceRecording : startReferenceRecording
-                    }
-                    className="h-10 gap-2 rounded-md"
-                  >
-                    {isRecordingReference ? (
-                      <>
-                        <Square className="h-3.5 w-3.5" />
-                        {formatRecordingTime(recordingSeconds)}
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="h-3.5 w-3.5" />
-                        {t('settings.voxcpmRecord')}
-                      </>
-                    )}
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground/70">
-                  {t('settings.voxcpmReferenceAudioLimitHint')}
-                </p>
-                <Textarea
-                  value={clonePromptText}
-                  onChange={(e) => setClonePromptText(e.target.value)}
-                  placeholder={t('settings.voxcpmReferenceTextPlaceholder')}
-                  className="min-h-20 resize-none rounded-md text-sm"
-                />
-                <Input
-                  value={cloneVoicePrompt}
-                  onChange={(e) => setCloneVoicePrompt(e.target.value)}
-                  placeholder={t('settings.voxcpmVoiceDescriptionPlaceholder')}
-                  className="h-10 rounded-md text-sm"
-                />
-                <div className="flex justify-end">
-                  <Button
-                    size="sm"
-                    onClick={handleAddCloneVoice}
-                    disabled={saving === 'clone' || !cloneName.trim() || !cloneFile}
-                    className="h-9 gap-1.5 rounded-md"
-                  >
-                    {saving === 'clone' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    {t('settings.voxcpmAddClone')}
-                  </Button>
-                </div>
-              </TabsContent>
-            </Tabs>
-          </section>
-        </div>
-      </div>
-    </div>
+      <SettingsGroup
+        title={t('settings.voxcpmAddVoice')}
+        aside={
+          <SettingsSegments
+            label={t('settings.voxcpmAddVoice')}
+            value={createMode}
+            options={[
+              { value: 'prompt', label: t('settings.voxcpmFromDescription') },
+              { value: 'clone', label: t('settings.voxcpmClone') },
+            ]}
+            onChange={setCreateMode}
+          />
+        }
+        note={
+          createMode === 'clone' && (
+            <>
+              {t('settings.voxcpmReferenceAudioLimitHint')}
+              {!supportsReferenceAudio && <> {t('settings.voxcpmCloneSaveOnly')}</>}
+            </>
+          )
+        }
+      >
+        {createMode === 'prompt' ? (
+          <div className="space-y-3 py-3">
+            <Input
+              value={promptName}
+              onChange={(e) => setPromptName(e.target.value)}
+              aria-label={t('settings.voxcpmVoiceNamePlaceholder')}
+              placeholder={t('settings.voxcpmVoiceNamePlaceholder')}
+            />
+            <Textarea
+              value={voicePrompt}
+              onChange={(e) => setVoicePrompt(e.target.value)}
+              aria-label={t('settings.voxcpmFromDescription')}
+              placeholder={t('settings.voxcpmPromptPlaceholder')}
+              className="min-h-20 resize-none"
+            />
+            <Button
+              onClick={handleAddPromptVoice}
+              disabled={saving === 'prompt' || !promptName.trim() || !voicePrompt.trim()}
+            >
+              {saving === 'prompt' && <Loader2 className="animate-spin" />}
+              {t('settings.voxcpmAddVoice')}
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3 py-3">
+            <SampleFields
+              name={cloneName}
+              onName={setCloneName}
+              file={cloneFile}
+              onFile={handleCloneFileChange}
+              recordingSeconds={isRecordingReference ? recordingSeconds : undefined}
+              onRecord={isRecordingReference ? stopReferenceRecording : startReferenceRecording}
+            />
+            <Textarea
+              value={clonePromptText}
+              onChange={(e) => setClonePromptText(e.target.value)}
+              aria-label={t('settings.voxcpmReferenceTextPlaceholder')}
+              placeholder={t('settings.voxcpmReferenceTextPlaceholder')}
+              className="min-h-16 resize-none"
+            />
+            <Input
+              value={cloneVoicePrompt}
+              onChange={(e) => setCloneVoicePrompt(e.target.value)}
+              aria-label={t('settings.voxcpmVoiceDescriptionPlaceholder')}
+              placeholder={t('settings.voxcpmVoiceDescriptionPlaceholder')}
+            />
+            <Button
+              onClick={handleAddCloneVoice}
+              disabled={saving === 'clone' || !cloneName.trim() || !cloneFile}
+            >
+              {saving === 'clone' && <Loader2 className="animate-spin" />}
+              {t('settings.voxcpmAddClone')}
+            </Button>
+          </div>
+        )}
+      </SettingsGroup>
+    </>
   );
 }
 
@@ -732,128 +603,128 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
     !!navigator.mediaDevices?.getUserMedia;
 
   return (
-    <div className="space-y-4 pt-2">
-      <div>
-        <Label className="text-base font-semibold leading-normal">
-          {t('settings.qwenCloneVoicesTitle')}
-        </Label>
-        <p className="mt-1 text-xs text-muted-foreground">{t('settings.qwenCloneRefAudioHint')}</p>
-        {profiles.some(({ id }) => /^qwen(?:3)?-tts-vc-/iu.test(id)) && (
-          <p role="status" className="mt-1 text-xs text-amber-600 dark:text-amber-300">
-            {t('settings.qwenCloneMigrationHint')}
-          </p>
+    <>
+      <SettingsGroup
+        title={t('settings.qwenCloneVoicesTitle')}
+        list={profiles.length > 0}
+        note={
+          profiles.some(({ id }) => /^qwen(?:3)?-tts-vc-/iu.test(id)) && (
+            <SettingsNote warn>
+              <span role="status">{t('settings.qwenCloneMigrationHint')}</span>
+            </SettingsNote>
+          )
+        }
+      >
+        {profiles.length ? (
+          profiles.map((profile) => (
+            <VoiceProfileRow
+              key={profile.id}
+              title={profile.name}
+              detail={profile.referenceAudioName || profile.id}
+              warning={
+                needsReclone(profile.id) ? t('settings.qwenCloneRecloneRequired') : undefined
+              }
+              previewing={previewingVoiceId === profile.id}
+              onPreview={() => handlePreview(profile.id)}
+              onDelete={() => handleDelete(profile.id)}
+            />
+          ))
+        ) : (
+          <SettingsRow label={t('settings.voxcpmNoCustomVoices')} />
         )}
-        {!recordingSupported && (
-          <p className="mt-1 text-xs text-amber-600 dark:text-amber-300">
-            {t('settings.qwenCloneUnsupported')}
-          </p>
-        )}
-      </div>
+      </SettingsGroup>
 
-      <div className="overflow-hidden rounded-lg border border-border/70 bg-background">
-        <div className="grid lg:grid-cols-[minmax(0,45fr)_minmax(0,55fr)]">
-          {/* 左：音色池（结果展示区） */}
-          <section className="flex min-h-0 flex-col border-b border-border/50 lg:border-b-0">
-            <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/50 px-4">
-              <span className="text-sm font-medium">{t('settings.voxcpmVoicePool')}</span>
-              <span className="text-xs text-muted-foreground">
-                {t('settings.voxcpmVoiceCount', { count: profiles.length })}
-              </span>
-            </div>
-            <div className="max-h-[360px] min-h-[240px] overflow-y-auto">
-              {profiles.length ? (
-                profiles.map((profile) => {
-                  const requiresReclone = needsReclone(profile.id);
-                  return (
-                    <VoiceProfileRow
-                      key={profile.id}
-                      icon={<FileAudio className="h-4 w-4" />}
-                      title={profile.name}
-                      badge={
-                        requiresReclone
-                          ? t('settings.qwenCloneNeedsReclone')
-                          : t('settings.voxcpmClone')
-                      }
-                      badgeTone={requiresReclone ? 'warning' : 'neutral'}
-                      detail={profile.referenceAudioName || profile.id}
-                      warning={requiresReclone ? t('settings.qwenCloneRecloneRequired') : undefined}
-                      kind="clone"
-                      previewing={previewingVoiceId === profile.id}
-                      onPreview={() => handlePreview(profile.id)}
-                      onDelete={() => handleDelete(profile.id)}
-                    />
-                  );
-                })
-              ) : (
-                <div className="flex min-h-[200px] items-center justify-center px-4 py-8 text-center text-sm text-muted-foreground/60">
-                  {t('settings.voxcpmNoCustomVoices')}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* 右：创建音色（操作区，浅色卡片，暗表单自上而下按操作顺序） */}
-          <section className="p-3">
-            <div className="flex h-full flex-col gap-3 rounded-lg bg-muted/40 p-4">
-              <div className="grid grid-cols-2 gap-2">
-                <label className="inline-flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-background px-3 text-sm hover:bg-accent hover:text-accent-foreground">
-                  <Upload className="h-3.5 w-3.5 shrink-0" />
-                  <span className="min-w-0 truncate">
-                    {referenceFile ? referenceFile.name : t('settings.qwenCloneUploadShort')}
-                  </span>
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(event) => {
-                      void handleFileChange(event.target.files?.[0] || null);
-                      event.target.value = '';
-                    }}
-                  />
-                </label>
-                <Button
-                  type="button"
-                  variant={isRecording ? 'destructive' : 'outline'}
-                  disabled={!recordingSupported}
-                  onClick={isRecording ? stopRecording : startRecording}
-                  className="h-10 gap-2 rounded-md"
-                >
-                  {isRecording ? (
-                    <>
-                      <Square className="h-3.5 w-3.5" />
-                      {formatRecordingTime(recordingSeconds)}
-                    </>
-                  ) : (
-                    <>
-                      <Mic className="h-3.5 w-3.5" />
-                      {t('settings.voxcpmRecord')}
-                    </>
-                  )}
-                </Button>
-              </div>
-              <Input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={t('settings.voxcpmCloneVoiceNamePlaceholder')}
-                className="h-10 rounded-md text-sm"
-              />
-              <Button
-                size="sm"
-                onClick={handleSave}
-                disabled={saving || !name.trim() || !referenceFile}
-                className="h-10 w-full gap-1.5 rounded-md"
-              >
-                {saving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" />
-                )}
-                {t('settings.voxcpmAddClone')}
-              </Button>
-            </div>
-          </section>
+      <SettingsGroup
+        title={t('settings.voxcpmAddClone')}
+        note={
+          <>
+            {t('settings.qwenCloneRefAudioHint')}
+            {!recordingSupported && <> {t('settings.qwenCloneUnsupported')}</>}
+          </>
+        }
+      >
+        <div className="space-y-3 py-3">
+          <SampleFields
+            name={name}
+            onName={setName}
+            file={referenceFile}
+            onFile={handleFileChange}
+            recordingSeconds={isRecording ? recordingSeconds : undefined}
+            canRecord={recordingSupported}
+            onRecord={isRecording ? stopRecording : startRecording}
+          />
+          <Button onClick={handleSave} disabled={saving || !name.trim() || !referenceFile}>
+            {saving && <Loader2 className="animate-spin" />}
+            {t('settings.voxcpmAddClone')}
+          </Button>
         </div>
-      </div>
+      </SettingsGroup>
+    </>
+  );
+}
+
+/** A cloned voice's name and its sample: a file, or a recording made here. */
+function SampleFields({
+  name,
+  onName,
+  file,
+  onFile,
+  recordingSeconds,
+  canRecord = true,
+  onRecord,
+}: {
+  name: string;
+  onName: (name: string) => void;
+  file: File | null;
+  onFile: (file: File | null) => void | Promise<void>;
+  /** Set while a recording runs. */
+  recordingSeconds?: number;
+  canRecord?: boolean;
+  onRecord: () => void;
+}) {
+  const { t } = useI18n();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const recording = recordingSeconds !== undefined;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Input
+        value={name}
+        onChange={(event) => onName(event.target.value)}
+        aria-label={t('settings.voxcpmCloneVoiceNamePlaceholder')}
+        placeholder={t('settings.voxcpmCloneVoiceNamePlaceholder')}
+        className="min-w-40 flex-1"
+      />
+      <input
+        ref={fileInput}
+        type="file"
+        accept="audio/*"
+        className="hidden"
+        onChange={(event) => {
+          void onFile(event.target.files?.[0] || null);
+          event.target.value = '';
+        }}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        title={file?.name}
+        onClick={() => fileInput.current?.click()}
+      >
+        <Upload />
+        <span className="max-w-44 truncate">
+          {file?.name ?? t('settings.voxcpmUploadReferenceAudio')}
+        </span>
+      </Button>
+      <Button
+        type="button"
+        variant={recording ? 'destructive' : 'outline'}
+        disabled={!canRecord}
+        aria-label={recording ? t('settings.stopRecording') : undefined}
+        onClick={onRecord}
+      >
+        {recording ? <Square /> : <Mic />}
+        {recording ? formatRecordingTime(recordingSeconds) : t('settings.voxcpmRecord')}
+      </Button>
     </div>
   );
 }
@@ -865,94 +736,44 @@ function formatRecordingTime(seconds: number): string {
 }
 
 function VoiceProfileRow({
-  icon,
   title,
-  badge,
-  badgeTone = 'neutral',
   detail,
   warning,
-  kind = 'prompt',
-  muted,
   previewing,
   onPreview,
   onDelete,
 }: {
-  icon: ReactNode;
   title: string;
-  badge: string;
-  badgeTone?: 'default' | 'warning' | 'neutral';
   detail: string;
+  /** Why the voice cannot be used as it is. */
   warning?: string;
-  kind?: 'auto' | 'prompt' | 'clone';
-  muted?: boolean;
   previewing?: boolean;
   onPreview?: () => void;
-  onDelete?: () => void | Promise<void>;
+  onDelete: () => void | Promise<void>;
 }) {
-  const iconClassName =
-    kind === 'auto'
-      ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300'
-      : kind === 'clone'
-        ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
-        : 'bg-muted text-muted-foreground';
-  const badgeClassName =
-    badgeTone === 'default'
-      ? 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-800/70 dark:bg-violet-950/40 dark:text-violet-300'
-      : badgeTone === 'warning'
-        ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300'
-        : 'border-border/70 bg-background text-muted-foreground';
   const { t } = useI18n();
-
   return (
-    <div
-      className={cn(
-        'group relative flex min-h-16 items-start gap-3 border-t border-border/50 px-4 py-3 first:border-t-0',
-        muted ? 'opacity-60' : 'hover:bg-muted/35',
-      )}
-    >
-      <div
-        className={cn(
-          'flex h-9 w-9 shrink-0 items-center justify-center rounded-md',
-          iconClassName,
-        )}
-      >
-        {icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-medium">{title}</span>
-          <span
-            className={cn(
-              'rounded-md border px-1.5 py-0.5 text-[10px] leading-none',
-              badgeClassName,
-            )}
-          >
-            {badge}
+    <SettingsRow
+      list
+      label={<span title={detail}>{title}</span>}
+      note={
+        warning && (
+          <span role="status" className="text-(--settings-warn-ink)">
+            {warning}
           </span>
-        </div>
-        <p className="mt-1 truncate text-xs text-muted-foreground">{detail}</p>
-        {warning && (
-          <div
-            role="status"
-            className="mt-2 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs leading-relaxed text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
-          >
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <p>{warning}</p>
-          </div>
-        )}
-      </div>
+        )
+      }
+    >
       {onPreview && <VoicePreviewButton previewing={previewing} onClick={onPreview} />}
-      {onDelete && (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => void onDelete()}
-          aria-label={t('settings.voxcpmDeleteVoice')}
-          className="h-8 w-8 text-muted-foreground opacity-70 hover:text-destructive group-hover:opacity-100"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
-      )}
-    </div>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={() => void onDelete()}
+        aria-label={t('settings.voxcpmDeleteVoice')}
+        title={t('settings.voxcpmDeleteVoice')}
+      >
+        <Trash2 />
+      </Button>
+    </SettingsRow>
   );
 }

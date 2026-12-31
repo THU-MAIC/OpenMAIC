@@ -6,6 +6,7 @@
  */
 import { isOfficialWebSearchBaseUrl } from '@/lib/web-search/constants';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { pdfProviderName } from '@/lib/pdf/constants';
 
 import {
   isLlmConfigured,
@@ -469,6 +470,8 @@ export function providerLabel(
       const name = t(metadata.nameKey);
       if (name !== metadata.nameKey) return name;
     }
+    const parser = provider.capabilities.document?.registryId;
+    if (parser && provider.presetKind === 'single') return pdfProviderName(parser, t);
   }
   return provider && provider.preset === providerId ? provider.presetName : providerId;
 }

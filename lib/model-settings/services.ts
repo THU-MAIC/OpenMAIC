@@ -1,8 +1,8 @@
 /**
  * Pure helpers behind the settings panels that show the workspace's model
  * configuration the way the settings always have: a list of services per
- * capability (Model Services), the plans (Token Plan) and the model each
- * course stage uses (Course Model). They read the server's view and turn a
+ * capability (Models and services), the plans (Subscriptions) and the model each
+ * course stage uses. They read the server's view and turn a
  * panel's action into a change; nothing is kept in the browser.
  */
 import type { SlotCapability, SlotId } from '@/lib/config/model-slots';

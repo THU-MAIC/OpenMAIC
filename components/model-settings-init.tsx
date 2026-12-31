@@ -39,7 +39,7 @@ function UnimportedToastText() {
 /**
  * After the import: tell the user once, in a toast, about settings that could
  * not be moved to the server and are kept in this browser instead (Settings →
- * Model Services lists them until the user sets them up again or discards
+ * Models and services lists them until the user sets them up again or discards
  * them).
  */
 export function announceUnimportedModelSettings(): void {

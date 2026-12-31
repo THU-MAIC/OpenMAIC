@@ -153,7 +153,7 @@ export function InlineThinkingControl({
 
   // leading-[14px]：SelectValue 带 line-clamp-1（裁切溢出），10px 字配 1 倍行高会切掉字形下半
   const selectTriggerCls =
-    'h-6 min-w-[84px] rounded-full border-0 bg-violet-100 px-2 py-0 !text-[10px] font-medium leading-[14px] text-violet-700 shadow-none focus-visible:ring-0 data-[size=sm]:h-6 dark:bg-violet-900/40 dark:text-violet-200 [&_svg]:size-3';
+    'h-6 min-w-[84px] rounded-full border-0 bg-violet-100 px-2 py-0 !text-xs font-medium leading-[14px] text-violet-700 shadow-none focus-visible:ring-0 data-[size=sm]:h-6 dark:bg-violet-900/40 dark:text-violet-200 [&_svg]:size-3';
   const selectItemCls = 'py-1 text-xs';
   const hasAutoBudget =
     (capability.control === 'toggle-budget' || capability.control === 'budget-only') &&
@@ -279,7 +279,7 @@ export function InlineThinkingControl({
           capability.budgetRange &&
           (!hasAutoBudget || autoBudgetMode === 'enabled') && (
             <label className="ml-0.5 grid h-6 shrink-0 grid-cols-[auto_60px] items-stretch overflow-hidden rounded-full border border-violet-200/70 bg-background dark:border-violet-800/70">
-              <span className="grid h-[22px] shrink-0 place-items-center border-r border-violet-200/70 bg-muted/30 px-2 font-sans text-[11px] font-medium leading-[22px] text-muted-foreground dark:border-violet-800/70">
+              <span className="grid h-[22px] shrink-0 place-items-center border-r border-violet-200/70 bg-muted/30 px-2 font-sans text-xs font-medium leading-[22px] text-muted-foreground dark:border-violet-800/70">
                 {t('toolbar.thinkingBudget')}
               </span>
               <input
@@ -300,7 +300,7 @@ export function InlineThinkingControl({
                   const value = rawValue ? Number(rawValue) : undefined;
                   applyBudget(value);
                 }}
-                className="block h-[22px] w-[60px] border-0 bg-transparent px-1 py-0 text-center font-sans text-[11px] font-medium leading-[22px] tabular-nums outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                className="block h-[22px] w-[60px] border-0 bg-transparent px-1 py-0 text-center font-sans text-xs font-medium leading-[22px] tabular-nums outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
               />
             </label>
           )}
@@ -404,7 +404,7 @@ export function ModelPicker({
           disabled={disabled}
           aria-label={ariaLabel}
           className={cn(
-            'inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium transition-colors',
+            'inline-flex min-w-0 items-center gap-1.5 text-xs font-medium transition-colors',
             'hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
             'disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-muted/60',
             triggerBase,
@@ -416,7 +416,7 @@ export function ModelPicker({
               {selectedEntry && <ProviderLogo group={selectedEntry.group} className="size-4" />}
               <span className="min-w-0 flex-1 truncate text-left font-mono">{selectedLabel}</span>
               {thinkingBadge && (
-                <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-violet-700 dark:bg-violet-900/40 dark:text-violet-200">
+                <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-0.5 text-xs font-semibold leading-none text-violet-700 dark:bg-violet-900/40 dark:text-violet-200">
                   {thinkingBadge}
                 </span>
               )}
@@ -451,9 +451,7 @@ export function ModelPicker({
         onWheelCapture={(e) => e.stopPropagation()}
       >
         <div className="border-b p-2">
-          {note && (
-            <p className="px-0.5 pb-2 text-[11px] leading-snug text-muted-foreground">{note}</p>
-          )}
+          {note && <p className="px-0.5 pb-2 text-xs leading-snug text-muted-foreground">{note}</p>}
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -493,7 +491,7 @@ export function ModelPicker({
               <span className="min-w-0 flex-1">
                 <span className="block text-xs font-medium leading-tight">{followLabel}</span>
                 {followNote && (
-                  <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
+                  <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">
                     {followNote}
                   </span>
                 )}
@@ -512,11 +510,11 @@ export function ModelPicker({
             groupEntries.map(({ group, matchingModels }) => (
               <div key={group.id}>
                 {groups.length > 1 && (
-                  <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-2 text-[10px] font-medium text-muted-foreground">
+                  <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-2 text-xs font-medium text-muted-foreground">
                     <ProviderLogo group={group} className="size-3.5" />
                     {group.name}
                     {group.isTokenPlan && (
-                      <span className="rounded-full bg-primary/10 px-1.5 py-px text-[9px] font-semibold leading-tight text-primary">
+                      <span className="rounded-full bg-primary/10 px-1.5 py-px text-xs font-semibold leading-tight text-primary">
                         {t('settings.tokenPlan.nav')}
                       </span>
                     )}
@@ -551,7 +549,7 @@ export function ModelPicker({
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-mono text-xs font-medium">{model.name}</div>
                         {model.id !== model.name && (
-                          <div className="truncate font-mono text-[10px] text-muted-foreground">
+                          <div className="truncate font-mono text-xs text-muted-foreground">
                             {model.id}
                           </div>
                         )}

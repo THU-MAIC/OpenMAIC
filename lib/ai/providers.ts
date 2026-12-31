@@ -34,7 +34,7 @@ import { createAzure } from '@ai-sdk/azure';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createAmazonBedrock } from '@ai-sdk/amazon-bedrock';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { wrapLanguageModel, extractReasoningMiddleware } from 'ai';
+import { defaultSettingsMiddleware, wrapLanguageModel, extractReasoningMiddleware } from 'ai';
 import {
   createReasoningPreservationMiddleware,
   restoreReasoningContentInRequestBody,
@@ -151,8 +151,37 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     icon: '/logos/openai.svg',
     models: [
       {
+        id: 'gpt-6.2-sol',
+        name: 'GPT-6.2 Sol',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gpt-6.3-astra',
+        name: 'GPT-6.3 Astra',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gpt-6.1-terra',
+        name: 'GPT-6.1 Terra',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gpt-6-luna',
+        name: 'GPT-6 Luna',
+        contextWindow: 1050000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'gpt-5.6',
         name: 'GPT-5.6 Sol',
+        legacy: true,
         contextWindow: 1050000,
         outputWindow: 128000,
         capabilities: {
@@ -169,6 +198,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.6-terra',
         name: 'GPT-5.6 Terra',
+        legacy: true,
         contextWindow: 1050000,
         outputWindow: 128000,
         capabilities: {
@@ -185,6 +215,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.6-luna',
         name: 'GPT-5.6 Luna',
+        legacy: true,
         contextWindow: 1050000,
         outputWindow: 128000,
         capabilities: {
@@ -201,6 +232,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.5',
         name: 'GPT-5.5',
+        legacy: true,
         contextWindow: 1050000,
         outputWindow: 128000,
         capabilities: {
@@ -217,6 +249,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.4-pro',
         name: 'GPT-5.4 Pro',
+        legacy: true,
         contextWindow: 1050000,
         outputWindow: 128000,
         capabilities: {
@@ -233,6 +266,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.4',
         name: 'GPT-5.4',
+        legacy: true,
         contextWindow: 1050000,
         outputWindow: 128000,
         capabilities: {
@@ -249,6 +283,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.4-mini',
         name: 'GPT-5.4 Mini',
+        legacy: true,
         contextWindow: 400000,
         outputWindow: 128000,
         capabilities: {
@@ -265,6 +300,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gpt-5.4-nano',
         name: 'GPT-5.4 Nano',
+        legacy: true,
         contextWindow: 400000,
         outputWindow: 128000,
         capabilities: {
@@ -353,8 +389,37 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     icon: '/logos/claude.svg',
     models: [
       {
+        id: 'claude-opus-5-6',
+        name: 'Claude Opus 5.6',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'claude-sonnet-5-6',
+        name: 'Claude Sonnet 5.6',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'claude-haiku-5-5',
+        name: 'Claude Haiku 5.5',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'claude-fable-5-2',
+        name: 'Claude Fable 5.2',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'claude-opus-5',
         name: 'Claude Opus 5',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 128000,
         capabilities: {
@@ -371,6 +436,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-sonnet-5',
         name: 'Claude Sonnet 5',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 128000,
         capabilities: {
@@ -387,6 +453,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-fable-5',
         name: 'Claude Fable 5',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 128000,
         capabilities: {
@@ -403,6 +470,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-opus-4-8',
         name: 'Claude Opus 4.8',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 128000,
         capabilities: {
@@ -419,6 +487,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-opus-4-7',
         name: 'Claude Opus 4.7',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 128000,
         capabilities: {
@@ -435,6 +504,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-opus-4-6',
         name: 'Claude Opus 4.6',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: {
@@ -451,6 +521,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-sonnet-4-6',
         name: 'Claude Sonnet 4.6',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: {
@@ -467,6 +538,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-sonnet-4-5',
         name: 'Claude Sonnet 4.5',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 64000,
         capabilities: {
@@ -483,6 +555,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'claude-haiku-4-5',
         name: 'Claude Haiku 4.5',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 64000,
         capabilities: {
@@ -573,6 +646,27 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     icon: '/logos/gemini.svg',
     models: [
       {
+        id: 'gemini-helium',
+        name: 'Gemini Helium',
+        contextWindow: 1048576,
+        outputWindow: 65536,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gemini-4-neon',
+        name: 'Gemini 4 Neon',
+        contextWindow: 1048576,
+        outputWindow: 65536,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'gemini-4-carbon',
+        name: 'Gemini 4 Carbon',
+        contextWindow: 1048576,
+        outputWindow: 65536,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'gemini-3.8-flash',
         name: 'Gemini 3.8 Flash',
         contextWindow: 1048576,
@@ -591,6 +685,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-3.7-flash',
         name: 'Gemini 3.7 Flash',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -607,6 +702,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-3.6-flash',
         name: 'Gemini 3.6 Flash',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -623,6 +719,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-3.5-flash-lite',
         name: 'Gemini 3.5 Flash-Lite',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -639,6 +736,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-3.5-flash',
         name: 'Gemini 3.5 Flash',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -655,6 +753,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-3.1-pro-preview',
         name: 'Gemini 3.1 Pro Preview',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -671,6 +770,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-3-flash-preview',
         name: 'Gemini 3 Flash Preview',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -687,6 +787,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-2.5-flash',
         name: 'Gemini 2.5 Flash',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -703,6 +804,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-2.5-flash-lite',
         name: 'Gemini 2.5 Flash Lite',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -719,6 +821,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'gemini-2.5-pro',
         name: 'Gemini 2.5 Pro',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 65536,
         capabilities: {
@@ -795,6 +898,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-5.2',
         name: 'GLM-5.2',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 128000,
         capabilities: {
@@ -812,6 +916,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-5.1',
         name: 'GLM-5.1',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -819,6 +924,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-5v-turbo',
         name: 'GLM-5V-Turbo',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -827,6 +933,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-5',
         name: 'GLM-5',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -835,6 +942,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-4.7',
         name: 'GLM-4.7',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -842,6 +950,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-4.7-flashx',
         name: 'GLM-4.7-FlashX',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -849,6 +958,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-4.7-flash',
         name: 'GLM-4.7-Flash',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -857,6 +967,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-4.6',
         name: 'GLM-4.6',
+        legacy: true,
         contextWindow: 200000,
         outputWindow: 128000,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -864,6 +975,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-4.6v',
         name: 'GLM-4.6V',
+        legacy: true,
         contextWindow: 128000,
         outputWindow: 32000,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -871,6 +983,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'glm-4.6v-flash',
         name: 'GLM-4.6V-Flash',
+        legacy: true,
         contextWindow: 128000,
         outputWindow: 32000,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -886,6 +999,13 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     requiresApiKey: true,
     icon: '/logos/qwen.svg',
     models: [
+      {
+        id: 'qwen4-max',
+        name: 'Qwen4 Max',
+        contextWindow: 1000000,
+        outputWindow: 131072,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
       {
         id: 'qwen3.7-plus',
         name: 'Qwen3.7 Plus',
@@ -903,8 +1023,16 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         },
       },
       {
+        id: 'qwen3.8-flash',
+        name: 'Qwen3.8 Flash',
+        contextWindow: 1000000,
+        outputWindow: 131072,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'qwen3.7-max',
         name: 'Qwen3.7 Max',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 64000,
         capabilities: {
@@ -921,6 +1049,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.6-plus',
         name: 'Qwen3.6 Plus',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 64000,
         capabilities: {
@@ -937,6 +1066,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.6-plus-2026-04-02',
         name: 'Qwen3.6 Plus (2026-04-02)',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 64000,
         capabilities: {
@@ -953,6 +1083,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.6-flash',
         name: 'Qwen3.6 Flash',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 64000,
         capabilities: {
@@ -969,6 +1100,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.6-flash-2026-04-16',
         name: 'Qwen3.6 Flash (2026-04-16)',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 64000,
         capabilities: {
@@ -985,6 +1117,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.6-35b-a3b',
         name: 'Qwen3.6 35B A3B',
+        legacy: true,
         contextWindow: 262144,
         outputWindow: 64000,
         capabilities: {
@@ -1001,6 +1134,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.5-flash',
         name: 'Qwen3.5 Flash',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 65536,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1008,6 +1142,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3.5-plus',
         name: 'Qwen3.5 Plus',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 65536,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1015,6 +1150,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'qwen3-vl-plus',
         name: 'Qwen3 VL Plus',
+        legacy: true,
         contextWindow: 262144,
         outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1078,8 +1214,27 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     icon: '/logos/kimi.png',
     models: [
       {
+        id: 'kimi-k3.1-pro',
+        name: 'Kimi K3.1 Pro',
+        contextWindow: 1048576,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'kimi-k3.1-pro-highspeed',
+        name: 'Kimi K3.1 Pro HighSpeed',
+        contextWindow: 1048576,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'kimi-k3.2-flash',
+        name: 'Kimi K3.2 Flash',
+        contextWindow: 1048576,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'kimi-k3',
         name: 'Kimi K3',
+        legacy: true,
         contextWindow: 1048576,
         outputWindow: 131072,
         capabilities: {
@@ -1096,6 +1251,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'kimi-k2.7-code',
         name: 'Kimi K2.7 Code',
+        legacy: true,
         contextWindow: 256000,
         outputWindow: 32768,
         capabilities: {
@@ -1112,6 +1268,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'kimi-k2.7-code-highspeed',
         name: 'Kimi K2.7 Code HighSpeed',
+        legacy: true,
         contextWindow: 256000,
         outputWindow: 32768,
         capabilities: {
@@ -1128,6 +1285,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'kimi-k2.6',
         name: 'Kimi K2.6',
+        legacy: true,
         contextWindow: 256000,
         outputWindow: 8192,
         capabilities: {
@@ -1180,6 +1338,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'MiniMax-M3',
         name: 'MiniMax M3',
+        legacy: true,
         contextWindow: 1000000,
         outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1187,6 +1346,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'MiniMax-M2.7',
         name: 'MiniMax M2.7',
+        legacy: true,
         contextWindow: 204800,
         outputWindow: 8192,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -1199,6 +1359,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'MiniMax-M2.7-highspeed',
         name: 'MiniMax M2.7 Highspeed',
+        legacy: true,
         contextWindow: 204800,
         outputWindow: 8192,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -1206,30 +1367,35 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'MiniMax-M2.5',
         name: 'MiniMax M2.5',
+        legacy: true,
         contextWindow: 204800,
         capabilities: { streaming: true, tools: true, vision: false },
       },
       {
         id: 'MiniMax-M2.5-highspeed',
         name: 'MiniMax M2.5 Highspeed',
+        legacy: true,
         contextWindow: 204800,
         capabilities: { streaming: true, tools: true, vision: false },
       },
       {
         id: 'MiniMax-M2.1',
         name: 'MiniMax M2.1',
+        legacy: true,
         contextWindow: 204800,
         capabilities: { streaming: true, tools: true, vision: false },
       },
       {
         id: 'MiniMax-M2.1-highspeed',
         name: 'MiniMax M2.1 Highspeed',
+        legacy: true,
         contextWindow: 204800,
         capabilities: { streaming: true, tools: true, vision: false },
       },
       {
         id: 'MiniMax-M2',
         name: 'MiniMax M2',
+        legacy: true,
         contextWindow: 204800,
         outputWindow: 131072,
         capabilities: { streaming: true, tools: true, vision: false },
@@ -1280,17 +1446,24 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     icon: '/logos/doubao.svg',
     models: [
       {
-        id: 'doubao-seed-2-1-pro-260628',
-        name: 'Doubao Seed 2.1 Pro',
-        contextWindow: 256000,
-        outputWindow: 32768,
+        id: 'doubao-seed-2-2-turbo-261215',
+        name: 'Doubao Seed 2.2 Turbo',
+        contextWindow: 1048576,
+        outputWindow: 262144,
         capabilities: { streaming: true, tools: true, vision: true },
       },
       {
-        id: 'doubao-seed-2-1-turbo-260628',
-        name: 'Doubao Seed 2.1 Turbo',
-        contextWindow: 256000,
-        outputWindow: 32768,
+        id: 'doubao-seed-2-1-pro-260915',
+        name: 'Doubao Seed 2.1 Pro',
+        contextWindow: 1048576,
+        outputWindow: 262144,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'doubao-seed-2-1-lite-260915',
+        name: 'Doubao Seed 2.1 Lite',
+        contextWindow: 1048576,
+        outputWindow: 262144,
         capabilities: { streaming: true, tools: true, vision: true },
       },
       {
@@ -1301,8 +1474,25 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         capabilities: { streaming: true, tools: true, vision: true },
       },
       {
+        id: 'doubao-seed-2-1-pro-260628',
+        name: 'Doubao Seed 2.1 Pro',
+        legacy: true,
+        contextWindow: 256000,
+        outputWindow: 32768,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
+        id: 'doubao-seed-2-1-turbo-260628',
+        name: 'Doubao Seed 2.1 Turbo',
+        legacy: true,
+        contextWindow: 256000,
+        outputWindow: 32768,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'doubao-seed-character-260628',
         name: 'Doubao Seed Character',
+        legacy: true,
         contextWindow: 256000,
         outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1310,6 +1500,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'doubao-seed-2-0-pro-260215',
         name: 'Doubao Seed 2.0 Pro',
+        legacy: true,
         contextWindow: 128000,
         outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1317,6 +1508,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'doubao-seed-2-0-lite-260215',
         name: 'Doubao Seed 2.0 Lite',
+        legacy: true,
         contextWindow: 128000,
         outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1324,6 +1516,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
       {
         id: 'doubao-seed-2-0-mini-260215',
         name: 'Doubao Seed 2.0 Mini',
+        legacy: true,
         contextWindow: 128000,
         outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: true },
@@ -1673,14 +1866,14 @@ export interface ModelWithInfo {
 /**
  * Whether the transport must keep a response's reasoning and send it back on
  * the next turn. Covers every model on DeepSeek's request adapter (deepseek and
- * the atlascloud deepseek models) plus Kimi K3, which each reject a multi-turn
+ * the atlascloud deepseek models) plus the Kimi K3 series, which each reject a multi-turn
  * request whose assistant messages drop the field. One predicate for both the
  * request-side gates below and the agent driver's includeReasoning gate, so the
  * two cannot drift apart again.
  */
 export function preservesReasoning(providerId: string, modelId: string): boolean {
   if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
-  if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
+  if (providerId === 'kimi' && /^kimi-k3(?:[.-]|$)/.test(modelId)) return true;
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
 
@@ -2060,10 +2253,16 @@ function createBedrockCredentialProvider(): BedrockCredentialProvider {
   };
 }
 
+/** GPT-6 calls tools through the Responses API only. */
+function isGpt6(modelId: string): boolean {
+  return /^gpt-6(?:[.-]|$)/.test(modelId);
+}
+
 function shouldUseOpenAIResponsesApi(providerId: ProviderId, modelId: string): boolean {
   if (providerId !== 'openai') return false;
 
   return (
+    isGpt6(modelId) ||
     /^gpt-5\.\d+-pro(?:-|$)/.test(modelId) ||
     /^gpt-5\.6(?:-|$)/.test(modelId) ||
     /^gpt-5\.5(?:-|$)/.test(modelId) ||
@@ -2716,6 +2915,16 @@ export function getModel(config: ModelConfig): ModelWithInfo {
 
       const openai = createOpenAI(openaiOptions);
       model = usesOpenAIResponses ? openai.responses(config.modelId) : openai.chat(config.modelId);
+      // The SDK takes a model it does not know for one that cannot reason, and
+      // would drop the effort and send sampling settings GPT-6 refuses.
+      if (config.providerId === 'openai' && isGpt6(config.modelId)) {
+        model = wrapLanguageModel({
+          model,
+          middleware: defaultSettingsMiddleware({
+            settings: { providerOptions: { openai: { forceReasoning: true } } },
+          }),
+        });
+      }
       // OpenAI-compatible providers (e.g. DeepSeek, Qwen), including a custom
       // gateway configured through the `openai` slot, stream reasoning
       // either as a separate `reasoning_content` field (normalized to an inline
@@ -3009,6 +3218,14 @@ const PLAN_ONLY_MODELS: Partial<Record<ProviderId, readonly ModelInfo[]>> = {
       id: 'ark-code-latest',
       name: 'Ark Code Latest',
       capabilities: { streaming: true, tools: true, vision: false },
+    },
+    // Ark's model list (2026-12): 1024k context / 384k output, multimodal understanding.
+    {
+      id: 'deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash',
+      contextWindow: 1048576,
+      outputWindow: 393216,
+      capabilities: { streaming: true, tools: true, vision: true },
     },
     // Plan deepseek-v4-flash is its own 1024k/384k model. The plan page's
     // vision sentence is for deepseek-v4.1-flash, not this id, and the
