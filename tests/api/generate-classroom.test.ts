@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import type { StoredRun } from '@/lib/server/generation/run/store';
 import type { GenerationRunMediaCheckpoint } from '@/lib/server/generation/run/types';
 
 import { startTestRuntime } from '../helpers/web-runtime';
+import { throughWebServer } from '../helpers/web-server';
 
 const mocks = vi.hoisted(() => ({
   buildRequestOrigin: vi.fn(),
@@ -118,20 +118,16 @@ function storedRun(overrides: Partial<StoredRun> = {}): StoredRun {
 }
 
 async function postGenerateClassroom(body: unknown) {
-  const { POST } = await import('@/app/api/generate-classroom/route');
-  const request = new NextRequest('http://localhost/api/generate-classroom', {
+  const request = new Request('http://localhost/api/generate-classroom', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return POST(request);
+  return throughWebServer(request);
 }
 
 async function pollJob(jobId: string) {
-  const { GET } = await import('@/app/api/generate-classroom/[jobId]/route');
-  return GET(new NextRequest(`http://localhost/api/generate-classroom/${jobId}`), {
-    params: Promise.resolve({ jobId }),
-  });
+  return throughWebServer(new Request(`http://localhost/api/generate-classroom/${jobId}`));
 }
 
 function readyMaterial(id: string, ownerId = 'owner-1') {
@@ -515,9 +511,8 @@ describe('POST /api/generate-classroom', () => {
     });
 
     it('on invalid JSON', async () => {
-      const { POST } = await import('@/app/api/generate-classroom/route');
-      const res = await POST(
-        new NextRequest('http://localhost/api/generate-classroom', {
+      const res = await throughWebServer(
+        new Request('http://localhost/api/generate-classroom', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: '{not json',

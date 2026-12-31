@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CourseHooks } from '@/lib/server/persistence-hooks/types';
@@ -102,7 +101,7 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     typeof body === 'string' ? { 'content-type': 'application/json' } : {};
 
   async function persistence(url: string, cookie?: string, init: RequestInit = {}) {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     return handlePersistenceRequest(
       new Request(`http://localhost/api/persistence${url}`, {
         ...init,
@@ -116,25 +115,24 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     saveCourseAs(headers(cookie), courseWith(id, src));
 
   const request = (cookie?: string, method = 'GET') =>
-    new NextRequest('http://localhost/api/test', { method, headers: headers(cookie) });
-  const byId = (id: string) => ({ params: Promise.resolve({ id }) });
+    new Request('http://localhost/api/test', { method, headers: headers(cookie) });
+  const byId = (id: string) => ({ id });
 
   /** Every way of reading course `id` that answers over HTTP, by name. */
   const reads: Record<string, (id: string, cookie?: string) => Promise<Response>> = {
     document: (id, cookie) => persistence(`/documents/${id}`, cookie),
     page: (id, cookie) => persistence(`/documents/${id}/scenes/p1`, cookie),
     roster: async (id, cookie) =>
-      (await import('@/app/api/stages/[id]/roster/route')).GET(request(cookie), byId(id)),
+      (await import('@/runtime/routes/stage-roster')).GET(request(cookie), byId(id)),
     meta: async (id, cookie) =>
-      (await import('@/app/api/stage-meta/[stageId]/route')).GET(request(cookie), {
-        params: Promise.resolve({ stageId: id }),
-      }),
+      (await import('@/runtime/routes/stage-meta')).GET(request(cookie), { stageId: id }),
   };
   const copy = async (id: string, cookie: string) =>
-    (await import('@/app/api/stages/[id]/copy/route')).POST(request(cookie, 'POST'), byId(id));
+    (await import('@/runtime/routes/stage-copy')).POST(request(cookie, 'POST'), byId(id));
   const media = async (cookie?: string) =>
-    (await import('@/app/api/classroom-media/[classroomId]/[...path]/route')).GET(request(cookie), {
-      params: Promise.resolve({ classroomId: COURSE, path: ['media', 'a.png'] }),
+    (await import('@/runtime/routes/classroom-media')).GET(request(cookie), {
+      classroomId: COURSE,
+      '*': 'media/a.png',
     });
   const assetBytes = (cookie: string) => persistence(`/assets/${asset}/content`, cookie);
 
@@ -259,13 +257,11 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
       },
     );
     await configure({ fetchMedia });
-    const { GET } = await import('@/app/api/classroom-media/[classroomId]/[...path]/route');
+    const { GET } = await import('@/runtime/routes/classroom-media');
     const range = () => {
       const req = request(OWNER);
       req.headers.set('range', 'bytes=1-3');
-      return GET(req, {
-        params: Promise.resolve({ classroomId: COURSE, path: ['media', 'a.png'] }),
-      });
+      return GET(req, { classroomId: COURSE, '*': 'media/a.png' });
     };
     for (const response of await Promise.all([range(), range()])) {
       expect(response.status).toBe(206);

@@ -426,7 +426,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 ACCESS_CODE=your-secret-code
 ```
 
-请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`proxy.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
+请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），请求检查（`runtime/server/gate.ts`）不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
 
 ### 可选：Agent 工作台与运行时
 
@@ -946,21 +946,14 @@ OpenMAIC/
 ├── runtime/                    # 独立 Runtime 内核与公开 /api/v1 契约
 │   ├── contract/               #   TypeBox Schema 与自动生成的 OpenAPI / TypeScript SDK
 │   ├── handlers/               #   生成、课程、文件夹、会话、资料、项目制学习、导出、设置、套餐等
+│   ├── routes/                 #   Web 应用的 /api/* 路由与 OAuth 回调
 │   └── server/                 #   HTTP/SSE 传输、本地令牌与服务密钥鉴权
 │
 ├── cli/                        # `openmaic` 命令行工具（Runtime SDK 客户端）
 ├── launcher/                   # dev/start 进程守护与内置 PostgreSQL 16 管理
 ├── host/                       # 私有部署扩展目录（server、web、proxy、next）
 │
-├── app/                        # Next.js App Router
-│   ├── api/                    #   Web 侧 API 路由
-│   │   ├── v1/                 #     鉴权并转发至独立 Runtime
-│   │   ├── generate-classroom/ #     异步课堂生成提交与轮询
-│   │   ├── chat/               #     多智能体课堂讨论（SSE 流式传输）
-│   │   ├── pbl/                #     项目制学习端点
-│   │   ├── stages/[id]/        #     课程复制、问题检查、发布/取消发布与角色名单
-│   │   ├── persistence/        #     内嵌持久化服务（Runtime/Document Store HTTP 契约）
-│   │   └── ...                 #     access-code、identity、stage-meta、proxy-media、sandbox、parse-pdf 等
+├── app/                        # Next.js App Router（仅页面）
 │   ├── classroom/[id]/         #   课堂回放与编辑页面
 │   ├── workspace/              #   Agent 工作台页面
 │   └── page.tsx                #   首页（工作台或经典生成入口）

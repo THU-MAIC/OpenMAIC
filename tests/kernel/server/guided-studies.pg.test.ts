@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HttpAssetStore } from '@openmaic/storage';
-import { handlePersistenceRequest } from '@/app/api/persistence/[...path]/route';
+import { handlePersistenceRequest } from '@/runtime/routes/persistence';
 import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';

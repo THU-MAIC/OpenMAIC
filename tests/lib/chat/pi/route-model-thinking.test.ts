@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import {
   INTERACTIVE_SOURCE_DEPTH_LIMIT,
   INTERACTIVE_SOURCE_NODE_LIMIT,
@@ -38,14 +37,14 @@ vi.mock('@/lib/logger', () => ({
   }),
 }));
 
-function makeRequest(body: Record<string, unknown>, modelRoutes?: string): NextRequest {
+function makeRequest(body: Record<string, unknown>, modelRoutes?: string): Request {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (modelRoutes) headers['x-model-routes'] = modelRoutes;
   return new Request('http://localhost/api/chat/pi', {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 function makeBody() {
@@ -116,7 +115,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
   });
 
   it('resolves the model and runs the Pi loop for a valid request', async () => {
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
 
     expect(response.status).toBe(200);
@@ -128,7 +127,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
   it('returns 400 for a malformed agentIds value before resolving a model', async () => {
     const body = makeBody();
     body.config.agentIds = 'default-1' as never;
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
 
     expect(response.status).toBe(400);
@@ -144,7 +143,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
   it('returns 400 when only some requested agent IDs resolve', async () => {
     const body = makeBody();
     body.config.agentIds.push('missing-agent');
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
 
     expect(response.status).toBe(400);
@@ -157,7 +156,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
   });
 
   it('resolves through chat-adapter and passes the resolved thinking config into Pi runtime', async () => {
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     await response.text();
 
@@ -178,7 +177,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
 
   it('keeps ordinary Pi chat available but rejects references when their gate is disabled', async () => {
     process.env[COURSEWARE_REFERENCE_FLAG] = 'false';
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
 
     const ordinaryResponse = await POST(makeRequest(makeBody()));
     await ordinaryResponse.text();
@@ -226,7 +225,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
     await response.text();
 
@@ -266,7 +265,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
     await response.text();
 
@@ -309,7 +308,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
     await response.text();
 
@@ -365,7 +364,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
         },
       });
 
-      const { POST } = await import('@/app/api/chat/pi/route');
+      const { POST } = await import('@/runtime/routes/chat-pi');
       const response = await POST(makeRequest(body));
       await response.text();
 
@@ -403,7 +402,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
 
     expect(response.status).toBe(400);
@@ -441,7 +440,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
 
     expect(response.status).toBe(400);
@@ -521,7 +520,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
 
     expect(response.status).toBe(400);
@@ -546,7 +545,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
       },
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
 
     expect(response.status).toBe(400);

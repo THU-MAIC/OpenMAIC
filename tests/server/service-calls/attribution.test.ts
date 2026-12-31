@@ -1,9 +1,8 @@
 /** Whom a call is for, from the page's request, the Runtime and the background; and its refusal. */
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { POST as parse } from '@/app/api/parse-pdf/route';
-import { POST as openTask } from '@/app/api/pbl/v2/open-task/route';
+import { POST as parse } from '@/runtime/routes/parse-pdf';
+import { POST as openTask } from '@/runtime/routes/pbl-open-task';
 import {
   classifyHostFailure,
   runGenerationExecution,
@@ -20,7 +19,7 @@ import { listen } from '@/runtime/server/http';
 import { REFUSAL, registerHost } from './_service';
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-  new NextRequest(`http://localhost${path}`, {
+  new Request(`http://localhost${path}`, {
     method: 'POST',
     headers,
     body: body instanceof FormData ? body : JSON.stringify(body),

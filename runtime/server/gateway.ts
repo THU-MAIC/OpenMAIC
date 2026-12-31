@@ -1,7 +1,8 @@
 /**
  * The listener that serves browsers, with no web server in front of it: every
  * request passes the gate (`./gate.ts`), then goes to the host's routes, the
- * contract's operations or the web app's files.
+ * contract's operations, core's own routes (`runtime/routes/`) or the web app's
+ * files.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -12,8 +13,9 @@ import type {
   RuntimeRawHandler,
   RuntimeWebExtensions,
 } from '@/runtime/extensions';
+import { coreRoutes } from '@/runtime/routes';
 import { createLogger } from '@/lib/logger';
-import { buildFrameSecurityHeaders } from '@/lib/server/frame-security';
+import { applyFrameSecurityHeaders } from '@/lib/server/frame-security';
 import { healthReport, isDatabaseReady } from '@/lib/server/health';
 import { getUrl, jsonResponse, runWithRequestHeaders } from '@/lib/server/http';
 import { answerBrowserRequest } from '@/lib/server/runtime-forward/browser-request';
@@ -24,7 +26,14 @@ import { passGate, type GateResult } from './gate';
 import type { HandlerTable } from './handler';
 import type { ListenerFactory } from './http';
 import { answerError, createInProcessRuntime } from './in-process';
-import { requestUrl, sendResponse, stripHeader, webBody, webHeaders } from './node-web';
+import {
+  rawHandlerOf,
+  requestUrl,
+  sendResponse,
+  stripHeader,
+  webBody,
+  webHeaders,
+} from './node-web';
 import { compilePath, matchPath } from './router';
 import { createStaticSite } from './static-site';
 
@@ -41,6 +50,8 @@ export interface GatewayOptions {
    * principal, and the service key, when there is one, is refused.
    */
   readonly publicMode?: { readonly serviceKey: string | undefined };
+  /** The web server in front sends requests that have passed the gate there. */
+  readonly gated?: true;
 }
 
 const ready = async () => {
@@ -107,10 +118,10 @@ function chain(routes: readonly CompiledRoute[], last: Route): Route {
 }
 
 export function createGateway(options: GatewayOptions): ListenerFactory {
-  const { extensions, publicMode } = options;
+  const { extensions, publicMode, gated } = options;
   const site = createStaticSite(extensions);
   const hostRoutes = compile(extensions.httpRoutes ?? []);
-  const coreRoutes = compile([
+  const siteRoutes: RuntimeHttpRoute[] = [
     {
       method: 'GET',
       pattern: '/api/health',
@@ -123,12 +134,35 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
       handler: async (request) =>
         jsonResponse((await extensions.renderBootstrap?.(request)) ?? null, NO_STORE),
     },
-  ]);
+  ];
 
   return (streams, stopping) => {
     const runtime = createInProcessRuntime(options, streams, stopping);
+    const ownRoutes = compile([
+      ...siteRoutes,
+      ...coreRoutes.map(({ method, pattern, handler, duplex }) => {
+        const answer = (request: Request, params: Readonly<Record<string, string>>) =>
+          handler(request, params, runtime.call);
+        return {
+          method,
+          pattern,
+          handler: answer,
+          ...(duplex && { rawHandler: rawHandlerOf(answer) }),
+        };
+      }),
+    ]);
     const afterCore: Route = async (request) => {
       const { pathname } = getUrl(request);
+      const allow = ownRoutes.filter(({ path }) => matchPath(path, pathname));
+      if (allow.length) {
+        return jsonResponse(
+          { success: false, errorCode: 'INVALID_REQUEST', error: 'Method not allowed' },
+          {
+            status: 405,
+            headers: { ...NO_STORE.headers, allow: allow.map(({ method }) => method).join(', ') },
+          },
+        );
+      }
       return pathname === '/api' || pathname.startsWith('/api/')
         ? jsonResponse(
             { success: false, errorCode: 'INVALID_REQUEST', error: 'Not found' },
@@ -136,7 +170,7 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
           )
         : site(request);
     };
-    const core = chain(coreRoutes, afterCore);
+    const core = chain(ownRoutes, afterCore);
     const upstream: Route = async (request) => {
       const { pathname } = getUrl(request);
       if (pathname.startsWith('/api/v1/')) return answerBrowserRequest(request, runtime.call);
@@ -144,6 +178,12 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
       return core(request);
     };
     const route = chain(hostRoutes, upstream);
+    /** The host's first; one of core's own only where the host has no route in its place. */
+    const rawRoute = (method: string, pathname: string) =>
+      firstMatch(hostRoutes, 'rawHandler', method, pathname) ??
+      (firstMatch(hostRoutes, 'handler', method, pathname)
+        ? undefined
+        : firstMatch(ownRoutes, 'rawHandler', method, pathname));
 
     const handle = async (req: IncomingMessage, res: ServerResponse, signal: AbortSignal) => {
       const method = req.method ?? 'GET';
@@ -161,10 +201,12 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
         }
       }
       const incoming = new Request(url, { method, headers: webHeaders(req), signal });
-      const gate = await passGate(incoming, extensions.requestGate);
+      const gate: GateResult = gated
+        ? { headers: incoming.headers, decorate: () => {} }
+        : await passGate(incoming, extensions.requestGate);
       await runWithRequestHeaders(gate.headers, async () => {
         if (!gate.response) {
-          const raw = firstMatch(hostRoutes, 'rawHandler', method, getUrl(incoming).pathname);
+          const raw = rawRoute(method, getUrl(incoming).pathname);
           if (raw) return answerRaw(req, res, gate, raw.route.rawHandler!, raw.params);
         }
         const response =
@@ -180,11 +222,7 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
             } as RequestInit),
           ));
         const headers = new Headers(response.headers);
-        for (const { key, value } of buildFrameSecurityHeaders(
-          process.env.ALLOWED_FRAME_ANCESTORS,
-        )) {
-          if (!headers.has(key)) headers.set(key, value);
-        }
+        applyFrameSecurityHeaders(headers);
         gate.decorate(headers);
         await sendResponse(req, res, response, headers);
       });

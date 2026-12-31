@@ -1,8 +1,7 @@
 import { createHmac } from 'node:crypto';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
-import { proxy } from '@/proxy';
+import { throughGate } from '../../helpers/web-server';
 import {
   configureOwnerAuthentication,
   OWNER_ROLES,
@@ -167,15 +166,15 @@ describe('exposure: lenient, warned', () => {
 
   it('keeps an unauthenticated request away when ACCESS_CODE is set', async () => {
     configure({ enabled: 'true', accessCode: CODE, publishAddress: '0.0.0.0' });
-    const refused = await proxy(new NextRequest('http://localhost/api/stages'));
+    const refused = await throughGate(new Request('http://localhost/api/stages'));
     expect(refused.status).toBe(401);
 
     const raw = String(Date.now());
     const token = `${raw}.${createHmac('sha256', CODE).update(raw).digest('hex')}`;
-    const admitted = new NextRequest('http://localhost/api/stages', {
+    const admitted = new Request('http://localhost/api/stages', {
       headers: { cookie: `openmaic_access=${token}` },
     });
-    expect((await proxy(admitted)).status).toBe(200);
+    expect((await throughGate(admitted)).status).toBe(200);
     await expect(resolveRequestOwner(admitted)).resolves.toMatchObject({
       ok: true,
       principal: { ownerId: 'local' },

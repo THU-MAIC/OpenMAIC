@@ -44,7 +44,7 @@ const GUARD_RULES = ['@typescript-eslint/no-restricted-imports', 'no-restricted-
 const GUARDED_PATHS = [
   'lib/pbl/v2/agents/probe',
   'lib/server/probe',
-  'app/api/probe/route',
+  'runtime/routes/probe',
   'components/probe',
   'packages/@openmaic/renderer/src/probe',
   'packages/@openmaic/storage/src/probe',

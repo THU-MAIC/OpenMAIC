@@ -45,74 +45,98 @@ export const FENCED_ENDPOINTS = [
   {
     method: 'GET',
     path: '/api/persistence/learner-key',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'GET',
     path: '/api/persistence/documents/:id',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'POST',
     path: '/api/persistence/assets',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'HEAD',
     path: '/api/persistence/assets/:id/content',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'POST',
     path: '/api/persistence/runtime/sessions',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'GET',
     path: '/api/persistence/runtime/sessions/:id',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'POST',
     path: '/api/persistence/runtime/sessions/:id/records',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'GET',
     path: '/api/persistence/runtime/sessions/:id/records',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'GET',
     path: '/api/persistence/runtime/stages/:s/learners/:l/sessions',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'GET',
     path: '/api/persistence/assets/:id/content',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   {
     method: 'PATCH',
     path: '/api/persistence/runtime/sessions/:id/status',
-    route: 'app/api/persistence/[...path]/route.ts',
+    route: 'runtime/routes/persistence.ts',
   },
   // Courses and folders, through the generated SDK (`lib/course-saving/stored-course.ts`,
   // `lib/course-library-client.ts`).
-  { method: 'POST', path: '/api/v1/courses/:id/create', route: 'app/api/v1/[...path]/route.ts' },
-  { method: 'POST', path: '/api/v1/courses/:id/edit', route: 'app/api/v1/[...path]/route.ts' },
-  { method: 'GET', path: '/api/v1/courses', route: 'app/api/v1/[...path]/route.ts' },
-  { method: 'POST', path: '/api/v1/courses/:id/move', route: 'app/api/v1/[...path]/route.ts' },
-  { method: 'GET', path: '/api/v1/folders', route: 'app/api/v1/[...path]/route.ts' },
-  { method: 'POST', path: '/api/v1/folders', route: 'app/api/v1/[...path]/route.ts' },
+  {
+    method: 'POST',
+    path: '/api/v1/courses/:id/create',
+    route: 'lib/server/runtime-forward/browser-request.ts',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/courses/:id/edit',
+    route: 'lib/server/runtime-forward/browser-request.ts',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/courses',
+    route: 'lib/server/runtime-forward/browser-request.ts',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/courses/:id/move',
+    route: 'lib/server/runtime-forward/browser-request.ts',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/folders',
+    route: 'lib/server/runtime-forward/browser-request.ts',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/folders',
+    route: 'lib/server/runtime-forward/browser-request.ts',
+  },
   // The model settings import (./model-settings-import.ts).
   {
     method: 'POST',
     path: '/api/model-config/import',
-    route: 'app/api/model-config/import/route.ts',
+    route: 'runtime/routes/model-config-import.ts',
   },
   // The custom agents import (./agents-import.ts).
-  { method: 'POST', path: '/api/agents/import', route: 'app/api/agents/import/route.ts' },
+  { method: 'POST', path: '/api/agents/import', route: 'runtime/routes/agents-import.ts' },
 ] as const;
 
 /** What the importer needs from the server, all of it bound to one browser id. */

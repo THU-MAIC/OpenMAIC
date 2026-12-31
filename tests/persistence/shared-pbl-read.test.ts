@@ -185,7 +185,7 @@ describe('shared PBL course reads on the persistence HTTP endpoint', () => {
   const author = { cookie: `anonymous_id=${AUTHOR}` };
 
   async function request(cookie: string, method: string, path: string): Promise<Response> {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     return handlePersistenceRequest(
       new Request(`http://localhost/api/persistence${path}`, {
         method,

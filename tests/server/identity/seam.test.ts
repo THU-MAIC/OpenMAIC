@@ -2,13 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   requestHeaders: new Headers(),
-  cookieSet: vi.fn(),
 }));
-vi.mock('next/headers', () => ({
-  headers: async () => mocks.requestHeaders,
-  cookies: async () => ({ get: () => undefined, set: mocks.cookieSet }),
-}));
-
+import { runWithRequestHeaders } from '@/lib/server/http';
 import {
   configureOwnerAuthentication,
   OWNER_ROLES,
@@ -60,9 +55,10 @@ function request(headers: Record<string, string> = {}): Request {
   return new Request('http://localhost/a', { headers });
 }
 
+const contextOwner = () => runWithRequestHeaders(mocks.requestHeaders, requireContextOwner);
+
 beforeEach(() => {
   mocks.requestHeaders = new Headers();
-  mocks.cookieSet.mockClear();
 });
 
 afterEach(() => {
@@ -289,8 +285,7 @@ describe('invalid credentials', () => {
     configureOwnerAuthentication({ methods: [headerMethod('bearer', 'authorization')] });
     mocks.requestHeaders = new Headers({ authorization: 'bad', cookie: ANON_COOKIE });
 
-    await expect(requireContextOwner()).rejects.toBeInstanceOf(InvalidOwnerCredentialError);
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    await expect(contextOwner()).rejects.toBeInstanceOf(InvalidOwnerCredentialError);
   });
 });
 
@@ -335,7 +330,7 @@ describe('Server Actions', () => {
     configureOwnerAuthentication({ methods: [first, second] });
     mocks.requestHeaders = new Headers({ 'x-second': 'carol' });
 
-    await expect(requireContextOwner()).resolves.toMatchObject({ ownerId: 'second:carol' });
+    await expect(contextOwner()).resolves.toMatchObject({ ownerId: 'second:carol' });
     expect(first.calls).toBe(1);
   });
 
@@ -353,20 +348,14 @@ describe('Server Actions', () => {
       ],
     });
 
-    await expect(requireContextOwner()).resolves.toMatchObject({ ownerId: 'user:ctx' });
+    await expect(contextOwner()).resolves.toMatchObject({ ownerId: 'user:ctx' });
   });
 
-  it('fall back to the anonymous cookie, minted through next/headers', async () => {
+  it('fall back to the anonymous owner of the page, and mint none', async () => {
     configureOwnerAuthentication({ methods: [headerMethod('first', 'x-first')] });
-
-    const principal = await requireContextOwner();
-
-    expect(principal.kind).toBe('anonymous');
-    expect(mocks.cookieSet).toHaveBeenCalledWith(
-      'anonymous_id',
-      principal.ownerId.slice('anon:'.length),
-      expect.objectContaining({ httpOnly: true }),
-    );
+    await expect(contextOwner()).rejects.toThrow(/anonymous owner cookie/);
+    mocks.requestHeaders = new Headers({ cookie: ANON_COOKIE });
+    await expect(contextOwner()).resolves.toMatchObject({ kind: 'anonymous' });
   });
 
   it('refuse with the fallback off when no method applies', async () => {
@@ -374,8 +363,7 @@ describe('Server Actions', () => {
       methods: [headerMethod('first', 'x-first')],
       anonymousFallback: false,
     });
-    await expect(requireContextOwner()).rejects.toBeInstanceOf(InvalidOwnerCredentialError);
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    await expect(contextOwner()).rejects.toBeInstanceOf(InvalidOwnerCredentialError);
   });
 
   it('refuse a cookie minted without authenticateFromContext', async () => {
@@ -392,9 +380,7 @@ describe('Server Actions', () => {
       ],
     });
 
-    await expect(requireContextOwner()).rejects.toThrow(
-      /minting returned setCookies in a Server Action/,
-    );
+    await expect(contextOwner()).rejects.toThrow(/minting returned setCookies in a Server Action/);
   });
 });
 

@@ -4,7 +4,7 @@ import { RuntimeAppendConflictError } from '@openmaic/storage';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { handlePersistenceRequest } from '@/app/api/persistence/[...path]/route';
+import { handlePersistenceRequest } from '@/runtime/routes/persistence';
 import { bindLegacyImport, LEGACY_IMPORT_HEADER } from '@/lib/persistence/legacy-import-bindings';
 import {
   NATIVE_CHAT_KIND,

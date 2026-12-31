@@ -1,7 +1,6 @@
-/** The page of the loopback callback at `app/auth/callback`. */
+/** The page of the loopback callback at `runtime/routes/chatgpt-callback.ts`. */
 import 'server-only';
 
-import type { NextRequest } from 'next/server';
 import { chatGPTPlanFailureKey, chatGPTPlanOutcomeKey } from '@/lib/chatgpt-plan/shared';
 import { supportedLocaleOf } from '@/lib/i18n/types';
 import { loadLocaleResource } from '@/lib/i18n/load-resource';
@@ -13,7 +12,7 @@ import { requestLocale, signInPage } from '@/lib/server/sign-in-page';
  * The page the browser shows after a loopback sign-in.
  */
 export async function callbackPage(
-  request: NextRequest,
+  request: Request,
   result: PlanCallbackResult,
 ): Promise<Response> {
   const locale = supportedLocaleOf(result.locale) ?? requestLocale(request);
@@ -31,14 +30,11 @@ export async function callbackPage(
     result.outcome === undefined
       ? chatGPTPlanFailureKey(result.reason)
       : chatGPTPlanOutcomeKey(result.outcome);
-  const message =
-    result.outcome === undefined && result.code === 'RUNTIME_UNAVAILABLE'
-      ? resource.errors.RUNTIME_UNAVAILABLE
-      : connected
-        ? copy.callbackComplete
-        : sharingDisabled
-          ? copy.sharingDisabled
-          : copy[failure ?? 'errorFailed'];
+  const message = connected
+    ? copy.callbackComplete
+    : sharingDisabled
+      ? copy.sharingDisabled
+      : copy[failure ?? 'errorFailed'];
   return signInPage({
     locale,
     ok,

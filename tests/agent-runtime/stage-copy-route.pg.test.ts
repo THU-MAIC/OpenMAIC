@@ -14,7 +14,6 @@ import {
   nodePostgresTransaction,
   type ConnectableQueryable,
 } from '@openmaic/storage/server/reference';
-import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,7 +43,7 @@ vi.mock('@/lib/server/identity/resolve', async () =>
   ),
 );
 
-import { POST, _resetCopyLimitsForTesting } from '@/app/api/stages/[id]/copy/route';
+import { POST, _resetCopyLimitsForTesting } from '@/runtime/routes/stage-copy';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 if (process.env.STORAGE_PG_CONTRACT_REQUIRED === '1' && !contractUrl) {
@@ -202,7 +201,7 @@ describe.skipIf(!contractUrl)('POST /api/stages/[id]/copy on real PostgreSQL', (
     );
 
     // Copy through the real route handler as COPIER.
-    const req = new NextRequest(`http://localhost/api/stages/${sourceStageId}/copy`, {
+    const req = new Request(`http://localhost/api/stages/${sourceStageId}/copy`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -210,7 +209,7 @@ describe.skipIf(!contractUrl)('POST /api/stages/[id]/copy on real PostgreSQL', (
         'x-user-locale': 'en-US',
       },
     });
-    const res = await POST(req, { params: Promise.resolve({ id: sourceStageId }) });
+    const res = await POST(req, { id: sourceStageId });
     expect(res.status).toBe(200);
     const { id: copiedStageId } = (await res.json()) as { id: string };
     expect(copiedStageId).not.toBe(sourceStageId);

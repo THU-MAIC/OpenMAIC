@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { drain, processGroup } from './processes.mjs';
+import { drain, processGroup, WEB_FRONT } from './processes.mjs';
 import { loadSettings } from './settings.mjs';
 
 const runtimeEntry = fileURLToPath(new URL('../runtime/run.mjs', import.meta.url));
@@ -19,7 +19,13 @@ const runtimeEntry = fileURLToPath(new URL('../runtime/run.mjs', import.meta.url
  */
 export async function startWithRuntime(webEntry, webArgs = [], dev = false) {
   const settings = loadSettings(process.cwd(), dev);
-  if (settings.OPENMAIC_RUNTIME_URL?.trim()) return false;
+  const webOptions = [process.env.NODE_OPTIONS, WEB_FRONT].filter(Boolean).join(' ');
+  if (settings.OPENMAIC_RUNTIME_URL?.trim()) {
+    // The web server is this process, or with `next dev` one it starts.
+    process.env.NODE_OPTIONS = webOptions;
+    await import('./web-front.mjs');
+    return false;
+  }
   // In memory only, unless the operator has another service that calls this Runtime.
   const key = settings.OPENMAIC_RUNTIME_SERVICE_KEY?.trim() || randomBytes(32).toString('hex');
   const group = processGroup();
@@ -38,7 +44,12 @@ export async function startWithRuntime(webEntry, webArgs = [], dev = false) {
     await group.wait(() => !!url);
     group.start('The web server', webEntry, webArgs, {
       stdio,
-      env: { ...process.env, OPENMAIC_RUNTIME_URL: url, OPENMAIC_RUNTIME_SERVICE_KEY: key },
+      env: {
+        ...process.env,
+        NODE_OPTIONS: webOptions,
+        OPENMAIC_RUNTIME_URL: url,
+        OPENMAIC_RUNTIME_SERVICE_KEY: key,
+      },
     });
     await group.stopped();
   } catch (error) {

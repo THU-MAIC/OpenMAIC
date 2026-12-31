@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
 // /api/chat/pi uses the deployment's classroom slot. The
@@ -30,10 +29,10 @@ vi.mock('@/lib/chat/pi/director-loop', () => ({
   runPiDirectorLoop: mocks.runPiDirectorLoop,
 }));
 
-function makeRequest(model?: string, modelRoutes?: Record<string, unknown>): NextRequest {
+function makeRequest(model?: string, modelRoutes?: Record<string, unknown>): Request {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (modelRoutes) headers['x-model-routes'] = JSON.stringify(modelRoutes);
-  return new NextRequest('http://localhost/api/chat/pi', {
+  return new Request('http://localhost/api/chat/pi', {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -59,8 +58,8 @@ async function deployment(config: ModelConfigFile | null) {
   });
 }
 
-async function post(request: NextRequest) {
-  const { POST } = await import('@/app/api/chat/pi/route');
+async function post(request: Request) {
+  const { POST } = await import('@/runtime/routes/chat-pi');
   const response = await POST(request);
   await response.text();
   return response;
@@ -87,10 +86,10 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
   });
 
   it('rejects retired route headers before invoking the classroom model', async () => {
-    const { proxy } = await import('@/proxy');
+    const { throughGate } = await import('../../../helpers/web-server');
     vi.stubEnv('ACCESS_CODE', '');
     try {
-      const response = await proxy(
+      const response = await throughGate(
         makeRequest('openai:gpt-5.4-mini', {
           'chat-adapter': { model: 'anthropic:claude-sonnet-4' },
         }),
@@ -128,7 +127,7 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
     mocks.runPiDirectorLoop.mockImplementationOnce(({ send }) =>
       send({ type: 'text_delta', data: { content: 'Hello' } }),
     );
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest());
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('Hello');
@@ -140,7 +139,7 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
       providers: { p: { preset: 'openai' } },
       slots: { classroom: 'p:gpt-5.4' },
     });
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest());
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ errorCode: 'MISSING_API_KEY' });
@@ -148,7 +147,7 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
   });
 
   it('rejects a legacy model before resolving a provider', async () => {
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest('bedrock:old-model'));
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({

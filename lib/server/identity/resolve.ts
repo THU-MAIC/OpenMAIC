@@ -1,4 +1,5 @@
 import { createLogger } from '@/lib/logger';
+import { getCurrentRequestHeaders } from '@/lib/server/http';
 
 import { anonymousCookieMethod, readAnonymousOwnerId } from './anonymous-cookie';
 import { ownerAuthConfigurationForResolution } from './registry';
@@ -92,8 +93,8 @@ function checkedResult(
       // it minted.
       if (inContext && result.setCookies?.length) {
         throw new Error(
-          `Owner auth method ${methodName} returned setCookies in a Server Action; ` +
-            'authenticateFromContext must write cookies itself through next/headers.',
+          `Owner auth method ${methodName} returned setCookies in a Server Action: ` +
+            'it has no response to put them on.',
         );
       }
       return result;
@@ -200,11 +201,11 @@ export class InvalidOwnerCredentialError extends Error {
 }
 
 async function resolveContextOwner(): Promise<AuthOutcome> {
-  let requestHeaders: Promise<Headers> | undefined;
-  const contextHeaders = () =>
-    (requestHeaders ??= import('next/headers').then(
-      async ({ headers }) => new Headers(await headers()),
-    ));
+  const contextHeaders = async () => {
+    const headers = getCurrentRequestHeaders();
+    if (!headers) throw new Error('An owner was asked for outside of a request');
+    return headers;
+  };
   return resolveWithMethods(
     async (method) =>
       method.authenticateFromContext

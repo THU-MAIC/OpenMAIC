@@ -8,7 +8,6 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,6 +41,7 @@ import type { CommandReceipt } from '@/runtime/contract/generated/sdk';
 
 import { createGenerationRun } from '../helpers/create-generation-run';
 import { startTestRuntime } from '../helpers/web-runtime';
+import { throughWebServer } from '../helpers/web-server';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_run_hooks_test';
@@ -261,12 +261,8 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   }
 
   async function post(path: '/api/v1/generations' | '/api/generate-classroom', body: unknown) {
-    const route =
-      path === '/api/v1/generations'
-        ? await import('@/app/api/v1/[...path]/route')
-        : await import('@/app/api/generate-classroom/route');
-    return route.POST(
-      new NextRequest(`http://localhost${path}`, {
+    return throughWebServer(
+      new Request(`http://localhost${path}`, {
         method: 'POST',
         headers: {
           ...cookie(OWNER_COOKIE),
@@ -333,9 +329,8 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     expect(started.status).toBe(202);
     const run = await startedBy(started);
     // The attributes are the host's, not part of the owner's snapshot.
-    const { GET } = await import('@/app/api/v1/[...path]/route');
-    const snapshot = await GET(
-      new NextRequest(`http://localhost/api/v1/generations/${run.id}/snapshot`, {
+    const snapshot = await throughWebServer(
+      new Request(`http://localhost/api/v1/generations/${run.id}/snapshot`, {
         headers: cookie(OWNER_COOKIE),
       }),
     );

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({ validateUrlForSSRF: vi.fn() }));
 vi.mock('@/lib/server/ssrf-guard', async (importOriginal) => {
@@ -16,13 +15,13 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 async function postProxy(body: Record<string, unknown>) {
-  const { POST } = await import('@/app/api/proxy-media/route');
+  const { POST } = await import('@/runtime/routes/proxy-media');
   const req = new Request('http://localhost/api/proxy-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return POST(req as unknown as NextRequest);
+  return POST(req as unknown as Request);
 }
 
 describe('POST /api/proxy-media', () => {

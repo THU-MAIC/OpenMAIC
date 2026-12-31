@@ -10,6 +10,13 @@
 | `start.mjs` | Starts both with a configured database |
 | `supervisor.ts` | Starts both, and more, with the local database (the rest of this page) |
 | `processes.mjs`, `lifetime.mjs` | What the two share: starting processes, and stopping them together |
+| `web-front.mjs` | Loaded into the web server before Next: holds each request until `lib/server/web-front.ts` takes it |
+
+Next serves the pages only. The web server passes `/api/*`, `/auth/callback` and
+`/oauth/{plan}/callback` on to the Runtime, streams and uploads as they arrive. That
+needs the preload, so start the web server with `pnpm dev`, `pnpm start` or
+`launcher/standalone.mjs`, not with `next` or `server.js`. `next dev` reads
+`host/proxy.ts` once: restart it after a change to that file.
 
 With a configured database (`start.mjs`):
 

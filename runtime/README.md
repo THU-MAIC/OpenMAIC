@@ -29,6 +29,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
+├── routes/          The web app's `/api/*` routes and OAuth callbacks; index.ts is their table
 ├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, imports, exports, model settings, sandbox settings, skills, agents, usage, plans, notifications, profile and preferences)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
@@ -47,9 +48,13 @@ it imports the generated SDK and nothing else from here.
 ## The web app
 
 The web app is a client too. Its pages use the generated SDK against
-`/api/v1/*`, and the web server forwards those requests to a Runtime over HTTP
-(`lib/server/runtime-forward/`, `app/api/v1/[...path]/route.ts`). The web server
-does not start without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`:
+`/api/v1/*`. The Runtime answers every `/api/*` route and the two pages an account
+provider sends the browser back to, `/auth/callback` and `/oauth/{plan}/callback`
+(`routes/`). Next serves the pages only. Until the Runtime serves those too, the web
+server stands in front of it (`lib/server/web-front.ts`): each request passes the
+checks of `server/gate.ts`, and what is the Runtime's goes to its private listener as
+it arrives, in both directions, with the service key. The web server does not start
+without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`:
 
 - **By default the launcher sets them.** `pnpm dev`, `pnpm start` and the Docker
   image start the Runtime, then the web server with its address and a key that
@@ -60,11 +65,11 @@ does not start without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`
 Hot reloads of `next dev` do not reach the Runtime: restart it after a change to
 what it runs.
 
-What the forwarder does:
+What `/api/v1/*` does before it runs an operation
+(`lib/server/runtime-forward/browser-request.ts`):
 
 - It resolves the owner with the web app's own identity methods, as every other
-  route does, and sends that owner as principal with the service key. A session
-  cookie the resolution mints or renews is on every answer.
+  route does. A session cookie the resolution mints or renews is on every answer.
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
   operation's limit. A `POST` from another site's page is refused (`403`),
@@ -76,8 +81,8 @@ What the forwarder does:
   `cookie`, `x-openmaic-principal`, hop-by-hop headers and what describes the
   browser's own connection (`host`, `content-length`, `content-encoding`,
   `accept-encoding`, `expect`).
-- It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
-  cannot be reached or refuses the key, and works again as soon as it is back.
+- The web server answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the
+  Runtime cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
   at the Runtime. A stream also ends within about 30 seconds after the browser is
   signed out or signed in as another owner.
@@ -240,17 +245,15 @@ nothing but its health, needs no credential for that, and writes no connection f
 ## Serving browsers
 
 With `OPENMAIC_RUNTIME_PUBLIC=true`, or when a host passes one of the web extensions
-below, the listener serves browsers without a web server in front of it. Not every
-route of the web app is here yet: besides what a host adds, it answers `/api/v1/*`,
-`/v1/*`, `/api/health`, `/api/health/ready` and `/api/bootstrap`.
+below, the listener serves browsers without a web server in front of it: the routes of
+the web app (`routes/index.ts`), `/v1/*`, `/api/bootstrap` and what a host adds.
 
-- Every request passes the checks of `proxy.ts` first (`server/gate.ts`): writes from
+- Every request passes the checks of `server/gate.ts` first: writes from
   another site, unknown host names of a personal installation, the workbench switch,
   `ACCESS_CODE` and deprecated headers. Only the sandbox gateway's two machine routes,
   which verify signed requests, skip them.
 - `/api/v1/*` resolves the owner and runs the operation in this process, with the
-  checks the web server makes before it forwards one
-  (`lib/server/runtime-forward/browser-request.ts`).
+  checks described [above](#the-web-app).
 - Behind a reverse proxy, set `TRUST_PROXY_HEADERS=true` so that `x-forwarded-proto`
   and `x-forwarded-host` count. The proxy must then overwrite both. Cookies are
   `Secure`: set `COOKIE_SECURE=0` to serve plain HTTP.

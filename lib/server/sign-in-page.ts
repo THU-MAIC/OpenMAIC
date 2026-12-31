@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 
 import { LOCALE_COOKIE, resolveRequestLocale } from '@/lib/i18n/resolve-locale';
 import type { Locale } from '@/lib/i18n/types';
+import { getCookie } from '@/lib/server/http';
 
 const escapeHtml = (text: string) =>
   text.replace(
@@ -15,12 +16,9 @@ const escapeHtml = (text: string) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char,
   );
 
-export function requestLocale(request: {
-  headers: Headers;
-  cookies: { get(name: string): { value: string } | undefined };
-}): Locale {
+export function requestLocale(request: Pick<Request, 'headers'>): Locale {
   return resolveRequestLocale({
-    cookie: request.cookies.get(LOCALE_COOKIE)?.value,
+    cookie: getCookie(request, LOCALE_COOKIE),
     acceptLanguage: request.headers.get('accept-language'),
   });
 }

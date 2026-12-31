@@ -10,7 +10,7 @@
  * This wrapper fetches with `redirect: 'manual'`, resolves each `Location`
  * against the current URL, re-runs the guard on the resolved target under the
  * supplied address policy, and only then follows — mirroring the per-hop loop
- * used by `app/api/proxy-media/route.ts` and the agent-runtime media downloads.
+ * used by `runtime/routes/proxy-media.ts` and the agent-runtime media downloads.
  * Hops are bounded (5, matching those implementations). A rejected hop fails
  * loudly with the guard's own message; the 3xx is never handed back as if it
  * were a real response, and there is no unvalidated fallback.

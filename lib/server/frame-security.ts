@@ -23,3 +23,10 @@ export function buildFrameSecurityHeaders(
     },
   ];
 }
+
+/** Adds them to an answer that does not set its own. */
+export function applyFrameSecurityHeaders(headers: Headers): void {
+  for (const { key, value } of buildFrameSecurityHeaders(process.env.ALLOWED_FRAME_ANCESTORS)) {
+    if (!headers.has(key)) headers.set(key, value);
+  }
+}

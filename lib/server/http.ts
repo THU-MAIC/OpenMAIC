@@ -82,7 +82,10 @@ export function deleteCookie(
   appendCookie(res, name, '', { ...opts, maxAge: 0, expires: new Date(0) });
 }
 
-const requestHeaders = new AsyncLocalStorage<Headers>();
+/** One for the process: a bundler may give the web server several copies of this module. */
+const requestHeaders = ((globalThis as Record<symbol, unknown>)[
+  Symbol.for('openmaic.request-headers')
+] ??= new AsyncLocalStorage<Headers>()) as AsyncLocalStorage<Headers>;
 
 /** Runs `fn`, and all it starts, with these as the headers of the current request. */
 export function runWithRequestHeaders<T>(headers: Headers, fn: () => T): T {

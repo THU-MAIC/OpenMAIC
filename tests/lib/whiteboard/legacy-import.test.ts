@@ -80,7 +80,9 @@ describe('dormant Legacy whiteboard import seam', () => {
   it('has no production importer activation', async () => {
     const repoRoot = process.cwd();
     const target = path.resolve(repoRoot, 'lib/whiteboard/runtime/legacy-import');
-    const roots = ['app', 'components', 'lib'].map((root) => path.resolve(repoRoot, root));
+    const roots = ['app', 'components', 'lib', 'runtime'].map((root) =>
+      path.resolve(repoRoot, root),
+    );
     const files = (await Promise.all(roots.map(productionSourceFiles))).flat();
     const callers: string[] = [];
 

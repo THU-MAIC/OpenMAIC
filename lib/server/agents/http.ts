@@ -1,5 +1,4 @@
-/** What the agents import route (`app/api/agents/import`) reads and answers with. */
-import { NextResponse } from 'next/server';
+/** What the agents import route (`runtime/routes/agents-import.ts`) reads and answers with. */
 
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { capBodyStream } from '@/lib/server/capped-stream';
@@ -9,8 +8,8 @@ export function agentsJsonError(
   code: string,
   message: string,
   headers?: Headers,
-): NextResponse {
-  return NextResponse.json({ error: { code, message } }, { status, headers });
+): Response {
+  return Response.json({ error: { code, message } }, { status, headers });
 }
 
 export async function agentsPool() {
@@ -33,7 +32,7 @@ export async function readCappedJson(req: Request, capBytes: number): Promise<Js
   }
 }
 
-export function bodyTooLargeResponse(capBytes: number, headers?: Headers): NextResponse {
+export function bodyTooLargeResponse(capBytes: number, headers?: Headers): Response {
   return agentsJsonError(
     413,
     'BODY_TOO_LARGE',

@@ -62,15 +62,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
   let kernel: Kernel;
   beforeAll(async () => {
     // Expose only the reads to this test listener.
-    const { listen } = http;
-    vi.spyOn(http, 'listen').mockImplementation((options, host, port) =>
-      listen(
+    const { createRuntimeRequestListener } = http;
+    vi.spyOn(http, 'createRuntimeRequestListener').mockImplementation((options, ...rest) =>
+      createRuntimeRequestListener(
         {
           ...options,
           handlers: { ...options.handlers, getClassroomChatSnapshot, streamClassroomChatEvents },
         },
-        host,
-        port,
+        ...rest,
       ),
     );
     kernel = await bootKernel('kernel_classroom_read');

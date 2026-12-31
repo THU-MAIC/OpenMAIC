@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
-import { GET as getCapabilities } from '@/app/api/generate-classroom/capabilities/route';
-import { GET as getHealth } from '@/app/api/health/route';
+import { GET } from '@/runtime/routes/generate-classroom-capabilities';
 import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
+import { healthReport } from '@/lib/server/health';
+import type { CallRuntime } from '@/lib/server/runtime-forward/forward';
 import { WORKBENCH_MATERIAL_MIME_TYPES } from '@/lib/workbench/material-upload-policy';
-import { proxy } from '@/proxy';
+import { throughGate } from '../helpers/web-server';
 import type { Principal } from '@/runtime/contract/generated/sdk';
 
 const config = vi.hoisted(() => ({
@@ -31,22 +31,20 @@ vi.mock('@/lib/server/provider-config', async (importOriginal) => ({
   resolveServerASRProviderId: () => undefined,
 }));
 
-/** The Runtime's handler in this process, as the forward would reach it. */
-const forward = vi.hoisted(() => ({ asked: [] as Principal[] }));
-vi.mock('@/lib/server/runtime-forward/forward', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/runtime-forward/forward')>()),
-  callRuntime: vi.fn(async ({ principal }: { principal: Principal }) => {
-    forward.asked.push(principal);
-    const { getGenerationOptions } = await import('@/runtime/handlers/usage');
-    const result = await getGenerationOptions({ caller: { principal } } as never);
-    if (result.kind === 'json') return Response.json(result.body, { status: result.status });
-    if (result.kind !== 'error') throw new Error(`unexpected ${result.kind}`);
-    return Response.json({ error: result.error }, { status: result.status });
-  }),
-}));
+/** The Runtime's handler, as the listener's own call reaches it. */
+const asked: Principal[] = [];
+const call: CallRuntime = async ({ principal }) => {
+  asked.push({ ...principal, roles: [...principal.roles] });
+  const { getGenerationOptions } = await import('@/runtime/handlers/usage');
+  const result = await getGenerationOptions({ caller: { principal } } as never);
+  if (result.kind === 'json') return Response.json(result.body, { status: result.status });
+  if (result.kind !== 'error') throw new Error(`unexpected ${result.kind}`);
+  return Response.json({ error: result.error }, { status: result.status });
+};
+const getCapabilities = (request: Request) => GET(request, {}, call);
 
 afterEach(() => {
-  forward.asked.length = 0;
+  asked.length = 0;
   vi.unstubAllEnvs();
   config.pdf = {};
   config.mediaProviders = [];
@@ -71,7 +69,7 @@ async function configureSlots(slots: Record<string, unknown>) {
 }
 const mimesOf = (formats: Array<{ mime: string }>) => formats.map((format) => format.mime);
 const capabilitiesRequest = () =>
-  new NextRequest('http://localhost/api/generate-classroom/capabilities');
+  new Request('http://localhost/api/generate-classroom/capabilities');
 
 describe('GET /api/generate-classroom/capabilities', () => {
   it('reports the server capabilities and the extractable upload formats', async () => {
@@ -172,15 +170,15 @@ describe('GET /api/generate-classroom/capabilities', () => {
     await configureSlots({ webSearch: 'tv', tts: 'mm', image: null });
     const [capabilities, health] = await Promise.all([
       getCapabilities(capabilitiesRequest()).then((response) => response.json()),
-      getHealth().then((response) => response.json()),
+      healthReport(),
     ]);
     expect(capabilities.capabilities).toEqual(health.capabilities);
   });
 
   it('sits behind the access-code gate', async () => {
     vi.stubEnv('ACCESS_CODE', 'capabilities-test-secret');
-    const gated = await proxy(
-      new NextRequest('http://localhost/api/generate-classroom/capabilities'),
+    const gated = await throughGate(
+      new Request('http://localhost/api/generate-classroom/capabilities'),
     );
     expect(gated.status).toBe(401);
   });
@@ -194,7 +192,7 @@ describe('GET /api/generate-classroom/capabilities', () => {
       spy.mockResolvedValueOnce({ ok: false, reason: 'invalid' } as never);
       const refused = await getCapabilities(capabilitiesRequest());
       expect(refused.status).toBe(401);
-      expect(forward.asked).toEqual([]);
+      expect(asked).toEqual([]);
 
       vi.stubEnv('DATABASE_URL', 'postgres://test');
       runtime.setWorkspaceLayerLoaderForTests(async () => ({
@@ -226,21 +224,11 @@ describe('GET /api/generate-classroom/capabilities', () => {
       const response = await getCapabilities(capabilitiesRequest());
       expect(response.status).toBe(200);
       expect((await response.json()).capabilities.webSearch).toBe(true);
-      expect(forward.asked).toMatchObject([{ ownerId: 'anon:old', assurance: 'minted' }]);
+      expect(asked).toMatchObject([{ ownerId: 'anon:old', assurance: 'minted' }]);
     } finally {
       retired.mockRestore();
       owner.mockRestore();
     }
-  });
-
-  it('says to try again while the Runtime is away', async () => {
-    const { callRuntime, RuntimeUnavailableError } =
-      await import('@/lib/server/runtime-forward/forward');
-    vi.mocked(callRuntime).mockRejectedValueOnce(new RuntimeUnavailableError());
-    const response = await getCapabilities(capabilitiesRequest());
-    expect(response.status).toBe(503);
-    expect(response.headers.get('retry-after')).toBe('5');
-    await expect(response.json()).resolves.toMatchObject({ errorCode: 'RUNTIME_UNAVAILABLE' });
   });
 });
 

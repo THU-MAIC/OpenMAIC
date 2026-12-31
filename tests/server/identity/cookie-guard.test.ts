@@ -19,7 +19,8 @@ const SCANNED = [
   'app',
   'lib',
   'components',
-  'proxy.ts',
+  join('runtime', 'routes'),
+  'host',
   'instrumentation.ts',
   ...packageSourceDirs(),
 ];
@@ -155,7 +156,7 @@ describe('owner identity boundary', () => {
   it('scans a non-trivial source tree', () => {
     // An empty scan would pass every assertion below.
     expect(files.length).toBeGreaterThan(100);
-    expect(files).toContain(join('app', 'api', 'stages', '[id]', 'copy', 'route.ts'));
+    expect(files).toContain(join('runtime', 'routes', 'stage-copy.ts'));
     expect(files).toContain(join('packages', '@openmaic', 'storage', 'src', 'index.ts'));
     // And the patterns match what they are meant to catch.
     const cookieModule = readFileSync(join(ROOT, IDENTITY_MODULE, 'anonymous-cookie.ts'), 'utf8');

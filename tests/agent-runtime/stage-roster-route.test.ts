@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import { createFakeDocumentStore } from './_fake-document-store';
 import { makeDocument, makeSlideScene } from './_stage-fixtures';
@@ -22,13 +21,13 @@ vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
   getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
 }));
 
-import { GET } from '@/app/api/stages/[id]/roster/route';
+import { GET } from '@/runtime/routes/stage-roster';
 
 const STAGE_ID = 'stage-1';
 
 function call(id = STAGE_ID) {
-  const req = new NextRequest(`http://localhost/api/stages/${id}/roster`);
-  return GET(req, { params: Promise.resolve({ id }) });
+  const req = new Request(`http://localhost/api/stages/${id}/roster`);
+  return GET(req, { id });
 }
 
 beforeEach(() => {

@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 /**
  * Wiring guard: every PBL v2 *runtime* route must forward its MODEL_ROUTES
@@ -38,12 +37,12 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 
-function makeRequest(body: Record<string, unknown>): NextRequest {
+function makeRequest(body: Record<string, unknown>): Request {
   return new Request('http://localhost/api/pbl/v2', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 describe('PBL v2 runtime routes forward MODEL_ROUTES stages', () => {
@@ -58,7 +57,7 @@ describe('PBL v2 runtime routes forward MODEL_ROUTES stages', () => {
   });
 
   it('instructor route forwards its runtime stage', async () => {
-    const { POST } = await import('@/app/api/pbl/v2/instructor/route');
+    const { POST } = await import('@/runtime/routes/pbl-instructor');
     await POST(makeRequest({ project: { id: 'p' }, userMessage: 'hi' }));
     expect(mocks.resolveModelFromRequest).toHaveBeenCalledWith(
       expect.anything(),
@@ -67,7 +66,7 @@ describe('PBL v2 runtime routes forward MODEL_ROUTES stages', () => {
   });
 
   it('evaluate route forwards its runtime stage', async () => {
-    const { POST } = await import('@/app/api/pbl/v2/evaluate/route');
+    const { POST } = await import('@/runtime/routes/pbl-evaluate');
     await POST(makeRequest({ project: { id: 'p' }, kind: 'final' }));
     expect(mocks.resolveModelFromRequest).toHaveBeenCalledWith(
       expect.anything(),
@@ -76,7 +75,7 @@ describe('PBL v2 runtime routes forward MODEL_ROUTES stages', () => {
   });
 
   it('open-task route forwards its runtime stage', async () => {
-    const { POST } = await import('@/app/api/pbl/v2/open-task/route');
+    const { POST } = await import('@/runtime/routes/pbl-open-task');
     await POST(makeRequest({ project: { id: 'p' }, phase: 'greeting' }));
     expect(mocks.resolveModelFromRequest).toHaveBeenCalledWith(
       expect.anything(),
@@ -85,7 +84,7 @@ describe('PBL v2 runtime routes forward MODEL_ROUTES stages', () => {
   });
 
   it('simulator route forwards its runtime stage', async () => {
-    const { POST } = await import('@/app/api/pbl/v2/simulator/route');
+    const { POST } = await import('@/runtime/routes/pbl-simulator');
     await POST(makeRequest({ project: { id: 'p' }, userMessage: 'hi' }));
     expect(mocks.resolveModelFromRequest).toHaveBeenCalledWith(
       expect.anything(),

@@ -1,4 +1,4 @@
-/** Where a request comes from and which host it names, for the proxy and the routes. */
+/** Where a request comes from and which host it names, for the gate and the routes. */
 import { isTrustedProxyIdentity } from '@/lib/server/client-identity';
 
 /** The site address the operator configured, when there is one. */

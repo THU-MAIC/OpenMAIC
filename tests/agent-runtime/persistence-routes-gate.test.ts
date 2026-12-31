@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import { createFakeDocumentStore } from './_fake-document-store';
 import { makeDocument, makeSlideScene } from './_stage-fixtures';
@@ -67,12 +66,12 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
   getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
 }));
-import { GET as getIssues } from '@/app/api/stages/[id]/issues/route';
-import { GET as getRoster } from '@/app/api/stages/[id]/roster/route';
-import { GET as getStageMeta } from '@/app/api/stage-meta/[stageId]/route';
-import { POST as postPublish } from '@/app/api/stages/[id]/publish/route';
-import { POST as postUnpublish } from '@/app/api/stages/[id]/unpublish/route';
-import { GET as getAgentRuntime } from '@/app/api/agent/runtime/route';
+import { GET as getIssues } from '@/runtime/routes/stage-issues';
+import { GET as getRoster } from '@/runtime/routes/stage-roster';
+import { GET as getStageMeta } from '@/runtime/routes/stage-meta';
+import { POST as postPublish } from '@/runtime/routes/stage-publish';
+import { POST as postUnpublish } from '@/runtime/routes/stage-unpublish';
+import { GET as getAgentRuntime } from '@/runtime/routes/agent-runtime';
 
 interface RouteCase {
   name: string;
@@ -83,28 +82,22 @@ interface RouteCase {
   happyStatus: number;
 }
 
-const params = (id: string) => ({ params: Promise.resolve({ id }) });
-const stageMetaParams = (stageId: string) => ({ params: Promise.resolve({ stageId }) });
+const params = (id: string) => ({ id });
+const stageMetaParams = (stageId: string) => ({ stageId });
 
 const ROUTES: RouteCase[] = [
   {
     name: 'GET /api/stages/[id]/issues',
     gate: 'persistence',
     call: () =>
-      getIssues(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/issues`),
-        params(STAGE_ID),
-      ),
+      getIssues(new Request(`http://localhost/api/stages/${STAGE_ID}/issues`), params(STAGE_ID)),
     happyStatus: 200,
   },
   {
     name: 'GET /api/stages/[id]/roster',
     gate: 'persistence',
     call: () =>
-      getRoster(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/roster`),
-        params(STAGE_ID),
-      ),
+      getRoster(new Request(`http://localhost/api/stages/${STAGE_ID}/roster`), params(STAGE_ID)),
     happyStatus: 200,
   },
   {
@@ -112,7 +105,7 @@ const ROUTES: RouteCase[] = [
     gate: 'persistence',
     call: () =>
       getStageMeta(
-        new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
+        new Request(`http://localhost/api/stage-meta/${STAGE_ID}`),
         stageMetaParams(STAGE_ID),
       ),
     happyStatus: 200,
@@ -122,7 +115,7 @@ const ROUTES: RouteCase[] = [
     gate: 'persistence',
     call: () =>
       postPublish(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/publish`, { method: 'POST' }),
+        new Request(`http://localhost/api/stages/${STAGE_ID}/publish`, { method: 'POST' }),
         params(STAGE_ID),
       ),
     happyStatus: 200,
@@ -132,7 +125,7 @@ const ROUTES: RouteCase[] = [
     gate: 'persistence',
     call: () =>
       postUnpublish(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/unpublish`, { method: 'POST' }),
+        new Request(`http://localhost/api/stages/${STAGE_ID}/unpublish`, { method: 'POST' }),
         params(STAGE_ID),
       ),
     happyStatus: 200,

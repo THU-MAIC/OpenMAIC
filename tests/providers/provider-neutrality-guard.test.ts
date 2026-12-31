@@ -76,7 +76,7 @@ const PROVIDER_NEUTRAL_FILES = [
   'lib/server/audio/speech.ts',
   'lib/server/audio/voices.ts',
   'lib/server/model-config/provider-checks.ts',
-  'app/api/parse-pdf/route.ts',
+  'runtime/routes/parse-pdf.ts',
   // The generation steps (lib/server/generation/steps)
   'lib/server/generation/steps/narration.ts',
   'lib/server/generation/steps/image.ts',
@@ -237,7 +237,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
     ],
   ),
   ...groupedDebt(
-    'app/api/parse-pdf/route.ts',
+    'runtime/routes/parse-pdf.ts',
     'Temporary: the legacy PDF route retains a concrete local default.',
     [['unpdf', 1]],
   ),

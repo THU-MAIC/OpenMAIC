@@ -35,6 +35,7 @@ const READ_AT_RUN_TIME = [
   'launcher/processes.mjs',
   'launcher/lifetime.mjs',
   'launcher/settings.mjs',
+  'launcher/web-front.mjs',
   'lib/prompts',
   'lib/pbl/v2/prompts',
   'lib/document/local-parser/dist',

@@ -13,9 +13,8 @@
  */
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import { createLogger } from '@/lib/logger';
-import { proxy } from '@/proxy';
+import { throughGate } from '../helpers/web-server';
 
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { generateImageStep } from '@/lib/server/generation/steps/image';
@@ -239,8 +238,8 @@ describe('media provider routes on the strict transport', () => {
 
   it('refuses an obsolete endpoint header before any provider request', async () => {
     vi.stubEnv('ACCESS_CODE', '');
-    const response = await proxy(
-      new NextRequest('http://localhost/api/generate/tts', {
+    const response = await throughGate(
+      new Request('http://localhost/api/generate/tts', {
         method: 'POST',
         headers: { 'x-base-url': 'https://provider.example.test' },
       }),

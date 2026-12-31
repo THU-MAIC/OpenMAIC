@@ -1,6 +1,5 @@
 import * as dns from 'node:dns/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import {
   setDeploymentConfigForTests,
   setWorkspaceLayerLoaderForTests,
@@ -146,7 +145,7 @@ async function run(userText: string, options: { webFetchSlot?: string | null } =
     },
   });
   setWorkspaceLayerLoaderForTests(async () => null);
-  const { POST } = await import('@/app/api/chat/pi/route');
+  const { POST } = await import('@/runtime/routes/chat-pi');
   const request = new Request('http://localhost/api/chat/pi', {
     method: 'POST',
     headers: {
@@ -180,7 +179,7 @@ async function run(userText: string, options: { webFetchSlot?: string | null } =
       apiKey: '',
     }),
   });
-  const response = await POST(request as NextRequest);
+  const response = await POST(request as Request);
   const raw = await response.text();
   expect(response.status, raw).toBe(200);
   const events = raw

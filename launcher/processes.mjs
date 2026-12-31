@@ -6,6 +6,8 @@ import { fork } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const preload = new URL('./lifetime.mjs', import.meta.url).href;
+/** `NODE_OPTIONS` of the web server's process. See `web-front.mjs`. */
+export const WEB_FRONT = '--import=' + new URL('./web-front.mjs', import.meta.url).href;
 const STOP = ['SIGINT', 'SIGTERM', 'SIGHUP', 'disconnect'];
 /**
  * On macOS and Linux, Ctrl-C then only reaches the launcher. On Windows a process shares the

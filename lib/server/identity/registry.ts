@@ -338,7 +338,7 @@ export function validateOwnerIdentityConfiguration(): OwnerIdentityMode {
     );
   }
   assertNoRetiredIdentityConfiguration();
-  // Read by the proxy on every page load, where a malformed value can
+  // Read by the gate on every page load, where a malformed value can
   // only mint nothing: refuse it here instead.
   resolveAnonymousPremint();
   // Read on every owner write and claim: a malformed value must stop the

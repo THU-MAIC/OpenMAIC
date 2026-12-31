@@ -3,7 +3,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import type {
   confirmGenerationRunOutline,
   retryGenerationRun,
@@ -13,6 +12,7 @@ import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import { check } from '../helpers/model-settings-handlers';
 import { RECORDING, speechCall } from '../helpers/speech-call';
 import { startTestRuntime } from '../helpers/web-runtime';
+import { throughWebServer } from '../helpers/web-server';
 
 const mocks = vi.hoisted(() => ({
   upstream: vi.fn(),
@@ -187,7 +187,7 @@ function request(
   headers: Record<string, string> = {},
   method = 'POST',
 ) {
-  return new NextRequest(`http://localhost${path}`, {
+  return new Request(`http://localhost${path}`, {
     method,
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
@@ -238,18 +238,18 @@ const SPEECH: RouteCase[] = [
 ];
 const ROUTES: RouteCase[] = [
   {
-    path: 'chat/pi',
+    path: 'chat-pi',
     invoke: async (m) =>
-      (await import('@/app/api/chat/pi/route')).POST(request('/api/chat/pi', chatBody(m))),
+      (await import('@/runtime/routes/chat-pi')).POST(request('/api/chat/pi', chatBody(m))),
   },
   ...(['instructor', 'simulator', 'evaluate', 'open-task'] as const).map((endpoint) => ({
-    path: `pbl/v2/${endpoint}`,
+    path: `pbl-${endpoint}`,
     invoke: async () => {
       const handlers = {
-        instructor: await import('@/app/api/pbl/v2/instructor/route'),
-        simulator: await import('@/app/api/pbl/v2/simulator/route'),
-        evaluate: await import('@/app/api/pbl/v2/evaluate/route'),
-        'open-task': await import('@/app/api/pbl/v2/open-task/route'),
+        instructor: await import('@/runtime/routes/pbl-instructor'),
+        simulator: await import('@/runtime/routes/pbl-simulator'),
+        evaluate: await import('@/runtime/routes/pbl-evaluate'),
+        'open-task': await import('@/runtime/routes/pbl-open-task'),
       };
       return handlers[endpoint].POST(
         request(`/api/pbl/v2/${endpoint}`, {
@@ -268,12 +268,12 @@ const ROUTES: RouteCase[] = [
       ['/run-AAAAAAAAAAAAAAAA/confirm-outline', { outlineRevision: 1 }],
     ] as const
   ).map(([action, body]) => ({
-    path: 'v1/[...path]',
+    path: 'v1',
     endpoint: `generations${action.replace('/run-AAAAAAAAAAAAAAAA', '')}`,
     admission: true,
     contract: true,
     invoke: async () =>
-      (await import('@/app/api/v1/[...path]/route')).POST(
+      throughWebServer(
         request(`/api/v1/generations${action}`, body, { 'idempotency-key': 'command-1' }),
       ),
   })),
@@ -281,9 +281,7 @@ const ROUTES: RouteCase[] = [
     path: 'generate-classroom',
     admission: true,
     invoke: async () =>
-      (await import('@/app/api/generate-classroom/route')).POST(
-        request('/api/generate-classroom', { requirement: 'Teach' }),
-      ),
+      throughWebServer(request('/api/generate-classroom', { requirement: 'Teach' })),
   },
 ];
 
@@ -455,7 +453,7 @@ describe('server model authorization coverage matrix', () => {
       config: { slots: { llm: 'openai:allowed', webSearch: 'claude:unlisted' } },
     }));
     const response = await (
-      await import('@/app/api/chat/pi/route')
+      await import('@/runtime/routes/chat-pi')
     ).POST(
       request('/api/chat/pi', {
         ...chatBody('allowed'),
@@ -535,25 +533,30 @@ describe('server model authorization coverage matrix', () => {
   );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
-      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
+      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|call)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
       );
-    const api = join(process.cwd(), 'app/api');
+    const api = join(process.cwd(), 'runtime/routes');
     const calls = walk(api)
       // `join` uses `\` on Windows; the matrix names routes with `/`.
       .map((file) => file.replace(/\\/g, '/'))
-      .filter((file) => file.endsWith('/route.ts') && pattern.test(readFileSync(file, 'utf8')))
-      .map((file) => file.slice(api.length + 1, -'/route.ts'.length))
+      .filter(
+        (file) =>
+          file.endsWith('.ts') &&
+          !file.endsWith('/index.ts') &&
+          pattern.test(readFileSync(file, 'utf8')),
+      )
+      .map((file) => file.slice(api.length + 1, -'.ts'.length))
       .sort();
     // Capabilities and document services have no request-selected model id, and a job's poll only reads.
     expect(calls).toEqual(
       [
-        ...new Set(ROUTES.map((row) => row.path)),
-        'generate-classroom/[jobId]',
+        ...new Set(ROUTES.map((row) => row.path).filter((path) => path !== 'v1')),
+        'generate-classroom-job',
         'parse-pdf',
-        'generate-classroom/capabilities',
+        'generate-classroom-capabilities',
       ].sort(),
     );
     expect(new Set(ROUTES.map((row) => row.endpoint ?? row.path)).size).toBe(ROUTES.length);

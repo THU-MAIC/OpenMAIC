@@ -17,6 +17,7 @@ import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-doc
 
 import { PGlitePool } from '../../persistence/_pglite-pool';
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
+import { answerBrowserRequest } from '@/lib/server/runtime-forward/browser-request';
 
 /**
  * The server side of the one-way legacy browser import, on the real routes
@@ -85,7 +86,7 @@ describe('the legacy import binding and its fence', () => {
   });
 
   async function bind(headers: Record<string, string>, browserId: unknown = BROWSER) {
-    const { POST } = await import('@/app/api/identity/legacy-import-binding/route');
+    const { POST } = await import('@/runtime/routes/legacy-import-binding');
     return POST(
       new Request(`http://localhost${BINDING_ENDPOINT}`, {
         method: 'POST',
@@ -147,7 +148,7 @@ describe('the legacy import binding and its fence', () => {
     for (const id of ['', 'ABCDEF0123456789ABCDEF0123456789', '0123', 42, `${BROWSER}0`]) {
       expect((await bind(as('alice'), id)).status).toBe(400);
     }
-    const { POST } = await import('@/app/api/identity/legacy-import-binding/route');
+    const { POST } = await import('@/runtime/routes/legacy-import-binding');
     const crossSite = await POST(
       new Request(`http://localhost${BINDING_ENDPOINT}`, {
         method: 'POST',
@@ -171,7 +172,7 @@ describe('the legacy import binding and its fence', () => {
     } as never);
     expect(await bound({ cookie: ANON_COOKIE })).toBe(true);
 
-    const { POST } = await import('@/app/api/identity/claim/route');
+    const { POST } = await import('@/runtime/routes/identity-claim');
     const claimed = await POST(
       new Request('http://localhost/api/identity/claim', {
         method: 'POST',
@@ -198,7 +199,7 @@ describe('the legacy import binding and its fence', () => {
       stage: { id: 'anon-course', name: 'x', createdAt: 1, updatedAt: 1 },
       scenes: [],
     } as never);
-    const { POST } = await import('@/app/api/identity/claim/route');
+    const { POST } = await import('@/runtime/routes/identity-claim');
     const claimed = await POST(
       new Request('http://localhost/api/identity/claim', {
         method: 'POST',
@@ -231,14 +232,14 @@ describe('the legacy import binding and its fence', () => {
         stage: { id: 'anon-course', name: 'x', createdAt: 1, updatedAt: 1 },
         scenes: [],
       } as never);
-      const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
-      const { GET: readRoster } = await import('@/app/api/stages/[id]/roster/route');
+      const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
+      const { GET: readRoster } = await import('@/runtime/routes/stage-roster');
       // A read the anonymous tab sent before the claim; its answer arrives after.
       const lateRead = new Request('http://localhost/api/stages/anon-course/roster', {
         headers: { ...SAME_ORIGIN_JSON, cookie: ANON_COOKIE },
       });
 
-      const { POST: claim } = await import('@/app/api/identity/claim/route');
+      const { POST: claim } = await import('@/runtime/routes/identity-claim');
       const claimed = await claim(
         new Request('http://localhost/api/identity/claim', {
           method: 'POST',
@@ -252,9 +253,7 @@ describe('the legacy import binding and its fence', () => {
       ]);
 
       // The late answer renews the retired value: the browser holds it again.
-      const late = await readRoster(lateRead as never, {
-        params: Promise.resolve({ id: 'anon-course' }),
-      });
+      const late = await readRoster(lateRead as never, { id: 'anon-course' });
       expect(late.headers.getSetCookie()).toEqual([
         expect.stringMatching(new RegExp(`^anonymous_id=${ANON_UUID};.*Max-Age=34560000`)),
       ]);
@@ -343,14 +342,17 @@ describe('the legacy import binding and its fence', () => {
       headers: { ...SAME_ORIGIN_JSON, ...headers },
       ...(hasBody ? { body: JSON.stringify(body) } : {}),
     });
-    if (endpoint.route === 'app/api/persistence/[...path]/route.ts') {
-      const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    if (endpoint.route === 'runtime/routes/persistence.ts') {
+      const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
       return handlePersistenceRequest(request);
     }
     const modules: Record<string, () => Promise<Record<string, unknown>>> = {
-      'app/api/v1/[...path]/route.ts': () => import('@/app/api/v1/[...path]/route'),
-      'app/api/model-config/import/route.ts': () => import('@/app/api/model-config/import/route'),
-      'app/api/agents/import/route.ts': () => import('@/app/api/agents/import/route'),
+      'lib/server/runtime-forward/browser-request.ts': async () => ({
+        [endpoint.method]: (request: Request) =>
+          answerBrowserRequest(request, async () => Response.json({})),
+      }),
+      'runtime/routes/model-config-import.ts': () => import('@/runtime/routes/model-config-import'),
+      'runtime/routes/agents-import.ts': () => import('@/runtime/routes/agents-import'),
     };
     const load = modules[endpoint.route];
     if (!load) throw new Error(`No handler table entry for ${endpoint.route}`);

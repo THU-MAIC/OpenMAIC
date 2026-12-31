@@ -34,8 +34,18 @@ interface SourceFile {
 }
 
 const ROOT = process.cwd();
-const CODE_ROOTS = ['app', 'components', 'lib', 'packages', 'scripts', 'e2e', 'skills'];
-const CODE_FILES = ['instrumentation.ts', 'proxy.ts', 'next.config.ts', 'playwright.config.ts'];
+const CODE_ROOTS = [
+  'app',
+  'components',
+  'host',
+  'lib',
+  'runtime',
+  'packages',
+  'scripts',
+  'e2e',
+  'skills',
+];
+const CODE_FILES = ['instrumentation.ts', 'next.config.ts', 'playwright.config.ts'];
 const CONFIG_FILES = [
   'Dockerfile',
   'docker-compose.yml',

@@ -7,7 +7,8 @@
  * A host passes its own identity here (`./extensions.ts`); without one the
  * service key identifies remote callers. With `OPENMAIC_RUNTIME_PUBLIC`, or one
  * of the web extensions, the listener serves browsers itself
- * (`./server/gateway.ts`).
+ * (`./server/gateway.ts`). Without either it answers browsers through the web
+ * server only (`./server/web-server-entry.ts`).
  */
 import { CONTRACT_VERSION } from '@/runtime/contract';
 import type { RuntimeIdentity, RuntimeWebExtensions } from '@/runtime/extensions';
@@ -152,9 +153,15 @@ import {
 import { generateLocalToken } from '@/runtime/server/credentials';
 import { createGateway, createHealthListener } from '@/runtime/server/gateway';
 import type { HandlerTable } from '@/runtime/server/handler';
-import { listen, listenWith, type RuntimeHttpOptions } from '@/runtime/server/http';
+import {
+  createRuntimeRequestListener,
+  listenWith,
+  type ListenerFactory,
+  type RuntimeHttpOptions,
+} from '@/runtime/server/http';
 import { resolveLocalOwner } from '@/runtime/server/local-owner';
 import { readServiceKey, SERVICE_KEY_ENV, serviceKeyIdentity } from '@/runtime/server/service-key';
+import { withWebServerEntry } from '@/runtime/server/web-server-entry';
 import {
   InvalidBootConfigurationError,
   runConfigurationCheck,
@@ -398,21 +405,28 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   };
   const { web } = extensions;
   const http: RuntimeHttpOptions = { authenticator, handlers };
-  const gateway =
+  const direct: ListenerFactory =
     role === 'worker'
       ? createHealthListener()
-      : web &&
-        createGateway({
-          ...http,
-          extensions: web,
-          publicMode: isPublic ? { serviceKey } : undefined,
-        });
+      : web
+        ? createGateway({
+            ...http,
+            extensions: web,
+            publicMode: isPublic ? { serviceKey } : undefined,
+          })
+        : (streams, stopping) => createRuntimeRequestListener(http, streams, stopping);
+  const behindWebServer = role !== 'worker' && !isPublic && serviceKey !== undefined;
+  const factory = behindWebServer
+    ? withWebServerEntry(
+        serviceKey,
+        createGateway({ ...http, extensions: web ?? {}, gated: true }),
+        direct,
+      )
+    : direct;
   // Node ends a request that takes over five minutes to arrive, which a large
   // upload or a tunnel does. Its headers still have to arrive within a minute.
-  const serverOptions = web ? { requestTimeout: 0, headersTimeout: 60_000 } : {};
-  const bound = gateway
-    ? listenWith(gateway, config.host, config.port, serverOptions)
-    : listen(http, config.host, config.port);
+  const serverOptions = web || behindWebServer ? { requestTimeout: 0, headersTimeout: 60_000 } : {};
+  const bound = listenWith(factory, config.host, config.port, serverOptions);
   const listener = await bound.catch((error: NodeJS.ErrnoException) => {
     // A setting the operator has to change, reported as one: the port is
     // taken, or the address is not one of this machine's.

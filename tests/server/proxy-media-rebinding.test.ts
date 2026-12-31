@@ -11,7 +11,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import { Agent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from 'undici';
 
 const dnsMocks = vi.hoisted(() => ({
@@ -82,13 +81,13 @@ function answerLoopback(
 }
 
 async function postProxy(body: Record<string, unknown>) {
-  const { POST } = await import('@/app/api/proxy-media/route');
+  const { POST } = await import('@/runtime/routes/proxy-media');
   const req = new Request('http://localhost/api/proxy-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return POST(req as unknown as NextRequest);
+  return POST(req as unknown as Request);
 }
 
 interface LoopbackServer {

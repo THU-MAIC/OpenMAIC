@@ -1,19 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import { ACCESS_TOKEN_MAX_AGE_SECONDS } from '@/lib/server/access-token-shared';
 import { ATTEMPT_LIMIT_MAX_FAILURES } from '@/lib/server/attempt-limiter';
-
-const mocks = vi.hoisted(() => ({
-  cookieSet: vi.fn(),
-}));
-
-vi.mock('next/headers', () => ({
-  cookies: async () => ({
-    get: () => undefined,
-    set: mocks.cookieSet,
-  }),
-}));
 
 const ACCESS_CODE = 'demo-code';
 const LONG_ACCESS_CODE = 'a'.repeat(32);
@@ -24,16 +12,13 @@ type VerifyPost = (request: Request) => Promise<Response>;
 /** Re-import the route so each test gets a fresh in-process limiter. */
 async function loadPost(): Promise<VerifyPost> {
   vi.resetModules();
-  const { POST } = await import('@/app/api/access-code/verify/route');
+  const { POST } = await import('@/runtime/routes/access-code-verify');
   return POST;
 }
 
-function verifyRequest(
-  code: string | undefined,
-  headers: Record<string, string> = {},
-): NextRequest {
+function verifyRequest(code: string | undefined, headers: Record<string, string> = {}): Request {
   const body = code === undefined ? {} : { code };
-  return new NextRequest('http://localhost/api/access-code/verify', {
+  return new Request('http://localhost/api/access-code/verify', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
@@ -52,7 +37,6 @@ async function failTimes(
 }
 
 beforeEach(() => {
-  mocks.cookieSet.mockReset();
   process.env.ACCESS_CODE = ACCESS_CODE;
   delete process.env.TRUST_PROXY_HEADERS;
 });
@@ -82,7 +66,7 @@ describe('POST /api/access-code/verify — shared identity (untrusted, no thrott
 
     const res = await POST(verifyRequest(ACCESS_CODE));
     expect(res.status).toBe(200);
-    expect(mocks.cookieSet).toHaveBeenCalledTimes(1);
+    expect(res.headers.getSetCookie()).toHaveLength(1);
   });
 
   it('ignores x-forwarded-for when TRUST_PROXY_HEADERS is unset', async () => {
@@ -97,7 +81,7 @@ describe('POST /api/access-code/verify — shared identity (untrusted, no thrott
   it('rejects a malformed or null body without a 500 and without limiting later requests', async () => {
     const POST = await loadPost();
 
-    const nullBody = new NextRequest('http://localhost/api/access-code/verify', {
+    const nullBody = new Request('http://localhost/api/access-code/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: 'null',
@@ -209,9 +193,13 @@ describe('POST /api/access-code/verify — cookie', () => {
     const res = await POST(verifyRequest(ACCESS_CODE));
 
     expect(res.status).toBe(200);
-    expect(mocks.cookieSet).toHaveBeenCalledTimes(1);
-    const [, , options] = mocks.cookieSet.mock.calls[0];
-    expect(options.maxAge).toBe(ACCESS_TOKEN_MAX_AGE_SECONDS);
+    expect(res.headers.getSetCookie()).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^openmaic_access=[^;]+; Path=/; Max-Age=${ACCESS_TOKEN_MAX_AGE_SECONDS}; HttpOnly`,
+        ),
+      ),
+    ]);
   });
 
   it('marks the cookie Secure in production unless COOKIE_SECURE=0', async () => {
@@ -224,11 +212,10 @@ describe('POST /api/access-code/verify — cookie', () => {
       ] as const) {
         if (cookieSecure === undefined) vi.stubEnv('COOKIE_SECURE', undefined);
         else vi.stubEnv('COOKIE_SECURE', cookieSecure);
-        mocks.cookieSet.mockReset();
         const POST = await loadPost();
-        expect((await POST(verifyRequest(ACCESS_CODE))).status).toBe(200);
-        const [, , options] = mocks.cookieSet.mock.calls[0];
-        expect(options.secure).toBe(secure);
+        const res = await POST(verifyRequest(ACCESS_CODE));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('set-cookie')!.includes('; Secure')).toBe(secure);
       }
     } finally {
       vi.unstubAllEnvs();

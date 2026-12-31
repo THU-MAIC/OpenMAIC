@@ -30,7 +30,7 @@ Accurate topology (there is **no local-file backend**, and no browser-storage mo
 
 - **Always server-backed:** documents, runtime state and assets are stored on the server. The server **refuses to start without `DATABASE_URL`**; locally, `pnpm db:up` starts a separate development PostgreSQL (its own Compose project and volume) on `127.0.0.1` and `.env.example` carries the matching `DATABASE_URL`.
 - **Client side:** `lib/persistence/bootstrap.ts` configures the browser's HTTP-backed `HttpRuntimeStore` / `HttpDocumentStore` / `HttpAssetStore`, which call `/api/persistence`. Those calls carry no credential of their own: the server attributes them to the owner the owner identity seam (`lib/server/identity/`) resolves, and the runtime learner key is that owner id. Only device-local state (settings, playback position, local media cache) stays in the browser (`lib/device-storage/`).
-- **Server side:** the `/api/persistence` catch-all (`app/api/persistence/[...path]/route.ts`) persists **documents + runtime to PostgreSQL**, and **asset bytes to PostgreSQL or S3**. The byte-layer selection lives in `lib/persistence/asset-byte-store.ts` (`configuredS3Bucket` / `lazyAssetByteStore`) and is strictly three-way: **unset/empty** `ASSET_S3_BUCKET` ⇒ `PgAssetByteStore`; a **valid** bucket ⇒ S3; an **invalid** bucket name ⇒ asset operations **fail** — validation throws, there is no fallback to PG. (The failure isn't cached: the next asset request retries, and only asset traffic is affected — document/runtime requests keep working.)
+- **Server side:** the `/api/persistence` catch-all (`runtime/routes/persistence.ts`) persists **documents + runtime to PostgreSQL**, and **asset bytes to PostgreSQL or S3**. The byte-layer selection lives in `lib/persistence/asset-byte-store.ts` (`configuredS3Bucket` / `lazyAssetByteStore`) and is strictly three-way: **unset/empty** `ASSET_S3_BUCKET` ⇒ `PgAssetByteStore`; a **valid** bucket ⇒ S3; an **invalid** bucket name ⇒ asset operations **fail** — validation throws, there is no fallback to PG. (The failure isn't cached: the next asset request retries, and only asset traffic is affected — document/runtime requests keep working.)
 - The backends themselves come from `@openmaic/storage` subpaths (`@openmaic/storage/document/pg`, `@openmaic/storage/runtime/pg`, `@openmaic/storage/asset/pg-bytes`, `@openmaic/storage/asset/s3-bytes`) — see the storage table in [extend-sdk.md](extend-sdk.md).
 
 **Gotcha:** S3 additionally needs `@aws-sdk/client-s3` (optional peer of `@openmaic/storage`) installed in the app, and PG needs a reachable Postgres + the package's schema-ensure step. The removed `NEXT_PUBLIC_PERSISTENCE` build switch is ignored.
@@ -53,7 +53,7 @@ Entry points:
 Entry points:
 
 - Page (App Router): `app/<segment>/page.tsx`.
-- API route: `app/api/<segment>/route.ts`.
+- API route: `runtime/routes/<name>.ts`, a function from a standard `Request` to a `Response`, with an entry in `runtime/routes/index.ts`. Restart the Runtime after a change.
 - Reuse the shared server helpers instead of reimplementing: `lib/server/api-response.ts`, `lib/server/llm-error-response.ts`, `lib/server/ssrf-guard.ts`, `lib/server/proxy-fetch.ts`.
 - Import app code via the `@/*` alias (e.g. `import { … } from '@/lib/…'`).
 

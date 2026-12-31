@@ -14,13 +14,9 @@ import path from 'node:path';
 import { inspect } from 'node:util';
 
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { NextRequest } from 'next/server';
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GET as chatGPTCallback } from '@/app/auth/callback/route';
-import zhCN from '@/lib/i18n/locales/zh-CN.json';
-import { GET as planCallback } from '@/app/oauth/[plan]/callback/route';
 import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
@@ -42,6 +38,7 @@ import {
 } from '@/runtime/contract/generated/sdk';
 import { startRuntime } from '@/runtime/start';
 
+import { throughWebServer } from '../../helpers/web-server';
 import { bootKernel, SERVICE_KEY, servicePrincipal, type Kernel } from './_kernel';
 
 const LOCAL = 'http://localhost:3000';
@@ -355,8 +352,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
     (await client.cancelPlanSignIn({ plan, attemptId })).outcome;
 
   /** The browser arrives at 127.0.0.1, with none of the cookies of the page it left. */
-  const callback = (address: string, plan = 'olive') =>
-    planCallback(new NextRequest(address), { params: Promise.resolve({ plan }) });
+  const callback = (address: string, plan = 'olive') => {
+    const url = new URL(address);
+    url.pathname = `/oauth/${plan}/callback`;
+    return throughWebServer(new Request(url));
+  };
 
   async function savedKey(ownerId: string) {
     const stored = await readWorkspaceModelConfig(kernel.pool, ownerId);
@@ -644,14 +644,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
       expect(await savedKey(alice)).toBe(vendor.issued[1]);
     });
 
-    it('shows the failed page while the Runtime is away, and can be opened again', async () => {
+    it('can be opened again after the Runtime was away', async () => {
       const client = kernel.as(owner());
       const signIn = await start(client);
       const address = returned(signIn, good());
       vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:1');
-      const page = await callback(address);
-      expect(page.status).toBe(400);
-      expect(await page.text()).toContain(zhCN.errors.RUNTIME_UNAVAILABLE);
+      const away = await callback(address);
+      expect(away.status).toBe(503);
+      expect(away.headers.get('retry-after')).toBe('5');
       vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
       expect((await callback(address)).status).toBe(200);
       expect(await outcomeOf(client, signIn)).toBe('connected');
@@ -995,7 +995,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
     }
     const approved = () => ({ ...good(), client_id: 'client-issued' });
     const page = async (address: string) => {
-      const response = await chatGPTCallback(new NextRequest(address));
+      const response = await throughWebServer(new Request(address));
       return { status: response.status, html: await response.text() };
     };
     const connect = async () => page(returned(await begin(), approved()));
