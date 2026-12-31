@@ -57,9 +57,9 @@ export function usePlayback(
       scenes,
       navigate: (next) => navigateRef.current(next),
       ports: {
-        playAudio: (ref, control) => {
+        playAudio: (ref, control, onProgress) => {
           widgets.pauseMedia();
-          return narration.play(ref, control);
+          return narration.play(ref, control, onProgress);
         },
         playVideo: (elementId, control) => videos.play(elementId, control),
         sendWidgetMessage: (type, payload) => widgets.send(type, payload),

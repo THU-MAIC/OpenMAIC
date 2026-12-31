@@ -50,7 +50,11 @@ export class NarrationPlayer {
     }
   }
 
-  play(ref: string, control: StepControl): Promise<boolean> {
+  play(
+    ref: string,
+    control: StepControl,
+    onProgress?: (fraction: number) => void,
+  ): Promise<boolean> {
     const src = this.media.resolve(ref);
     if (!src || control.signal.aborted) return Promise.resolve(false);
     const audio = this.audio;
@@ -62,11 +66,16 @@ export class NarrationPlayer {
         settled = true;
         audio.removeEventListener('ended', onEnded);
         audio.removeEventListener('error', onError);
+        audio.removeEventListener('timeupdate', onTimeUpdate);
         unsubscribe();
         control.signal.removeEventListener('abort', onAbort);
         resolve(result);
       };
       const onEnded = () => finish(true);
+      const onTimeUpdate = () => {
+        if (!onProgress || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        onProgress(Math.min(1, Math.max(0, audio.currentTime / audio.duration)));
+      };
       // A clip that fails before it starts is paced by the reading timer; one
       // that fails midway simply ends.
       const onError = () => finish(started);
@@ -99,6 +108,7 @@ export class NarrationPlayer {
       });
       audio.addEventListener('ended', onEnded);
       audio.addEventListener('error', onError);
+      if (onProgress) audio.addEventListener('timeupdate', onTimeUpdate);
       control.signal.addEventListener('abort', onAbort, { once: true });
       this.current = ref;
       audio.src = src;
