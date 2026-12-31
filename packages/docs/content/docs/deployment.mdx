@@ -161,6 +161,7 @@ With Docker Compose, put `OPENMAIC_RUNTIME_URL=http://runtime:4000` and the key 
 - Give both processes the same database, `data/` directory, `OPENMAIC_SECRET_KEY`, model configuration, storage settings and feature flags.
 - Whoever has the service key can act as any owner. If the Runtime runs on another machine (`OPENMAIC_RUNTIME_HOST`), keep it on a private network, and use an `https` URL when that network is not trusted.
 - While the Runtime is away, starting and following courses answers `503 RUNTIME_UNAVAILABLE`; the rest of the app keeps working. Open pages go on by themselves when it is back, without a restart of the web server.
+- To run several, `OPENMAIC_RUNTIME_ROLE=api` starts a Runtime without background workers and `OPENMAIC_RUNTIME_ROLE=worker` one that only runs them and answers `/api/health` and `/api/health/ready`. Without at least one `worker`, or one with the default `all`, courses are not generated. Point `OPENMAIC_RUNTIME_URL` at `all` or `api` processes only.
 - Hosts that register hooks [register them in both processes](./hosting.mdx#registering-hooks-in-both-processes).
 
 `/api/v1/*` and `/api/generate-classroom` on the web server forward to the Runtime. A reverse proxy in front of the web server must not buffer the event streams under `/api/v1/*` (`text/event-stream`), as before.

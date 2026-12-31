@@ -138,6 +138,21 @@ function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   return callerHeaders(caller);
 }
 
+/** What an operation is told of a call's headers, without who it is for. */
+export function operationHeaders(call: RuntimeCall): Headers {
+  const headers = hookHeaders(call);
+  for (const [name, value] of Object.entries(call.headers ?? {})) {
+    if (value === undefined) headers.delete(name);
+    else headers.set(name, value);
+  }
+  if (call.body !== undefined) {
+    const { method, json }: OperationInfo = OPERATIONS[call.operationId];
+    const type = method === 'PUT' && !json ? 'application/octet-stream' : 'application/json';
+    headers.set('content-type', type);
+  }
+  return headers;
+}
+
 /** The Runtime's response headers to pass on. */
 export function answerHeaders(response: Response): Headers {
   const headers = without(response.headers, NOT_FROM_THE_RUNTIME);
@@ -165,16 +180,8 @@ function isRefusalOfTheCaller({ headers }: Response): boolean {
  */
 export async function callRuntime(call: RuntimeCall): Promise<Response> {
   const endpoint = runtimeEndpoint();
-  const { method, json }: OperationInfo = OPERATIONS[call.operationId];
-  const headers = hookHeaders(call);
-  for (const [name, value] of Object.entries(call.headers ?? {})) {
-    if (value === undefined) headers.delete(name);
-    else headers.set(name, value);
-  }
-  if (call.body !== undefined) {
-    const type = method === 'PUT' && !json ? 'application/octet-stream' : 'application/json';
-    headers.set('content-type', type);
-  }
+  const { method }: OperationInfo = OPERATIONS[call.operationId];
+  const headers = operationHeaders(call);
   const { ownerId, kind, roles, assurance } = call.principal;
   headers.set('authorization', `Bearer ${endpoint.serviceKey}`);
   headers.set(PRINCIPAL_HEADER, encodePrincipal({ ownerId, kind, roles: [...roles], assurance }));

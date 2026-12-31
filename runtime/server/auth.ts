@@ -28,7 +28,8 @@ export type AuthenticationResult =
   | { readonly ok: false; readonly reason: string };
 
 export interface Authenticator {
-  readonly localToken: string;
+  /** None where browsers are served publicly: nobody is this installation's owner by a token. */
+  readonly localToken: string | undefined;
   readonly localOwner: () => OwnerPrincipal;
   readonly identity: RuntimeIdentity;
 }
@@ -37,7 +38,8 @@ export async function authenticate(
   authenticator: Authenticator,
   credentials: RuntimeCredentials,
 ): Promise<AuthenticationResult> {
-  if (credentialMatches(credentials.bearer, authenticator.localToken)) {
+  const { localToken } = authenticator;
+  if (localToken !== undefined && credentialMatches(credentials.bearer, localToken)) {
     if (credentials.headers[PRINCIPAL_HEADER] !== undefined) {
       return { ok: false, reason: `local token with a ${PRINCIPAL_HEADER} header` };
     }

@@ -1,7 +1,8 @@
 /**
- * Process-scoped boot, schema monitoring and shutdown for both Node roles.
+ * Process-scoped boot, schema monitoring and shutdown for every Node role.
  * Next waits for register(), so the schedules must not block on database I/O.
  */
+import type { HostRole } from '@/lib/host/types';
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
 import { closeClassroomHosts } from './native-chat/classroom-host';
 import type { ExitHold } from '@/lib/server/exit-hold';
@@ -11,10 +12,7 @@ const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
 /** How long a signal's shutdown may hold the process; a longer agent drain budget extends it. */
 const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
 
-export async function registerNode(
-  role: 'next' | 'standalone' = 'next',
-  requireWorkers = false,
-): Promise<void> {
+export async function registerNode(role: HostRole = 'next', requireWorkers = false): Promise<void> {
   const { warnIfDefaultDatabasePasswordIsPublished } =
     await import('@/lib/server/database-password-warning');
   warnIfDefaultDatabasePasswordIsPublished();
@@ -213,7 +211,9 @@ export async function registerNode(
     return schemaRetirement;
   };
 
-  if (role === 'standalone') {
+  // `api` starts none. What its streams need, the event notify bus, starts with
+  // the first of them and stops with the shutdown above.
+  if (role !== 'next' && role !== 'api') {
     await startBackgroundWorkers(
       workers,
       retireOnSchemaRefusal,
@@ -267,7 +267,7 @@ export async function registerNode(
  * not start with, and the throw stops the process (see `register`). Warnings (the unset ACCESS_CODE warning, the model-routing
  * checks) are not here and never stop the process.
  */
-async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<void> {
+async function validateBootConfiguration(role: HostRole): Promise<void> {
   // Each check runs through runConfigurationCheck, so only what the check
   // itself throws is reported as a refused configuration; a module that fails
   // to load is reported as a startup failure, with its stack.

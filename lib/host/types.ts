@@ -7,12 +7,19 @@ import type { NextConfig } from 'next';
 import type { NextRequest } from 'next/server';
 
 /**
- * `host/server.ts`: register auth methods and hooks. Called once at the start
- * of each of the two server processes, `next` (the web server) and `standalone`
- * (the Runtime), before the registrations are checked and before either takes a
- * request. A throw stops the process.
+ * The process that starts: `next` is the web server, the others the Runtime by
+ * its `OPENMAIC_RUNTIME_ROLE`. `all` is still called by its earlier name,
+ * `standalone`, so that a host that compares with it keeps working; treat both
+ * the same.
  */
-export type RegisterHost = (role: 'next' | 'standalone') => void | Promise<void>;
+export type HostRole = 'next' | 'standalone' | 'all' | 'api' | 'worker';
+
+/**
+ * `host/server.ts`: register auth methods and hooks. Called once at the start
+ * of each server process, before the registrations are checked and before it
+ * takes a request. A throw stops the process.
+ */
+export type RegisterHost = (role: HostRole) => void | Promise<void>;
 
 /** Let the request go on, changed. Everything is optional. */
 export interface HostProxyContinue {

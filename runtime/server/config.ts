@@ -12,6 +12,8 @@ export type RuntimeEnv = Readonly<Record<string, string | undefined>>;
 export const HOST_ENV = 'OPENMAIC_RUNTIME_HOST';
 export const PORT_ENV = 'OPENMAIC_RUNTIME_PORT';
 export const CONNECTION_FILE_ENV = 'OPENMAIC_RUNTIME_CONNECTION_FILE';
+export const PUBLIC_ENV = 'OPENMAIC_RUNTIME_PUBLIC';
+export const ROLE_ENV = 'OPENMAIC_RUNTIME_ROLE';
 
 export const DEFAULT_HOST = '127.0.0.1';
 
@@ -36,6 +38,26 @@ export function readListenConfig(env: RuntimeEnv = process.env): RuntimeListenCo
       path.join(process.cwd(), 'data', 'runtime', 'connection.json'),
   );
   return { host, port, connectionFile };
+}
+
+/** `api`: only the HTTP server. `worker`: only the background workers. */
+export type RuntimeRole = 'all' | 'api' | 'worker';
+
+export function readRole(env: RuntimeEnv = process.env): RuntimeRole {
+  const role = env[ROLE_ENV]?.trim() || 'all';
+  if (role !== 'all' && role !== 'api' && role !== 'worker') {
+    throw new Error(`${ROLE_ENV} must be all, api or worker, got ${JSON.stringify(role)}.`);
+  }
+  return role;
+}
+
+/** Whether the operator said that browsers reach this process directly. */
+export function readPublic(env: RuntimeEnv = process.env): boolean {
+  const value = env[PUBLIC_ENV]?.trim().toLowerCase() || 'false';
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  // A typo must not leave a public process in its private mode.
+  throw new Error(`${PUBLIC_ENV} must be true or false, got ${JSON.stringify(value)}.`);
 }
 
 /** Whether an address only accepts connections from this machine. */
