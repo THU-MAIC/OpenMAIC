@@ -50,6 +50,7 @@ export function CourseEnd({
   const tiltRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
   const settledRef = useRef(false);
   const dismissRef = useRef(onDismiss);
   useEffect(() => {
@@ -64,6 +65,12 @@ export function CourseEnd({
   useEffect(() => {
     const timer = window.setTimeout(settle, SEQUENCE_MS);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  // Focus the first action without scrolling the layer: on a stage too short
+  // for the card, scrolling to the buttons would cut off the medal and close.
+  useEffect(() => {
+    primaryRef.current?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -207,8 +214,8 @@ export function CourseEnd({
             return (
               <button
                 key={action}
+                ref={index === 0 ? primaryRef : undefined}
                 type="button"
-                autoFocus={index === 0}
                 data-testid={`course-end-${action}`}
                 className={cn('ce-btn', index === 0 && action !== 'restart' && 'ce-btn-primary')}
                 onClick={() => onAction(action)}
