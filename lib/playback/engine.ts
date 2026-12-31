@@ -804,6 +804,7 @@ export class PlaybackEngine {
    */
   private playBrowserSpeech(text: string, generation: number, fallback: () => void): void {
     this.browserSpeech.onEnded(this.speechEndHandler(generation));
+    this.browserSpeech.onPosition((position) => this.callbacks.onSpeechPosition?.(text, position));
     void this.browserSpeech
       .play(text, () => this.browserSpeechSettings())
       .then((started) => {

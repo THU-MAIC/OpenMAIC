@@ -2,6 +2,8 @@
  * Playback Types - Types for lecture playback and live discussion engine
  */
 
+import type { SpeechPosition } from '@/lib/audio/browser-speech-player';
+
 export interface PlaybackSnapshot {
   sceneIndex: number;
   actionIndex: number;
@@ -36,6 +38,8 @@ export interface PlaybackEngineCallbacks {
   onSceneChange?: (sceneId: string) => void;
   onSpeechStart?: (text: string) => void;
   onSpeechEnd?: () => void;
+  /** Where the voice is in the line being spoken; only browser speech reports it. */
+  onSpeechPosition?: (text: string, position: SpeechPosition) => void;
   onTextDelta?: (content: string) => void;
   onSpeakerChange?: (role: string) => void;
   onEffectFire?: (effect: Effect) => void;

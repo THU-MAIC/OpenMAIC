@@ -23,6 +23,7 @@ function setup(actions: Action[], playbackSpeed = 1) {
   const synth = new FakeSpeechSynthesis();
   const onSpeechEnd = vi.fn();
   const onComplete = vi.fn();
+  const onSpeechPosition = vi.fn();
   const engine = new PlaybackEngine(
     [scene(actions)],
     {
@@ -39,10 +40,10 @@ function setup(actions: Action[], playbackSpeed = 1) {
       isPlaying: vi.fn(() => false),
       hasActiveAudio: vi.fn(() => false),
     } as unknown as AudioPlayer,
-    { onSpeechEnd, onComplete, getPlaybackSpeed: () => playbackSpeed },
+    { onSpeechEnd, onSpeechPosition, onComplete, getPlaybackSpeed: () => playbackSpeed },
     new BrowserSpeechPlayer({ synth }),
   );
-  return { synth, engine, onSpeechEnd, onComplete };
+  return { synth, engine, onSpeechEnd, onSpeechPosition, onComplete };
 }
 
 const initialSettings = useSettingsStore.getState();
@@ -87,6 +88,22 @@ describe('classroom playback with browser speech', () => {
     expect(synth.texts.at(-1)).toBe('Three.');
     synth.finish();
     expect(onComplete).toHaveBeenCalledOnce();
+  });
+
+  it('reports where the voice is, also after a pause', async () => {
+    const { synth, engine, onSpeechPosition } = setup([speech('a', 'One. Two more.')]);
+    engine.start();
+    await flush();
+    synth.finish();
+    engine.pause();
+    engine.resume();
+    onSpeechPosition.mockClear();
+    synth.last.onstart?.();
+    synth.boundary(synth.last, 4);
+    expect(onSpeechPosition.mock.calls).toEqual([
+      ['One. Two more.', { start: 5, end: 14, at: 5 }],
+      ['One. Two more.', { start: 5, end: 14, at: 9 }],
+    ]);
   });
 
   it('speaks a sentence again after another speech on the page interrupted it', async () => {

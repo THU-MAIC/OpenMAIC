@@ -9,7 +9,7 @@ export class FakeUtterance implements SpeechUtteranceLike {
   rate = 1;
   volume = 1;
   onstart: (() => void) | null = null;
-  onboundary: (() => void) | null = null;
+  onboundary: ((event?: { charIndex?: number }) => void) | null = null;
   onend: (() => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
 
@@ -119,9 +119,9 @@ export class FakeSpeechSynthesis implements SpeechSynthesisPort {
     utterance.onend?.();
   }
 
-  /** Report progress on an utterance (a word boundary). */
-  boundary(utterance: FakeUtterance = this.last): void {
-    utterance.onboundary?.();
+  /** Report progress on an utterance (a word boundary, at `charIndex` where the voice says so). */
+  boundary(utterance: FakeUtterance = this.last, charIndex?: number): void {
+    utterance.onboundary?.(charIndex === undefined ? undefined : { charIndex });
   }
 
   fail(error: string, utterance: FakeUtterance = this.last): void {

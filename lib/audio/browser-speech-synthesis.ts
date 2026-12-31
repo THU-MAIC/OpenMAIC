@@ -16,7 +16,7 @@ export interface SpeechUtteranceLike {
   volume: number;
   onstart: (() => void) | null;
   /** Speech reached a word or sentence boundary: the utterance is making progress. */
-  onboundary: (() => void) | null;
+  onboundary: ((event?: { charIndex?: number }) => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
 }

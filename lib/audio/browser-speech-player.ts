@@ -74,6 +74,15 @@ export type BrowserSpeechError = {
   text: string;
 };
 
+/** Where in the text passed to play() the voice is, as character offsets. */
+export type SpeechPosition = {
+  /** The sentence being spoken: `[start, end)`. */
+  start: number;
+  end: number;
+  /** The word being spoken; the sentence start for voices that report no word boundaries. */
+  at: number;
+};
+
 export type BrowserSpeechPlayerOptions = {
   /** Speech synthesis to use; defaults to the page's own. */
   synth?: SpeechSynthesisPort;
@@ -99,6 +108,8 @@ export class BrowserSpeechPlayer {
   private readonly stallGuard: boolean;
 
   private sentences: string[] = [];
+  /** Where each sentence starts in the text passed to play(). */
+  private offsets: number[] = [];
   private index = 0;
   private settings: SpeechLineSettings | (() => SpeechLineSettings) | undefined;
   /** A line is in progress: from an accepted play() until it ends or is stopped. */
@@ -120,6 +131,7 @@ export class BrowserSpeechPlayer {
   private endedCallback: (() => void) | null = null;
   private startCallback: (() => void) | null = null;
   private errorCallback: ((error: BrowserSpeechError) => void) | null = null;
+  private positionCallback: ((position: SpeechPosition) => void) | null = null;
 
   constructor(options: BrowserSpeechPlayerOptions = {}) {
     this.synth = options.synth ?? browserSpeechSynthesis;
@@ -152,6 +164,13 @@ export class BrowserSpeechPlayer {
 
     const line = this.line;
     this.sentences = sentences;
+    // Sentences are pieces of the text in order, so each is found after the last.
+    let from = 0;
+    this.offsets = sentences.map((sentence) => {
+      const start = text.indexOf(sentence, from);
+      from = start + sentence.length;
+      return start;
+    });
     this.index = 0;
     this.settings = settings;
     this.active = true;
@@ -212,6 +231,11 @@ export class BrowserSpeechPlayer {
     this.startCallback = callback;
   }
 
+  /** Called when a sentence starts and at each word boundary the voice reports. */
+  onPosition(callback: (position: SpeechPosition) => void): void {
+    this.positionCallback = callback;
+  }
+
   /**
    * Called when a sentence fails, before the line moves on to the next
    * sentence. The callback may stop() the line instead.
@@ -225,6 +249,7 @@ export class BrowserSpeechPlayer {
     this.endedCallback = null;
     this.startCallback = null;
     this.errorCallback = null;
+    this.positionCallback = null;
   }
 
   // ==================== Private ====================
@@ -242,6 +267,7 @@ export class BrowserSpeechPlayer {
     this.paused = false;
     this.waitingForVoices = false;
     this.sentences = [];
+    this.offsets = [];
     this.index = 0;
     this.settings = undefined;
     this.interruptions = 0;
@@ -310,10 +336,13 @@ export class BrowserSpeechPlayer {
     utterance.onstart = () => {
       if (token !== this.token) return;
       this.armStallGuard(token);
+      this.reportPosition(0);
       this.startCallback?.();
     };
-    utterance.onboundary = () => {
-      if (token === this.token) this.armStallGuard(token);
+    utterance.onboundary = (event) => {
+      if (token !== this.token) return;
+      this.armStallGuard(token);
+      if (event?.charIndex !== undefined) this.reportPosition(event.charIndex);
     };
     utterance.onend = () => {
       if (token !== this.token) return;
@@ -330,6 +359,17 @@ export class BrowserSpeechPlayer {
       if (INTERRUPTION_CODES.has(code)) this.yieldSentence(token, code);
       else this.failSentence(token, code);
     };
+  }
+
+  /** Report the voice at `charIndex` of the sentence in flight. */
+  private reportPosition(charIndex: number): void {
+    const start = this.offsets[this.index];
+    const { length } = this.sentences[this.index];
+    this.positionCallback?.({
+      start,
+      end: start + length,
+      at: start + Math.min(Math.max(charIndex, 0), length - 1),
+    });
   }
 
   /** (Re)start the deadline for the sentence in flight. */
