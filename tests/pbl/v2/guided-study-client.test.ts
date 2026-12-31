@@ -28,7 +28,14 @@ vi.mock('@/components/scene-renderers/pbl/v2/markdown-text', () => ({
   MarkdownText: ({ content }: { content: string }) => content,
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({
-  useI18n: () => ({ locale: 'en', t: (key: string) => (key.startsWith('hostErrors:') ? '' : key) }),
+  useI18n: () => ({
+    locale: 'en',
+    t: (key: string) => {
+      if (key === 'hostErrors:SIGN_IN_TO_CONTINUE') return 'Sign in to continue.';
+      if (key === 'errors.UNKNOWN_REFUSAL' || key.startsWith('hostErrors:')) return '';
+      return key;
+    },
+  }),
 }));
 const { hydrate, updateScene } = vi.hoisted(() => ({
   hydrate: vi.fn(async () => [{ content: { title: 'Restored' } }]),
@@ -180,6 +187,9 @@ function Progress({ title }: { title: string }) {
 
 function Chat({ project }: { project: PBLProjectV2 }) {
   const current = useGuidedStudy()!;
+  useEffect(() => {
+    controls = current;
+  }, [current]);
   return createElement(PBLV2Chat, {
     project,
     onProjectChange: vi.fn(),
@@ -513,6 +523,58 @@ describe('GuidedStudy handoff', () => {
       expect(host.textContent).not.toContain('pbl.v2.chat.narrating');
     },
   );
+
+  it.each([
+    ['SIGN_IN_TO_CONTINUE', 'Sign in to continue.'],
+    ['UNKNOWN_REFUSAL', 'sandbox.requestFailed'],
+  ])('shows a safe message for %s without losing the current study', async (code, expected) => {
+    const current = snapshot('study', false);
+    current.view.guided!.project.evaluations = [];
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(overview('study'))
+      .mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(new Response(''))
+      .mockResolvedValueOnce(
+        Response.json({ error: { code, message: 'Private details' } }, { status: 429 }),
+      )
+      .mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(receipt('study'))
+      .mockResolvedValueOnce(Response.json(current));
+    await mount(send, (project) => createElement(Chat, { project }));
+    const message = { action: 'message', microtaskId: 'task', text: 'A draft' } as const;
+    await act(async () => {
+      expect(await controls!.act(message)).toBe(false);
+    });
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(expected);
+    expect(host.textContent).not.toContain('Private details');
+    await act(async () => {
+      expect(await controls!.act(message)).toBe(true);
+    });
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('sends the refusal to an open submission dialog instead of the chat behind it', async () => {
+    const current = snapshot('study', false);
+    current.view.guided!.project.evaluations = [];
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(overview('study'))
+      .mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(new Response(''))
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: 'SIGN_IN_TO_CONTINUE' } }, { status: 429 }),
+      )
+      .mockResolvedValueOnce(Response.json(current));
+    await mount(send, (project) => createElement(Chat, { project }));
+    const dialog = vi.fn();
+    const submission = { microtaskId: 'task', kind: 'text', content: 'My work' } as const;
+    await act(async () => {
+      expect(await controls!.act({ action: 'submit', submission }, dialog)).toBe(false);
+    });
+    expect(dialog).toHaveBeenCalledWith('Sign in to continue.');
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  });
 
   it('keeps the localized reason and offers a retry for a failed teaching step', async () => {
     const failed = snapshot('study', false);
