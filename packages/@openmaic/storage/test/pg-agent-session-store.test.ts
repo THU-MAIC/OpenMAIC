@@ -17,6 +17,7 @@ import type { AgentSessionTitleStore } from '../src/index.js';
 import { runAgentSessionConcurrencyContract } from './agent-session-concurrency-contract.js';
 import { runAgentSessionAutomaticTitleContract } from './agent-session-automatic-title-contract.js';
 import { makeAgentSessionInput, runAgentSessionStoreContract } from './agent-session-contract.js';
+import { runAgentSessionPolicyContract } from './agent-session-policy-contract.js';
 import { runAgentSessionSummaryContract } from './agent-session-summary-contract.js';
 import { runAgentSessionUrlContract } from './agent-session-url-contract.js';
 
@@ -55,6 +56,10 @@ describe('PgAgentSessionStore with PGlite', () => {
   runAgentSessionUrlContract('Postgres (PGlite)', () => store);
   runAgentSessionSummaryContract(
     'Postgres (PGlite)',
+    (options) => new PgAgentSessionStore(db, { ...optionsFor(db), ...options }),
+    () => db,
+  );
+  runAgentSessionPolicyContract(
     (options) => new PgAgentSessionStore(db, { ...optionsFor(db), ...options }),
     () => db,
   );
@@ -746,6 +751,35 @@ describe('PgAgentSessionStore with PGlite', () => {
     expect((await db.query('SELECT 1 FROM agent_session_events')).rows).toHaveLength(1);
     expect((await db.query('SELECT 1 FROM agent_session_entries')).rows).toHaveLength(1);
   });
+
+  test.each(['q', 'opening'])(
+    'claims both session types from a table named %s',
+    async (sessions) => {
+      const tableNames = { sessions, events: 'custom_events', entries: 'custom_entries' };
+      await ensureAgentSessionSchema(db, tableNames);
+      const custom = new PgAgentSessionStore(db, { ...optionsFor(db), tableNames });
+      const claim = { leaseTtlMs: 10000, maxAttempts: 3 };
+      const ordinary = await custom.createSession(makeAgentSessionInput());
+      expect((await custom.claimNextSession('worker', 1, claim))?.id).toBe(ordinary.id);
+      const task = await custom.createSession(
+        makeAgentSessionInput({
+          id: 'task',
+          stageId: 'stage-new',
+          executionPolicy: {
+            policy: 'single-course-v1',
+            mode: 'create',
+            operationId: 'new',
+            authorizationRef: 'grant',
+          },
+        }),
+      );
+      await custom.postUserMessage(task.id, { text: task.prompt });
+      expect(await custom.claimNextSession('worker', 1, claim)).toBeNull();
+      expect(
+        (await custom.claimNextSession('worker', 1, { ...claim, includeCourseTasks: true }))?.id,
+      ).toBe(task.id);
+    },
+  );
 
   test('supports isolated custom table names', async () => {
     const custom = {

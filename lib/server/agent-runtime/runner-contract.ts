@@ -1,4 +1,5 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { type AuthoringCapabilities, workbenchAuthoring } from './page-authoring';
 import { courseSystemPrompt, dslToolsPrompt } from './course-tools';
 export {
   assembleCapabilityRuntime,
@@ -24,7 +25,11 @@ export function assembleRunnerTools(
 /** The DSL compatibility block is part of every runner prompt. */
 export function buildRunnerCoursePrompt(
   blocks: Omit<PromptBlocks, 'dslTools'>,
-  options: { directPageAuthoring?: boolean } = {},
+  options: { directPageAuthoring?: boolean; authoring?: AuthoringCapabilities } = {},
 ): string {
-  return courseSystemPrompt({ ...blocks, dslTools: dslToolsPrompt(options.directPageAuthoring) });
+  const authoring = options.authoring ?? workbenchAuthoring;
+  return courseSystemPrompt(
+    { ...blocks, dslTools: dslToolsPrompt(options.directPageAuthoring, authoring) },
+    authoring.workspace,
+  );
 }

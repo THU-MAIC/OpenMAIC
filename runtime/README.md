@@ -221,6 +221,86 @@ only `server/sse.ts` knows how a frame is written. Operations the contract
 defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 `GET /v1/capabilities` lists only the features that are served.
 
+## Unattended course creation
+
+A trusted host can register `configureCourseTaskHost` from
+`lib/server/sessions/course-tasks` before `startRuntime`. The existing Agent
+Runner then handles workbench sessions and course tasks in the same process.
+Without a host it only claims ordinary sessions. Upgrade workers and apply
+the storage migrations before accepting tasks.
+
+Authenticate the owner and use `submitCourseTask(principal, {ownerId,
+operationId, mode: 'create', text, stageId})` on the server. The optional
+`stageId` must be unused. The host's `selectPolicy` returns a fixed
+`single-course-v1` marker and a non-secret `authorizationRef`, or denies
+the request. Implement `authorizeExecution` to recheck this binding at
+claim, takeover and protected operations. Optional `authorizeMedia`
+permits images or speech only with server-side media configuration.
+
+Each operation gets one opening message and a new course. The session
+can revise its own pages during creation. It cannot request clarification,
+use personal context or accept another turn. Authenticate receipt lookups
+and call `readCourseTask({ownerId, operationId})` to reconcile a lost reply.
+A retry of the same request keeps the original grant. The host should
+avoid concurrent edits until the task ends. A successful receipt commits
+with the course completion flag. Failure can leave partial pages.
+
+By default the task may read the shipped teaching, layout and DSL references
+in `COURSE_TASK_REFERENCES`. Keep `skills/agent-runtime` under the application
+package root. Neither the personal catalog nor a configured skills directory
+supplies these files. Implement `selectReferences(binding)` to return a subset
+of these exact paths, or an empty array to omit the read tool. The runner
+rechecks grants during execution. Reducing an active grant stops that run.
+
+Slides and quizzes work without script access. Interactive pages, their
+actions and the widget chapter require explicit authorization. For example,
+given an existing host with admission and execution checks, select a subset
+for ordinary tasks and enable scripts only on bindings with isolated playback:
+
+```ts
+import {
+  configureCourseTaskHost,
+  COURSE_TASK_REFERENCES,
+  type CourseTaskBinding,
+  type CourseTaskHost,
+} from '@/lib/server/sessions/course-tasks';
+
+function register(
+  host: CourseTaskHost,
+  hasIsolatedPlayback: (binding: CourseTaskBinding) => Promise<boolean>,
+) {
+  configureCourseTaskHost({
+    selectPolicy: (principal, task) => host.selectPolicy(principal, task),
+    authorizeExecution: (binding) => host.authorizeExecution(binding),
+    selectReferences: async (binding) =>
+      (await hasIsolatedPlayback(binding))
+        ? COURSE_TASK_REFERENCES
+        : ['stage-design/SKILL.md', 'stage-dsl/SKILL.md', 'slide-dsl/SKILL.md',
+           'stage-dsl/references/actions.md', 'stage-dsl/references/quiz.md'],
+    authorizeScriptedInteractive: hasIsolatedPlayback,
+    authorizeMedia: async () => false,
+  });
+}
+```
+
+Use a server-side grant tied to the operation and check its current validity.
+The media hook can separately grant `image` or `tts`. The model cannot select
+permissions or supply system instructions.
+
+A host may return `true` from `authorizeScriptedInteractive(binding)` to allow
+self-contained HTML, CSS, JavaScript and widget actions. Only grant this for
+courses **always** served in an isolated player, including previews and
+partially written courses. Treat scripts as untrusted. Enforce an opaque
+sandbox, deny external requests and navigation, and keep privileged APIs
+out of reach. Never expose these pages through a less restricted fallback.
+Revoking the grant stops generation but cannot revoke already saved code.
+
+With `RENDER_SERVICE_URL` configured, interactive writes in this mode also
+run the existing browser check on the candidate and its actions. Runtime
+errors return a draft diagnostic before writing. Service failures stop the
+task. Without a render service, only structural checks run. Neither check
+provides the isolation required during playback.
+
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,

@@ -61,17 +61,20 @@ export async function getOwnerScopedDocumentStore(
 }
 
 /**
- * Run `body` as one write of the request's owner. Every operation of the store
+ * Run `body` as one write of a request or background owner. Every operation of the store
  * it is given joins the same transaction, so they commit together or not at
  * all; what `body` throws rolls all of them back.
  */
 export function withOwnerDocuments<T>(
-  principal: OwnerPrincipal,
+  principal: OwnerPrincipal | string,
   body: (documents: OwnerScopedDocumentStore, tx: OwnerTransaction) => Promise<T>,
 ): Promise<T> {
-  const { ownerId } = principal;
-  return withOwnerTransaction({ source: 'request', ownerId, principal }, (tx) =>
-    body(ownerBoundStore({ transaction: tx }, principal)(ownerId), tx),
+  const actor =
+    typeof principal === 'string'
+      ? { source: 'background' as const, ownerId: principal }
+      : { source: 'request' as const, ownerId: principal.ownerId, principal };
+  return withOwnerTransaction(actor, (tx) =>
+    body(ownerBoundStore({ transaction: tx }, principal)(actor.ownerId), tx),
   );
 }
 

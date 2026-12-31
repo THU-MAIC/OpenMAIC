@@ -37,6 +37,8 @@ export interface AgentMessageLog {
   messages: AgentUserMessageWithElementRefs[];
   detachedSkills: DetachedSessionSkill[];
   openingMessageSeq?: number;
+  /** Set by the first committed document change of this course task. */
+  courseWrite?: boolean;
   /**
    * Reason of the interruption the log ENDS on, when the last run-boundary
    * event is a `session_interrupted`. A run that crashed leaves no event, so
@@ -59,6 +61,7 @@ const EVENT_PAGE_SIZE = 500;
  */
 export class AgentMessageLogReader {
   private cursor = 0;
+  private courseWrite = false;
   private readonly teaching: boolean;
   // Entries are replaced, never edited in place: a later event must not change
   // a message an earlier `refresh` already handed out.
@@ -104,6 +107,7 @@ export class AgentMessageLogReader {
   private snapshot(): AgentMessageLog {
     return {
       messages: [...this.messages],
+      ...(this.courseWrite ? { courseWrite: true } : {}),
       detachedSkills: [...this.detachedSkills],
       ...(this.openingMessageSeq !== undefined
         ? { openingMessageSeq: this.openingMessageSeq }
@@ -116,6 +120,7 @@ export class AgentMessageLogReader {
   }
 
   private apply(event: PersistedAgentSessionEvent): void {
+    if (event.type === 'course_write') this.courseWrite = true;
     if (
       event.type === HOST_AGENT_LIFECYCLE.sessionStart ||
       event.type === HOST_AGENT_LIFECYCLE.sessionResumed ||

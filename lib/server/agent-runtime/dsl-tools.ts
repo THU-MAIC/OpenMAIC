@@ -237,7 +237,10 @@ function decodePathToken(token: string): string | null {
   return token.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
-function resolveCoursePath(doc: CourseDocument, rawPath?: string): ResolvedPath | string {
+export function resolveCoursePath(
+  doc: Pick<CourseDocument, 'scenes'>,
+  rawPath?: string,
+): ResolvedPath | string | { error: 'scene-not-found'; message: string } {
   const path = rawPath ?? '';
   if (path === '') return { kind: 'course', path: '' };
   if (path === '/outline') return { kind: 'outline', path };
@@ -255,7 +258,11 @@ function resolveCoursePath(doc: CourseDocument, rawPath?: string): ResolvedPath 
     // "/scenes/<scene_id>" works; this makes the resolver match it.
     scene = doc.scenes.find((item) => item.id === token);
   }
-  if (!scene) return `Scene ${JSON.stringify(token)} was not found. ${LEGAL_PATHS}`;
+  if (!scene)
+    return {
+      error: 'scene-not-found',
+      message: `Scene ${JSON.stringify(token)} was not found. ${LEGAL_PATHS}`,
+    };
   return match[2] ? { kind: 'actions', path, scene } : { kind: 'scene', path, scene };
 }
 
@@ -992,7 +999,7 @@ function currentIndexListing(scene: Scene, path: string | undefined): string {
 /**
  * Final audio rule for the whole batch: a speech action keeps its audio only
  * when an action with the same id existed at batch start as a speech action
- * with the SAME text. A new or missing id (including an id reused after a
+ * with the same text and audio reference. A new or missing id (including an id reused after a
  * delete in this batch with different text) or changed text drops
  * audioId/audioUrl, since that audio was not generated for the current text.
  * Runs before missing ids are minted.
@@ -1005,8 +1012,14 @@ export function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
   for (const action of after.actions as Array<Action | null>) {
     if (action?.type !== 'speech') continue;
     const original = typeof action.id === 'string' ? startById.get(action.id) : undefined;
-    if (original?.type === 'speech' && original.text === action.text) continue;
     const legacy = action as typeof action & { audioUrl?: string };
+    if (
+      original?.type === 'speech' &&
+      original.text === action.text &&
+      original.audioId === action.audioId &&
+      (original as typeof legacy).audioUrl === legacy.audioUrl
+    )
+      continue;
     delete legacy.audioId;
     delete legacy.audioUrl;
   }
@@ -1174,6 +1187,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       if ('error' in loaded) return toolResult(loaded.error, {}, true);
       const resolved = resolveCoursePath(loaded.doc, params.path);
       if (typeof resolved === 'string') return toolResult(resolved, {}, true);
+      if ('error' in resolved) return toolResult(resolved.message, { error: resolved.error }, true);
       const detail = params.detail ?? 'tree';
       const value =
         detail === 'tree'
@@ -1198,6 +1212,8 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       const resolved = resolveCoursePath(loaded.doc, params.target);
       if (typeof resolved === 'string')
         return toolResult(resolved, { intent: params.intent }, true);
+      if ('error' in resolved)
+        return toolResult(resolved.message, { intent: params.intent, error: resolved.error }, true);
       if (resolved.kind !== 'scene') {
         return toolResult(
           `patch_stage target must be /scenes/<order|sceneId>. ${LEGAL_PATHS}`,

@@ -18,7 +18,7 @@ import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import type { FrameRead } from '@/lib/server/generation/run/stream';
 
 /** SQL twin of {@link isPBLRoleSession}: the conversations that are the resource. */
-export const IS_WORKBENCH_SESSION = `NOT starts_with(id, 'pbl-role-')`;
+export const IS_WORKBENCH_SESSION = `execution_policy IS NULL AND NOT starts_with(id, 'pbl-role-')`;
 
 /** Where a page of the list ends: the last conversation on it, in list order. */
 export interface SessionListPosition {
@@ -162,7 +162,7 @@ export async function readSession(
             (SELECT COALESCE(max(seq), 0) FROM agent_session_events
               WHERE session_id = sessions.id) AS seq
        FROM agent_sessions AS sessions
-      WHERE id = $3 AND owner_id = $2 AND deleted_at IS NULL`,
+      WHERE id = $3 AND owner_id = $2 AND execution_policy IS NULL AND deleted_at IS NULL`,
     [promptLength, ownerId, id],
   );
   const row = rows[0];
@@ -224,7 +224,7 @@ export function readSessionFrames(
          LEFT JOIN agent_session_events AS last
            ON sessions.deleted_at IS NOT NULL
           AND last.session_id = sessions.id AND last.seq = sessions.summary_seq
-        WHERE sessions.id = $1 AND sessions.owner_id = $2`,
+        WHERE sessions.id = $1 AND sessions.owner_id = $2 AND sessions.execution_policy IS NULL`,
       [id, ownerId],
     );
     const session = rows[0];

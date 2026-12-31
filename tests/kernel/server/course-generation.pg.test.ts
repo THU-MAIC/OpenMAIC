@@ -5,10 +5,12 @@
  * behind its HTTP API.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { PgAgentSessionStore } from '@openmaic/storage/agent-session/pg';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -23,8 +25,11 @@ import {
 } from '@/runtime/contract/generated/sdk';
 
 import { bundle } from '@/scripts/build-runtime.mjs';
+import type { CourseTaskReceipt } from '@/lib/server/sessions/course-tasks';
+import { nodePostgresTransaction } from '@/lib/server/agent-runtime/store';
 
-import { closeLoopbackServers } from '../../helpers/loopback-servers';
+import { slide } from '../../agent-runtime/course-task-pages';
+import { closeLoopbackServers, startLoopback } from '../../helpers/loopback-servers';
 import { startFakeModel, type FakeModel } from './_model';
 
 const SCHEMA = 'openmaic_runtime_course_test';
@@ -45,6 +50,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
   let exited: Promise<number | null>;
   let output = '';
   let client: RuntimeClient;
+  let foreignImage: string | undefined;
+  let interruptAfterNarration = false;
+  let illustrationTurns = 0;
+  let ordinaryTurns = 0;
 
   async function start(entry: string) {
     const file = env.OPENMAIC_RUNTIME_CONNECTION_FILE;
@@ -54,7 +63,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
     child = spawn(process.execPath, ['--enable-source-maps', entry], {
       cwd: process.cwd(),
       env: env as NodeJS.ProcessEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     child.stdout!.on('data', (chunk) => (output += chunk));
     child.stderr!.on('data', (chunk) => (output += chunk));
@@ -77,7 +86,75 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
     admin = new Pool({ connectionString: contractUrl });
     await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await admin.query(`CREATE SCHEMA ${SCHEMA}`);
-    model = await startFakeModel(0, undefined, resumeOutline.promise);
+    model = await startFakeModel(
+      0,
+      (messages) => {
+        const transcript = JSON.stringify(messages);
+        if (transcript.includes('Ordinary greeting')) {
+          ordinaryTurns++;
+          return { text: 'Hello.' };
+        }
+        const tools = messages.filter((message) => message.role === 'tool');
+        const stageId = transcript.match(/Assigned stageId: ([\w-]+)/)?.[1];
+        const canvas = slide.input.content.canvas;
+        const illustratedPage = (src: string | undefined) => ({
+          name: slide.name,
+          input: {
+            stageId,
+            ...slide.input,
+            content: {
+              canvas: {
+                ...canvas,
+                elements: [
+                  ...canvas.elements,
+                  { type: 'image', src, left: 800, top: 20, width: 110, height: 110 },
+                ],
+              },
+            },
+          },
+        });
+        if (transcript.includes('Copy illustration')) {
+          return { text: 'Working.', tool: illustratedPage(foreignImage) };
+        }
+        if (transcript.includes('Illustrate tides')) {
+          illustrationTurns++;
+          if (interruptAfterNarration && tools.length === 5) {
+            // Crash after the narration transaction, before finish_course.
+            interruptAfterNarration = false;
+            child.kill('SIGKILL');
+          }
+          if (!tools.length && transcript.includes('already committed changes')) {
+            return { text: 'Done.', tool: { name: 'finish_course', input: { total: 1 } } };
+          }
+          const src = JSON.stringify(tools).match(/src=(ast_[a-zA-Z0-9_-]+)/)?.[1];
+          const tool = [
+            { name: 'generate_image', input: { stageId, prompt: 'The Moon over water' } },
+            // An invalid canvas must not require paying for the same image again.
+            {
+              name: slide.name,
+              input: { stageId, ...slide.input, content: { elements: [{ type: 'text' }] } },
+            },
+            illustratedPage(src),
+            {
+              name: 'patch_stage',
+              input: {
+                stageId,
+                target: '/scenes/1',
+                intent: 'Use the allocated image',
+                ops: [{ op: 'set', path: '/content/canvas/elements/3/src', value: src }],
+              },
+            },
+
+            { name: 'generate_tts', input: { stageId, order: 1 } },
+            { name: 'finish_course', input: { total: 1 } },
+          ][tools.length];
+          return { text: 'Working.', tool };
+        }
+        model.unexpected.push('Unexpected agent prompt');
+        return { text: 'No answer.' };
+      },
+      resumeOutline.promise,
+    );
     const config = path.join(directory, 'openmaic.yml');
     fs.writeFileSync(
       config,
@@ -235,5 +312,165 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
     await expect(
       client.startGeneration({ idempotencyKey: 'refused', body: { requirement: 'Teach tides' } }),
     ).rejects.toMatchObject({ status: 402, code: 'NO_CREDITS' });
+  }, 90_000);
+
+  const entry = path.join(hostBuild, 'course.mjs');
+  async function restart(withHost = true) {
+    child.kill('SIGTERM');
+    await exited;
+    env.OPENMAIC_AGENT_RUNTIME_ENABLED = 'true';
+    env.OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS = '100';
+    if (withHost && !fs.existsSync(entry))
+      await bundle({ course: 'tests/kernel/build/_course-host.ts' }, hostBuild);
+    await start(withHost ? entry : 'runtime/run.mjs');
+  }
+
+  async function task(operationId: string, text?: string): Promise<CourseTaskReceipt> {
+    const reply = once(child, 'message', { signal: AbortSignal.timeout(10_000) });
+    child.send({ operationId, text });
+    const [receipt] = await reply;
+    expect(receipt, output).toMatchObject({ operationId });
+    return receipt;
+  }
+
+  it('resumes an illustrated course and runs ordinary work in the same host process', async () => {
+    const calls: string[] = [];
+    const services = await startLoopback((req, res) => {
+      calls.push(req.url!);
+      if (req.url === '/v1/images/generations') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                b64_json:
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+              },
+            ],
+          }),
+        );
+      } else if (req.url === '/v1/audio/speech') {
+        res.writeHead(200, { 'content-type': 'audio/wav' });
+        // One tenth of a second of silent 8 kHz mono PCM.
+        res.end(
+          Buffer.concat([
+            Buffer.from(
+              '524946466406000057415645666d74201000000001000100401f0000803e0000020010006461746140060000',
+              'hex',
+            ),
+            Buffer.alloc(1600),
+          ]),
+        );
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    const baseUrl = services.origin + '/v1';
+    const config = env.OPENMAIC_CONFIG;
+    const original = fs.readFileSync(config, 'utf8');
+    const providers = [
+      '  pictures:',
+      '    preset: openai-compatible-image',
+      '    baseUrl: ' + baseUrl,
+      '    models: [drawing]',
+      '  speech:',
+      '    preset: openai-tts',
+      '    apiKey: fake',
+      '    baseUrl: ' + baseUrl,
+      '    models: [tts-1]',
+      'slots:',
+      '  image: pictures:drawing',
+      '  tts: speech:tts-1',
+    ].join('\n');
+    fs.writeFileSync(config, original.replace('slots:', providers));
+    const db = new Pool({ connectionString: env.DATABASE_URL });
+    const store = new PgAgentSessionStore(db, { withTransaction: nodePostgresTransaction(db) });
+
+    async function ordinary() {
+      const prompt = 'Ordinary greeting';
+      const { id } = await store.createSession({ ownerId: 'local', prompt, status: 'succeeded' });
+      await store.setManualSessionTitle(id, 'local', prompt);
+      await store.postUserMessage(id, { text: prompt });
+      await expect
+        .poll(async () => (await store.getSession(id))?.status, { timeout: 15_000 })
+        .toBe('succeeded');
+      expect(await store.readEventsAfter(id, 0)).toContainEqual(
+        expect.objectContaining({
+          type: 'session_start',
+          data: expect.objectContaining({ pid: child.pid }),
+        }),
+      );
+    }
+    try {
+      await restart();
+      interruptAfterNarration = true;
+      const created = await task('illustration', 'Illustrate tides');
+      await expect.poll(() => interruptAfterNarration, { timeout: 15_000 }).toBe(false);
+      await exited;
+      await db.query('UPDATE agent_sessions SET lease_heartbeat_at=0 WHERE id=$1', [
+        created.sessionId,
+      ]);
+      // An ordinary installation continues to process work without taking over
+      // the older, expired lease for which it has no host authorization.
+      await restart(false);
+      await ordinary();
+      expect(await store.getSession(created.sessionId)).toMatchObject({
+        status: 'running',
+        attempt: 1,
+      });
+
+      await restart();
+      await ordinary();
+      await expect
+        .poll(async () => (await task('illustration')).state, { timeout: 15_000 })
+        .toBe('completed');
+      expect(await store.readEventsAfter(created.sessionId, 0)).toContainEqual(
+        expect.objectContaining({
+          type: 'session_resumed',
+          attempt: 2,
+          data: expect.objectContaining({ pid: child.pid }),
+        }),
+      );
+      expect(illustrationTurns).toBe(7);
+      expect(ordinaryTurns).toBe(2);
+      expect(calls).toEqual(['/v1/images/generations', '/v1/audio/speech']);
+      // An identical submission after the lost reply returns the durable result.
+      const receipt = await task('illustration', 'Illustrate tides');
+      expect(receipt).toMatchObject({
+        stageId: created.stageId,
+        sessionId: created.sessionId,
+        state: 'completed',
+        total: 1,
+      });
+      expect(receipt.summary).toEqual({
+        slides: 1,
+        quizzes: 0,
+        interactive: 0,
+        speech: 1,
+        voiced: 1,
+        images: 1,
+        imageEnabled: true,
+        ttsEnabled: true,
+      });
+      const assets = await db.query(
+        'SELECT e.id,e.mime,e.committed_at FROM asset_entries e JOIN document_asset_refs r ON e.id=r.asset_id WHERE r.stage_id=$1 ORDER BY e.mime',
+        [created.stageId],
+      );
+      expect(assets.rows.map((row) => row.mime)).toEqual(['audio/wav', 'image/png']);
+      expect(assets.rows.every((row) => row.committed_at)).toBe(true);
+      foreignImage = assets.rows[1].id;
+      const other = await task('copy', 'Copy illustration');
+      await expect
+        .poll(async () => (await task('copy')).errorCode, { timeout: 10_000 })
+        .toBe('TASK_FORBIDDEN');
+      expect((await client.getCourseSnapshot({ id: other.stageId })).sceneCount).toBe(0);
+      expect(await task('illustration')).toEqual(receipt);
+      expect(calls).toHaveLength(2);
+      expect(model.unexpected).toEqual([]);
+    } finally {
+      await db.end();
+      fs.writeFileSync(config, original);
+    }
   }, 90_000);
 });

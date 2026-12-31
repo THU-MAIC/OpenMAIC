@@ -121,6 +121,8 @@ export type GenerationStartDecision =
  * nothing the owner wrote.
  */
 export interface SessionTurnContext {
+  /** Stable host operation for a single-course task, including its first admission. */
+  readonly operationId?: string;
   /** `create`: a new conversation with its first message; `answer`: to a question of the agent. */
   readonly action: 'create' | 'send' | 'answer';
   /** The principal the request resolved to. */
@@ -289,6 +291,8 @@ export type GenerationExecutionContext =
        */
       readonly kind: 'agent-session';
       readonly sessionId: string;
+      /** Present for single-course tasks even before the submitter receives the session id. */
+      readonly operationId?: string;
       /** The owner of the conversation, as stored at the claim. */
       readonly ownerId: string;
       readonly currentOwnerId: string;

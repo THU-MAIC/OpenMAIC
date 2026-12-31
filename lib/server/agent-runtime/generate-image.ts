@@ -109,7 +109,7 @@ function isTimeout(signal: AbortSignal): boolean {
   );
 }
 
-async function imageBytes(
+export async function imageBytes(
   result: ImageGenerationResult,
   signal: AbortSignal,
 ): Promise<{ bytes: Buffer; mime: string }> {
@@ -300,7 +300,7 @@ export function hasConfiguredImageGeneration(
   if (!provider) return false;
   const config = resolveProviderConfig(providerId);
   if (config instanceof Promise) return false;
-  return !provider.requiresApiKey || !!config.apiKey;
+  return !provider.requiresApiKey || !!config.apiKeyOptional || !!config.apiKey;
 }
 
 export function generateImagePromptBlock(): string {

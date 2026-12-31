@@ -29,6 +29,12 @@ import {
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { abortable } from './abortable';
+import {
+  assertCourseTaskAuthorized,
+  courseTasksEnabled,
+} from '@/lib/server/sessions/course-task-policy';
+import { CourseTaskError } from '@/lib/server/sessions/course-task-types';
+import { executeCourseTask } from './course-task';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import type { ToolActor, ToolObserverConfig } from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
@@ -1242,6 +1248,7 @@ async function agentRunContext(meta: ClaimedAgentSession): Promise<AgentRunConte
   return {
     kind: 'agent-session',
     sessionId: meta.id,
+    ...(meta.executionPolicy && { operationId: meta.executionPolicy.operationId }),
     ownerId: meta.ownerId,
     currentOwnerId: hostNeedsCurrentOwner()
       ? await canonicalizeStoredOwner(meta.ownerId)
@@ -1302,6 +1309,8 @@ async function executeSession(
   cleanup: RunCleanup,
 ): Promise<void> {
   const abort = slot.abort;
+  // Select the restricted path before recovering any workbench context.
+  const restricted = meta.executionPolicy !== undefined;
   // Attempts reset on attended retry; the lease identity must still distinguish old work.
   const WORKER_ID = meta.lease?.workerId ?? PROCESS_WORKER_ID;
   const id = meta.id;
@@ -1581,7 +1590,7 @@ async function executeSession(
 
   // A verdict claim never executes the model. A message posted after the
   // claim still receives one attended redemption through the common check.
-  if (isOverAttemptCap(meta)) {
+  if (!restricted && isOverAttemptCap(meta)) {
     log.warn(
       `session ${id} reached the retry limit of ${config.maxAttempts} consecutive unattended attempts`,
     );
@@ -1654,6 +1663,17 @@ async function executeSession(
   };
 
   const work = async (attributes: AgentRunContext['attributes']): Promise<void> => {
+    if (restricted) {
+      emit(meta.claimReason === 'queued' ? LIFECYCLE.sessionStart : LIFECYCLE.sessionResumed, {
+        workerId: WORKER_ID,
+        pid: process.pid,
+        attempt,
+      });
+      await flushAll();
+      await executeCourseTask(meta, store, abort.signal);
+      reportOutcome('end:succeeded');
+      return;
+    }
     const recovery = await loadEntryHistory();
     const historyMessages = recovery.messages;
     const plan = planResume(historyMessages);
@@ -3056,6 +3076,22 @@ async function executeSession(
         }
         if (!leaseLost) await store.releaseLease(id, WORKER_ID).catch(() => {});
       } else {
+        // Restricted tasks have one durable input. A policy refusal is final,
+        // even if that input was never delivered to the model.
+        if (restricted) {
+          const code = error instanceof CourseTaskError ? error.code : 'COURSE_TASK_FAILED';
+          const status = cancelled ? 'cancelled' : 'failed';
+          await flushAll(false);
+          const settled = await store.finishSession(id, WORKER_ID, {
+            status,
+            error: code,
+            expectedAttempt: attempt,
+            ...(cancelRequestedAt !== null ? { consumeCancelRequestedAt: cancelRequestedAt } : {}),
+          });
+          if (settled) reportOutcome(`end:${status}`);
+          else markLeaseLost();
+          return;
+        }
         // An unusable context budget (e.g. a model output reservation that
         // cannot fit its window) fails the same way on every retry.
         const contextBlocked = contextBudgetReason(message) !== undefined;
@@ -3094,7 +3130,14 @@ async function executeSession(
   // Inside the host's `wrapExecution`, up to the release. A host that throws
   // before the run started fails it as a setup failure does, and the message
   // stays for the next one.
-  const execution = await agentRunContext(meta).then(
+  const contextForClaim = async () => {
+    if (restricted) {
+      await assertCourseTaskAuthorized(meta);
+      if (isOverAttemptCap(meta)) throw new CourseTaskError('COURSE_TASK_ATTEMPTS_EXHAUSTED');
+    }
+    return agentRunContext(meta);
+  };
+  const execution = await contextForClaim().then(
     (context) => runGenerationExecution(context, () => runToEnd(() => work(context.attributes))),
     (error: unknown) => ({ ran: false as const, error }),
   );
@@ -3163,6 +3206,7 @@ export function startAgentRunner(
             leaseTtlMs: config.leaseTtlMs,
             maxAttempts: config.maxAttempts,
             excludeSessionIds: [...ctx.running.keys()],
+            includeCourseTasks: courseTasksEnabled(),
           });
           if (!meta) return false;
           // Keep the claim connection until this decision and cleanup finish,
@@ -3174,7 +3218,8 @@ export function startAgentRunner(
           // Process-local fence in addition to the store's lease exclusion.
           if (ctx.running.has(meta.id)) return true;
           log.info(`claiming ${meta.id} (attempt ${meta.attempt})`);
-          if (!meta.title) recoverConversationTitle(meta.id, meta.ownerId);
+          if (meta.executionPolicy === undefined && !meta.title)
+            recoverConversationTitle(meta.id, meta.ownerId);
           void runSession(ctx, meta).catch((error) => {
             log.error(`runSession ${meta.id} crashed`, error);
             ctx.running.delete(meta.id);

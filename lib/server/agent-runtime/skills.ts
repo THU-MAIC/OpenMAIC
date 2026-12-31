@@ -300,6 +300,16 @@ export async function listSkills(ownerId?: string): Promise<LoadedSkill[]> {
   ];
 }
 
+export function skillFrontmatter(source: string) {
+  const text = source.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!text.startsWith('---')) return undefined;
+  const end = text.indexOf('\n---', 3);
+  if (end === -1) return undefined;
+  const frontmatter = loadYaml(text.slice(4, end));
+  if (typeof frontmatter !== 'object' || frontmatter === null) return undefined;
+  return frontmatter as Record<string, unknown>;
+}
+
 /**
  * The title frontmatter field — the skill's display name.
  *
@@ -315,13 +325,8 @@ export async function listSkills(ownerId?: string): Promise<LoadedSkill[]> {
  */
 function readSkillTitle(filePath: string): string | undefined {
   try {
-    const text = readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    if (!text.startsWith('---')) return undefined;
-    const end = text.indexOf('\n---', 3);
-    if (end === -1) return undefined;
-    const frontmatter = loadYaml(text.slice(4, end));
-    if (typeof frontmatter !== 'object' || frontmatter === null) return undefined;
-    const parsed = frontmatter as Record<string, unknown>;
+    const parsed = skillFrontmatter(readFileSync(filePath, 'utf8'));
+    if (!parsed) return undefined;
     const metadata =
       parsed.metadata && typeof parsed.metadata === 'object' && !Array.isArray(parsed.metadata)
         ? (parsed.metadata as Record<string, unknown>)
@@ -475,7 +480,9 @@ export function skillInvocationPrompt(skill: LoadedSkill, additionalInstructions
  * location; the model reads SKILL.md with pi's native `read` tool when the
  * request matches. No negative decision or application-specific router exists.
  */
-export function availableSkillsPromptBlock(skills: readonly LoadedSkill[]): string {
+export function availableSkillsPromptBlock(
+  skills: readonly Pick<LoadedSkill, 'name' | 'description' | 'content' | 'filePath' | 'source'>[],
+): string {
   if (skills.length === 0) return '';
   return formatSkillsForSystemPrompt(
     skills.map((skill) => ({

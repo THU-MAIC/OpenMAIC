@@ -113,7 +113,10 @@ export async function authorizeTurn({ ownerId }: OwnerPrincipal): Promise<void> 
 }
 
 /** A message of the owner to the agent, as a host is asked about it. */
-export type SessionTurn = Pick<SessionTurnContext, 'action' | 'sessionId' | 'courseId' | 'headers'>;
+export type SessionTurn = Pick<
+  SessionTurnContext,
+  'action' | 'sessionId' | 'courseId' | 'headers' | 'operationId'
+>;
 
 /** The host let the message through. */
 export interface TurnAdmission {
@@ -148,7 +151,7 @@ async function isRunning({ ownerId }: OwnerPrincipal, sessionId: string): Promis
   const { rows } = await (
     await getSessionMaterialQueryable()
   ).query<{ status: AgentSessionMeta['status'] }>(
-    'SELECT status FROM agent_sessions WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL',
+    'SELECT status FROM agent_sessions WHERE id = $1 AND owner_id = $2 AND execution_policy IS NULL AND deleted_at IS NULL',
     [sessionId, ownerId],
   );
   if (!rows[0]) throw new SessionNotFoundError();
@@ -396,7 +399,7 @@ async function lockSessionIn(tx: OwnerTransaction, sessionId: string) {
     locale: string | null;
   }>(
     `SELECT status, locale FROM agent_sessions
-      WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+      WHERE id = $1 AND owner_id = $2 AND execution_policy IS NULL AND deleted_at IS NULL FOR UPDATE`,
     [sessionId, tx.actor.ownerId],
   );
   if (!rows[0]) throw new SessionNotFoundError();

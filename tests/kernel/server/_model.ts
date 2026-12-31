@@ -80,7 +80,11 @@ interface Message {
 }
 
 /** What the agent says next, and the question it then asks. */
-export type AgentTurn = (messages: Message[]) => { text: string; ask?: object };
+export type AgentTurn = (messages: Message[]) => {
+  text: string;
+  ask?: object;
+  tool?: { name: string; input: object };
+};
 
 /** Closed by `closeLoopbackServers()`. `chunkDelayMs` spaces a streamed answer's chunks. */
 export async function startFakeModel(
@@ -95,13 +99,16 @@ export async function startFakeModel(
     const request = JSON.parse(body.toString('utf8') || '{}') as {
       stream?: boolean;
       messages?: Message[];
+      tools?: { function?: { name?: string } }[];
     };
     const system = JSON.stringify(
       request.messages?.find((message) => message.role === 'system')?.content ?? '',
     );
-    const turn = /working in a durable background session/.test(system)
-      ? agent?.(request.messages ?? [])
-      : undefined;
+    const turn =
+      request.tools?.some((tool) => tool.function?.name === 'finish_course') ||
+      /working in a durable background session/.test(system)
+        ? agent?.(request.messages ?? [])
+        : undefined;
     const match = ANSWERS.find(([prompt]) => prompt.test(system));
     if (!turn && !match) {
       unexpected.push(`${req.method} ${req.url} ${system.slice(0, 200)}`);
@@ -146,11 +153,18 @@ export async function startFakeModel(
       chunk({ role: 'assistant', content: text.slice(at, at + 40) });
       if (chunkDelayMs) await new Promise((resolve) => setTimeout(resolve, chunkDelayMs));
     }
-    if (turn?.ask) {
-      const call = { name: 'ask_user', arguments: JSON.stringify(turn.ask) };
-      chunk({ tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] });
+    if (turn?.ask || turn?.tool) {
+      const call = {
+        name: turn.tool?.name ?? 'ask_user',
+        arguments: JSON.stringify(turn.tool?.input ?? turn.ask),
+      };
+      chunk({
+        tool_calls: [
+          { index: 0, id: 'call_' + request.messages?.length, type: 'function', function: call },
+        ],
+      });
     }
-    chunk({}, turn?.ask ? 'tool_calls' : 'stop');
+    chunk({}, turn?.ask || turn?.tool ? 'tool_calls' : 'stop');
     res.end('data: [DONE]\n\n');
   }
 
