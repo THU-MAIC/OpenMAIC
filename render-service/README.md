@@ -382,6 +382,12 @@ RENDER_SERVICE_MEMORY_LIMIT=4g \
 docker compose --profile video-export up -d --build
 ```
 
+In PowerShell:
+
+```powershell
+$env:RENDER_RESOURCE_PROFILE="low-memory"; $env:RENDER_SERVICE_MEMORY_LIMIT="4g"; docker compose --profile video-export up -d --build
+```
+
 Both profiles additionally allow one preview to execute by default, alongside
 the video export and extraction. The existing startup minima remain 8 GiB for
 `standard` and 4 GiB for `low-memory`; these are shared by both workloads, not

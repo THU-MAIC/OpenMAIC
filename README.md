@@ -577,6 +577,12 @@ RENDER_SERVICE_MEMORY_LIMIT=4g \
 docker compose --profile video-export up -d --build
 ```
 
+In PowerShell:
+
+```powershell
+$env:RENDER_RESOURCE_PROFILE="low-memory"; $env:RENDER_SERVICE_MEMORY_LIMIT="4g"; docker compose --profile video-export up -d --build
+```
+
 See [`render-service/README.md`](render-service/README.md) for standalone setup and tuning (`RENDER_MAX_CONCURRENCY`, etc.). When upgrading, upgrade the render-service together with the app or before it: render jobs are bound to their owner, and the menu offers no video while the service is older than the app.
 
 ### Optional: MinerU (Advanced Document Parsing)

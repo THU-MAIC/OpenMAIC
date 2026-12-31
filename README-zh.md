@@ -533,6 +533,12 @@ RENDER_SERVICE_MEMORY_LIMIT=4g \
 docker compose --profile video-export up -d --build
 ```
 
+在 PowerShell 中：
+
+```powershell
+$env:RENDER_RESOURCE_PROFILE="low-memory"; $env:RENDER_SERVICE_MEMORY_LIMIT="4g"; docker compose --profile video-export up -d --build
+```
+
 独立部署与并发调优见 [`render-service/README.md`](render-service/README.md)。升级时，请在升级应用的同时或之前升级渲染服务：渲染服务比应用旧时，菜单不提供视频导出。
 
 ### 可选：MinerU（增强文档解析）
