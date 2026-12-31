@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { extractImages, getDocumentProxy } from 'unpdf';
+import { extractImages, getDocumentProxy, getResolvedPDFJS } from 'unpdf';
 
 import { createLogger } from '@/lib/logger';
 import { MAX_DOCUMENT_IMAGES, prepareDerivedImage } from '../extractors/images';
@@ -23,6 +23,34 @@ export interface ParsedPdfImage {
 
 type PDFDocumentProxy = Awaited<ReturnType<typeof getDocumentProxy>>;
 type RawImage = Awaited<ReturnType<typeof extractImages>>[number];
+
+/** A soft mask's images describe opacity. The same image can also be drawn visibly. */
+async function visibleImages(
+  page: Awaited<ReturnType<PDFDocumentProxy['getPage']>>,
+  images: RawImage[],
+) {
+  if (!images.length) return images;
+
+  // PDF.js caches the operator list already read by unpdf. Match each paint in
+  // order by key, since unpdf skips images it cannot decode.
+  const { OPS } = await getResolvedPDFJS();
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const visible: RawImage[] = [];
+  let maskDepth = 0;
+  let next = 0;
+  for (let i = 0; i < fnArray.length && next < images.length; i++) {
+    const op = fnArray[i];
+    if (op === OPS.beginGroup) {
+      if (maskDepth || argsArray[i][0]?.smask) maskDepth++;
+    } else if (op === OPS.endGroup && maskDepth) {
+      maskDepth--;
+    } else if (op === OPS.paintImageXObject && argsArray[i][0] === images[next].key) {
+      if (!maskDepth) visible.push(images[next]);
+      next++;
+    }
+  }
+  return next === images.length ? visible : images;
+}
 
 async function pngDataUrl(image: RawImage): Promise<string> {
   const { width, height, channels } = image;
@@ -87,6 +115,7 @@ export async function parsePdf(
     try {
       page = await pdf.getPage(pageNumber);
       images = await extractImages(pdf, pageNumber);
+      images = await visibleImages(page, images);
     } catch (error) {
       log.error(`Failed to extract images from page ${pageNumber}:`, error);
     }
