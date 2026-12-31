@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 
 import type { StoredRun } from '@/lib/server/generation/run/store';
 import type { GenerationRunMediaCheckpoint } from '@/lib/server/generation/run/types';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
+import { OwnerBusyError } from '@/lib/persistence/owner-merges';
 
 import { startTestRuntime } from '../helpers/web-runtime';
 
@@ -889,6 +891,45 @@ describe('agent-loop mode', () => {
 
     expect(res.status).toBe(400);
     expect(mocks.submitAgentLoopJob).not.toHaveBeenCalled();
+  });
+
+  it('answers with the host refusal when the host rejects the turn', async () => {
+    mocks.submitAgentLoopJob.mockRejectedValue(
+      new HostRefusedError(
+        429,
+        'HOST_LIMIT',
+        'Too many courses today',
+        new Headers({ 'Retry-After': '30' }),
+      ),
+    );
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('30');
+    expect(json).toMatchObject({
+      success: false,
+      errorCode: 'HOST_LIMIT',
+      error: 'Too many courses today',
+    });
+  });
+
+  it('answers 503 when the owner lock is busy', async () => {
+    mocks.submitAgentLoopJob.mockRejectedValue(new OwnerBusyError());
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe('OWNER_BUSY');
   });
 
   it('answers the agent-loop job view on poll', async () => {

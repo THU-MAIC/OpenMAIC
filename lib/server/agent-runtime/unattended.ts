@@ -9,7 +9,10 @@ import {
   courseTaskMediaAllowed,
   courseTaskScriptedAllowed,
 } from '@/lib/server/sessions/course-task-policy';
-import { CourseTaskError } from '@/lib/server/sessions/course-task-types';
+import {
+  CourseTaskError,
+  COURSE_TASK_VALIDATION_MARKER,
+} from '@/lib/server/sessions/course-task-types';
 import type { Scene } from '@/lib/types/stage';
 import { pageContentGaps } from './course-edit/page-content-gaps';
 import { resolveRunnerCapabilities } from './capability-tools';
@@ -265,20 +268,29 @@ export async function unattendedCourse(
     const expected = new Set<string>();
     pages.forEach((page, index) => {
       const label = labels[index]!;
-      for (const { ref, kind } of enumerateAssetManifest({
-        stage: {},
-        scenes: [page],
-      } as AssetManifestDocument).entries) {
+      const actions: NonNullable<Scene['actions']> = Array.isArray(page.actions)
+        ? page.actions.filter(
+            (action): action is NonNullable<Scene['actions']>[number] =>
+              typeof action === 'object' && action !== null,
+          )
+        : [];
+      let entries: ReturnType<typeof enumerateAssetManifest>['entries'] = [];
+      try {
+        entries = enumerateAssetManifest({
+          stage: {},
+          scenes: [page],
+        } as AssetManifestDocument).entries;
+      } catch {
+        issues.push(`${label}: the page contains parts that cannot be read`);
+      }
+      for (const { ref, kind } of entries) {
         const key = `${page.id}:${ref}`;
         const asset = refs.get(key);
         if (kind !== 'image' && kind !== 'audio') {
           issues.push(`${label}: ${kind} media is not supported`);
           continue;
         }
-        if (
-          kind === 'audio' &&
-          !page.actions?.some((a) => a.type === 'speech' && a.audioId === ref)
-        )
+        if (kind === 'audio' && !actions.some((a) => a.type === 'speech' && a.audioId === ref))
           issues.push(`${label}: audio ${ref} is not used by a speech line`);
         if (
           !asset?.valid ||
@@ -289,7 +301,7 @@ export async function unattendedCourse(
           issues.push(`${label}: ${kind} ${ref} is not a saved asset of this course`);
         expected.add(key);
       }
-      for (const action of page.actions ?? []) {
+      for (const action of actions) {
         if (action.type !== 'speech' || action.audioId === undefined) continue;
         const key = `${page.id}:${action.audioId}`;
         if (
@@ -348,7 +360,7 @@ export async function unattendedCourse(
     maxValidationRounds: MAX_VALIDATION_ROUNDS,
     validationPrompt(issues: string[]) {
       return [
-        'The saved course was checked and is not ready yet. Problems found:',
+        COURSE_TASK_VALIDATION_MARKER,
         ...issues.slice(0, 40).map((issue) => `- ${issue}`),
         'Fix these problems with the course tools, then finish this turn. The course is submitted automatically once it passes the check.',
       ].join('\n');

@@ -251,8 +251,13 @@ before.
   after the feedback rounds), `TASK_CANCELLED` (the session was cancelled),
   `TASK_FORBIDDEN` (the host revoked execution authorization),
   `TASK_AUTHORIZATION_UNAVAILABLE` (the host check failed) or
-  `COURSE_TASK_FAILED` (any other termination). `retryable` is always false.
-- The API layer validates and commits the course. When the agent's turn ends,
+  `COURSE_TASK_FAILED` (any other termination; a failed session whose recorded
+  error is an upper-case code is reported with that code). A queued operation
+  past its deadline is reported timed out; a running one is left to the worker,
+  whose next check settles it as `COURSE_TASK_TIMEOUT`. `retryable` is always
+  false.
+- The runner process validates and commits the course (`unattended.ts`,
+  reached through the API layer's session). When the agent's turn ends,
   the saved pages are checked structurally (`validateAppScene`), for quiz
   content gaps, interactive restrictions and saved media references. A valid
   course is committed (outline `generationComplete: true`) and the operation

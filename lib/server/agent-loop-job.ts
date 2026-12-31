@@ -269,8 +269,6 @@ function deadlineOf(meta: AgentSessionMeta): number | undefined {
 function failureCode(meta: AgentSessionMeta): string {
   if (meta.status === 'cancelled') return 'TASK_CANCELLED';
   if (meta.error && /^[A-Z][A-Z_]{1,63}$/.test(meta.error)) return meta.error;
-  const deadline = deadlineOf(meta);
-  if (deadline !== undefined && Date.now() >= deadline) return 'COURSE_TASK_TIMEOUT';
   return 'COURSE_TASK_FAILED';
 }
 
@@ -280,12 +278,17 @@ export async function readAgentLoopJob(operation: Operation): Promise<CourseTask
   if (!meta) return null;
   const { ownerId, id: sessionId, stageId, status } = meta;
   const receipt = { ownerId, operationId: operation.operationId, sessionId, stageId };
-  if (status === 'queued' || status === 'running') {
+  // A queued operation nobody claimed past its deadline can never run: the
+  // worker's first check refuses it. A running one is left to the worker,
+  // whose next boundary check settles it as timed out; answering failure here
+  // would let a settled save in the same instant flip the terminal answer.
+  if (status === 'queued') {
     const deadline = deadlineOf(meta);
     if (deadline !== undefined && Date.now() >= deadline)
       return { ...receipt, state: 'failed', errorCode: 'COURSE_TASK_TIMEOUT' };
     return { ...receipt, state: status };
   }
+  if (status === 'running') return { ...receipt, state: status };
   if (status === 'succeeded') {
     // Never promote a successful conversation turn lacking the explicit course receipt.
     const db = await getSessionMaterialQueryable();

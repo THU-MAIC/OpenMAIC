@@ -29,6 +29,7 @@ import {
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { courseTasksEnabled } from '@/lib/server/sessions/course-task-policy';
+import { COURSE_TASK_VALIDATION_MARKER } from '@/lib/server/sessions/course-task-types';
 import { unattendedCourse } from './unattended';
 import { synthesizeSceneNarration } from './scene-tts';
 import { abortable } from './abortable';
@@ -461,6 +462,27 @@ export function terminalLoopError(
     | (AgentMessage & { stopReason?: unknown })
     | undefined;
   return lastAssistant?.stopReason === 'length' ? LENGTH_STOP_ERROR : undefined;
+}
+
+/** Validation feedback prompts already in the transcript, across resumed runs. */
+export function validationRoundsIn(messages: readonly AgentMessage[]): number {
+  return messages.filter((message) => {
+    if (message.role !== 'user') return false;
+    const content = (message as { content?: unknown }).content;
+    const text =
+      typeof content === 'string'
+        ? content
+        : Array.isArray(content)
+          ? content
+              .map((part) =>
+                part && typeof part === 'object' && (part as { type?: unknown }).type === 'text'
+                  ? String((part as { text?: unknown }).text ?? '')
+                  : '',
+              )
+              .join('')
+          : '';
+    return text.includes(COURSE_TASK_VALIDATION_MARKER);
+  }).length;
 }
 
 export type UndeliveredRequeueAction = 'none' | 'reset' | 'retry';
@@ -1776,13 +1798,20 @@ async function executeSession(
         ? undefined
         : recovery.firstRunSeq;
 
-    if (
+    const earlySettleApplies =
       plan.kind === 'already-complete' &&
       pending.length === 0 &&
       lastInterruptedReason !== SESSION_INTERRUPT_REASONS.cleanHandoff &&
       // A teaching turn that still owes its input a reply or an artifact goes on to the run.
-      !(await teaching?.continuation(plan.messages))
-    ) {
+      !(await teaching?.continuation(plan.messages));
+    // An unattended course past a completed turn with remaining validation
+    // problems is not settled as is: it falls through to the validation loop.
+    const taskNeedsValidation =
+      earlySettleApplies &&
+      task !== undefined &&
+      !(await task.review()).ok &&
+      validationRoundsIn(plan.messages) < task.maxValidationRounds;
+    if (earlySettleApplies && !taskNeedsValidation) {
       const course = await task?.receipt();
       let unsettled = false;
       let cancelledWhileSettling = false;
@@ -2757,7 +2786,7 @@ async function executeSession(
     // claim of being done: the saved pages are validated here and the problems
     // go back to the agent inside the same session (restricted sessions accept
     // no second user message), bounded by rounds and by the operation deadline.
-    let taskValidationRounds = 0;
+    let taskValidationRounds = validationRoundsIn(agent.state.messages);
     const continueTaskTurn = async (): Promise<boolean> => {
       if (!task || abort.signal.aborted || cleanHandoffPending || ctx.shuttingDown) return false;
       if (terminalLoopError(agent.state.messages, agent.state.errorMessage)) return false;

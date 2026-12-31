@@ -55,6 +55,9 @@ export interface CourseTaskHost {
   authorizeMedia?(binding: CourseTaskBinding, kind: 'image' | 'tts'): Promise<boolean>;
 }
 
+/** First line of every validation feedback prompt; identifies those turns on resume. */
+export const COURSE_TASK_VALIDATION_MARKER = 'The saved course was checked and is not ready yet.';
+
 export class CourseTaskError extends Error {
   constructor(readonly code: string) {
     super(code);

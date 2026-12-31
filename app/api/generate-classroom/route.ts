@@ -26,7 +26,10 @@ import { randomUUID } from 'node:crypto';
 
 import { type NextRequest } from 'next/server';
 import { apiSuccess } from '@/lib/server/api-response';
-import { ownerRetiredResponseIfRetired } from '@/lib/persistence/owner-merges';
+import {
+  ownerRetiredResponseIfRetired,
+  ownerWriteErrorResponse,
+} from '@/lib/persistence/owner-merges';
 import { buildRequestOrigin } from '@/lib/server/classroom-storage';
 import {
   classroomJobView,
@@ -48,8 +51,9 @@ import {
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { callRuntime, RuntimeUnavailableError } from '@/lib/server/runtime-forward/forward';
-import { IDEMPOTENCY_KEY_HEADER } from '@/runtime/contract';
+import { hostErrorCode, IDEMPOTENCY_KEY_HEADER } from '@/runtime/contract';
 import type { CommandReceipt } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 
@@ -152,6 +156,13 @@ async function submitAgentLoop(
     );
   } catch (error) {
     if (error instanceof ModelAuthorizationError) throw error;
+    const refused = ownerWriteErrorResponse(error, responseHeaders);
+    if (refused) return refused;
+    if (error instanceof HostRefusedError) {
+      const response = apiError(hostErrorCode(error.code), error.status, error.message);
+      for (const [key, value] of error.headers) response.headers.append(key, value);
+      return withOwnerResponseHeaders(response, responseHeaders);
+    }
     const refusal = agentLoopRefusal(error);
     if (refusal) {
       return withOwnerResponseHeaders(
