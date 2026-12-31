@@ -567,7 +567,17 @@ It's opt-in. Enable both with the `video-export` Compose profile:
 docker compose --profile video-export up -d --build
 ```
 
-The app auto-detects the service via `RENDER_SERVICE_URL` (preset in `docker-compose.yml`) and then offers both in the export menu. Without the service the menu offers only the subtitles. See [`render-service/README.md`](render-service/README.md) for standalone setup and tuning (`RENDER_MAX_CONCURRENCY`, etc.). When upgrading, upgrade the render-service together with the app or before it: render jobs are bound to their owner, and the menu offers no video while the service is older than the app.
+The app auto-detects the service via `RENDER_SERVICE_URL` (preset in `docker-compose.yml`) and then offers both MP4/Hyperframes export and agent visual page preview. Without the `video-export` profile, the `render-service` container is absent: the export menu offers only subtitles and visual page preview (`render_scene_preview`) is unavailable.
+
+For lighter setups, lower the memory limit from the `8g` default by switching to the `low-memory` profile:
+
+```bash
+RENDER_RESOURCE_PROFILE=low-memory \
+RENDER_SERVICE_MEMORY_LIMIT=4g \
+docker compose --profile video-export up -d --build
+```
+
+See [`render-service/README.md`](render-service/README.md) for standalone setup and tuning (`RENDER_MAX_CONCURRENCY`, etc.). When upgrading, upgrade the render-service together with the app or before it: render jobs are bound to their owner, and the menu offers no video while the service is older than the app.
 
 ### Optional: MinerU (Advanced Document Parsing)
 

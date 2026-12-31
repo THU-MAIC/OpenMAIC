@@ -331,6 +331,10 @@ Hyperframes export and agent visual page preview (`render_scene_preview`):
 docker compose --profile video-export up -d --build
 ```
 
+Without the `video-export` profile, the `render-service` container is absent:
+video export falls back to subtitles only and agent visual page preview
+(`render_scene_preview`) is unavailable.
+
 To build only the render image, run
 `docker build -f render-service/Dockerfile -t openmaic-render-service .` from
 the repository root. Its asset stage installs the versions in the app's
@@ -368,12 +372,14 @@ is required or requested; Chromium uses its software/SwiftShader selector.
 
 Use the `low-memory` profile only when BeginFrame latency is less important
 than a smaller memory ceiling. It fixes screenshot capture, one worker, one
-render, and one extraction, and requires at least 4 GiB:
+render, and one extraction, and requires at least 4 GiB. In
+`docker-compose.yml`, `RENDER_SERVICE_MEMORY_LIMIT` defaults to `8g`; lower it
+to `4g` for lighter setups:
 
 ```bash
 RENDER_RESOURCE_PROFILE=low-memory \
 RENDER_SERVICE_MEMORY_LIMIT=4g \
-docker compose --profile video-export up --build
+docker compose --profile video-export up -d --build
 ```
 
 Both profiles additionally allow one preview to execute by default, alongside

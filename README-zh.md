@@ -515,7 +515,7 @@ OpenMAIC 支持在本地抽取带时间戳的音视频转写文本与视频关�
 
 ### 可选：MP4 视频导出与 Agent 页面预览（渲染服务）
 
-把课堂导出为 MP4 或可自行渲染的 [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) 项目，以及 Agent 的页面视觉预览（`render_scene_preview`），都需要 Chromium + FFmpeg（Node 24），因此运行在独立的 `render-service` 容器中，而不在应用内。没有该服务时，导出菜单只提供字幕。
+把课堂导出为 MP4 或可自行渲染的 [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) 项目，以及 Agent 的页面视觉预览（`render_scene_preview`），都需要 Chromium + FFmpeg（Node 24），因此运行在独立的 `render-service` 容器中，而不在应用内。
 
 它是可选的，通过 `video-export` Compose profile 一键同时启用上述两项能力：
 
@@ -523,7 +523,17 @@ OpenMAIC 支持在本地抽取带时间戳的音视频转写文本与视频关�
 docker compose --profile video-export up -d --build
 ```
 
-应用通过 `RENDER_SERVICE_URL`（已在 `docker-compose.yml` 中预设）自动检测渲染服务并开放 MP4 与 Hyperframes 导出；独立部署与并发调优见 [`render-service/README.md`](render-service/README.md)。升级时，请在升级应用的同时或之前升级渲染服务：渲染服务比应用旧时，菜单不提供视频导出。
+应用通过 `RENDER_SERVICE_URL`（已在 `docker-compose.yml` 中预设）自动检测渲染服务并开放 MP4/Hyperframes 导出与页面视觉预览。未启用 `video-export` profile 时，不会启动 `render-service` 容器：导出菜单仅提供字幕，页面视觉预览（`render_scene_preview`）不可用。
+
+对于内存较小的部署环境，可将默认的 `8g` 内存上限调低，并显式切换到 `low-memory` profile：
+
+```bash
+RENDER_RESOURCE_PROFILE=low-memory \
+RENDER_SERVICE_MEMORY_LIMIT=4g \
+docker compose --profile video-export up -d --build
+```
+
+独立部署与并发调优见 [`render-service/README.md`](render-service/README.md)。升级时，请在升级应用的同时或之前升级渲染服务：渲染服务比应用旧时，菜单不提供视频导出。
 
 ### 可选：MinerU（增强文档解析）
 
