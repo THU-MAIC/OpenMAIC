@@ -15,15 +15,30 @@ import { PBLWorkspaceLayer } from '../workspace-layer';
 import { ProjectReport } from './project-report';
 import { PBLV3Workspace } from './workspace';
 
-export function PBLV3Container({
-  sceneId,
-  projectChecksum,
-}: {
+interface ProjectEntryProps {
   sceneId: string;
   projectChecksum?: string;
-}) {
-  const stageId = useStageStore((state) => state.stage?.id);
+}
+
+export function PBLV3Container(props: ProjectEntryProps) {
   const { identity } = useWorkbenchShellExtensions();
+  const signIn = identity?.signIn;
+  // In-place sign-in or sign-out invalidates the overview and any open report or workspace.
+  return (
+    <ProjectEntry
+      key={identity?.signedIn ? 'account' : 'guest'}
+      {...props}
+      onSignIn={signIn?.onProjectStart ?? signIn?.onSelect}
+    />
+  );
+}
+
+function ProjectEntry({
+  sceneId,
+  projectChecksum,
+  onSignIn,
+}: ProjectEntryProps & { onSignIn?: () => void }) {
+  const stageId = useStageStore((state) => state.stage?.id);
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const [entrance, setEntrance] = useState<PblProject | null>(null);
@@ -87,8 +102,7 @@ export function PBLV3Container({
   useLayoutEffect(() => () => portalHost?.remove(), [portalHost]);
   const launch = () => {
     if (entrance?.signInRequired) {
-      const signIn = identity?.signIn;
-      if (signIn) (signIn.onProjectStart ?? signIn.onSelect)();
+      if (onSignIn) onSignIn();
       else toast.info(t('workspace.account.signIn'));
       return;
     }

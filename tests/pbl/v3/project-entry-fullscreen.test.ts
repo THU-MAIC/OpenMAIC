@@ -93,7 +93,7 @@ afterEach(() => {
 });
 
 it.each([false, true])(
-  'asks for sign-in before opening the workspace (started: %s)',
+  'refreshes access on in-place sign-in and sign-out (started: %s)',
   async (started) => {
     const onSelect = vi.fn();
     const onProjectStart = started ? undefined : vi.fn();
@@ -110,22 +110,35 @@ it.each([false, true])(
                 identity: { signedIn, signIn: signedIn ? undefined : { onSelect, onProjectStart } },
               },
             },
-            // The classroom remounts for the next learner on auth-change.
-            createElement(PBLV3Container, { key: Number(signedIn), sceneId: 'scene' }),
+            createElement(PBLV3Container, { sceneId: 'scene' }),
           ),
         ),
       );
     try {
-      mocks.entrance.mockResolvedValueOnce({ hero: {}, started, signInRequired: true });
+      const guest = { hero: {}, started, signInRequired: true };
+      mocks.entrance.mockResolvedValue(guest);
       await render(false);
       await act(async () => page.querySelector('button')!.click());
       expect(onProjectStart ?? onSelect).toHaveBeenCalledOnce();
       if (onProjectStart) expect(onSelect).not.toHaveBeenCalled();
       expect(mocks.read).not.toHaveBeenCalled();
       expect(document.querySelector('[data-testid="workspace-submit"]')).toBeNull();
+      mocks.entrance.mockResolvedValue({ hero: {}, started });
       await render(true);
       expect(mocks.entrance).toHaveBeenCalledTimes(2);
       await act(async () => page.querySelector('button')!.click());
+      expect(mocks.read).toHaveBeenCalledOnce();
+      const stream = mocks.read.mock.calls[0]![1] as AbortSignal;
+      await render(true);
+      expect(mocks.entrance).toHaveBeenCalledTimes(2);
+      expect(stream.aborted).toBe(false);
+
+      mocks.entrance.mockResolvedValue(guest);
+      await render(false);
+      expect(stream.aborted).toBe(true);
+      expect(document.querySelector('[data-testid="workspace-submit"]')).toBeNull();
+      await act(async () => page.querySelector('button')!.click());
+      expect(onProjectStart ?? onSelect).toHaveBeenCalledTimes(2);
       expect(mocks.read).toHaveBeenCalledOnce();
     } finally {
       await act(async () => root.unmount());
