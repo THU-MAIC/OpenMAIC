@@ -1,6 +1,7 @@
 import type { ClaimedAgentSession } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
-import { enumerateAssetManifest } from '@openmaic/dsl';
+import { enumerateAssetManifest, type AssetManifestDocument } from '@openmaic/dsl';
+import { validateAppScene } from '@/lib/document-store/validators';
 import { collectAssetRefs } from '@/lib/export/html-asset-inventory';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import {
@@ -10,11 +11,18 @@ import {
 } from '@/lib/server/sessions/course-task-policy';
 import { CourseTaskError } from '@/lib/server/sessions/course-task-types';
 import type { Scene } from '@/lib/types/stage';
+import { pageContentGaps } from './course-edit/page-content-gaps';
 import { resolveRunnerCapabilities } from './capability-tools';
 import type { CourseDocument, CourseStore } from './course-tools';
 import type { InteractiveRuntimeClient } from './interactive-runtime';
 import { getSessionMaterialQueryable } from './session-materials';
 import { getOwnerScopedDocumentStore } from './owner-scoped-documents';
+
+const PLAYABLE_MIME =
+  /^(image\/(png|jpeg|gif|webp|avif)|audio\/(mpeg|mp3|wav|x-wav|mp4|ogg|webm|aac|flac))$/i;
+
+/** Validation feedback rounds after the agent's first finished turn. */
+const MAX_VALIDATION_ROUNDS = 3;
 
 const allowed = new Set([
   'read',
@@ -200,6 +208,102 @@ export async function unattendedCourse(
   };
   // Check the persisted resources before a replacement worker replays history.
   if (meta.claimReason === 'orphaned') await store.loadDocument(stageId);
+
+  /** What keeps the saved pages from being a playable course, as the agent can fix them. */
+  async function validationIssues(): Promise<string[]> {
+    const doc = await store.loadDocument(stageId);
+    if (!doc) return ['the course could not be read'];
+    const pages = doc.scenes;
+    const issues: string[] = [];
+    if (pages.length === 0) issues.push('the course has no pages yet');
+    const seen = new Set<string>();
+    const labels = pages.map((page, index) => {
+      const title = typeof page.title === 'string' ? page.title.trim().slice(0, 60) : '';
+      return `page ${index + 1}${title ? ` (${title})` : ''}`;
+    });
+    pages.forEach((page, index) => {
+      const label = labels[index]!;
+      if (seen.has(page.id)) issues.push(`${label}: duplicate page id ${page.id}`);
+      seen.add(page.id);
+      const checked = validateAppScene(page);
+      if (!checked.valid) {
+        for (const error of checked.errors) issues.push(`${label}: ${error.path} ${error.message}`);
+        return;
+      }
+      if ((page.content as { type?: unknown })?.type !== page.type) {
+        issues.push(`${label}: content type does not match the page type`);
+        return;
+      }
+      if (page.type === 'quiz') {
+        for (const gap of pageContentGaps(page)) issues.push(`${label}: ${gap}`);
+      } else if (page.type === 'interactive') {
+        if (!interactive) issues.push(`${label}: interactive pages are not allowed`);
+        else if (
+          (page.content as { url?: unknown }).url ||
+          !String((page.content as { html?: unknown }).html ?? '').trim()
+        )
+          issues.push(`${label}: an interactive page needs self-contained html and no url`);
+      } else if (page.type !== 'slide') {
+        issues.push(`${label}: page type ${page.type} is not supported`);
+      }
+    });
+    const { rows } = await db.query<{
+      scene_id: string;
+      asset_id: string;
+      mime: string;
+      kind: string;
+      valid: boolean;
+    }>(
+      `SELECT r.scene_id, r.asset_id, e.mime, e.meta->>'kind' AS kind,
+         (r.scope = 'scene' AND e.principal = $2 AND e.committed_at IS NOT NULL
+           AND e.meta->>'stageId' = $1) AS valid
+         FROM document_asset_refs r JOIN asset_entries e ON e.id = r.asset_id
+         WHERE r.stage_id = $1`,
+      [stageId, assetPrincipalForOwner(ownerId).key],
+    );
+    const refs = new Map(rows.map((row) => [`${row.scene_id}:${row.asset_id}`, row]));
+    const expected = new Set<string>();
+    pages.forEach((page, index) => {
+      const label = labels[index]!;
+      for (const { ref, kind } of enumerateAssetManifest({
+        stage: {},
+        scenes: [page],
+      } as AssetManifestDocument).entries) {
+        const key = `${page.id}:${ref}`;
+        const asset = refs.get(key);
+        if (kind !== 'image' && kind !== 'audio') {
+          issues.push(`${label}: ${kind} media is not supported`);
+          continue;
+        }
+        if (
+          kind === 'audio' &&
+          !page.actions?.some((a) => a.type === 'speech' && a.audioId === ref)
+        )
+          issues.push(`${label}: audio ${ref} is not used by a speech line`);
+        if (
+          !asset?.valid ||
+          asset.kind !== kind ||
+          !PLAYABLE_MIME.test(asset.mime ?? '') ||
+          !String(asset.mime ?? '').startsWith(kind + '/')
+        )
+          issues.push(`${label}: ${kind} ${ref} is not a saved asset of this course`);
+        expected.add(key);
+      }
+      for (const action of page.actions ?? []) {
+        if (action.type !== 'speech' || action.audioId === undefined) continue;
+        const key = `${page.id}:${action.audioId}`;
+        if (
+          !action.audioId ||
+          action.audioInvalidated ||
+          !expected.has(key) ||
+          refs.get(key)?.kind !== 'audio'
+        )
+          issues.push(`${label}: a speech line points at an audio asset that does not exist`);
+      }
+    });
+    return issues;
+  }
+
   return {
     capabilities,
     permissions,
@@ -236,9 +340,24 @@ export async function unattendedCourse(
         },
       };
     },
+    review: async () => {
+      await check();
+      const issues = await validationIssues();
+      return { ok: issues.length === 0, issues };
+    },
+    maxValidationRounds: MAX_VALIDATION_ROUNDS,
+    validationPrompt(issues: string[]) {
+      return [
+        'The saved course was checked and is not ready yet. Problems found:',
+        ...issues.slice(0, 40).map((issue) => `- ${issue}`),
+        'Fix these problems with the course tools, then finish this turn. The course is submitted automatically once it passes the check.',
+      ].join('\n');
+    },
     async receipt() {
+      const issues = await validationIssues();
+      if (issues.length > 0) throw new CourseTaskError('COURSE_TASK_INCOMPLETE');
       const doc = await store.loadDocument(stageId);
-      if (!doc?.scenes.length) throw new CourseTaskError('COURSE_TASK_INCOMPLETE');
+      if (!doc) throw new CourseTaskError('COURSE_TASK_INCOMPLETE');
       // The owner store records completion on both the outline and stage metadata.
       await documents.editDocument(stageId, {
         scenes: [],

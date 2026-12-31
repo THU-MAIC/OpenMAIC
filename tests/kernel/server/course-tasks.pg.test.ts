@@ -9,9 +9,9 @@ import { runSession } from '@/lib/server/agent-runtime/runner';
 import { listUserSkills } from '@/lib/server/agent-runtime/user-skills';
 import {
   configureCourseTaskHost,
-  submitCourseTask,
-  readCourseTask,
-} from '@/lib/server/sessions/course-tasks';
+  submitAgentLoopJob,
+  readAgentLoopJob,
+} from '@/lib/server/agent-loop-job';
 import { resetCourseTaskHostForTests } from '@/lib/server/sessions/course-task-policy';
 import { bootKernel, type Kernel } from './_kernel';
 
@@ -78,7 +78,7 @@ const task = () => ({
   mode: 'create' as const,
   text: '/my-private Explain tides',
 });
-const submit = (input = task()) => submitCourseTask(principal, input);
+const submit = (input = task()) => submitAgentLoopJob(principal, input);
 const requests: { prompt: string; names: string[]; deck: string }[] = [];
 type Step = { name: string; input: object; before?: () => Promise<void> };
 const steps: Step[] = [];
@@ -203,14 +203,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       "ALTER TABLE agent_session_events ADD CONSTRAINT reject_opening CHECK (type <> 'user_message') NOT VALID",
     );
     try {
-      await expect(submitCourseTask(principal, input)).rejects.toThrow(/reject_opening/);
+      await expect(submitAgentLoopJob(principal, input)).rejects.toThrow(/reject_opening/);
     } finally {
       await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_opening');
     }
-    expect(await readCourseTask(input)).toBeNull();
+    expect(await readAgentLoopJob(input)).toBeNull();
     const [first, second] = await Promise.all([
-      submitCourseTask(principal, input),
-      submitCourseTask(principal, input),
+      submitAgentLoopJob(principal, input),
+      submitAgentLoopJob(principal, input),
     ]);
     expect(first).toEqual(second);
     expect(first.stageId).toBe(input.stageId);
@@ -247,7 +247,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     const { sessionId, stageId } = start;
     expect(await submit(input)).toEqual(start);
     expect(selectPolicy).toHaveBeenCalledTimes(1);
-    expect(await readCourseTask({ ...input, ownerId: 'other' })).toBeNull();
+    expect(await readAgentLoopJob({ ...input, ownerId: 'other' })).toBeNull();
     await expect(submit({ ...input, text: 'Another' })).rejects.toMatchObject({
       code: 'TASK_CONFLICT',
     });
@@ -272,7 +272,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       },
     );
     await run(sessionId);
-    const done = await readCourseTask(input);
+    const done = await readAgentLoopJob(input);
     expect(done).toMatchObject({
       ...start,
       state: 'completed',
@@ -308,7 +308,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
   });
   it('rejects a supplied existing target, additional messages, rebinding and pre-upgrade claims', async () => {
     const { sessionId: id, stageId } = await submit();
-    await expect(submitCourseTask(principal, { ...task(), stageId })).rejects.toMatchObject({
+    await expect(submitAgentLoopJob(principal, { ...task(), stageId })).rejects.toMatchObject({
       code: 'TASK_CONFLICT',
     });
     const client = kernel.as(ownerId);
@@ -372,7 +372,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     const saved = await pages(start.stageId);
     expect(saved).toHaveLength(1);
     expect(saved[0].data.content.html).toContain('Try');
-    expect(await readCourseTask(start)).toMatchObject({ state: 'completed', total: 1 });
+    expect(await readAgentLoopJob(start)).toMatchObject({ state: 'completed', total: 1 });
   });
 
   it('checks authorization before the first request and again after model output', async () => {
@@ -380,7 +380,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     revoked = true;
     await run(start.sessionId);
     expect(requests).toHaveLength(0);
-    expect(await readCourseTask(start)).toMatchObject({
+    expect(await readAgentLoopJob(start)).toMatchObject({
       state: 'failed',
       errorCode: 'TASK_FORBIDDEN',
     });
@@ -395,7 +395,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     await run(next.sessionId);
     expect(requests).toHaveLength(1);
     expect(await pages(next.stageId)).toEqual([]);
-    expect(await readCourseTask(next)).toMatchObject({ state: 'failed' });
+    expect(await readAgentLoopJob(next)).toMatchObject({ state: 'failed' });
   });
 
   it.each(['retry', 'fallback'])('rechecks revocation before a provider %s', async (kind) => {
@@ -419,7 +419,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     await run(start.sessionId);
     expect(driver.doStreamCalls).toHaveLength(1);
     expect(requests).toHaveLength(0);
-    expect(await readCourseTask(start)).toMatchObject({ state: 'failed' });
+    expect(await readAgentLoopJob(start)).toMatchObject({ state: 'failed' });
   });
 
   it.each([false, true])(
@@ -449,7 +449,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       requests.length = 0;
       await runSession({ running: new Map(), shuttingDown: false }, replacement!);
       expect(requests).toHaveLength(deny ? 0 : 1);
-      expect(await readCourseTask(start)).toMatchObject({
+      expect(await readAgentLoopJob(start)).toMatchObject({
         sessionId,
         stageId,
         state: deny ? 'failed' : 'completed',
@@ -511,7 +511,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     }
     steps.push(insert(stageId, '<svg><rect fill="url(other.svg#grid)"/></svg>'));
     await run(sessionId);
-    expect(requests).toHaveLength(11);
+    // The initial turn plus three validation feedback rounds after it saves nothing.
+    expect(requests).toHaveLength(14);
     expect(await pages(stageId)).toEqual([]);
   });
 
@@ -565,7 +566,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       },
     });
     await run(sessionId);
-    expect(await readCourseTask(start)).toMatchObject({
+    expect(await readAgentLoopJob(start)).toMatchObject({
       state: 'completed',
       total: 2,
       summary: { slides: 1, quizzes: 1, speech: 1 },
@@ -623,7 +624,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       expect.objectContaining({ voice: 'alloy' }),
       'Listen.',
     );
-    expect(await readCourseTask(start)).toMatchObject({
+    expect(await readAgentLoopJob(start)).toMatchObject({
       state: 'completed',
       summary: { images: 1, voiced: 1, imageEnabled: true, ttsEnabled: true },
     });
@@ -644,7 +645,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       expect((await (await getAgentSessionStore()).getSession(start.sessionId))?.status).toBe(
         'failed',
       );
-      expect(await readCourseTask(start)).toMatchObject({ state: 'failed' });
+      expect(await readAgentLoopJob(start)).toMatchObject({ state: 'failed' });
     } finally {
       await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_receipt');
     }
@@ -658,15 +659,101 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     expect(requests[0].deck).not.toMatch(/interactive|pbl/);
     expect(requests[0].prompt).not.toContain('Interactive pages:');
     expect(await pages(start.stageId)).toEqual([]);
-    expect(await readCourseTask(start)).toMatchObject({ state: 'failed' });
+    expect(await readAgentLoopJob(start)).toMatchObject({ state: 'failed' });
   });
   it('does not accept a text-only turn as a course', async () => {
     const start = await submit();
     await run(start.sessionId);
-    expect(await readCourseTask(start)).toMatchObject({
+    expect(await readAgentLoopJob(start)).toMatchObject({
       state: 'failed',
       errorCode: 'COURSE_TASK_INCOMPLETE',
     });
+    // The opening turn and the three validation feedback rounds that follow it.
+    expect(requests).toHaveLength(4);
+  });
+
+  it('sends validation problems back to the agent and commits the fixed course', async () => {
+    const start = await submit();
+    const { stageId, sessionId } = start;
+    let calls = 0;
+    const finish = {
+      type: 'finish' as const,
+      usage: {
+        inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 1, text: 1, reasoning: 0 },
+      },
+      finishReason: { unified: 'stop' as const, raw: 'stop' },
+    };
+    driver = new MockLanguageModelV3({
+      doStream: async ({ prompt }) => {
+        calls += 1;
+        requests.push({ prompt: JSON.stringify(prompt), names: [], deck: '' });
+        if (calls === 2) {
+          const page = insert(stageId);
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: 'tool-call' as const,
+                  toolCallId: randomUUID(),
+                  toolName: page.name,
+                  input: JSON.stringify(page.input),
+                },
+                {
+                  ...finish,
+                  finishReason: { unified: 'tool-calls' as const, raw: 'tool-calls' },
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'text-start' as const, id: '1' },
+              { type: 'text-delta' as const, id: '1', delta: 'Done.' },
+              { type: 'text-end' as const, id: '1' },
+              finish,
+            ],
+          }),
+        };
+      },
+    });
+    await run(sessionId);
+    expect(await readAgentLoopJob(start)).toMatchObject({ state: 'completed', total: 1 });
+    expect(requests).toHaveLength(3);
+    expect(requests[1].prompt).toContain('the course has no pages yet');
+    expect(requests[1].prompt).toContain('Fix these problems');
+    expect(await pages(stageId)).toHaveLength(1);
+  });
+
+  it('fails an operation whose time budget ran out before or during the run', async () => {
+    const store = await getAgentSessionStore();
+    const operationId = randomUUID();
+    const stageId = 'stage-' + randomUUID();
+    const session = await store.createSession({
+      ownerId,
+      prompt: 'Build a course',
+      stageId,
+      executionPolicy: {
+        policy: 'single-course-v1',
+        authorizationRef: 'grant',
+        operationId,
+        mode: 'create',
+        deadlineAt: Date.now() - 1,
+      },
+    });
+    await store.postUserMessage(session.id, { text: session.prompt });
+    expect(await readAgentLoopJob({ ownerId, operationId })).toMatchObject({
+      state: 'failed',
+      errorCode: 'COURSE_TASK_TIMEOUT',
+    });
+    await run(session.id);
+    expect(await readAgentLoopJob({ ownerId, operationId })).toMatchObject({
+      state: 'failed',
+      errorCode: 'COURSE_TASK_TIMEOUT',
+    });
+    expect(requests).toHaveLength(0);
   });
   it('keeps workbench questions and personal discovery enabled', async () => {
     const store = await getAgentSessionStore();

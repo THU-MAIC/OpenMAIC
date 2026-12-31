@@ -130,6 +130,10 @@ export async function assertCourseTaskAuthorized(
   )
     throw new CourseTaskError('TASK_FORBIDDEN');
 
+  const deadline = meta.executionPolicy?.deadlineAt;
+  if (typeof deadline === 'number' && Date.now() >= deadline)
+    throw new CourseTaskError('COURSE_TASK_TIMEOUT');
+
   const db = transaction ?? (await getSessionMaterialQueryable());
   const { rows } = await db.query(
     `SELECT 1 FROM agent_sessions s JOIN stage_meta m

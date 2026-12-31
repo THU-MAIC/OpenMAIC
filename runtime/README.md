@@ -213,33 +213,73 @@ or role-play and `authorizeUpload` before an upload is registered. Hooks are
 registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
 says which process asks which hook.
 
-**Unattended course creation.** A trusted server can import
-`configureCourseTaskHost`, `submitCourseTask` and `readCourseTask` from
-`@/lib/server/sessions/course-tasks`. Register the host before starting the
-Runtime on each participating worker. Workers without this registration
-continue to claim ordinary sessions. The host authenticates the caller and
-authorizes access to the operation on both submission and lookup.
+**Unattended course creation (the `agent-loop` mode).** Unattended course
+creation is the `agent-loop` mode of `/api/generate-classroom`, not a separate
+server entry point. The same endpoint also serves the classic generation-run
+mode; when the body has no `mode` field or `mode: "classic"`, it behaves as
+before.
 
-- `selectPolicy(principal, task)` returns `null` to refuse, or
-  `{ policy: 'single-course-v1', authorizationRef }`. Use a non-secret grant
-  reference. `authorizeExecution(binding)` must check the current grant for
-  the bound owner, operation, session and course on every call, including
-  after a worker restart.
-- Call `submitCourseTask(principal, { ownerId, operationId, mode: 'create', text })`.
-  An optional `stageId` must be unused. PostgreSQL reserves the course and
-  records the binding and first message together. Repeat the same request
-  after a lost reply, or poll `readCourseTask({ ownerId, operationId })`.
-  It returns `null` for an unknown operation. The states are `queued`,
-  `running`, `completed` (with a positive saved page count in `total`) and
-  `failed` (with `errorCode`). Counts describe saved work. They do not
-  establish that the lesson satisfies the brief.
+- `POST /api/generate-classroom` with
+  `{ mode: "agent-loop", requirement, operationId, stageId?, timeBudgetMs? }`.
+  The request owner is the owner resolved for the request (the same as the
+  classic mode). `operationId` is the job id (1–128 letters, digits, `_` or
+  `-`); repeating the same submission after a lost reply replays the accepted
+  operation and returns the same job. `stageId` is an optional unused course
+  id. `timeBudgetMs` is the wall-clock budget of the whole operation: the API
+  accepts an integer from 60 000 to 7 200 000 ms and uses 1 800 000 ms when
+  the field is omitted. The API stores the deadline in the
+  session's immutable `executionPolicy` together with the single-course grant
+  (`policy`, `authorizationRef`, `operationId`, `mode: "create"`).
+  `materialIds` is refused in this mode; unknown fields are refused too.
+  202 answers the agent-loop job view. 400 `INVALID_REQUEST` /
+  `MISSING_REQUIRED_FIELD` for a body it cannot accept, 403 `FORBIDDEN` when
+  the host grant refuses the operation, 409 `CONFLICT` for a reused operation
+  or course id, 503 `RUNTIME_UNAVAILABLE` when the runtime or the host
+  authorization check is unavailable.
+- `GET /api/generate-classroom/:jobId` polls either mode. A `run-…` id is a
+  classic generation run. Any other id is looked up as an agent-loop operation
+  of the request owner; a missing or foreign one is the same 404 as an unknown
+  job. The agent-loop job view is `{ jobId, mode: "agent-loop", sessionId,
+  courseId, status, step, progress, message, pollUrl, pollIntervalMs,
+  result?, error?, errorCode?, retryable, done }`. `status` is `queued`,
+  `running`, `succeeded` or `failed`; `result` on success is
+  `{ classroomId, url, scenesCount, summary }`, where `summary` counts
+  `slides`, `quizzes`, `interactive`, `images`, `speech`, `voiced`,
+  `imageEnabled` and `ttsEnabled`. Failures carry `errorCode`:
+  `COURSE_TASK_TIMEOUT` (the time budget ran out before the course passed
+  validation), `COURSE_TASK_INCOMPLETE` (the course still failed validation
+  after the feedback rounds), `TASK_CANCELLED` (the session was cancelled),
+  `TASK_FORBIDDEN` (the host revoked execution authorization),
+  `TASK_AUTHORIZATION_UNAVAILABLE` (the host check failed) or
+  `COURSE_TASK_FAILED` (any other termination). `retryable` is always false.
+- The API layer validates and commits the course. When the agent's turn ends,
+  the saved pages are checked structurally (`validateAppScene`), for quiz
+  content gaps, interactive restrictions and saved media references. A valid
+  course is committed (outline `generationComplete: true`) and the operation
+  succeeds with the receipt. An invalid course is fed back to the agent as a
+  follow-up prompt listing the problems, up to three rounds inside the same
+  session (restricted sessions accept no second user message); after that the
+  operation fails with `COURSE_TASK_INCOMPLETE`. Every model request and tool
+  call re-checks the host grant and the deadline; a revoked grant fails with
+  `TASK_FORBIDDEN`, an exceeded deadline with `COURSE_TASK_TIMEOUT`.
+- The host registers `configureCourseTaskHost` (from
+  `@/lib/server/agent-loop-job`) before starting the Runtime on each worker
+  that should claim agent-loop sessions; other workers keep claiming ordinary
+  sessions. The host still owns authentication and authorization:
+  `selectPolicy(principal, task)` returns `null` to refuse or
+  `{ policy: "single-course-v1", authorizationRef }` (a non-secret reference);
+  `authorizeExecution(binding)` must check the current grant for the bound
+  owner, operation, session and course on every call, including after a
+  worker restart; `authorizeScriptedInteractive(binding)` and
+  `authorizeMedia(binding, "image" | "tts")` opt in per binding. The binding
+  is `{ ownerId, operationId, sessionId, stageId, mode: "create",
+  authorizationRef, policy }`.
 - The workbench runner uses direct page authoring and built-in skills.
   Personal skills, libraries, follow-ups and dynamic tools are unavailable.
-  Images and synthesized narration require `authorizeMedia(binding, kind)`
-  for `image` or `tts` and a configured provider. Only enable
-  `authorizeScriptedInteractive(binding)` for isolated playback that runs
-  untrusted scripts in an opaque origin, blocks network access and navigation,
-  and offers no privileged bridge.
+  Images and synthesized narration require `authorizeMedia` and a configured
+  provider. Only enable `authorizeScriptedInteractive` for isolated playback
+  that runs untrusted scripts in an opaque origin, blocks network access and
+  navigation, and offers no privileged bridge.
 
 Handlers only see a transport-independent context (`server/handler.ts`), so
 another transport can be added without touching them. A stream operation

@@ -101,6 +101,8 @@ export interface AgentSessionExecutionPolicy {
   readonly operationId: string;
   readonly authorizationRef: string;
   readonly mode: 'create';
+  /** Epoch milliseconds after which the run must stop and settle as timed out. */
+  readonly deadlineAt?: number;
 }
 
 export interface AgentSessionMeta {

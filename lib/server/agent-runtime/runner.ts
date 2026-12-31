@@ -2753,6 +2753,21 @@ async function executeSession(
       continuedTeachingTurn = true;
       return true;
     };
+    // An unattended course is committed by the API layer, not by the agent's
+    // claim of being done: the saved pages are validated here and the problems
+    // go back to the agent inside the same session (restricted sessions accept
+    // no second user message), bounded by rounds and by the operation deadline.
+    let taskValidationRounds = 0;
+    const continueTaskTurn = async (): Promise<boolean> => {
+      if (!task || abort.signal.aborted || cleanHandoffPending || ctx.shuttingDown) return false;
+      if (terminalLoopError(agent.state.messages, agent.state.errorMessage)) return false;
+      const review = await task.review();
+      if (review.ok) return false;
+      if (taskValidationRounds >= task.maxValidationRounds) return false;
+      taskValidationRounds += 1;
+      await agent.prompt(task.validationPrompt(review.issues));
+      return true;
+    };
     // A run the shutdown reaches before its first model call (still loading
     // its transcript or preloading skills) is handed off instead of starting a
     // turn the force-abort would likely cut off, running its step again on the
@@ -2900,7 +2915,10 @@ async function executeSession(
         const before = acceptedMessageSeqs.size;
         const delivered = await requestDrain();
         if (abort.signal.aborted) break;
-        if (delivered === 0 || acceptedMessageSeqs.size === before) break;
+        if (delivered === 0 || acceptedMessageSeqs.size === before) {
+          if (await continueTaskTurn()) continue;
+          break;
+        }
       }
 
       // A tool call that was still in flight when the loop wound down has no

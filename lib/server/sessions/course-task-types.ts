@@ -10,6 +10,8 @@ export interface CourseTask extends Operation {
   readonly text: string;
   /** Optional unoccupied ID for the new course. */
   readonly stageId?: string;
+  /** Wall-clock budget of the whole operation, in milliseconds. */
+  readonly timeBudgetMs?: number;
 }
 
 export interface CourseTaskReceipt extends Operation {
