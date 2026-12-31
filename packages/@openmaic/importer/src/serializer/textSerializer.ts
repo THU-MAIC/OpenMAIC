@@ -1567,7 +1567,7 @@ export function renderTextBody(
             mathColorNode && mathColorNode.exists()
               ? resolveColorToCss(mathColorNode, ctx)
               : (mStyle.color ?? options?.fontRefColor ?? '#000000');
-          const latex = ommlToLatexJs(run.ommlXml);
+          const latex = ommlToLatexJs(run.ommlXml, { defaultColor: mColor });
           let mathHtml = '';
           if (latex) {
             try {

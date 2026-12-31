@@ -718,7 +718,7 @@ function convertMathElement(
         latex: el.latex,
         html,
         path: '',
-        color: (el as { color?: string }).color ?? '#000000',
+        color: (el as { color?: string }).color ?? theme.fontColor ?? '#000000',
         strokeWidth: 2,
         viewBox: [box.width, box.height],
         width: box.width,

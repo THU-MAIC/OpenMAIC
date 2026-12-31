@@ -165,7 +165,9 @@ function postProcessLatex(latex: string): string {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
-    .replace(/\+-/g, '\\mp ');
+    .replace(/\+-/g, '\\mp ')
+    .replace(/\\hdots\b/g, '\\cdots')
+    .replace(/\\underset\{\\underline\}\{/g, '\\underline{');
 
   // Replace Unicode characters
   const chars = Array.from(result);
@@ -173,8 +175,8 @@ function postProcessLatex(latex: string): string {
   for (const ch of chars) {
     const cp = ch.codePointAt(0)!;
 
-    // Invisible operators — remove
-    if (cp === 0x2061 || cp === 0x2062 || cp === 0x2063 || cp === 0x2064) continue;
+    // Invisible operators and zero-width space — remove
+    if (cp === 0x200b || cp === 0x2061 || cp === 0x2062 || cp === 0x2063 || cp === 0x2064) continue;
     // Non-breaking space → LaTeX thin space
     if (cp === 0x00a0) {
       out.push('\\,');
@@ -263,34 +265,499 @@ function postProcessLatex(latex: string): string {
   return out.join('').replace(/ {2,}/g, ' ').trim();
 }
 
+const MATH_NAMESPACE = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+const DRAWING_NAMESPACE = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const HEX_COLOR_RE = /^#?([0-9a-fA-F]{6})$/;
+const ZERO_LINE_THICKNESS_RE = /^0(?:\.0+)?(?:pt|px|em|rem|%)?$/i;
+
+const COLORABLE_EXPR_NODES = new Set([
+  'r',
+  'f',
+  'rad',
+  'sSup',
+  'sSub',
+  'sSubSup',
+  'sPre',
+  'd',
+  'acc',
+  'bar',
+  'borderBox',
+  'groupChr',
+  'limUpp',
+  'limLow',
+  'nary',
+]);
+
+const EXPR_CONTAINER_NODES = new Set(['oMath', 'e', 'num', 'den', 'sub', 'sup', 'deg', 'lim']);
+
+const UNDERLINE_BAR_CHARS = new Set(['_', '\u0332', '\u2015', '\u2500']);
+const OVERBAR_CHARS = new Set(['\u203e', '\u00af']);
+
+export interface OmmlToLatexOptions {
+  /** Base CSS hex color applied to the enclosing element (e.g. `#FFFFFF`). */
+  defaultColor?: string;
+}
+
+interface XmlLikeNode {
+  nodeType: number;
+  localName?: string | null;
+  tagName?: string;
+  textContent: string | null;
+  childNodes: ArrayLike<XmlLikeNode>;
+  parentNode: XmlLikeNode | null;
+  ownerDocument: {
+    createElement(name: string): XmlLikeElement;
+    createElementNS(ns: string | null, name: string): XmlLikeElement;
+  } | null;
+  toString(): string;
+}
+
+interface XmlLikeElement extends XmlLikeNode {
+  outerHTML?: string;
+  getAttribute(name: string): string | null;
+  hasAttribute?(name: string): boolean;
+  setAttribute(name: string, value: string): void;
+  appendChild(child: XmlLikeNode): XmlLikeNode;
+  replaceChild(newChild: XmlLikeNode, oldChild: XmlLikeNode): XmlLikeNode;
+}
+
+class PlaceholderPool {
+  private nextCode = 0xe000;
+  private readonly used: Set<number>;
+  private readonly map = new Map<string, string>();
+
+  constructor(source: string) {
+    this.used = new Set<number>();
+    for (const ch of source) {
+      const cp = ch.codePointAt(0)!;
+      if (cp >= 0xe000 && cp <= 0xf8ff) this.used.add(cp);
+    }
+  }
+
+  alloc(latex: string): string {
+    while (this.used.has(this.nextCode) && this.nextCode <= 0xf8ff) {
+      this.nextCode++;
+    }
+    const token = String.fromCharCode(this.nextCode++);
+    this.map.set(token, latex);
+    return token;
+  }
+
+  expand(input: string): string {
+    if (this.map.size === 0) return input;
+    let out = input;
+    for (let pass = 0; pass < 16; pass++) {
+      let changed = false;
+      for (const [token, replacement] of this.map) {
+        if (out.includes(token)) {
+          out = out.split(token).join(replacement);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    return out;
+  }
+}
+
+function nodeLocalName(node: XmlLikeNode): string {
+  if (node.localName) return node.localName;
+  const tag = node.tagName ?? '';
+  const idx = tag.indexOf(':');
+  return idx >= 0 ? tag.slice(idx + 1) : tag;
+}
+
+function elementChildren(node: XmlLikeNode): XmlLikeElement[] {
+  const out: XmlLikeElement[] = [];
+  for (let i = 0; i < node.childNodes.length; i++) {
+    const child = node.childNodes[i];
+    if (child.nodeType === 1) out.push(child as XmlLikeElement);
+  }
+  return out;
+}
+
+function unwrapSingleMrow(el: XmlLikeElement): XmlLikeElement {
+  let cur = el;
+  while (nodeLocalName(cur) === 'mrow') {
+    const children = elementChildren(cur);
+    if (children.length !== 1) break;
+    cur = children[0];
+  }
+  return cur;
+}
+
+function serializeXmlElement(el: XmlLikeElement): string {
+  return el.outerHTML ?? el.toString();
+}
+
+function normalizeHexColor(color: string | undefined): string | undefined {
+  if (!color) return undefined;
+  const match = HEX_COLOR_RE.exec(color.trim());
+  return match ? match[1].toUpperCase() : undefined;
+}
+
+function getDirectFillHex(parent: XmlLikeElement): string | undefined {
+  for (const child of elementChildren(parent)) {
+    if (nodeLocalName(child) !== 'rPr') continue;
+    for (const rPrChild of elementChildren(child)) {
+      if (nodeLocalName(rPrChild) !== 'solidFill') continue;
+      for (const fillChild of elementChildren(rPrChild)) {
+        if (nodeLocalName(fillChild) === 'srgbClr') {
+          return normalizeHexColor(fillChild.getAttribute('val') ?? undefined);
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function runHasVisibleText(runEl: XmlLikeElement): boolean {
+  for (const child of elementChildren(runEl)) {
+    if (nodeLocalName(child) === 't' && (child.textContent ?? '').length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectRunColorStats(
+  root: XmlLikeElement,
+): Map<string, { count: number; minDepth: number }> {
+  const stats = new Map<string, { count: number; minDepth: number }>();
+  const walk = (el: XmlLikeElement, depth: number) => {
+    if (nodeLocalName(el) === 'r' && runHasVisibleText(el)) {
+      const hex = getDirectFillHex(el);
+      if (hex) {
+        const existing = stats.get(hex);
+        if (existing) {
+          existing.count++;
+          if (depth < existing.minDepth) existing.minDepth = depth;
+        } else {
+          stats.set(hex, { count: 1, minDepth: depth });
+        }
+      }
+    }
+    for (const child of elementChildren(el)) walk(child, depth + 1);
+  };
+  walk(root, 0);
+  return stats;
+}
+
+function pickDominantHex(
+  stats: Map<string, { count: number; minDepth: number }>,
+): string | undefined {
+  let bestHex: string | undefined;
+  let bestCount = -1;
+  let bestDepth = Infinity;
+  for (const [hex, info] of stats) {
+    if (info.count > bestCount || (info.count === bestCount && info.minDepth < bestDepth)) {
+      bestHex = hex;
+      bestCount = info.count;
+      bestDepth = info.minDepth;
+    }
+  }
+  return bestHex;
+}
+
+function collectSubtreeColors(el: XmlLikeElement): {
+  colors: Set<string>;
+  hasUncoloredRun: boolean;
+} {
+  const colors = new Set<string>();
+  let hasUncoloredRun = false;
+  const walk = (node: XmlLikeElement) => {
+    const name = nodeLocalName(node);
+    if (name === 'r') {
+      if (runHasVisibleText(node)) {
+        const hex = getDirectFillHex(node);
+        if (hex) colors.add(hex);
+        else hasUncoloredRun = true;
+      }
+      return;
+    }
+    if (name === 'ctrlPr') {
+      const hex = getDirectFillHex(node);
+      if (hex) colors.add(hex);
+      return;
+    }
+    for (const child of elementChildren(node)) walk(child);
+  };
+  walk(el);
+  return { colors, hasUncoloredRun };
+}
+
+function extractInlineColors(
+  root: XmlLikeElement,
+  defaultColor: string | undefined,
+  pool: PlaceholderPool,
+): void {
+  const stats = collectRunColorStats(root);
+  if (stats.size === 0) return;
+
+  const baseHex = normalizeHexColor(defaultColor) ?? pickDominantHex(stats);
+  if (!baseHex) return;
+  if (stats.size === 1 && stats.has(baseHex)) return;
+
+  const doc = root.ownerDocument;
+  if (!doc) return;
+
+  const walk = (el: XmlLikeElement) => {
+    const inExprContainer = EXPR_CONTAINER_NODES.has(nodeLocalName(el));
+    const children = elementChildren(el);
+    for (const child of children) {
+      if (inExprContainer && COLORABLE_EXPR_NODES.has(nodeLocalName(child))) {
+        const info = collectSubtreeColors(child);
+        if (!info.hasUncoloredRun && info.colors.size === 1) {
+          const [hex] = info.colors;
+          if (hex !== baseHex) {
+            const subXml = `<m:oMath xmlns:m="${MATH_NAMESPACE}" xmlns:a="${DRAWING_NAMESPACE}">${serializeXmlElement(child)}</m:oMath>`;
+            const inner = convertOmmlToLatexInternal(subXml, true);
+            if (inner) {
+              const token = pool.alloc(`\\textcolor{#${hex}}{${inner}}`);
+              const runEl = doc.createElementNS(MATH_NAMESPACE, 'm:r');
+              const textEl = doc.createElementNS(MATH_NAMESPACE, 'm:t');
+              textEl.textContent = token;
+              runEl.appendChild(textEl);
+              el.replaceChild(runEl, child);
+              continue;
+            }
+          }
+        }
+      }
+      walk(child);
+    }
+  };
+
+  walk(root);
+}
+
+function isSingleAccentTarget(baseLatex: string, pool: PlaceholderPool): boolean {
+  let expanded = pool.expand(baseLatex).trim();
+  const colorWrap = /^\\textcolor\{#[0-9a-fA-F]{6}\}\{([\s\S]+)\}$/.exec(expanded);
+  if (colorWrap) expanded = colorWrap[1].trim();
+  if (!expanded) return true;
+  if (Array.from(expanded).length === 1) return true;
+  return /^\\[a-zA-Z]+$/.test(expanded);
+}
+
+function mapOverAccent(
+  accentChar: string,
+  baseLatex: string,
+  pool: PlaceholderPool,
+): string | null {
+  const single = isSingleAccentTarget(baseLatex, pool);
+  switch (accentChar) {
+    case '~':
+    case '\u02dc':
+    case '\u0303':
+      return single ? `\\tilde{${baseLatex}}` : `\\widetilde{${baseLatex}}`;
+    case '^':
+    case '\u02c6':
+    case '\u0302':
+      return single ? `\\hat{${baseLatex}}` : `\\widehat{${baseLatex}}`;
+    case '\u2192':
+    case '\u20d7':
+      return single ? `\\vec{${baseLatex}}` : `\\overrightarrow{${baseLatex}}`;
+    case '\u2190':
+    case '\u20d6':
+      return `\\overleftarrow{${baseLatex}}`;
+    case '-':
+    case '\u00af':
+    case '\u203e':
+    case '\u0305':
+      return single ? `\\bar{${baseLatex}}` : `\\overline{${baseLatex}}`;
+    case '\u02d9':
+    case '.':
+    case '\u0307':
+      return `\\dot{${baseLatex}}`;
+    case '\u00a8':
+    case '\u0308':
+      return `\\ddot{${baseLatex}}`;
+    case '\u02c7':
+    case '\u030c':
+      return `\\check{${baseLatex}}`;
+    case '\u02d8':
+    case '\u0306':
+      return `\\breve{${baseLatex}}`;
+    default:
+      return null;
+  }
+}
+
+function isSoleChildOfMfenced(el: XmlLikeElement): boolean {
+  let cur: XmlLikeElement = el;
+  while (cur.parentNode && cur.parentNode.nodeType === 1) {
+    const parent = cur.parentNode as XmlLikeElement;
+    const parentName = nodeLocalName(parent);
+    if (parentName === 'mfenced') return elementChildren(parent).length === 1;
+    if (parentName === 'mrow' && elementChildren(parent).length === 1) {
+      cur = parent;
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
+function convertMathMlFragment(el: XmlLikeElement): string {
+  const raw = MathMLToLaTeX.convert(`<math>${serializeXmlElement(el)}</math>`);
+  return postProcessLatex(raw);
+}
+
+function replaceWithMathMlPlaceholder(
+  el: XmlLikeElement,
+  latex: string,
+  pool: PlaceholderPool,
+): void {
+  const parent = el.parentNode;
+  const doc = el.ownerDocument;
+  if (!parent || !doc || parent.nodeType !== 1) return;
+  const mi = doc.createElement('mi');
+  mi.textContent = pool.alloc(latex);
+  (parent as XmlLikeElement).replaceChild(mi, el);
+}
+
+function normalizeMathMlDom(root: XmlLikeElement, pool: PlaceholderPool): void {
+  // Bottom-up walk so nested constructs (e.g. \underline{\int} inside a matrix
+  // or \binom{n}{k} inside an aligned row) are already normalized when their
+  // parent converts them.
+  const visit = (el: XmlLikeElement) => {
+    const name = nodeLocalName(el);
+
+    // Handle parenthesized no-bar fractions (\binom{n}{k}) before descending so
+    // the inner <mfrac linethickness="0pt"> doesn't get rewritten to \genfrac first.
+    if (name === 'mfenced') {
+      const open = el.getAttribute('open');
+      const close = el.getAttribute('close');
+      const isParens = (open === null || open === '(') && (close === null || close === ')');
+      const children = elementChildren(el);
+      if (isParens && children.length === 1) {
+        const inner = unwrapSingleMrow(children[0]);
+        const lt = inner.getAttribute('linethickness');
+        if (nodeLocalName(inner) === 'mfrac' && lt && ZERO_LINE_THICKNESS_RE.test(lt.trim())) {
+          const fracKids = elementChildren(inner);
+          if (fracKids.length === 2) {
+            visit(fracKids[0]);
+            visit(fracKids[1]);
+            const num = convertMathMlFragment(fracKids[0]);
+            const den = convertMathMlFragment(fracKids[1]);
+            replaceWithMathMlPlaceholder(el, `\\binom{${num}}{${den}}`, pool);
+            return;
+          }
+        }
+      }
+    }
+
+    for (const child of elementChildren(el)) {
+      visit(child);
+    }
+
+    if (name === 'mfenced') {
+      // mathml-to-latex copies mfenced attributes verbatim after \left/\right.
+      // Braces must be escaped or the whole equation fails KaTeX parsing.
+      for (const attr of ['open', 'close']) {
+        const value = el.getAttribute(attr);
+        if (value === '{' || value === '}') el.setAttribute(attr, `\\${value}`);
+      }
+      return;
+    }
+
+    if (name === 'mfrac') {
+      const lt = el.getAttribute('linethickness');
+      if (lt && ZERO_LINE_THICKNESS_RE.test(lt.trim())) {
+        const kids = elementChildren(el);
+        if (kids.length === 2) {
+          const num = convertMathMlFragment(kids[0]);
+          const den = convertMathMlFragment(kids[1]);
+          replaceWithMathMlPlaceholder(el, `\\genfrac{}{}{0pt}{}{${num}}{${den}}`, pool);
+        }
+      }
+      return;
+    }
+
+    if (name === 'munder') {
+      const kids = elementChildren(el);
+      if (kids.length === 2) {
+        const op = unwrapSingleMrow(kids[1]);
+        if (nodeLocalName(op) === 'mo' && UNDERLINE_BAR_CHARS.has((op.textContent ?? '').trim())) {
+          const base = convertMathMlFragment(kids[0]);
+          replaceWithMathMlPlaceholder(el, `\\underline{${base}}`, pool);
+        }
+      }
+      return;
+    }
+
+    if (name === 'mover') {
+      const kids = elementChildren(el);
+      if (kids.length === 2) {
+        const op = unwrapSingleMrow(kids[1]);
+        const opText = (op.textContent ?? '').trim();
+        const isExplicitAccent = el.getAttribute('accent') === 'true';
+        if (nodeLocalName(op) === 'mo' && (isExplicitAccent || OVERBAR_CHARS.has(opText))) {
+          const base = convertMathMlFragment(kids[0]);
+          const mapped = mapOverAccent(opText, base, pool);
+          if (mapped) {
+            replaceWithMathMlPlaceholder(el, mapped, pool);
+          }
+        }
+      }
+      return;
+    }
+
+    if (name === 'mtable' && !isSoleChildOfMfenced(el)) {
+      const rows = elementChildren(el).filter((c) => nodeLocalName(c) === 'mtr');
+      const maxCols = rows.reduce(
+        (max, row) =>
+          Math.max(max, elementChildren(row).filter((c) => nodeLocalName(c) === 'mtd').length),
+        0,
+      );
+      if (maxCols > 1 || rows.length > 1) {
+        const body = convertMathMlFragment(el);
+        const env = maxCols > 1 ? 'aligned' : 'gathered';
+        replaceWithMathMlPlaceholder(el, `\\begin{${env}}${body}\\end{${env}}`, pool);
+      }
+    }
+  };
+
+  visit(root);
+}
+
+function convertOmmlToLatexInternal(
+  ommlXml: string,
+  skipColor: boolean,
+  defaultColor?: string,
+): string {
+  const normalized = normalizeOmmlXml(ommlXml);
+  const pool = new PlaceholderPool(normalized);
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(normalized, 'application/xml');
+
+  if (!skipColor && doc.documentElement) {
+    extractInlineColors(doc.documentElement as unknown as XmlLikeElement, defaultColor, pool);
+  }
+
+  // omml2mathml drops explicitly empty delimiter attributes. Preserve them as
+  // LaTeX's invisible delimiter before they can be confused with defaults.
+  for (const name of ['begChr', 'endChr']) {
+    for (const delimiter of Array.from(doc.getElementsByTagNameNS(MATH_NAMESPACE, name))) {
+      const value = delimiter.getAttributeNodeNS(MATH_NAMESPACE, 'val');
+      if (value?.value === '') value.value = '.';
+    }
+  }
+  const mathmlNode = omml2mathml(doc);
+  if (!mathmlNode) return '';
+
+  normalizeMathMlDom(mathmlNode as unknown as XmlLikeElement, pool);
+
+  const mathmlStr: string = mathmlNode.outerHTML ?? mathmlNode.toString();
+  const rawLatex = MathMLToLaTeX.convert(mathmlStr);
+  return pool.expand(postProcessLatex(rawLatex));
+}
+
 /** Convert a native OOXML equation to LaTeX without a document service. */
-export function ommlToLatexJs(ommlXml: string): string {
+export function ommlToLatexJs(ommlXml: string, options?: OmmlToLatexOptions): string {
   try {
-    const normalized = normalizeOmmlXml(ommlXml);
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(normalized, 'application/xml');
-    // omml2mathml drops explicitly empty delimiter attributes. Preserve them as
-    // LaTeX's invisible delimiter before they can be confused with defaults.
-    const mathNamespace = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
-    for (const name of ['begChr', 'endChr']) {
-      for (const delimiter of Array.from(doc.getElementsByTagNameNS(mathNamespace, name))) {
-        const value = delimiter.getAttributeNodeNS(mathNamespace, 'val');
-        if (value?.value === '') value.value = '.';
-      }
-    }
-    const mathmlNode = omml2mathml(doc);
-    if (!mathmlNode) return '';
-    // mathml-to-latex copies mfenced attributes verbatim after \left/\right.
-    // Braces must be escaped or the whole equation fails KaTeX parsing.
-    for (const fence of Array.from(mathmlNode.getElementsByTagName('mfenced')) as Element[]) {
-      for (const name of ['open', 'close']) {
-        const value = fence.getAttribute(name);
-        if (value === '{' || value === '}') fence.setAttribute(name, `\\${value}`);
-      }
-    }
-    const mathmlStr: string = mathmlNode.outerHTML ?? mathmlNode.toString();
-    const rawLatex = MathMLToLaTeX.convert(mathmlStr);
-    return postProcessLatex(rawLatex);
+    return convertOmmlToLatexInternal(ommlXml, false, options?.defaultColor);
   } catch (err) {
     console.warn('[mathSerializer] OMML→LaTeX conversion failed:', err);
     return '';

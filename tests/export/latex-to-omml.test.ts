@@ -1,6 +1,8 @@
 import { DOMParser } from 'linkedom';
 import { describe, expect, it } from 'vitest';
-import { latexToOmml } from '@openmaic/exporter/pptx';
+import type { PPTLatexElement, Slide } from '@openmaic/dsl';
+import { exportPptx, latexToOmml } from '@openmaic/exporter/pptx';
+import { importPptx } from '@openmaic/importer';
 
 import { mathmlToOmml } from '../../packages/@openmaic/exporter/src/vendor/tex2omml-mathml.js';
 
@@ -179,5 +181,117 @@ describe('display formulas', () => {
     expect(latexToOmml('x'.padEnd(16_385))).toBeNull();
     expect(latexToOmml('\\sqrt{'.repeat(70) + 'x' + '}'.repeat(70))).toBeNull();
     expect(latexToOmml('\\sum '.repeat(40) + 'x')).toBeNull();
+  });
+});
+
+describe('PPTX formula export -> import round-trip', () => {
+  it('round-trips aligned equations, accents, binomials, underbars, and dark-slide inline colors cleanly', async () => {
+    const lightFormulas = [
+      String.raw`\binom{n}{k} = \frac{n!}{k!(n-k)!}`,
+      String.raw`\begin{align}a&=b\tag{1}\\c&=d\tag{2}\end{align}`,
+      String.raw`\begin{aligned} a &= b & c &= d \\ e &= f & g &= h \end{aligned}`,
+      String.raw`\begin{aligned} \text{Sum} &= (x+1)^2 \\ &= x^2+2x+1 \end{aligned}`,
+      String.raw`\underline{\int}`,
+      String.raw`\hat{x},\ \bar{x},\ \tilde{x},\ \dot{x},\ \ddot{x},\ \vec{x},\ \check{x},\ \breve{x}`,
+      String.raw`\overrightarrow{AB}+\overrightarrow{BC}=\overrightarrow{AC}, \quad \widehat{ABC},\ \widetilde{xyz}`,
+      String.raw`\overbrace{1+2+\cdots+n}^{n\text{ terms}} = \underbrace{\frac{n(n+1)}{2}}_{\text{Gauss}}`,
+    ];
+
+    const darkFormulas: Array<{ latex: string; color: string }> = [
+      { latex: String.raw`\textcolor{#FF8800}{\frac{x}{y}} + z`, color: '#FFFFFF' },
+      {
+        latex: String.raw`\nabla\times\textcolor{#38BDF8}{\mathbf{E}} = -\frac{\partial\textcolor{#FB7185}{\mathbf{B}}}{\partial t}`,
+        color: '#FDE047',
+      },
+      {
+        latex: String.raw`\textcolor{#F472B6}{e^{i\pi}} + \textcolor{#4ADE80}{1} = \textcolor{#FACC15}{0}, \quad \sum_{n=1}^{\infty}\frac{1}{n^2}=\frac{\pi^2}{6}`,
+        color: '#F8FAFC',
+      },
+      {
+        latex: String.raw`\begin{aligned}\textcolor{#38BDF8}{y} &= mx + b \\ \textcolor{#FB7185}{z} &= nx + c\end{aligned}`,
+        color: '#FCD34D',
+      },
+    ];
+
+    const makeSlide = (
+      id: string,
+      bg: string,
+      fontColor: string,
+      items: Array<{ latex: string; color: string }>,
+    ): Slide => ({
+      id,
+      viewportSize: 960,
+      viewportRatio: 0.5625,
+      background: { type: 'solid', color: bg },
+      theme: {
+        backgroundColor: bg,
+        themeColors: ['#2563EB'],
+        fontColor,
+        fontName: 'Arial',
+      },
+      elements: items.map((item, idx) => ({
+        id: `${id}-f-${idx}`,
+        type: 'latex' as const,
+        latex: item.latex,
+        html: '',
+        path: '',
+        strokeWidth: 2,
+        viewBox: [300, 64] as [number, number],
+        left: 40,
+        top: 20 + idx * 60,
+        width: 400,
+        height: 64,
+        rotate: 0,
+        align: 'left' as const,
+        color: item.color,
+        fixedRatio: true,
+      })),
+    });
+
+    const slides: Slide[] = [
+      makeSlide(
+        'light',
+        '#FFFFFF',
+        '#0F172A',
+        lightFormulas.map((latex) => ({ latex, color: '#111827' })),
+      ),
+      makeSlide('dark', '#0F172A', '#F8FAFC', darkFormulas),
+    ];
+
+    const blob = await exportPptx(slides);
+    const warnings: Array<{ code: string; message: string }> = [];
+    const imported = await importPptx(await blob.arrayBuffer(), {
+      onWarning: (warning) => warnings.push(warning),
+    });
+
+    expect(warnings.filter((w) => w.code === 'formula-fallback-image')).toHaveLength(0);
+
+    const lightImported = imported[0].elements.filter(
+      (el): el is PPTLatexElement => el.type === 'latex',
+    );
+    expect(lightImported).toHaveLength(lightFormulas.length);
+    expect(lightImported[0].latex).toContain('\\binom{n}{k}');
+    expect(lightImported[1].latex).toContain('\\begin{aligned}');
+    expect(lightImported[4].latex).toContain('\\underline{');
+    expect(lightImported[5].latex).toContain('\\tilde{x}');
+    expect(lightImported[5].latex).not.toContain('\\sim');
+    expect(lightImported[6].latex).toContain('\\widetilde{x y z}');
+    expect(lightImported[7].latex).toContain('\\cdots');
+    expect(lightImported[7].latex).not.toContain('\\hdots');
+
+    const darkImported = imported[1].elements.filter(
+      (el): el is PPTLatexElement => el.type === 'latex',
+    );
+    expect(darkImported).toHaveLength(darkFormulas.length);
+    expect(darkImported.map((el) => el.color)).toEqual([
+      '#FFFFFF',
+      '#FDE047',
+      '#F8FAFC',
+      '#FCD34D',
+    ]);
+    expect(darkImported[0].latex).toContain('\\textcolor{#FF8800}');
+    expect(darkImported[1].latex).toContain('\\textcolor{#38BDF8}');
+    expect(darkImported[1].latex).toContain('\\textcolor{#FB7185}');
+    expect(darkImported[3].latex).toContain('\\begin{aligned}');
   });
 });
