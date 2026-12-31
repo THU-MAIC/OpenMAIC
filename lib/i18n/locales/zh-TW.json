@@ -127,7 +127,7 @@
       "slidesTooLarge": "幻燈片中的媒體過大，無法放入 PowerPoint 檔案，總大小不能超過 400 MB。",
       "htmlTooLarge": "課堂過大，無法匯出為離線檔案。如果匯出時包含了旁白和影片，請改用不含旁白的匯出。",
       "videoUnavailable": "暫時無法匯出影片，請稍後再試。",
-      "videoTooLarge": "課堂中的媒體過大，無法匯出為影片，總大小不能超過 320 MB。"
+      "videoTooLarge": "課堂中的媒體過大，無法匯出為影片，總大小不能超過 1 GB。"
     },
     "classroomZip": "匯出課堂 ZIP",
     "classroomZipDesc": "課程結構 + 媒體檔案",

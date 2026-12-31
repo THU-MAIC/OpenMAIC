@@ -24,6 +24,8 @@ const KEYS = [
   'RENDER_PREVIEW_MAX_IN_FLIGHT',
   'RENDER_PREVIEW_MAX_PER_USER',
   'RENDER_PREVIEW_MAX_JSON_BYTES',
+  'RENDER_MAX_UPLOAD_BYTES',
+  'RENDER_MAX_EXPANDED_BYTES',
 ] as const;
 const originals = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -155,5 +157,23 @@ describe('config latency-profile concurrency', () => {
     expect(config.resourceProfile.name).toBe('low-memory');
     expect(config.requireBeginFrame).toBe(false);
     expect(config.producerWorkers).toBe(1);
+  });
+});
+
+describe('config archive limits', () => {
+  it('defaults to 1 GiB compressed upload and 2 GiB expanded limits', async () => {
+    delete process.env.RENDER_MAX_UPLOAD_BYTES;
+    delete process.env.RENDER_MAX_EXPANDED_BYTES;
+    const config = await loadConfig();
+    expect(config.maxUploadBytes).toBe(1024 * 1024 * 1024);
+    expect(config.maxExpandedBytes).toBe(2048 * 1024 * 1024);
+  });
+
+  it('accepts explicit positive archive limit overrides', async () => {
+    process.env.RENDER_MAX_UPLOAD_BYTES = '1048576';
+    process.env.RENDER_MAX_EXPANDED_BYTES = '2097152';
+    const config = await loadConfig();
+    expect(config.maxUploadBytes).toBe(1_048_576);
+    expect(config.maxExpandedBytes).toBe(2_097_152);
   });
 });
