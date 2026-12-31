@@ -282,9 +282,12 @@ before.
 - The workbench runner uses direct page authoring and built-in skills.
   Personal skills, libraries, follow-ups and dynamic tools are unavailable.
   Images and synthesized narration require `authorizeMedia` and a configured
-  provider. Only enable `authorizeScriptedInteractive` for isolated playback
-  that runs untrusted scripts in an opaque origin, blocks network access and
-  navigation, and offers no privileged bridge.
+  provider. Scripted interactive pages must carry a `Content-Security-Policy`
+  meta tag in their head with `default-src 'none'` and `connect-src 'none'`;
+  the page is rejected otherwise, because any player renders it in an iframe.
+  Only enable `authorizeScriptedInteractive` for isolated playback that runs
+  untrusted scripts in an opaque origin, blocks network access and navigation,
+  and offers no privileged bridge.
 
 Handlers only see a transport-independent context (`server/handler.ts`), so
 another transport can be added without touching them. A stream operation

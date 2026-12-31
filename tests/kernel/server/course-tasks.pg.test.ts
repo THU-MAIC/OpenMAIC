@@ -127,7 +127,7 @@ const model = new MockLanguageModelV3({
 let driver = model;
 const insert = (
   stageId: string,
-  html = '<button onclick="publishState({})">Try</button><script>publishState({})</script>',
+  html = '<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'"></head><button onclick="publishState({})">Try</button><script>publishState({})</script>',
 ) => ({
   name: 'edit_deck',
   input: {

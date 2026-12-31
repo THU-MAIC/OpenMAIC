@@ -44,6 +44,25 @@ function refuse(): never {
   throw new CourseTaskError('TASK_FORBIDDEN');
 }
 
+/** A scripted page must carry its own network-blocking CSP: any player's iframe runs it. */
+function interactiveHtmlIssue(html: string): string | null {
+  const headEnd = html.search(/<\/head\s*>|<body\b/i);
+  const head = headEnd === -1 ? html : html.slice(0, headEnd);
+  const metas = head.match(/<meta\b[^>]*>/gi) ?? [];
+  const restricted = metas.some((tag) => {
+    if (!/http-equiv\s*=\s*["']?content-security-policy\b/i.test(tag)) return false;
+    const content = /content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    const policy = content?.[1] ?? content?.[2] ?? content?.[3] ?? '';
+    return (
+      /(?:^|;)\s*default-src\s+'none'/i.test(policy) &&
+      /(?:^|;)\s*connect-src\s+'none'/i.test(policy)
+    );
+  });
+  return restricted
+    ? null
+    : "html must include a Content-Security-Policy meta tag in its head that blocks network access (default-src 'none'; connect-src 'none')";
+}
+
 /** One lease, one preallocated document. Even the underlying owner store normally
  * permits by-id reads, so expose just the operations these tools use. */
 export async function unattendedCourse(
@@ -246,6 +265,11 @@ export async function unattendedCourse(
           !String((page.content as { html?: unknown }).html ?? '').trim()
         )
           issues.push(`${label}: an interactive page needs self-contained html and no url`);
+        else {
+          const html = String((page.content as { html?: unknown }).html);
+          const htmlIssue = interactiveHtmlIssue(html);
+          if (htmlIssue) issues.push(`${label}: ${htmlIssue}`);
+        }
       } else if (page.type !== 'slide') {
         issues.push(`${label}: page type ${page.type} is not supported`);
       }
