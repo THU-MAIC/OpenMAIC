@@ -213,6 +213,8 @@ export function buildProjectTools(deps: CourseToolDeps) {
       const scope = projectScope(deps, target, previous);
       const projectKey = projectKeyFor(scope);
       if (operation.action !== 'read' && projectKey !== target.projectKey) return projectConflict();
+      // The draft follows a claim while the run keeps its original session owner.
+      if (deps.currentOwner) scope.ownerId = await deps.currentOwner();
       if (operation.action === 'publish') {
         const { revision, title } = operation;
         if (!Number.isSafeInteger(revision) || revision < 1 || !title?.trim())

@@ -74,7 +74,7 @@ const { lesson } = parts;
 function workbench(
   initial?: Scene,
   supportsVision = false,
-  context: Pick<CourseToolDeps, 'directPageAuthoring'> = {},
+  context: Pick<CourseToolDeps, 'directPageAuthoring' | 'currentOwner'> = {},
 ) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
@@ -343,15 +343,17 @@ describe('coding project workbench', () => {
     expect(mocks.model).not.toHaveBeenCalled();
   });
 
-  it('checks the author on read, write and publication even with a local template', async () => {
-    const { run, readKey } = workbench();
+  it('follows the author through a claim and rechecks access at publication', async () => {
+    let author = 'owner';
+    const { run, readKey } = workbench(undefined, false, { currentOwner: async () => author });
     const design = { ...parts.design, model: true as const };
-    let allowed = false;
+    let allowed = true;
     resetProjectModelProviderForTests();
     vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'project-template');
     configureProjectModelProvider({
       baseUrl: () => 'https://models.example.org/v1',
-      access: (ownerId) => (allowed && ownerId === 'owner' ? 'available' : 'sign-in-required'),
+      access: (ownerId) =>
+        allowed && ownerId === 'claimed-account' ? 'available' : 'sign-in-required',
       issue: vi.fn(),
       verify: vi.fn(),
     });
@@ -363,9 +365,12 @@ describe('coding project workbench', () => {
       expect(await run('write_project', args)).toMatchObject(refused);
       expect(mocks.save).not.toHaveBeenCalled();
 
-      allowed = true;
-      expect(await run('read_project')).toMatchObject({ details: { modelAvailable: true } });
+      author = 'claimed-account';
+      const read = await run('read_project');
+      expect(read).toMatchObject({ details: { modelAvailable: true, projectKey } });
+      expect(JSON.stringify(read)).not.toContain(author);
       expect(await run('write_project', args)).not.toMatchObject({ isError: true });
+      expect(mocks.save.mock.calls[0]![0].ownerId).toBe(author);
       draft = { source: { ...parts, design }, revision: 5, verified: true };
       allowed = false;
       expect(
