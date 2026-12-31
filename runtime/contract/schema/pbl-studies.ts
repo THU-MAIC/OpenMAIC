@@ -47,6 +47,7 @@ export const PblProject = Type.Object({
     scenario: Type.Optional(Type.Object({ characterName: Type.String(), roleplayCount: Seq })),
   }),
   started: Type.Boolean(),
+  signInRequired: Type.Optional(Type.Boolean()),
   studyId: Type.Union([StudyId, Type.Null()]),
   reportAvailable: Type.Boolean(),
   companions: Type.Boolean(),

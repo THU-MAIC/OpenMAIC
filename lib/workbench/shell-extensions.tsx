@@ -125,6 +125,8 @@ export interface WorkbenchShellIdentity {
   readonly signIn?: {
     readonly label?: string;
     readonly onSelect: () => void;
+    /** Sign in to start or resume a project. Defaults to the account action. */
+    readonly onProjectStart?: () => void;
     /** A short line under the sign-in button. */
     readonly hint?: ReactNode;
   };

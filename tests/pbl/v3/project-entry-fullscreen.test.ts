@@ -15,11 +15,25 @@ vi.mock('@/lib/store/stage', () => ({
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: mocks.t }) }));
 vi.mock('@/components/scene-renderers/pbl/project-hero', () => ({
-  ProjectHero: ({ onStart, onReport }: { onStart: () => void; onReport?: () => void }) =>
+  ProjectHero: ({
+    started,
+    onStart,
+    onContinue,
+    onReport,
+  }: {
+    started: boolean;
+    onStart: () => void;
+    onContinue: () => void;
+    onReport?: () => void;
+  }) =>
     createElement(
       'div',
       null,
-      createElement('button', { onClick: onStart }, 'Start'),
+      createElement(
+        'button',
+        { onClick: started ? onContinue : onStart },
+        started ? 'Continue' : 'Start',
+      ),
       onReport && createElement('button', { onClick: onReport }, 'Report'),
     ),
 }));
@@ -63,6 +77,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workspace', () => ({
 }));
 import { useLearningStream } from '@/components/scene-renderers/pbl/v3/use-learning-stream';
 import { PBLV3Container } from '@/components/scene-renderers/pbl/v3/project-entry';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 beforeEach(() => {
@@ -76,6 +91,61 @@ afterEach(() => {
   mocks.finish = undefined;
   mocks.submissions = 0;
 });
+
+it.each([false, true])(
+  'refreshes access on in-place sign-in and sign-out (started: %s)',
+  async (started) => {
+    const onSelect = vi.fn();
+    const onProjectStart = started ? undefined : vi.fn();
+    const page = document.createElement('div');
+    document.body.append(page);
+    const root = createRoot(page);
+    const render = (signedIn: boolean) =>
+      act(async () =>
+        root.render(
+          createElement(
+            WorkbenchShellExtensionsProvider,
+            {
+              value: {
+                identity: { signedIn, signIn: signedIn ? undefined : { onSelect, onProjectStart } },
+              },
+            },
+            createElement(PBLV3Container, { sceneId: 'scene' }),
+          ),
+        ),
+      );
+    try {
+      const guest = { hero: {}, started, signInRequired: true };
+      mocks.entrance.mockResolvedValue(guest);
+      await render(false);
+      await act(async () => page.querySelector('button')!.click());
+      expect(onProjectStart ?? onSelect).toHaveBeenCalledOnce();
+      if (onProjectStart) expect(onSelect).not.toHaveBeenCalled();
+      expect(mocks.read).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-testid="workspace-submit"]')).toBeNull();
+      mocks.entrance.mockResolvedValue({ hero: {}, started });
+      await render(true);
+      expect(mocks.entrance).toHaveBeenCalledTimes(2);
+      await act(async () => page.querySelector('button')!.click());
+      expect(mocks.read).toHaveBeenCalledOnce();
+      const stream = mocks.read.mock.calls[0]![1] as AbortSignal;
+      await render(true);
+      expect(mocks.entrance).toHaveBeenCalledTimes(2);
+      expect(stream.aborted).toBe(false);
+
+      mocks.entrance.mockResolvedValue(guest);
+      await render(false);
+      expect(stream.aborted).toBe(true);
+      expect(document.querySelector('[data-testid="workspace-submit"]')).toBeNull();
+      await act(async () => page.querySelector('button')!.click());
+      expect(onProjectStart ?? onSelect).toHaveBeenCalledTimes(2);
+      expect(mocks.read).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      page.remove();
+    }
+  },
+);
 
 it('refreshes a republished page in place only when the resolved package changes', async () => {
   const page = document.createElement('div');

@@ -1935,6 +1935,19 @@ from `baseUrl()` (an HTTPS URL ending in `/v1`) and `OPENAI_MODEL` to `project`.
 You can supply additional variables. A missing or blank key or a conflicting
 value for either fixed variable stops preparation before allocation.
 
+If access depends on the owner, add a synchronous `access(ownerId)` to the provider.
+Return `'available'` to enable model projects for that author, `'sign-in-required'`
+when signing in would give access, or `'unavailable'` otherwise. Without this
+hook, a registered provider remains available to all authors. If your endpoint
+caps output tokens, check that it accepts `PROJECT_COMPLETION_TOKENS` from
+`@/lib/server/pbl-v3/generation/model-client` for generated applications.
+
+For a learner, only `'sign-in-required'` adds `signInRequired: true` to the
+project overview, and only when the project they will open uses the model.
+Starting or resuming calls the shell's `identity.signIn.onProjectStart` or,
+by default, `identity.signIn.onSelect`. A saved report remains readable.
+Keep enforcing access in `issue` and `verify` since clients can skip the preview.
+
 Preparing an existing environment only verifies its token. Either hook can throw
 a `SandboxError` with a public refusal. For a custom code, use
 `hostErrorCode('PROJECT_TOKEN_EXPIRED')` from `@/runtime/contract/schema/error-codes`

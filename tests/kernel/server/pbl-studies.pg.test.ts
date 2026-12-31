@@ -11,14 +11,20 @@ import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
 import { applyStudyCommand, studyTransaction } from '@/lib/server/pbl-v3/commands';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
+import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import { digest } from '@/lib/server/pbl-v3/runtime';
+import {
+  configureProjectModelProvider,
+  resetProjectModelProviderForTests,
+} from '@/lib/server/project-model';
 import { SandboxError } from '@/lib/sandbox/errors';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { operations } from '@/runtime/contract';
 import type { PblStudyFrame, RuntimeClient } from '@/runtime/contract/generated/sdk';
 import { refuseCourseReads } from '../../helpers/course-access';
+import { authorSource } from '../../pbl/v3/author-fixture';
 import { bootKernel, framesUntil, SERVICE_KEY, type Kernel } from './_kernel';
 
 vi.mock('@/lib/server/courses/access', async (original) =>
@@ -34,6 +40,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+    resetProjectModelProviderForTests();
     refuseCourseReads();
   });
   afterAll(async () => {
@@ -49,6 +56,41 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     expect(await client.createPblSample(input)).toEqual({ ...created, duplicate: true });
     return { courseId, sceneId: courseId + '-scene' };
   }
+
+  it('checks model access for the learner and the project they will actually open', async () => {
+    const author = kernel.as('model-author');
+    const returning = kernel.as('returning-reader');
+    const body = await sample(author);
+    const { resource } = await returning.openPblStudy({ body, idempotencyKey: randomUUID() });
+
+    // A new reader sees the model project. The first reader keeps the ordinary sample.
+    const documents = await getOwnerScopedDocumentStore('model-author');
+    const document = await documents.loadDocument(body.courseId);
+    if (!document) throw new Error('Expected sample course');
+    const source = authorSource();
+    const { bundle } = compileSource({ ...source, design: { ...source.design, model: true } });
+    const ref = await installProjectPackage('model-author', bundle);
+    document.scenes[0]!.content = { type: 'pbl', projectV3: ref };
+    await documents.saveDocument(document);
+
+    const issue = vi.fn();
+    const verify = vi.fn();
+    configureProjectModelProvider({
+      baseUrl: () => 'https://models.example.org/v1',
+      access: (ownerId) => (ownerId === 'model-author' ? 'available' : 'sign-in-required'),
+      issue,
+      verify,
+    });
+    const preview = await kernel.as('new-reader').getPblProject(body);
+    expect(Value.Check(operations.getPblProject.response.schema, preview)).toBe(true);
+    expect(preview).toMatchObject({ signInRequired: true, started: false, studyId: null });
+    expect(await author.getPblProject(body)).not.toHaveProperty('signInRequired');
+    const resume = await returning.getPblProject(body);
+    expect(resume.studyId).toBe(resource.id);
+    expect(resume).not.toHaveProperty('signInRequired');
+    expect(issue).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+  });
 
   it('opens once, resumes the same study and follows its current snapshot even at the same revision', async () => {
     const client = kernel.as('sample-author');
