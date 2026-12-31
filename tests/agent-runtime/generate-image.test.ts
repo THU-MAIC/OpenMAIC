@@ -627,4 +627,80 @@ describe('generate_image tool', () => {
       }),
     );
   });
+
+  it('rechecks the task grant after provider config resolves and before the provider call', async () => {
+    const order: string[] = [];
+    const generateConfiguredImage = vi.fn(async () => {
+      order.push('provider');
+      return { base64: Buffer.from('real-image-bytes').toString('base64'), width: 1, height: 1 };
+    });
+    const tool = buildGenerateImageTool({
+      sessionId: 'session-owner',
+      ownerId: 'user:test-owner',
+      getConfiguredProviders: () => ({ 'openai-image': { models: ['gpt-image-1'] } }),
+      resolveProviderConfig: async () => {
+        order.push('config');
+        return {
+          providerId: 'openai-image',
+          apiKey: 'test-key',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-image-1',
+        };
+      },
+      beforeRequest: async () => {
+        order.push('grant');
+      },
+      generateConfiguredImage,
+      persistGeneratedImage: (input) =>
+        defaultPersistGeneratedImage(input, createFakeAssetStore().store),
+    });
+
+    const result = (await tool.execute(
+      'call-order',
+      { stageId: 'stage-owner', prompt: 'A microscope' },
+      undefined,
+    )) as { isError?: boolean };
+
+    expect(result.isError).toBeUndefined();
+    expect(order).toEqual(['config', 'grant', 'provider']);
+  });
+
+  it('does not call the provider when the task grant is revoked during provider config resolution', async () => {
+    const generateConfiguredImage = vi.fn();
+    let granted = true;
+    const tool = buildGenerateImageTool({
+      sessionId: 'session-owner',
+      ownerId: 'user:test-owner',
+      getConfiguredProviders: () => ({ 'openai-image': { models: ['gpt-image-1'] } }),
+      resolveProviderConfig: async () => {
+        // The host revokes the grant while the provider configuration resolves.
+        granted = false;
+        return {
+          providerId: 'openai-image',
+          apiKey: 'test-key',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-image-1',
+        };
+      },
+      beforeRequest: async () => {
+        if (!granted) throw new Error('TASK_FORBIDDEN');
+      },
+      generateConfiguredImage,
+      persistGeneratedImage: (input) =>
+        defaultPersistGeneratedImage(input, createFakeAssetStore().store),
+    });
+
+    const result = (await tool.execute(
+      'call-revoked',
+      { stageId: 'stage-owner', prompt: 'A microscope' },
+      undefined,
+    )) as { isError?: boolean; details: Record<string, unknown> };
+
+    expect(result.isError).toBe(true);
+    expect(result.details).toMatchObject({
+      stageId: 'stage-owner',
+      reason: 'provider-or-storage-error',
+    });
+    expect(generateConfiguredImage).not.toHaveBeenCalled();
+  });
 });

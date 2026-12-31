@@ -2129,6 +2129,7 @@ async function executeSession(
               courseDeps.checkInteractiveRuntime,
             );
             courseDeps.imageAllocation = task.media('image');
+            courseDeps.beforeRequest = task.check;
             courseDeps.synthesizeTts = (input) =>
               synthesizeSceneNarration({
                 ...input,
