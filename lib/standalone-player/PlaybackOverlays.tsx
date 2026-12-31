@@ -11,9 +11,11 @@ export function CaptionBar({ text }: { text: string }) {
   return (
     <div className="caption-bar" data-testid="caption-bar">
       {text && (
-        <p className="caption-text" data-testid="caption" aria-live="polite">
-          {text}
-        </p>
+        <div className="caption-pill">
+          <p className="caption-text" data-testid="caption" aria-live="polite">
+            {text}
+          </p>
+        </div>
       )}
     </div>
   );
