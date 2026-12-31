@@ -18,6 +18,18 @@ describe('mount', () => {
     expect(e.srcDoc).toContain('<p>1</p>');
   });
 
+  test('keeps viewport recovery installed when a hidden scene becomes active again', () => {
+    pool().mount('s1', { sourceHtml: '<p>1</p>' });
+    const doc = pool().entries.s1.srcDoc;
+    expect(doc).toContain('data-viewport-resize');
+    pool().claim('s1', 'first');
+    pool().setActive('s1');
+    pool().release('s1', 'first');
+    pool().setRect('s1', { left: 0, top: 0, width: 1280, height: 720 });
+    pool().claim('s1', 'second');
+    expect(pool().entries.s1.srcDoc).toBe(doc);
+  });
+
   test('re-mounting with equal content keeps the entry (no reload)', () => {
     pool().mount('s1', { sourceHtml: '<p>1</p>' });
     const first = pool().entries['s1'].srcDoc;

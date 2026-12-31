@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test } from '../fixtures/pbl-learning-events';
+import { test, studyRoot, studyCommand, answerStudy } from '../fixtures/pbl-learning-events';
 import { MockApi } from '../fixtures/mock-api';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
@@ -175,36 +175,32 @@ async function project(
         <button style="position:fixed;bottom:16px;right:16px;padding:8px 16px">Send message</button>`,
     }),
   );
-  await page.route('**/api/pbl/v3**', async (route) => {
+  await page.route('**/api/v1/pbl-studies**', async (route) => {
     const url = new URL(route.request().url());
-    const body = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
-    if (url.pathname.endsWith('/activity')) return route.fulfill({ json: { recorded: true } });
-    if (url.pathname.endsWith('/application')) {
-      applicationCalls.push(body?.action);
-      if (body.action === 'restart' || (body.action === 'open' && !applicationRunId))
-        applicationRunId = body.id;
-      return route.fulfill({
-        json: {
-          state: applicationRunId ? 'running' : 'stopped',
-          runId: applicationRunId,
-          observedAt: '',
-          sourceChanged: false,
-          ...(body?.action !== 'status'
-            ? {
-                preview: {
-                  url: 'https://onboarding-preview.test/app',
-                  expiresAt: Date.now() + 300000,
-                },
-              }
-            : {}),
-        },
+    const command = studyCommand(route.request());
+    if (url.pathname.endsWith('/activity')) return answerStudy(route, view);
+    if (url.pathname.includes('/application/')) {
+      applicationCalls.push(command?.type);
+      if (command.type === 'restart' || (command.type === 'open' && !applicationRunId))
+        applicationRunId = command.id;
+      return answerStudy(route, view, {
+        state: applicationRunId ? 'running' : 'stopped',
+        runId: applicationRunId,
+        observedAt: '',
+        sourceChanged: false,
+        ...(command?.type !== 'status'
+          ? {
+              preview: {
+                url: 'https://onboarding-preview.test/app',
+                expiresAt: Date.now() + 300000,
+              },
+            }
+          : {}),
       });
     }
 
-    calls.push(
-      `${route.request().method()} ${url.pathname}${body?.action ? ` ${body.action}` : ''}`,
-    );
-    if (url.searchParams.get('project') === '1')
+    calls.push(route.request().method() + ' ' + url.pathname);
+    if (url.pathname.endsWith('/project'))
       return route.fulfill({
         json: {
           started,
@@ -220,19 +216,19 @@ async function project(
           },
         },
       });
-    if (body?.action === 'open' && failOpen?.()) {
+    if (url.pathname === studyRoot && failOpen?.()) {
       return route.fulfill({ status: 503, json: { error: 'Study unavailable' } });
     }
     if (url.pathname.endsWith('/onboarding')) {
       view.onboardingCompleted = true;
-      return route.fulfill({ json: { onboardingCompleted: true } });
+      return answerStudy(route, view);
     }
     if (url.pathname.endsWith('/workspace')) return route.fulfill({ json: workbench });
-    if (url.searchParams.has('file'))
+    if (url.pathname.endsWith('/file'))
       return route.fulfill({ json: { text: 'A saved plan.', hash: 'a'.repeat(64) } });
-    if (body?.command) {
-      commands.push(body.command.type);
-      if (body.command.type === 'prepare') {
+    if (command) {
+      commands.push(command.type);
+      if (command.type === 'prepare') {
         if (failFirstPrepare && commands.filter((command) => command === 'prepare').length === 1) {
           return route.fulfill({ status: 503, json: { error: 'Preparation failed' } });
         }
@@ -241,7 +237,7 @@ async function project(
         view.revision++;
         if (!lagPreparationWorkbench) workbench.revision = view.revision;
       }
-      if (body.command.type === 'begin') {
+      if (command.type === 'begin') {
         await beginGate;
         view.needsOpening = false;
         view.busy = true;
@@ -250,7 +246,7 @@ async function project(
         workbench.revision = view.revision;
       }
     }
-    return route.fulfill({ json: body?.command ? { view } : view });
+    return answerStudy(route, view);
   });
   const publishRaw = await learningEvents(() => ({
     view,
@@ -286,7 +282,7 @@ for (const scenario of ['cold start', 'restore', 'retry prepare', 'retry open'] 
       failOpen: () => openBlocked,
       failFirstPrepare: scenario === 'retry prepare',
     });
-    const openCount = () => fixture.calls.filter((call) => call === 'POST /api/pbl/v3 open').length;
+    const openCount = () => fixture.calls.filter((call) => call === 'POST ' + studyRoot).length;
     let beforeRetry = 0;
     const overlay = page.getByTestId('pbl-application-launching');
     try {
@@ -622,7 +618,7 @@ for (const layout of [...assistantModes, 'covered dock'] as const) {
       expect(button!.y + button!.height).toBeLessThanOrEqual(dock!.y);
     };
     await checkPlacement();
-    await page.route('**/api/pbl/v3/report?**', (route) =>
+    await page.route('**/api/v1/pbl-studies/*/report', (route) =>
       route.fulfill({
         json: {
           studyId: view.id,
@@ -724,7 +720,7 @@ for (const layout of [...assistantModes, 'scrolled dock', 'open history', 'embed
     }
     if (layout === 'open history') {
       view.conversationHistory = [{ sessionId: 'discussion', role: 'discussion', through: 8 }];
-      await page.route('**/api/pbl/v3/history?**', (route) =>
+      await page.route('**/api/v1/pbl-studies/*/history?**', (route) =>
         route.fulfill({ json: { through: 8, nextBefore: null, conversation: [] } }),
       );
       view.revision++;
@@ -2624,7 +2620,7 @@ for (const event of ['online']) {
     const started = new Promise<void>((resolve) => {
       reconnect = resolve;
     });
-    await page.route('**/api/pbl/v3/events?**', async (route) => {
+    await page.route('**/api/v1/pbl-studies/*/events', async (route) => {
       reconnect();
       await gate;
       await route.fallback();
@@ -2834,7 +2830,7 @@ for (const success of [false]) {
     page,
     learningEvents,
   }) => {
-    await project(page, learningEvents, { secondScene: true });
+    const { view } = await project(page, learningEvents, { secondScene: true });
     await expect(tour(page)).toBeVisible();
     await page.getByTestId('pbl-v3-entry').evaluate((element) => element.requestFullscreen());
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
@@ -2842,12 +2838,10 @@ for (const success of [false]) {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route('**/api/pbl/v3/onboarding', async (route) => {
+    await page.route('**/api/v1/pbl-studies/*/onboarding', async (route) => {
       await gate;
-      await route.fulfill({
-        status: success ? 200 : 503,
-        json: success ? { onboardingCompleted: true } : { error: 'Retry' },
-      });
+      if (success) return answerStudy(route, view);
+      return route.fulfill({ status: 503, json: { error: { code: 'SANDBOX_UNAVAILABLE' } } });
     });
     await tour(page).getByRole('button', { name: 'Close guide', exact: true }).click();
     await expect(tour(page)).toHaveCount(0);
@@ -2862,7 +2856,7 @@ for (const success of [false]) {
       }),
     ).toHaveText('Workspace guide');
     const acknowledgement = page.waitForResponse((response) =>
-      response.url().endsWith('/api/pbl/v3/onboarding'),
+      response.url().endsWith('/onboarding'),
     );
     release();
     await (await acknowledgement).finished();
@@ -3295,7 +3289,7 @@ test('live and historical turns share regular spacing and body-size handoffs in 
   fixture.view.conversationHistory = [
     { sessionId: 'historical-coder', through: 10, role: 'coder' },
   ];
-  await page.route('**/api/pbl/v3/history?**', (route) =>
+  await page.route('**/api/v1/pbl-studies/*/history?**', (route) =>
     route.fulfill({ json: { through: 10, nextBefore: null, conversation: entries } }),
   );
   fixture.view.revision++;
@@ -3962,9 +3956,9 @@ test('four-stage reply suggestions follow the active conversation across layouts
   });
   const options = ['Walk through an example', 'Explain one step at a time', 'Show a comparison'];
   const chats: string[] = [];
-  await page.route('**/api/pbl/v3', async (route) => {
+  await page.route('**/api/v1/pbl-studies/*/chat', async (route) => {
     const request = route.request();
-    const command = request.method() === 'POST' ? request.postDataJSON()?.command : undefined;
+    const command = studyCommand(request);
     if (command?.type === 'chat') {
       chats.push(command.text);
       delete view.suggestionTurn;

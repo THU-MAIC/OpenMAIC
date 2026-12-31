@@ -92,7 +92,7 @@ describe('ActionEngine wb_draw_text LaTeX fallback', () => {
     expect(mocks.addElement).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'text',
-        content: '<p style="font-size: 18px;">Step 1: compute the ratio</p>',
+        content: '<p style="font-size:18px">Step 1: compute the ratio</p>',
       }),
       'wb-1',
     );

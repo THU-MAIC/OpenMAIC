@@ -4,7 +4,8 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 
 import type { PPTElement } from '@openmaic/dsl';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
-import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
+import { isRunnablePBLProjectV2, type PBLProjectV2 } from '@/lib/pbl/v2/types';
+import { pblSceneAsPersisted } from '@/lib/pbl/v2/runtime/persisted-scene';
 import type { Action } from '@/lib/types/action';
 import type {
   InteractiveContent,
@@ -31,11 +32,13 @@ import {
   assignMissingActionIds,
   clearUnverifiedSpeechAudio,
   findDuplicateActionIds,
+  interactiveScriptSyntaxError,
   isIncompleteInteractiveContent,
   validationError,
 } from '../dsl-tools';
 import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
 import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from '../generate-video';
+import { installInteractivePublisher } from '@openmaic/generation';
 import { interactiveRuntimeFeedback } from '../interactive-runtime';
 import {
   describeNarrationVoice,
@@ -301,8 +304,7 @@ function buildInsertedScene(
         ) {
           return {
             ok: false,
-            error:
-              'edit_deck insert rejected: /content: pbl content requires projectV2 or projectConfig',
+            error: 'edit_deck insert rejected: /content: pbl content requires projectV2',
           };
         }
         const nextPbl = { ...structuredClone(rawContent), type: 'pbl' } as Record<string, unknown>;
@@ -377,18 +379,26 @@ function buildInsertedScene(
       error: `edit_deck insert rejected: resulting scene fails structure validation (${issue})`,
     };
   }
-  if (
-    rawContent !== undefined &&
-    candidate.type === 'interactive' &&
-    isIncompleteInteractiveContent(candidate.content)
-  ) {
-    return {
-      ok: false,
-      error:
-        'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
-    };
+  if (rawContent !== undefined && candidate.type === 'interactive') {
+    if (isIncompleteInteractiveContent(candidate.content)) {
+      return {
+        ok: false,
+        error:
+          'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
+      };
+    }
+    const syntaxError = interactiveScriptSyntaxError(candidate.content);
+    if (syntaxError) {
+      return {
+        ok: false,
+        error: `edit_deck insert rejected: interactive HTML has ${syntaxError}. Fix the script syntax and insert again.`,
+      };
+    }
   }
 
+  if (candidate.type === 'interactive' && candidate.content.html) {
+    candidate.content.html = installInteractivePublisher(candidate.content.html);
+  }
   return { ok: true, scene: candidate, addedElements };
 }
 
@@ -623,6 +633,16 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
               { error: 'incomplete-page', gaps },
               true,
             );
+          }
+          if (params.content !== undefined && created.content.type === 'pbl') {
+            if (!isRunnablePBLProjectV2(created.content.projectV2)) {
+              return result(
+                'A project needs an instructor and runnable tasks.',
+                { error: 'invalid-insert-payload' },
+                true,
+              );
+            }
+            created = pblSceneAsPersisted(created);
           }
           addedElements = built.addedElements;
           const shouldCheckRuntime =

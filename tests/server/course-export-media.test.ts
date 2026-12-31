@@ -1,4 +1,8 @@
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
+import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
+import { importedDocument } from '@/lib/import/classroom-archive';
 import { describe, expect, it, vi } from 'vitest';
+import * as linked from '@/lib/server/course-export/public-files';
 import * as proxy from '@/lib/server/proxy-fetch';
 import { DOMParser } from 'linkedom';
 import JSZip from 'jszip';
@@ -23,12 +27,12 @@ function context(
   actions: unknown[] = [],
   background?: unknown,
   slideId = 'slide',
+  size = { viewportSize: 960, viewportRatio: 9 / 16 },
 ) {
   const canvas = {
     id: slideId,
     background,
-    viewportSize: 960,
-    viewportRatio: 9 / 16,
+    ...size,
     elements,
     theme: { fontName: 'Arial', fontColor: '#000', backgroundColor: '#fff', themeColors: ['#000'] },
   };
@@ -60,6 +64,65 @@ async function deckOf(chunks: Uint8Array[], inPack: boolean) {
 describe('media in course exports', () => {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="red"/></svg>';
+  it.each([powerPoint, resourcePack])('uses the saved canvas and CSS font in %s', async (make) => {
+    const ctx = context(
+      [
+        {
+          id: 'label',
+          type: 'text',
+          left: 960,
+          top: 640,
+          width: 320,
+          height: 128,
+          rotate: 0,
+          content:
+            '<p style="font-family: &quot;A &amp; B&quot;, serif; font-size: 32px">Label</p>',
+        },
+      ],
+      [],
+      undefined,
+      'slide',
+      { viewportSize: 1280, viewportRatio: 0.6 },
+    );
+    const chunks = [];
+    for await (const part of make(ctx)) chunks.push(part);
+    const zip = await deckOf(chunks, make === resourcePack);
+    expect(await zip.file('ppt/presentation.xml')!.async('string')).toContain(
+      '<p:sldSz cx="9144000" cy="5486400"/>',
+    );
+    const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(xml).toContain('<a:off x="6858000" y="4572000"/>');
+    expect(xml).toContain('<a:ext cx="2286000" cy="914400"/>');
+    expect(xml).toContain('typeface="A &amp; B"');
+    expect(xml).toContain('sz="1800"');
+  });
+
+  it.each([
+    ['cover', 'image/svg+xml; charset=utf-8'],
+    ['cover.svg', ''],
+    ['cover.SVG?v=1', 'application/octet-stream'],
+  ])('embeds a fetched SVG background and its preview for %s (%s)', async (path, type) => {
+    const src = `https://example.test/${path}`;
+    const files = vi.spyOn(linked, 'publicFiles').mockReturnValue({
+      fetch: async () =>
+        new Response(Buffer.from(svg), {
+          headers: type ? { 'Content-Type': type } : {},
+        }),
+      close: () => {},
+    });
+    try {
+      const ctx = context([], [], { type: 'image', image: { src, size: 'cover' } });
+      const chunks = [];
+      for await (const part of powerPoint(ctx)) chunks.push(part);
+      const zip = await deckOf(chunks, false);
+      expect(await zip.file(/\.svg$/)[0]!.async('string')).toBe(svg);
+      const png = await zip.file(/\.png$/)[0]!.async('uint8array');
+      expect(png.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+    } finally {
+      files.mockRestore();
+    }
+  });
+
   const video = {
     id: 'v',
     type: 'video',
@@ -505,6 +568,63 @@ describe('media in course exports', () => {
     const zip = await JSZip.loadAsync(Buffer.concat(chunks));
     expect(zip.file(/^ppt\/media\/.*\.mp4$/)).toHaveLength(1);
     expect(await zip.file(/^ppt\/media\/.*\.png$/)[0]!.async('string')).toBe('\x01\x02\x03');
+  });
+
+  it('transfers the design without either copy of learner work on export or legacy import', async () => {
+    const source = legacyPBLSceneFixture;
+    if (source.type !== 'pbl') throw new Error('expected a project');
+    const resolved = resolvePBLContent(source.content);
+    if (resolved.kind !== 'legacy') throw new Error('expected legacy course');
+    const projectV2 = upgradeLegacyPBLConfigToProjectV2(resolved.projectConfig);
+    Object.assign(projectV2, {
+      submissions: [{ content: 'private answer' }],
+      evaluations: [{ score: 95 }],
+      pendingTaskCompletion: { reason: 'ready' },
+      runtimeResetEpoch: 3,
+    });
+    const ctx = context([]);
+    const page = { ...source, content: { ...source.content, projectV2 } };
+    const pages = interactivePages(ctx.ownerId, ctx.signal);
+    try {
+      const { manifest } = await courseSnapshot(
+        { ...ctx, source: { ...ctx.source, scenes: [page] } },
+        { find: async () => null, close() {} },
+        pages,
+        { playback: true },
+      );
+      // An old archive may still carry both the legacy mirror and live progress.
+      const older = { ...manifest, scenes: [{ ...manifest.scenes[0], content: page.content }] };
+      const imported = importedDocument(older, {
+        courseId: 'copy',
+        newId: () => 'fresh',
+        now: 9,
+        audio: { pathToId: new Map(), sourceRefToId: new Map() },
+        media: { refToNewId: new Map(), posterRefToNewId: new Map(), posterByMediaRef: new Map() },
+      });
+      expect(imported.scenes[0].id).toBe('fresh');
+      for (const scene of [manifest.scenes[0], imported.scenes[0]]) {
+        expect(scene.content).not.toHaveProperty('projectConfig');
+        expect(scene.content).toMatchObject({
+          projectV2: {
+            title: projectV2.title,
+            uiPhase: 'hero',
+            submissions: [],
+            evaluations: [],
+            threads: [{ messages: [] }],
+            milestones: [
+              { status: 'active', microtasks: [{ status: 'todo' }] },
+              { status: 'locked' },
+            ],
+          },
+        });
+        const wire = JSON.parse(JSON.stringify(scene.content));
+        expect(wire).not.toHaveProperty('projectV2.pendingTaskCompletion');
+        expect(wire).not.toHaveProperty('projectV2.runtimeResetEpoch');
+      }
+      expect(projectV2.submissions).toHaveLength(1);
+    } finally {
+      pages.close();
+    }
   });
 
   it('keeps the original file reader for legacy narration', async () => {

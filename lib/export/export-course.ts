@@ -125,12 +125,19 @@ function deliver(job: ExportSnapshot, t: Translate, toastId: string | number, as
 
 const following = new Set<string>();
 
-function setUnderWay(format: ExportFormat, video: VideoInProgress): void {
-  useCourseExports.setState(isVideoFormat(format) ? { video } : { busy: true });
-}
+type ExportTarget = Pick<ExportSnapshot, 'format' | 'courseId'>;
 
-function setEnded(format: ExportFormat): void {
-  useCourseExports.setState(isVideoFormat(format) ? { video: null } : { busy: false });
+function setProgress({ format, courseId }: ExportTarget, progress: VideoInProgress | null): void {
+  if (!isVideoFormat(format)) {
+    useCourseExports.setState({ busy: progress !== null });
+    return;
+  }
+  useCourseExports.setState((state) => {
+    const videoByCourse = new Map(state.videoByCourse);
+    if (progress) videoByCourse.set(courseId, progress);
+    else videoByCourse.delete(courseId);
+    return { videoByCourse };
+  });
 }
 
 /** Where an export is: in the queue of the videos, or being made. */
@@ -143,14 +150,14 @@ export function progressText({ status, queuePosition }: ExportSnapshot, t: Trans
  * Show an export until it has ended, and how it ended. `asked` is what this
  * page asked for; undefined for an export it only goes on with.
  */
-async function follow(id: string, t: Translate, toastId: string | number, asked?: ExportFormat) {
+async function follow(id: string, t: Translate, toastId: string | number, asked?: ExportTarget) {
   if (following.has(id)) return;
   following.add(id);
-  let format = asked;
+  let target = asked;
   const eta = createEta();
   const show = (job: ExportSnapshot) => {
-    format = job.format;
-    setUnderWay(job.format, { job, etaMs: eta(job.progress) });
+    target = job;
+    setProgress(job, { job, etaMs: eta(job.progress) });
     if (isVideoFormat(job.format)) return;
     toast.loading(progressText(job, t), {
       id: toastId,
@@ -161,7 +168,7 @@ async function follow(id: string, t: Translate, toastId: string | number, asked?
   try {
     const job = await followJob(() => runtime().getExportSnapshot({ id }), show);
     const dropped = cancelled.has(id) || job.status === 'cancelled';
-    format = job.format;
+    target = job;
     if (job.status === 'succeeded' && !dropped) {
       if (job.format === 'video') {
         useCourseExports.setState(({ videos }) => ({
@@ -184,7 +191,7 @@ async function follow(id: string, t: Translate, toastId: string | number, asked?
     toast.dismiss(toastId);
   } finally {
     following.delete(id);
-    if (format) setEnded(format);
+    if (target) setProgress(target, null);
   }
 }
 
@@ -231,13 +238,14 @@ export async function exportCourse(
   body: StartExportBody,
   t: Translate,
 ): Promise<void> {
-  setUnderWay(body.format, { job: null, etaMs: null });
+  const target = { courseId, format: body.format };
+  setProgress(target, { job: null, etaMs: null });
   // The dialog of the videos shows how far one is; a toast only says how it ended.
   const toastId = isVideoFormat(body.format)
-    ? `export-${body.format}`
+    ? `export-${courseId}-${body.format}`
     : toast.loading(t('export.exporting'));
   const fail = (text: string) => {
-    setEnded(body.format);
+    setProgress(target, null);
     toast.error(text, { id: toastId });
   };
   if (!(await saved(courseId))) return fail(t('export.error.unsaved'));
@@ -254,5 +262,5 @@ export async function exportCourse(
     );
   }
   untold.add(id);
-  await follow(id, t, toastId, body.format);
+  await follow(id, t, toastId, target);
 }

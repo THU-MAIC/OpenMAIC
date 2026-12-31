@@ -157,6 +157,36 @@
       "teacher-style-clone": "講師スタイル",
       "vocational": "職業訓練",
       "workshop-style": "ワークショップ"
+    },
+    "description": {
+      "build-personal-skill": "過去の授業やチャットから再利用できるスキルを作ります。",
+      "curriculum-planner": "つながりのある一連の授業を計画します。",
+      "zone-of-proximal-development": "自力でできることを確かめ、練習を支援します。",
+      "stage-dsl": "授業の構造を確認して編集します。",
+      "deep-interactive": "シミュレーションやゲーム、コードを使って学びます。",
+      "deep-research": "最新の資料を使ってテーマを調べます。",
+      "fact-check": "信頼できる情報源で事実を確認します。",
+      "feynman-learning": "簡単な言葉で説明して理解の抜けを見つけます。",
+      "journal-style": "手書きのノート風にページを仕上げます。",
+      "k12-core-literacy-planning": "育てたい資質・能力を軸に学校の授業を設計します。",
+      "learning-to-learn": "教科の内容と一緒に学習方法も教えます。",
+      "long-form-sitting": "長い授業を活動に分けて時間を配分します。",
+      "lecture-style": "実例とスライドを使って詳しく解説します。",
+      "page-clone": "ページを複製して内容を差し替えます。",
+      "papercraft-genui": "操作して楽しめる飛び出す絵本を作ります。",
+      "pptx-import": "元のレイアウトで PowerPoint スライドを取り込みます。",
+      "predict-observe-explain": "予想し、観察し、結果を説明するよう促します。",
+      "pro-editing": "既存ページの内容とレイアウトを見直します。",
+      "slide-craft": "文字と画像を読みやすく配置します。",
+      "slide-dsl": "スライドの各要素を確認して編集します。",
+      "social-emotional-learning": "授業の中で人との関わり方や感情の扱い方を学びます。",
+      "spiral-curriculum": "重要な考え方を繰り返し学び、理解を深めます。",
+      "stage-design": "授業を一回分計画して作ります。",
+      "style-clone": "見本のスライドのレイアウトを再利用します。",
+      "teacher-style-clone": "授業の録画や資料から教師の教え方を再現します。",
+      "understanding-by-design": "学習目標を決めてから評価と活動を設計します。",
+      "vocational": "安全を確認しながら作業手順を練習します。",
+      "workshop-style": "短い実習を通して学習を進めます。"
     }
   },
   "preview": {
@@ -346,6 +376,7 @@
       "material": "{{count}} 件の素材"
     },
     "error": {
+      "materialNotFound": "素材が見つかりません",
       "materialExtraction": "素材の解析に失敗しました",
       "listMaterials": "素材を確認できませんでした",
       "readMaterial": "素材を読めませんでした",

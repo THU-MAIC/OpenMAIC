@@ -33,7 +33,8 @@
     "PROVIDER_UNREACHABLE": "Keine Verbindung zum Modelldienst. Prüfen Sie Ihr Netzwerk und die API-Adresse in den Einstellungen oder versuchen Sie es später erneut.",
     "PROVIDER_QUOTA_EXHAUSTED": "Das Generierungskontingent ist aufgebraucht. Prüfen Sie Ihr Tarifkontingent oder Kontoguthaben, oder wenden Sie sich an den Administrator, bevor Sie es erneut versuchen.",
     "RATE_LIMITED": "Zu viele Anfragen. Versuchen Sie es später erneut.",
-    "UPSTREAM_ERROR": "Der Modelldienst hat einen Fehler zurückgegeben. Versuchen Sie es später erneut."
+    "UPSTREAM_ERROR": "Der Modelldienst hat einen Fehler zurückgegeben. Versuchen Sie es später erneut.",
+    "QWEN_VC_RECLONE_REQUIRED": "Eine gespeicherte geklonte Stimme ist nicht mit dem aktuellen Stimmziel kompatibel. Klonen Sie sie in den Einstellungen erneut, aktualisieren Sie alle Erzähler-Agenten, die sie verwenden, oder wenden Sie sich an Ihren Administrator, falls die Stimmeinstellungen nicht verfügbar sind."
   },
   "home": {
     "resumeGeneration": "Generierung fortsetzen",
@@ -243,7 +244,7 @@
     "success": "Kurs erfolgreich importiert",
     "error": {
       "invalidZip": "Ungültige Datei. Wähle eine .maic.zip- oder .pptx-Datei aus.",
-      "damaged": "Diese Kursdatei ist unvollständig oder beschädigt. Exportiere den Kurs erneut und importiere die neue Datei.",
+      "damaged": "Die Datei ist beschädigt oder unvollständig. Exportiere sie erneut oder lade sie noch einmal herunter.",
       "newerVersion": "Dieser Kurs wurde mit einer neueren Version von OpenMAIC exportiert. Aktualisiere OpenMAIC und importiere ihn dann erneut.",
       "tooLarge": "Dieser Kurs ist zu groß. Eine Kursdatei darf höchstens 1 GB groß sein, jedes Bild, Audio oder Video darin höchstens 200 MB.",
       "storageFull": "Dein Speicher ist voll. Lösche Kurse oder Materialien, die du nicht mehr brauchst, und versuche es erneut.",
@@ -928,6 +929,7 @@
   "pbl": {
     "emptyProject": "Das PBL-Projekt wurde noch nicht generiert. Erstelle es über die Kursgenerierung.",
     "v2": {
+      "guidedHistoryConflict": "Der Lernfortschritt konnte nicht zusammengeführt werden. Die Daten bleiben erhalten. Bitte kontaktiere den Kurs-Support.",
       "hero": {
         "title": "Projektbasiertes Lernen",
         "stage": "Phasen",
@@ -1048,6 +1050,10 @@
         "pdfNoText": "In dieser PDF wurde kein extrahierbarer Text gefunden.",
         "imageUploadFailed": "Das Bild konnte nicht hochgeladen werden. Versuchen Sie es später erneut.",
         "imageTooLargeNoStorage": "Das Bild ist zu groß, um es ohne konfigurierten Speicher anzuhängen (lokal max. 2 MB).",
+        "revisionFirst": "Halten wir hier kurz inne.",
+        "revisionSecond": "Eine weitere Überarbeitung ist nötig.",
+        "revisionFurther": "Bitte überarbeite deine Arbeit noch einmal.",
+        "revisionNextSteps": "Schau dir die Rückmeldung oben an und verbessere die ein oder zwei wichtigsten Punkte für den nächsten Schritt. Reiche die neue Fassung rechts ein, dann sehe ich sie mir noch einmal an.",
         "imageNeedsCaptionNoVision": "Das aktuelle Modell kann keine Bilder lesen. Füge vor dem Einreichen eine Textbeschreibung des Bildes hinzu oder wechsle in den Einstellungen zu einem bildfähigen Modell.",
         "unsupportedFileType": "Nicht unterstützter Dateityp. Akzeptiert werden nur Textdateien (.txt, .md, .csv, .json, .py, …) und PDF.",
         "pasteTab": "Text/Bild einfügen",
@@ -1234,7 +1240,7 @@
     "fileTooLarge": "Datei zu groß. Komprimieren oder teilen Sie die Datei und versuchen Sie es erneut.",
     "courseMaterialCountLimit": "Du kannst bis zu 5 Dateien als Kursmaterial hochladen",
     "courseMaterialTotalSizeLimit": "Kursmaterialien dürfen insgesamt bis zu {{size}} groß sein.",
-    "unsupportedCourseMaterial": "{{parser}} kann diesen Dateityp nicht lesen. Unterstützt: {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} kann {{files}} nicht lesen. Unterstützt: {{formats}}",
     "unsupportedMaterialFormat": "Dieses Format wird vom aktuellen Extraktor nicht unterstützt. Wechsle den Extraktor oder wähle eine andere Datei.",
     "materialQuotaExceeded": "Dein Materialspeicher ist voll. Lösche einige Materialien und versuche es erneut.",
     "materialUploadFailed": "Hochladen von {{name}} fehlgeschlagen. Bitte versuche es erneut.",
@@ -1243,7 +1249,7 @@
     "courseMaterialBundleLimit": "Bis zu {{count}} Dateien pro Kurs, insgesamt {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Diese gespeicherte Stimme muss erneut geklont werden. Laden Sie in den Stimmeinstellungen eine geeignete Referenzaufnahme hoch, wählen Sie die neue Stimme und starten Sie eine neue Generierung. Ein erneuter Versuch dieses pausierten Laufs verwendet weiterhin die ursprüngliche Stimme.",
+    "qwenCloneNewGenerationHint": "Diese gespeicherte Stimme muss erneut geklont werden. Laden Sie in den Stimmeinstellungen eine geeignete Referenzaufnahme hoch, wählen Sie die neue Stimme und starten Sie eine neue Generierung.",
     "pdfLoadFailed": "PDF-Datei konnte nicht geladen werden. Bitte versuche es erneut.",
     "pdfParseFailed": "PDF konnte nicht verarbeitet werden",
     "courseMaterialLoadFailed": "Kursmaterial konnte nicht geladen werden. Bitte versuche es erneut.",

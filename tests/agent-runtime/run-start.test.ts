@@ -188,6 +188,7 @@ describe('planRunStart', () => {
       prompt,
     };
     const followUpNote = composeFollowUpText({ text: 'later', materials }).slice('later'.length);
+    expect(followUpNote).toContain('materialId: material-1');
 
     for (const extra of [{}, { courseRefs }, { elementRefs }, { courseRefs, elementRefs }]) {
       const pending = { ...opening, ...extra };

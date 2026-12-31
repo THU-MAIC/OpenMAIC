@@ -20,7 +20,12 @@ import {
 } from '@openmaic/dsl';
 import { type AST, toAST } from './html-parser/index.js';
 import { type SvgPoints, toPoints, getSvgPathRange } from './svg-path-parser.js';
-import { inlineMathSource, proseToPlainText } from './pptx-rich-text.js';
+import {
+  chartSeriesName,
+  decodeHtmlEntities,
+  inlineMathSource,
+  proseToPlainText,
+} from './pptx-rich-text.js';
 import { toDataUri } from './inline-assets-shared.js';
 import { qrPngDataUrl } from './qr-png.js';
 import { placeholderStyleFor, renderScenePlaceholder } from './pptx-placeholder.js';
@@ -75,7 +80,7 @@ function formatHTML(html: string, ratioPx2Pt: number, slideNumbers: ReadonlyMap<
       const styleAttr =
         'attributes' in item ? item.attributes.find((attr) => attr.key === 'style') : null;
       if (styleAttr && styleAttr.value) {
-        const styleArr = styleAttr.value.split(';');
+        const styleArr = decodeHtmlEntities(styleAttr.value).split(';');
         for (const styleItem of styleArr) {
           const match = styleItem.match(/([^:]+):\s*(.+)/);
           if (match) {
@@ -107,20 +112,14 @@ function formatHTML(html: string, ratioPx2Pt: number, slideNumbers: ReadonlyMap<
 
       // An inline formula is one run holding its LaTeX source, never the
       // text of its rendered KaTeX tree.
-      const mathSource = inlineMathSource(item);
+      const text =
+        item.type === 'text'
+          ? decodeHtmlEntities(item.content.replace(/\n/g, ''))
+          : inlineMathSource(item);
 
       if ('tagName' in item && item.tagName === 'br') {
         slices.push({ text: '', options: { breakLine: true } });
-      } else if ('content' in item || mathSource !== null) {
-        const text =
-          mathSource !== null
-            ? mathSource
-            : (item as { content: string }).content
-                .replace(/&nbsp;/g, ' ')
-                .replace(/&gt;/g, '>')
-                .replace(/&lt;/g, '<')
-                .replace(/&amp;/g, '&')
-                .replace(/\n/g, '');
+      } else if (text !== null) {
         const options: pptxgen.TextPropsOptions = {};
 
         if (styleObj['font-size']) {
@@ -161,7 +160,11 @@ function formatHTML(html: string, ratioPx2Pt: number, slideNumbers: ReadonlyMap<
         if (styleObj['text-align']) options.align = styleObj['text-align'] as pptxgen.HAlign;
         if (styleObj['font-weight']) options.bold = styleObj['font-weight'] === 'bold';
         if (styleObj['font-style']) options.italic = styleObj['font-style'] === 'italic';
-        if (styleObj['font-family']) options.fontFace = styleObj['font-family'];
+        const family = styleObj['font-family'];
+        if (family) {
+          // DrawingML takes one typeface, without CSS quotes or fallback families.
+          options.fontFace = family.match(/^(['"])(.*?)\1/)?.[2] ?? family.split(',')[0].trim();
+        }
         if (styleObj['href']) {
           const href = styleObj['href'];
           const link = getLinkOption(
@@ -533,9 +536,8 @@ export async function exportPptx(
   };
 
   // Set layout based on aspect ratio
-  if (viewportRatio === 0.625) pptx.layout = 'LAYOUT_16x10';
-  else if (viewportRatio === 0.75) pptx.layout = 'LAYOUT_4x3';
-  else pptx.layout = 'LAYOUT_16x9';
+  pptx.defineLayout({ name: 'CANVAS', width: 10, height: 10 * viewportRatio });
+  pptx.layout = 'CANVAS';
 
   const slideNumbers = pptxSlideNumbers(deck, slides);
   const placeholderStyle = placeholderStyleFor(slides);
@@ -877,7 +879,7 @@ export async function exportPptx(
         for (let i = 0; i < el.data.series.length; i++) {
           const item = el.data.series[i];
           chartData.push({
-            name: `Series ${i + 1}`,
+            name: chartSeriesName(el.data.legends?.[i], i),
             labels: el.data.labels,
             values: item,
           });

@@ -23,6 +23,27 @@ const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ',
 };
 
+// A reference outside the XML 1.0 Char production must stay literal in the slide.
+function isXmlCharacter(code: number): boolean {
+  return (
+    code === 0x9 ||
+    code === 0xa ||
+    code === 0xd ||
+    (code >= 0x20 && code <= 0xd7ff) ||
+    (code >= 0xe000 && code <= 0xfffd) ||
+    (code >= 0x10000 && code <= 0x10ffff)
+  );
+}
+
+/** The same plain-text name goes into the chart cache and the embedded workbook. */
+export function chartSeriesName(legend: string | undefined, index: number): string {
+  let name = '';
+  if (typeof legend === 'string') {
+    for (const char of legend) name += isXmlCharacter(char.codePointAt(0)!) ? char : ' ';
+  }
+  return name.trim() ? name : `Series ${index + 1}`;
+}
+
 /** Decode the character references sanitizers and serializers emit. */
 export function decodeHtmlEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity: string) => {
@@ -31,7 +52,7 @@ export function decodeHtmlEntities(value: string): string {
         entity[1] === 'x' || entity[1] === 'X'
           ? parseInt(entity.slice(2), 16)
           : parseInt(entity.slice(1), 10);
-      if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return match;
+      if (!isXmlCharacter(code)) return match;
       return code === 0xa0 ? ' ' : String.fromCodePoint(code);
     }
     return NAMED_ENTITIES[entity.toLowerCase()] ?? match;

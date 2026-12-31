@@ -539,6 +539,7 @@ describe('pages moved elsewhere while the text of one is edited here', () => {
     const calls = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/edit'));
     expect(calls).toHaveLength(1);
     return JSON.parse(String(calls[0]![1]!.body)) as {
+      saveOrder: { writer: string; sequence: number };
       scenes: { id: string; changed?: string[]; content: { title: string; order: number } }[];
     };
   }
@@ -570,6 +571,7 @@ describe('pages moved elsewhere while the text of one is edited here', () => {
     expect(titleOf('scene-3')).toBe('typed locally');
     const body = await sentEdit(saver);
     expect(body).toEqual({
+      saveOrder: { writer: expect.stringMatching(/^[A-Za-z0-9_-]{21}$/), sequence: 1 },
       scenes: [
         {
           id: 'scene-3',
@@ -590,6 +592,7 @@ describe('pages moved elsewhere while the text of one is edited here', () => {
 
     expect(shownIds()).toEqual(['scene-3', 'scene-5', 'scene-1', 'scene-2', 'scene-4']);
     expect(await sentEdit(saver)).toEqual({
+      saveOrder: { writer: expect.stringMatching(/^[A-Za-z0-9_-]{21}$/), sequence: 1 },
       scenes: [expect.objectContaining({ id: 'scene-3', changed: ['title'] })],
     });
   });

@@ -29,7 +29,8 @@
  *
  * Step 3: Implement the adapter and register it on the server
  *   - Implement the API calls in lib/media/adapters/<provider>-adapter.ts
- *   - For async task-based providers, use runPolledTask from lib/media/polled-task.ts
+ *   - For async task-based providers, use runPolledTask from lib/media/polled-task.ts,
+ *     and assertResponseOk on the answers to its polls
  *   - Add an entry pairing the catalog entry with the adapter to
  *     IMAGE_REGISTRY (lib/server/media/image-registry.ts) or VIDEO_REGISTRY
  *     (lib/server/media/video-registry.ts)

@@ -33,7 +33,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { OPENMAIC_GITHUB_URL } from '@/lib/workbench/shell-links';
 import { GITHUB_STARS_ENDPOINT, formatStarCount } from '@/lib/workbench/github-stars';
-import { useBrand, useIsDesktop } from '@/lib/brand/brand-context';
+import { useBrand } from '@/lib/brand/brand-context';
 import { ProLaunchPanel, type PromptSeed } from '@/components/workbench/ProLaunchPanel';
 import type { CourseMentionSource } from '@/lib/workbench/course-mention';
 import type { MaterialSeed } from '@/components/workbench/compose-extras';
@@ -72,7 +72,6 @@ export function WorkspaceHome({
 }) {
   const { t } = useI18n();
   const brand = useBrand();
-  const isDesktop = useIsDesktop();
   const { composerNotice, hidden: hiddenEntries, homeSection } = useWorkbenchShellExtensions();
 
   return (
@@ -103,7 +102,7 @@ export function WorkspaceHome({
           {/* Beat one: the lockup. */}
           <div className="ws-enter ws-d1 flex flex-col items-center">
             <div className="relative w-fit" data-testid="pro-workspace-hero-lockup">
-              {isDesktop && !brand.logoHasWordmark ? (
+              {!brand.logoHasWordmark ? (
                 // A brand whose mark carries no wordmark gets the product name
                 // beside it, exactly as the classic hero does.
                 <div className="flex items-center gap-3">

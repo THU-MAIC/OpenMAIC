@@ -121,7 +121,11 @@ export interface Highlight {
 // Public entry point
 // ---------------------------------------------------------------------------
 
-export function computeCompletionStats(project: PBLProjectV2): CompletionStats {
+/** A finished Runtime study can include the public goal list without
+ * handing the client the private instructions it was derived from. */
+export type ReportProject = PBLProjectV2 & { readonly goalScaffold?: ScenarioActGoalScaffold[] };
+
+export function computeCompletionStats(project: ReportProject): CompletionStats {
   // One-time fork at the entry point: a scenario project and a normal project
   // share NO downstream computation. This keeps the normal-project path
   // byte-identical to before (it never touches scenario code) and the scenario
@@ -294,7 +298,7 @@ export function normalizeActGoals(
  *  the final evaluator. Pure; reads only persisted project data, no server-only
  *  deps. The per-act goal coverage (LLM goal-coverage verdict) is the real
  *  scenario signal — there is no choice-decision scoreboard. */
-function computeScenarioStats(project: PBLProjectV2): ScenarioCompletionStats {
+function computeScenarioStats(project: ReportProject): ScenarioCompletionStats {
   // ACT MODEL: beats are background checkpoints all marked done on "finish
   // act", so per-beat counts are meaningless. Count completed ACTS (roleplay
   // milestones) and sum turns/time across them.
@@ -318,7 +322,9 @@ function computeScenarioStats(project: PBLProjectV2): ScenarioCompletionStats {
   // alignment gate), still surface the authored act→goal scaffold read-only so
   // the page keeps a structured review instead of dropping to bare narrative.
   // Mutually exclusive with goalCoverage; omitted when the scaffold is empty.
-  const goalScaffold = goalCoverage ? undefined : scenarioActGoalsScaffold(project);
+  const goalScaffold = goalCoverage
+    ? undefined
+    : (project.goalScaffold ?? scenarioActGoalsScaffold(project));
   return {
     kind: 'scenario',
     sceneCaption: trimmedPBLText(project.scenario?.sceneVisual?.caption) || undefined,
@@ -335,7 +341,7 @@ function computeScenarioStats(project: PBLProjectV2): ScenarioCompletionStats {
  *  (`PBLEvaluation.actGoals` on the latest final eval) into a coverage summary.
  *  Returns undefined when there is no final eval or it carried no act goals →
  *  the completion page omits the per-act review. Pure. */
-function buildGoalCoverage(project: PBLProjectV2): ScenarioGoalCoverage | undefined {
+export function buildGoalCoverage(project: PBLProjectV2): ScenarioGoalCoverage | undefined {
   const finalEval = project.evaluations.filter((e) => e.kind === 'final').at(-1);
   const acts = finalEval?.actGoals;
   if (!acts || acts.length === 0) return undefined;

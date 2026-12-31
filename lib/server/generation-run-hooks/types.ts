@@ -1,9 +1,9 @@
 /**
  * Host hooks for server-side generation work: course generation runs, the
- * background extraction of uploaded materials, and the messages that put the
- * agent of the workbench to work.
+ * background extraction of uploaded materials, workbench messages and project
+ * teaching.
  *
- * Eight points where a host adds behavior around generation without forking
+ * Points where a host adds behavior around generation without forking
  * the run engine, for example to meter usage, enforce a quota or keep an
  * audit trail:
  *
@@ -12,6 +12,8 @@
  *   and say how many courses that owner may have in progress.
  * - {@link GenerationRunHooks.authorizeSessionTurn}: admit or refuse a message
  *   to the agent before it is posted, and attach attributes to it.
+ * - {@link GenerationRunHooks.authorizePblTeaching}: admit or refuse new
+ *   teaching work in a guided project or role-play.
  * - {@link GenerationRunHooks.authorizeUpload}: admit or refuse a file before
  *   it is uploaded, and attach attributes to it.
  * - {@link GenerationRunHooks.authorizeExport}: admit or refuse the export of a
@@ -69,12 +71,8 @@ export interface GenerationStartContext {
    * With `media`, the run only generates those images and videos of a course.
    */
   readonly input: Readonly<GenerationRunInput>;
-  /**
-   * The request, for its headers. Its body was already read. For a start
-   * through the Runtime it carries that request's headers, without the
-   * credential and principal headers the Runtime authenticated it by.
-   */
-  readonly request: Request;
+  /** The request's headers, without `authorization`, `proxy-authorization`, `cookie` and the Runtime's credentials. */
+  readonly headers: Headers;
   readonly origin: GenerationStartOrigin;
 }
 
@@ -90,6 +88,22 @@ export interface GenerationRunLimits {
   readonly maxWaiting?: number | null;
 }
 
+/** The refusal a synchronous admission hook answers when it does not let a request through. */
+export interface HostAdmissionRefusal {
+  readonly allow: false;
+  /** The HTTP status of the refusal: 400-499, but not 401. */
+  readonly status: number;
+  /** The code of the error body, one of the host's own: upper-case letters, digits and `_`. */
+  readonly code: string;
+  /**
+   * Shown to the owner as plain text, on one line. More than 300
+   * characters are cut.
+   */
+  readonly message: string;
+  /** Added to the refusal (a `Retry-After`, say). */
+  readonly headers?: HeadersInit;
+}
+
 /** The answer of {@link GenerationRunHooks.authorizeStart}. */
 export type GenerationStartDecision =
   | {
@@ -102,17 +116,7 @@ export type GenerationStartDecision =
       /** The owner's limits for this request. */
       readonly limits?: GenerationRunLimits;
     }
-  | {
-      readonly allow: false;
-      /** The HTTP status of the refusal, 400-599. */
-      readonly status: number;
-      /** The `errorCode` of the error body: upper-case letters, digits and `_`. */
-      readonly code: string;
-      /** The `error` of the error body, shown to the client. */
-      readonly message: string;
-      /** Added to the refusal (a `Retry-After`, say). */
-      readonly headers?: HeadersInit;
-    };
+  | HostAdmissionRefusal;
 
 /**
  * What {@link GenerationRunHooks.authorizeSessionTurn} is given. It holds
@@ -139,6 +143,17 @@ export interface SessionTurnContext {
   readonly headers: Headers;
 }
 
+/** What {@link GenerationRunHooks.authorizePblTeaching} is given. */
+export interface PblTeachingContext {
+  readonly principal: OwnerPrincipal;
+  readonly courseId: string;
+  readonly studyId: string;
+  /** The request headers without credentials or cookies. */
+  readonly headers: Headers;
+}
+
+export type PblTeachingDecision = { readonly allow: true } | HostAdmissionRefusal;
+
 /** What {@link GenerationRunHooks.authorizeExport} is given. */
 export interface ExportContext {
   readonly principal: OwnerPrincipal;
@@ -147,13 +162,11 @@ export interface ExportContext {
   readonly courseId: string;
   /** What was asked for: the `format`, and the choices it has. */
   readonly options: Readonly<StartExportBody>;
-  /** The request headers as for authorizeStart through the Runtime. */
+  /** The request's headers, without `authorization`, `proxy-authorization`, `cookie` and the Runtime's credentials. */
   readonly headers: Headers;
 }
 
-export type ExportDecision =
-  | { readonly allow: true }
-  | Extract<GenerationStartDecision, { allow: false }>;
+export type ExportDecision = { readonly allow: true } | HostAdmissionRefusal;
 
 /** What {@link GenerationRunHooks.authorizeUpload} is given. */
 export interface UploadContext {
@@ -212,20 +225,7 @@ export type SessionTurnDecision =
       /** Kept with the message or the material (at most 8 KiB as JSON), and never sent to a client. */
       readonly attributes?: GenerationRunAttributes;
     }
-  | {
-      readonly allow: false;
-      /** The HTTP status of the refusal: 400-499, but not 401. */
-      readonly status: number;
-      /** The code of the error body, one of the host's own: upper-case letters, digits and `_`. */
-      readonly code: string;
-      /**
-       * Shown to the owner as plain text, on one line. More than 300
-       * characters are cut.
-       */
-      readonly message: string;
-      /** Added to the refusal (a `Retry-After`, say). */
-      readonly headers?: HeadersInit;
-    };
+  | HostAdmissionRefusal;
 
 /**
  * One claimed execution, as {@link GenerationRunHooks.wrapExecution} is told
@@ -390,6 +390,14 @@ export interface GenerationRunHooks {
    * seconds is a `500` with the same effect.
    */
   readonly authorizeSessionTurn?: (context: SessionTurnContext) => Promise<SessionTurnDecision>;
+  /**
+   * May this learner start a teaching step in a guided project or role-play?
+   * Asked outside the transaction, including for an explicit retry. A refusal
+   * leaves the study and command key untouched. Replays of accepted commands,
+   * automatic follow-up steps and background recovery do not ask again.
+   * Concurrent requests can both ask. Do not charge or reserve here.
+   */
+  readonly authorizePblTeaching?: (context: PblTeachingContext) => Promise<PblTeachingDecision>;
   /**
    * May the owner upload this file? Called when the upload of a material, or of
    * a course package to import (`application/zip`), is registered, after the

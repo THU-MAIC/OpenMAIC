@@ -143,6 +143,26 @@ describe('the models of a saved provider', () => {
       expect(provider.lastHeaders()!.authorization).toBe('Bearer test-key');
     });
 
+    it('probes a preset without discovery when the provider uses a custom endpoint', async () => {
+      const provider = await answering(200, JSON.stringify({ data: [{ id: 'custom-chat' }] }));
+      setWorkspaceLayerLoaderForTests(async () => ({
+        source: 'workspace',
+        config: {
+          providers: {
+            mine: { preset: 'volcengine-ark', apiKey: 'ark-test', baseUrl: provider.origin },
+          },
+        },
+      }));
+
+      const res = await listModels('mine');
+
+      expect({ status: res.status, json: await res.json() }).toEqual({
+        status: 200,
+        json: { models: [{ id: 'custom-chat' }], total: 1, filtered: 0 },
+      });
+      expect(provider.lastUrl()).toBe('/v1/models');
+    });
+
     it('refuses a redirect with the redirect contract and never follows it', async () => {
       const target = await answering(200, '{"data":[{"id":"sink"}]}');
       const origin = await answering(302, 'redirect response body', {
@@ -247,6 +267,27 @@ describe('the models of a saved provider', () => {
       const res = await postProbeModels({ baseUrl: `http://127.0.0.1:${await closedPort()}` });
       expect(res).toEqual(CONNECTION_FAILED);
     });
+  });
+
+  it('does not probe a preset whose endpoint has no model list', async () => {
+    setWorkspaceLayerLoaderForTests(async () => ({
+      source: 'workspace',
+      config: { providers: { mine: { preset: 'volcengine-ark', apiKey: 'ark-test' } } },
+    }));
+
+    const res = await listModels('mine');
+
+    expect({ status: res.status, json: await res.json() }).toEqual({
+      status: 404,
+      json: {
+        error: {
+          code: 'PROVIDER_NOT_FOUND',
+          message: 'This provider does not expose a model list',
+        },
+      },
+    });
+    expect(mocks.promisesLookup).not.toHaveBeenCalled();
+    expect(mocks.callbackLookup).not.toHaveBeenCalled();
   });
 
   it('refuses a saved base URL host that rebinds to loopback between validation and connect', async () => {

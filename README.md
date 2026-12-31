@@ -48,11 +48,16 @@
 
 ## 🗞️ News
 
+- **2026-12-30** — [v1.8.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.0): **Standalone Runtime, `openmaic` CLI & zero-setup bundled PostgreSQL** — course generation, workbench conversations, incremental course editing, quizzes, cross-device progress, project studies (programming, guided projects, and role-plays), Native classroom chat, unified materials, and server-side import/export now run through one dedicated Runtime process behind a public OpenAPI contract and TypeScript SDK, alongside the new `openmaic` CLI and bundled PostgreSQL 16 for source checkouts on macOS, Linux (glibc), and Windows (x64). Also adds Olive Token Plan sign-in and in-page subscription/credit purchases, PowerPoint import as editable courses, an editor course-issues panel with "Fix with AI", standardized localized error reporting, a `host/` directory for self-hosted deployments, and Debian slim Docker images on Node.js 24 (read **Breaking Changes** and **Behavior Changes** before upgrading).
 - **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport fix** — the shared provider transport now limits the decompressed size of provider responses. A patch release on top of 1.7.0 with no configuration, database or API changes; every deployment should upgrade.
 - **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **A redesigned four-stage PBL classroom & runnable programming projects you can generate yourself** — each project milestone now runs in four learner-paced stages (discuss and decide, review the plan, write and test the code, recap with a quiz) with a mentor, a planner and a coder, whiteboard explanations, code highlighting, an avatar-sized assistant and replies you can pause, resume or interrupt; in the Workbench the agent builds runnable programming projects, checks them in an offline sandbox and publishes them once they pass. Also adds local PPTX extraction, ElevenLabs voice cloning, MiniMax-M4 and Xiaomi MiMo Token Plan presets, and per-model image and video checks (read **Breaking Changes** before upgrading).
 - **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): **Workbench attachments, context-limit recovery, per-model video validation & stability fixes** — adds a workbench attachment strip with thumbnails and any-file paste/drop, "Start a new chat" recovery when a conversation hits the context limit, and GLM-5.4 / MiniMax Flash effort controls; removes retired image models and validates Seedance and Kling video options per model (read **Behavior Changes** before upgrading), alongside classroom failure toasts, Pi director loop protection, graceful agent-runtime shutdown, multi-replica PBL sandbox maintenance, and malformed-table rendering fixes.
 - **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion & explanation boards, durable video export queue, and package-only slide rendering** — adds a guided PBL tutor companion with project explanation boards, opt-in PostgreSQL video export queuing (`RENDER_DURABLE_QUEUE`), Token Plan quota visibility, workbench voice dictation, and MiniMax voice management; removes the legacy in-app slide renderers and retires legacy provider environment variables and headers (read **Breaking Changes** before upgrading).
 - **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0): **A brand-new home, redesigned end to end** — the home page becomes the workbench, with the course beside the conversation and one full-screen classroom for learning and editing; now also on phones. Off by default (`NEXT_PUBLIC_WORKBENCH_ENABLED`); one-way upgrade where the agent runtime runs.
+
+<details>
+<summary>Earlier releases</summary>
+
 - **2026-11-09** — [v1.4.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.2): **course-level undo** for manual edits and agent runs; sandboxes open to every admitted owner.
 - **2026-11-05** — [v1.4.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.1): edits and learner progress kept through background syncs; faster loading on slow connections.
 - **2026-11-04** — [v1.4.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.0): **PBL v3** — build a working project with an AI tutor, milestone by milestone. One-way upgrade.
@@ -60,10 +65,6 @@
 - **2026-10-29** — [v1.3.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.3.0): **knowledge base** — uploads kept, foldered and `@`-mentionable; one-way upgrade.
 - **2026-10-18** — [v1.2.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.2.1): web research — Kimi, DeepSeek and Firecrawl search, and a hosted `webFetch` reader.
 - **2026-10-16** — [v1.2.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.2.0): **server-first is stable** — generation survives closed tabs, models live in `openmaic.yml`, classroom export to PPTX and HTML.
-
-<details>
-<summary>Earlier releases</summary>
-
 - **2026-10-05** — [v1.1.3](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.1.3): security — course documents served by `/api/persistence` carry only sanitized slide HTML ([GHSA-6c52-8h4v-5xvg](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-6c52-8h4v-5xvg)).
 - **2026-09-28** — [v1.1.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.1.2): security — provider requests connect only to validated addresses and refuse redirects ([GHSA-g87c-cm4q-cw5x](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-g87c-cm4q-cw5x)).
 - **2026-09-27** — [v1.1.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.1.1): security — hardened MinerU Cloud parsing ([GHSA-cpjc-vgjh-c5jp](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-cpjc-vgjh-c5jp)).
@@ -152,10 +153,10 @@ The slots you write are the server's defaults; users can change them, or connect
 | Upgrading: migrate provider variables, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK` and `MODEL_ROUTES` to `openmaic.yml` or Model Settings | [Migrating from the legacy configuration](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) |
 | Which models users may pick: a provider whose key the server holds and that selects an upstream model offers only the models in its `models` list, plus the slot, default and fallback models | [Model authorization](packages/docs/content/docs/configuration.mdx#model-authorization-for-server-managed-providers) |
 
-**Providers:** OpenAI, Azure OpenAI, Anthropic, Amazon Bedrock, Google Gemini, DeepSeek, Qwen, Kimi, MiniMax, Grok (xAI), OpenRouter, TokenDance, Doubao, Tencent Hunyuan/TokenHub, Xiaomi MiMo, GLM (Zhipu), Ollama, [Lemonade](#lemonade-local-ai) and [FunASR](#funasr-local-asr) (local), and any OpenAI-compatible API.
+**Providers & Token Plans:** OpenAI, Azure OpenAI, Anthropic, Amazon Bedrock, Google Gemini, DeepSeek, Qwen, Kimi, MiniMax, Grok (xAI), OpenRouter, TokenDance, Doubao / Volcengine Ark, Tencent Hunyuan / TokenHub, Xiaomi MiMo, GLM (Zhipu), Jina AI (web search & fetch), Ollama, [Lemonade](#lemonade-local-ai) and [FunASR](#funasr-local-asr) (local), and any OpenAI-compatible chat or image API. In **Settings → Token Plan**, you can also connect **Olive** by signing in (no API key required) to cover chat, images, video, speech, transcription, document parsing, web search, and page reading from one subscription, or connect single-key Token Plans (TokenDance, MiniMax, Volcengine Ark Agent Plan, Xiaomi MiMo, Kimi, DeepSeek).
 
 > [!TIP]
-> **Recommended setup:** OpenMAIC is at its best with every modality turned on — generated illustrations, narration, video clips, web search, and web fetch. A token plan configures the capabilities it supports with one key (see the examples below). Choose a fast long-context model such as `deepseek-v4.1-flash` as the default.
+> **Recommended setup:** OpenMAIC is at its best with every modality turned on — generated illustrations, narration, video clips, web search, and web fetch. Sign in to **Olive** in **Settings → Token Plan**, or configure a single-key token plan (see the examples below), and choose a fast long-context model such as `deepseek-v4.1-flash` as the default.
 
 <details>
 <summary><b>More examples</b>: token plans, Xiaomi MiMo and GLM, Amazon Bedrock</summary>
@@ -305,10 +306,9 @@ pnpm openmaic runs confirm <id>                         # confirms the outline
 ```
 
 A generation goes on in the runtime when the command is closed;
-`pnpm openmaic runs follow <id>` shows it again. `pnpm openmaic courses` and
-`pnpm openmaic folders` list and organize the course library of the
-installation, and `pnpm openmaic sessions` talks to the agent of the workbench.
-See [`cli/README.md`](cli/README.md).
+`pnpm openmaic runs follow <id>` shows it again. The CLI also covers courses,
+folders, materials, workbench sessions, project studies, exports, model settings,
+skills, and learner profiles. See [`cli/README.md`](cli/README.md).
 
 Use a process manager or container to keep the server running so generation can
 continue after the browser leaves the page. See the
@@ -372,7 +372,7 @@ The Compose file is a **personal installation**: it runs in [single-user mode](#
    OPENMAIC_PUBLISH_ADDRESS=0.0.0.0 docker compose up -d --build
    ```
 
-`OPENMAIC_PUBLISH_ADDRESS`, `OPENMAIC_PORT` and `PERSISTENCE_POSTGRES_PASSWORD` come from your shell or a `.env` file next to `docker-compose.yml`, not from `.env.local`. Overriding the Compose defaults, rotating the database password and the full upgrade notes are in [Hosting and identity](packages/docs/content/docs/hosting.mdx#docker-compose-as-a-personal-installation).
+`OPENMAIC_PUBLISH_ADDRESS`, `OPENMAIC_PORT` and `PERSISTENCE_POSTGRES_PASSWORD` come from your shell or a `.env` file next to `docker-compose.yml`, not from `.env.local`. If you open a personal single-user installation without `ACCESS_CODE` via a custom domain (other than `localhost`, IP addresses, or local network names such as `.local`, `.localhost`, `.internal`, `.lan`, and `.home.arpa`), set `OPENMAIC_APP_ORIGIN` in `.env.local` to your public site URL. Overriding the Compose defaults, rotating the database password and the full upgrade notes are in [Hosting and identity](packages/docs/content/docs/hosting.mdx#docker-compose-as-a-personal-installation).
 
 > [!IMPORTANT]
 > **Upgrading a Compose deployment?** PostgreSQL now always starts, the app is published on `127.0.0.1` only, and every visitor is the same single owner. If `.env.local` sets `PERSISTENCE_SHARED_OWNER_ID`, also set `OWNER_SINGLE_USER=false`, or the app refuses to start. Read [Upgrading a Compose deployment](packages/docs/content/docs/hosting.mdx#upgrading-a-compose-deployment) first.
@@ -439,7 +439,7 @@ for every kind of deployment.
 
 ### Server-backed persistence (PostgreSQL)
 
-OpenMAIC keeps courses on the server. Course documents, folders, chat history, learner sessions and generated media live in PostgreSQL (media optionally in S3), served by the app itself at `/api/persistence`. The browser keeps only what belongs to the device, such as settings, playback position and caches; **Settings → Clear Local Cache** never touches the server.
+OpenMAIC keeps courses on the server. Course documents, folders, chat history, learner progress, quizzes, learner profiles, runtime sessions, materials, and generated media live in PostgreSQL (media optionally in S3), served through the Runtime (`/api/v1`) and persistence endpoints. The browser keeps only device-local state such as volume, layout, and local caches; **Settings → Clear Local Cache** never touches the server.
 
 - **`DATABASE_URL`** names the database. Compose sets it for you. Without it, `pnpm dev`, `pnpm start` and `openmaic serve` use the [bundled database](#your-data); a deployment, such as the Docker image or a server with an `ACCESS_CODE`, prints the fix and exits with code `1`.
 - **Courses an older build kept in the browser** are imported once per browser, automatically, the first time it opens the upgraded app. The browser copy is left untouched.
@@ -452,17 +452,18 @@ OpenMAIC keeps courses on the server. Course documents, folders, chat history, l
 | Single user (default with Compose and the bundled database) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
 | Shared team | `PERSISTENCE_SHARED_OWNER_ID=<id>` together with `ACCESS_CODE` | One library for the team behind the access code |
 | Anonymous (default with your own `DATABASE_URL`) | nothing | One library per browser cookie; a second browser sees an empty one |
-| Your own accounts | owner auth methods registered in `lib/server/instrumentation-node.ts` | One library per signed-in account |
+| Your own accounts | owner auth methods registered in `host/server.ts` (`registerHost`) | One library per signed-in account |
 
 Set the mode before the first start of 1.2.0: classrooms that 1.1.x saved as files are imported for the owner configured then. See [Upgrading from 1.1.x](packages/docs/content/docs/deployment.mdx#upgrading-from-11x) for every kind of deployment.
 
 Running OpenMAIC for other people, or embedding it in your own product? [Hosting and identity](packages/docs/content/docs/hosting.mdx) covers:
 
-- [who can read and write stored data](packages/docs/content/docs/hosting.mdx#who-can-read-and-write-stored-data), and the removed `PERSISTENCE_DEV_TOKEN`;
+- [the `host/` directory](packages/docs/content/docs/hosting.mdx#the-host-directory) for keeping deployment hooks, UI providers, proxy rules, and Next.js config out of core files;
+- [who can read and write stored data](packages/docs/content/docs/hosting.mdx#who-can-read-and-write-stored-data);
 - [asset collection, quotas and S3 egress](packages/docs/content/docs/hosting.mdx#asset-storage) (`ASSET_*`);
 - [every startup check](packages/docs/content/docs/hosting.mdx#startup-checks);
 - [owner identity](packages/docs/content/docs/hosting.mdx#owner-identity): [single-user mode](packages/docs/content/docs/hosting.mdx#single-user-mode), [registering auth methods](packages/docs/content/docs/hosting.mdx#registering-owner-auth-methods), a [signed-JWT gateway recipe](packages/docs/content/docs/hosting.mdx#recipe-accounts-through-an-identity-gateway-signed-jwt) and [claiming anonymous work](packages/docs/content/docs/hosting.mdx#claiming-anonymous-work);
-- [host extension hooks](packages/docs/content/docs/hosting.mdx#host-extension-hooks) for course creation, the library, uploads and asset byte stores.
+- [host extension hooks](packages/docs/content/docs/hosting.mdx#host-extension-hooks) for course access, service calls, uploads, error sentences, and asset byte stores.
 
 ### Optional: ACCESS_CODE (Shared Deployments)
 
@@ -493,7 +494,7 @@ slots:
     api: openai-completions        # or openai-responses
 ```
 
-The `agent` slot must not set `thinking.effort`. Its routes, the `DEFAULT_MODEL` caveat and runner tuning are in [Hosting and identity](packages/docs/content/docs/hosting.mdx#agent-workbench-and-runtime).
+The `agent` slot must not set `thinking.effort`. Its routes and runner tuning are in [Hosting and identity](packages/docs/content/docs/hosting.mdx#agent-workbench-and-runtime).
 
 <a id="lemonade-local-ai"></a>
 
@@ -643,10 +644,10 @@ Voice registration works only on the `vllm-omni` backend; `python-api` and `nano
 
 ## ✨ Features
 
-### Agent Workbench (v1.0.0)
+### Agent Workbench
 
 The workbench adds a conversational course-building agent to OpenMAIC.
-Its durable sessions can be resumed after a worker restart, accept follow-up
+Its durable sessions run in the Runtime, survive worker restarts, accept follow-up
 instructions while running, and stream a replayable event history to the chat
 surface.
 
@@ -654,10 +655,12 @@ Where it is enabled, the workbench is the home page (`/`, also at
 `/workspace`). Its rail carries search, My courses, the knowledge base, the
 conversation and course lists, and an account menu with the language, theme,
 model settings and project links; beside it sit a chat pane and a classroom
-pane whose open courses stay in tabs. A classroom opens full screen with
-Learn | Edit, and a standalone classroom page opens in the workspace from its
-collapse button. Every entry remains gated by the public workbench flag plus
-the configured server runtime; with it off, the classic home page is unchanged.
+pane whose open courses stay in tabs (on phones, **Home** and **My** bottom
+tabs keep workspace navigation accessible). A classroom opens full screen with
+Learn | Edit, an editor header issues list with course-level **Fix with AI**,
+and incremental course saving that preserves concurrent edits. Every entry
+remains gated by the public workbench flag plus the configured server runtime;
+with it off, the classic home page is unchanged.
 
 The agent works through explicit, validated tools rather than editing opaque
 blobs:
@@ -665,47 +668,29 @@ blobs:
 | Area | Capabilities |
 | --- | --- |
 | **Plan and organize** | Plan multi-lesson curricula; create courses and folders; rename and move courses |
-| **Build and edit** | Read/search the stage DSL; atomically patch one scene; generate, duplicate, insert, delete, and reorder pages; edit narration and deck structure |
-| **Use materials** | Upload files; extract documents, audio, and video; search extracted text; fetch trusted web URLs; reuse material media |
+| **Build and edit** | Read/search the stage DSL; atomically patch scenes; generate, duplicate, insert, delete, and reorder pages; edit narration; inspect and fix course issues |
+| **Build projects** | Author runnable Python/Java programming projects, verify them in an offline sandbox, and publish passing snapshots to the four-stage PBL classroom |
+| **Use materials** | Upload files; extract documents, audio, and video; search extracted text; read image assets by ID (vision models); fetch web URLs; reuse material media |
 | **Create media** | Generate images and videos through configured server providers; generate narration audio |
 | **Import and inspect** | Import `.pptx` slides with their layout preserved; render scene previews for visual inspection when available |
-| **Configure the classroom** | List available voices, set the agent roster, and clone/register a voice when a pluggable registration adapter is configured |
+| **Configure the classroom** | List available voices, set the agent roster, and clone/register voices when supported by the speech provider |
 
 Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
-lecture, workshop, vocational, and other teaching styles, slide/stage craft,
+lecture, workshop, vocational, Journal Style, Papercraft GenUI, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
-and can be created, read, and patched through the same runtime.
-
-The server-backed workbench also exposes owner-scoped folder routes and a
-per-viewer stage metadata sidecar for ownership, publication, and
-generation-complete state. A stage ID acts as the capability for reading a
-non-deleted course, but stage mutations remain restricted to its owner. The
-material upload contract stores supported source bytes before lease-fenced
-document or media extraction records derived text and images; media extraction
-can select AliDocMind or the optional local ffmpeg/ffprobe provider.
-
-Under the hood, agent sessions are database-backed with leases, heartbeats,
-crash resume, cancellation, and follow-up steering, and database-maintained
-revision counters keep per-stage and per-scene freshness monotonic so the
-workbench refetches only the scenes that changed. Server routes resolve LLM,
-media, ASR/TTS, and search configuration provider-neutrally: credentials never
-reach the browser, uniform `<CAP>_<PREFIX>_ENABLED=false` switches can force
-off any served capability, startup validation warns about bad model
-configuration, and unresolved model routes fail loudly instead of guessing a
-vendor.
+and can be created, read, and patched through the Runtime.
 
 ### Pluggable Storage
 
-OpenMAIC stores course documents, learner runtime records and assets on the
-server, in PostgreSQL. The `@openmaic/storage` package defines swappable stores
-for those primitives — PostgreSQL-backed documents, learner runtime, assets,
-durable agent sessions, session materials, and user skills, plus browser
-implementations for embedders — and HTTP clients connect the browser to the
-embedded persistence endpoint, while the server asset layer can keep bytes in
-PostgreSQL or S3. Device-scoped KV values (settings, playback position) stay in
-the browser.
+OpenMAIC stores course documents, learner runtime records, progress, quizzes,
+materials, skills, and assets on the server in PostgreSQL. The `@openmaic/storage`
+package defines swappable stores for those primitives — PostgreSQL-backed
+documents, learner runtime, assets, durable agent sessions, session materials,
+and user skills, plus browser implementations for embedders — while the server
+asset layer can keep bytes in PostgreSQL or S3. Device-local state (volume,
+layout, and local caches) stays in the browser.
 
-### Deep Interactive Mode (New!)
+### Deep Interactive Mode
 
 **Passive listening? ❌  Hands-on exploration! ✅**
 
@@ -974,7 +959,9 @@ Optional config in `~/.openclaw/openclaw.json`:
 | **PowerPoint (.pptx)** | Editable slides with images, charts, and LaTeX formulas. Interactive, quiz, and PBL scenes can stay in place as placeholder slides with an **Open online** button and a QR code |
 | **Resource Pack** | The PPTX plus each interactive scene as a self-contained web page |
 | **Offline HTML** | One file that plays the classroom without a network connection: narration with captions, spotlight and laser, slide video, quizzes and interactive scenes; with or without narration |
-| **Classroom ZIP** | Full classroom export (course structure + media) for backup or sharing |
+| **Scripts & Subtitles** | Lecture scripts as Markdown or Word (`.docx`), plus standalone `.srt` and `.vtt` subtitles |
+| **MP4 Video / Hyperframes** | Durable server-rendered MP4 video or Hyperframes project archive (requires optional `render-service`) |
+| **Classroom ZIP** | Full classroom export (course structure + media) for backup, sharing, or moving between deployments |
 
 See [Exporting a classroom](packages/docs/content/docs/getting-started.mdx#export-a-classroom) for the options, the ZIP that classrooms over 400 MB are saved as, and opening an exported file on a phone.
 
@@ -1041,18 +1028,27 @@ We welcome contributions from the community! Whether it's bug reports, feature i
 
 ```
 OpenMAIC/
+├── runtime/                    # Standalone Runtime kernel & public /api/v1 contract
+│   ├── contract/               #   TypeBox schemas + generated OpenAPI spec & TypeScript SDK
+│   ├── handlers/               #   Generations, courses, folders, sessions, materials, studies, exports, settings, plans …
+│   └── server/                 #   HTTP/SSE transport, local token & service-key auth
+│
+├── cli/                        # `openmaic` CLI (client of the Runtime SDK)
+├── launcher/                   # Dev/start process supervisor & bundled PostgreSQL 16 manager
+├── host/                       # Deployment customization entry points (server, web, proxy, next)
+│
 ├── app/                        # Next.js App Router
-│   ├── api/                    #   Generation, media, persistence, and agent APIs
-│   │   ├── agent/              #     Durable session, event, material, and skill control plane
-│   │   ├── stages/             #     Owner-scoped course reads, writes, manifests, and scene fetches
-│   │   ├── generate/           #     Images, video, TTS and voice registration
-│   │   ├── generate-classroom/ #     Async classroom job submission + polling
-│   │   ├── chat/               #     Multi-agent discussion (SSE streaming)
+│   ├── api/                    #   Web-facing API routes
+│   │   ├── v1/                 #     Authenticated forwarder to the standalone Runtime
+│   │   ├── generate-classroom/ #     Headless async classroom job submission + polling
+│   │   ├── chat/               #     Multi-agent classroom discussion (SSE streaming)
 │   │   ├── pbl/                #     Project-Based Learning endpoints
+│   │   ├── stages/[id]/        #     Course copy, issues, publish/unpublish, and roster routes
 │   │   ├── persistence/        #     Embedded persistence service (Runtime/Document Store HTTP contracts)
-│   │   └── ...                 #     v1 (the Runtime), materials, parse-pdf, transcription, etc.
-│   ├── classroom/[id]/         #   Classroom playback page
-│   └── page.tsx                #   Home page (generation input)
+│   │   └── ...                 #     access-code, identity, stage-meta, proxy-media, sandbox, parse-pdf, etc.
+│   ├── classroom/[id]/         #   Classroom playback & editor page
+│   ├── workspace/              #   Agent workbench page
+│   └── page.tsx                #   Home page (workbench or classic generation input)
 │
 ├── lib/                        # Core business logic
 │   ├── generation/             #   Two-stage lesson generation pipeline
@@ -1067,8 +1063,8 @@ OpenMAIC/
 │   ├── media/                  #   Image & video generation providers
 │   ├── persistence/            #   Browser/server persistence wiring and PostgreSQL provider
 │   ├── server/agent-runtime/   #   Durable runner, skills, materials, and course-building tools
-│   ├── export/                 #   PPTX & HTML export
-│   ├── hooks/                  #   React custom hooks (55+)
+│   ├── export/                 #   PPTX, HTML, script, and video export coordination
+│   ├── hooks/                  #   React custom hooks
 │   ├── i18n/                   #   Internationalization (zh-CN, zh-TW, en-US, ja-JP, ko-KR, ru-RU, ar-SA, pt-BR, es-MX, fr-FR, vi-VN, de-DE)
 │   └── ...                     #   prosemirror, storage, pdf, web-search, utils
 │
@@ -1080,7 +1076,7 @@ OpenMAIC/
 │   ├── generation/             #   Lesson generation toolbar & progress
 │   ├── workbench/              #   Workbench conversation and course-reference UI
 │   ├── chat/                   #   Chat area & session management
-│   ├── settings/               #   Settings panel (providers, TTS, ASR, media …)
+│   ├── settings/               #   Settings panel (providers, Token Plans, TTS, ASR, media …)
 │   ├── whiteboard/             #   SVG-based whiteboard drawing
 │   ├── agent/                  #   Agent avatar, config, info bar
 │   ├── ui/                     #   Base UI primitives (shadcn/ui + Radix)
@@ -1088,10 +1084,11 @@ OpenMAIC/
 │
 ├── packages/                   # Workspace packages
 │   ├── @openmaic/dsl/          #   Versioned course/slide data contract and validators
+│   ├── @openmaic/geometry/     #   Shared slide layout and geometry primitives
 │   ├── @openmaic/renderer/     #   React renderer for the slide DSL
 │   ├── @openmaic/editor/       #   Composable slide editing core and React surface
 │   ├── @openmaic/importer/     #   PPTX → OpenMAIC slide importer
-│   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML and ZIP
+│   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML, scripts and ZIP
 │   ├── @openmaic/generation/   #   Generation contracts, pipeline, and prompt assets
 │   ├── @openmaic/storage/      #   Browser, HTTP, PostgreSQL, and S3 persistence primitives
 │   ├── pptxgenjs/              #   Customized PowerPoint generation
@@ -1113,13 +1110,14 @@ OpenMAIC/
 
 ### Key Architecture
 
+- **Standalone Runtime & Contract** (`runtime/`, `cli/`) — Dedicated Node process serving `/api/v1/*` with a generated OpenAPI document and TypeScript SDK shared by the web app and `openmaic` CLI
+- **Launcher & Bundled PostgreSQL** (`launcher/`) — Supervises the web server and Runtime together and manages a zero-setup local PostgreSQL 16 instance when `DATABASE_URL` is unset
 - **Generation Pipeline** (`@openmaic/generation`) — Two-stage: outline generation → scene content generation
 - **Agent Runtime** (`lib/server/agent-runtime/`) — PostgreSQL-backed sessions with leased execution, resume/steer semantics, skills, materials, and validated course tools
-- **Persistence Layer** (`@openmaic/storage`) — Swappable document, runtime, KV, asset, agent-session, material, and user-skill stores
 - **Multi-Agent Orchestration** (`lib/chat/pi/`) — Server-side Pi director loop that hands each classroom turn to agents through `call_agent`
-- **Playback Engine** (`lib/playback/`) — State machine driving classroom playback and live interaction
-- **Action Engine** (`lib/action/`) — Executes 21 action types (speech, whiteboard draw/text/shape/chart, spotlight, laser …)
-- **Storage Layer** (`@openmaic/storage`) — Runtime/Document/asset storage abstraction with a Postgres reference implementation; its HTTP contracts let you plug in any external storage service
+- **Playback & Action Engines** (`lib/playback/`, `lib/action/`) — Playback state machine and action executor (speech, whiteboard draw/text/shape/chart, spotlight, laser …)
+- **Storage Layer** (`@openmaic/storage`) — Swappable document, learner runtime, progress, asset, agent-session, material, and user-skill stores backed by PostgreSQL (and optional S3)
+- **Host Extensions** (`host/`) — Dedicated customization entry points for auth, hooks, UI providers, proxy rules, and Next.js config without modifying core files
 
 ### How to Contribute
 

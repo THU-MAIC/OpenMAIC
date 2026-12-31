@@ -23,7 +23,11 @@ import {
   enrichPBLRuntimeEvent,
   pblSnapshotRecordPayload,
 } from '@/lib/pbl/v2/runtime/record-payloads';
-import { selectStudyHistory, type StudyHistoryInput } from '@/lib/pbl/v2/runtime/study-history';
+import {
+  hasBrowserWork,
+  selectStudyHistory,
+  type StudyHistoryInput,
+} from '@/lib/pbl/v2/runtime/study-history';
 import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 
 const timestamp = '2026-01-01T00:00:00.000Z';
@@ -130,6 +134,75 @@ describe('read-only project study history', () => {
     expect(
       select({ sessions, records: [damaged, snapshot(legacyProject(), 0, 'two')] }),
     ).toMatchObject({ reason: 'multiple_sessions' });
+  });
+
+  it('ignores a visit without a snapshot only before binding, even after task replacement', () => {
+    const opened = structuredClone(design);
+    normalizeProjectRuntime(opened);
+    const event = opened.runtimeEvents![0];
+    const visit = { ...snapshot(), payload: enrichPBLRuntimeEvent(opened, event) };
+    const edited = structuredClone(design);
+    edited.milestones[0].microtasks[0].id = 'replacement';
+    const stale = { ...snapshot(edited, 1), payload: enrichPBLRuntimeEvent(edited, event) };
+
+    expect(select({ records: [visit] })).toMatchObject({ source: 'new' });
+    expect(select({ records: [visit], boundSessionId: 'one' })).toMatchObject({
+      source: 'runtime',
+    });
+    for (const records of [[visit], [stale]]) {
+      expect(select({ project: edited, records })).toEqual({
+        source: 'new',
+        learnerState: extractLearnerState(edited),
+      });
+      expect(select({ project: edited, records, boundSessionId: 'one' })).toMatchObject({
+        reason: 'incomplete_history',
+      });
+    }
+    expect(hasBrowserWork(design, [stale])).toBe(true);
+    const tasks = edited.milestones[0].microtasks;
+    tasks.push(opened.milestones[0].microtasks[0]);
+    expect(hasBrowserWork(edited, [visit])).toBe(true);
+  });
+
+  it('ignores repeated obsolete activations only when they account for the entire visit', () => {
+    const visits = ['first-draft', 'second-draft'].map((id, index) => {
+      const old = structuredClone(design);
+      old.milestones[0].microtasks[0].id = id;
+      normalizeProjectRuntime(old);
+      const payload = enrichPBLRuntimeEvent(design, old.runtimeEvents![0]);
+      return { ...snapshot(old, index + 1), payload };
+    });
+    expect(select({ records: visits })).toMatchObject({ source: 'new' });
+    expect(select({ records: [snapshot(), ...visits] })).toMatchObject({
+      reason: 'incomplete_history',
+    });
+  });
+
+  it('keeps work in the document, another session, or the activation history itself', () => {
+    const opened = structuredClone(design);
+    normalizeProjectRuntime(opened);
+    const event = opened.runtimeEvents![0];
+    const visit = { ...snapshot(), payload: enrichPBLRuntimeEvent(opened, event) };
+    const project = legacyProject();
+    expect(select({ project, records: [visit], documentLearnerKey: session.learnerKey })).toEqual({
+      source: 'document',
+      learnerState: extractLearnerState(project),
+    });
+    const sessions = [session, { ...session, id: 'two' }];
+    expect(select({ sessions, records: [visit, snapshot(project, 0, 'two')] })).toMatchObject({
+      source: 'runtime',
+      sessionId: 'two',
+      learnerState: extractLearnerState(project),
+    });
+    expect(select({ records: [visit, snapshot(project, 1)] })).toMatchObject({
+      source: 'runtime',
+      learnerState: extractLearnerState(project),
+    });
+    const task = opened.milestones[0].microtasks[0];
+    advanceMicrotask(opened, task.id, 'finished', { performance: 'independent' });
+    expect(
+      hasBrowserWork(design, [{ ...visit, payload: enrichPBLRuntimeEvent(opened, event) }]),
+    ).toBe(true);
   });
 
   it('recognizes a new first task even when the browser only wrote its activation', () => {

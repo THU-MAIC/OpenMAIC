@@ -206,26 +206,28 @@ export function GenerationToolbar({
     [activeDocumentProviderIds],
   );
   const extractorName = PDF_PROVIDERS[documentProviderId]?.name ?? documentProviderId;
-  const unsupportedMessage = () =>
-    unsupportedCourseMaterialMessage(t, extractorName, activeDocumentProviderIds);
 
   const handleFilesSelect = (incomingFiles: File[]) => {
     // Belt-and-braces mirror of the parent's freeze guard: while generate-prep
     // is running the material set must not change, whatever the UI state says.
     if (materialsLocked) return;
-    const supportedFiles = incomingFiles.filter((file) =>
-      isMimeSupportedByProviders(
+    const supportedFiles: File[] = [];
+    const refused: File[] = [];
+    for (const file of incomingFiles) {
+      const supported = isMimeSupportedByProviders(
         { mimeType: file.type, fileName: file.name },
         activeDocumentProviderIds,
-      ),
-    );
-    if (supportedFiles.length !== incomingFiles.length) {
-      onPdfError(unsupportedMessage());
-      return;
+      );
+      if (supported) supportedFiles.push(file);
+      else refused.push(file);
     }
+    onPdfError(
+      refused.length
+        ? unsupportedCourseMaterialMessage(t, extractorName, activeDocumentProviderIds, refused)
+        : null,
+    );
     // The size and count limits are the server's, checked as they are attached.
-    onPdfError(null);
-    onCourseMaterialsAdd(supportedFiles);
+    if (supportedFiles.length) onCourseMaterialsAdd(supportedFiles);
   };
 
   // What the ready materials leave out together, beyond what each does alone.

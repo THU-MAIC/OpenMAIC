@@ -56,6 +56,7 @@ import {
   type CSSProperties,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -95,7 +96,7 @@ import {
 } from '@/lib/workbench/onboarding';
 import { usePromptSeed } from '@/lib/workbench/prompt-seed';
 import { useAccessCodeGateOpen } from '@/components/access-code-guard';
-import { useTourViewport, WorkspaceTour, type TourEnd } from './WorkspaceTour';
+import { useTourViewport, WorkspaceTour } from './WorkspaceTour';
 import { TOUR_STEPS, type TourView } from './tour-steps';
 import {
   clampRailWidth,
@@ -483,6 +484,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       }),
     [homeView, panes, collapse.value, draftCourseId, playbackOn],
   );
+
+  // Browsing a course can leave its conversation before the final page count
+  // arrives. Check readiness only on entry so the initial load serves a deep link.
+  const refreshMyCourses = useEffectEvent(() => {
+    if (courses.state === 'ready') void courses.reload();
+  });
+  useEffect(() => {
+    if (render.view === WORKSPACE_COURSES_VIEW) refreshMyCourses();
+  }, [render.view]);
 
   /**
    * The viewport override, applied on top of the resolved render so the pure
@@ -1171,19 +1181,12 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       if (guideCourseId && (panes.courseId !== guideCourseId || render.view))
         browseCourse(guideCourseId, true);
     } else if (!render.home) {
-      leaveTourCourse();
+      goHome();
     }
   };
-  /** Back to an empty home: the course the tour opened is closed again. */
-  const leaveTourCourse = () => goHome();
-  const endTour = (how: TourEnd) => {
+  const endTour = () => {
     setTourRunning(false);
     markOnboardingSeen('home');
-    if (how === 'guide' && guideCourseId) {
-      browseCourse(guideCourseId, true);
-      return;
-    }
-    if (!render.home) leaveTourCourse();
   };
   const sendTourExample = (prompt: string) => promptSeeds.send(prompt);
 

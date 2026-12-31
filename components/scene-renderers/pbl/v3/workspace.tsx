@@ -1,4 +1,5 @@
 'use client';
+import type { CommandReceipt } from '@/runtime/contract/generated/sdk';
 import { newRequestId } from '@/lib/sandbox/request-id';
 import { cn } from '@/lib/utils';
 import type { FileReference } from '@/lib/pbl/v3/file-reference';
@@ -74,14 +75,14 @@ import { WorkbenchOnboarding } from './workbench-onboarding';
 import { WorkspaceTour } from '@/components/workbench/workspace/WorkspaceTour';
 import { projectTourSteps } from './tour-steps';
 import { WorkbenchLoading } from './workbench-loading';
-import { pblRequest } from './request';
+import { readStudy, studyClient } from '@/lib/pbl/study-client';
+import { sendStudyAction, type StudyAction } from '@/lib/pbl/v3/study-actions';
 import {
   continueActionLabel,
   endsProject,
   needsInitialStart,
   conversationSuggestions,
 } from '@/lib/pbl/v3/presentation';
-export { pblRequest } from './request';
 import { SandboxRequestError } from '@/components/sandbox/client';
 import { CompanionLayer, type AssistantMode } from './companion-layer';
 import { TeachingDelivery, type NarrationCommands, type ReadingState } from './teaching-delivery';
@@ -95,11 +96,6 @@ import {
 } from '@/lib/pbl/v3/narration';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
-
-type CommandPayload = Record<string, unknown> & {
-  expectedTurn?: TeachingTurnReference;
-  displayCursor?: ReplyDisplayCursor | null;
-};
 
 interface WorkspaceProps {
   sceneId: string;
@@ -120,7 +116,7 @@ const actionBarButtonClass =
   'pbl-stage-action flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed';
 
 const PREVIEW_LAUNCH_WAIT_MS = 90_000;
-type CommandResponse = { view: LearningView; result?: { stale?: boolean; alreadyStarted?: true } };
+type CommandResponse = Awaited<ReturnType<typeof sendStudyAction>>;
 
 /** Opening delivery can advance the revision while a learner is submitting a first-stage decision. */
 function canRetryOpeningDecision(
@@ -161,13 +157,13 @@ function canRetryOpeningDecision(
 }
 
 /** Retry an explicit admission conflict using the original opening receipt. */
-async function beginWhenAdmitted(body: unknown, signal: AbortSignal) {
+async function beginWhenAdmitted(request: StudyAction, signal: AbortSignal) {
   const deadline = Date.now() + PREVIEW_LAUNCH_WAIT_MS;
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 500));
   for (;;) {
     signal.throwIfAborted();
     try {
-      return await pblRequest<CommandResponse>('/api/pbl/v3', body, signal);
+      return await sendStudyAction(request, signal);
     } catch (error) {
       // Another tab's launch (or an interrupted local fetch) may still own the lock.
       // Only an explicit busy rejection is safe to replay with this original ID and revision.
@@ -197,6 +193,7 @@ function PBLV3WorkspaceContent({
   toolbarControl,
 }: WorkspaceProps) {
   const activityGeneration = usePblActivityGeneration(sceneId);
+  const lastSave = useRef<CommandReceipt | null>(null);
   const { resolvedTheme, setTheme } = useTheme();
   const { t, locale } = useI18n(),
     stageId = useStageStore((state) => state.stage?.id);
@@ -394,19 +391,16 @@ function PBLV3WorkspaceContent({
   const canSubmitQuiz = view?.actions.includes('quiz') ?? false;
   const answers =
     canSubmitQuiz && quizAnswers.key === answerKey ? quizAnswers.values : (recordedAnswers ?? []);
-  const retry = useRef<{
-    type: string;
-    payload: CommandPayload;
-    id: string;
-    revision: number;
-    uiLocale: string;
-    milestoneId: string | null;
-    stageIndex: number;
-    studyId: string;
-    settleDelivery?: (accepted: boolean) => void;
-    continuingReplyId?: string;
-    fromSuggestion?: boolean;
-  } | null>(null);
+  const retry = useRef<
+    | (StudyAction & {
+        milestoneId: string | null;
+        stageIndex: number;
+        settleDelivery?: (accepted: boolean) => void;
+        continuingReplyId?: string;
+        fromSuggestion?: boolean;
+      })
+    | null
+  >(null);
   const [told, setTold] = useState<NarrationProgress | null>(null);
   const lastEntry = view?.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
   const reply = lastEntry?.speaker !== 'user' ? lastEntry : undefined;
@@ -469,9 +463,7 @@ function PBLV3WorkspaceContent({
   const refresh = useCallback(async () => {
     const baseline = latestView.current;
     if (studyId) {
-      const refreshed = await pblRequest<LearningView>(
-        `/api/pbl/v3?id=${encodeURIComponent(studyId)}`,
-      );
+      const refreshed = await readStudy(studyId);
       observeMessage(refreshed);
       updateView(refreshed, baseline);
     }
@@ -485,11 +477,11 @@ function PBLV3WorkspaceContent({
     setPendingAction('open');
     setError('');
     try {
-      const opened = await pblRequest<LearningView>('/api/pbl/v3', {
-        action: 'open',
-        stageId,
-        sceneId,
+      const receipt = await studyClient.openPblStudy({
+        idempotencyKey: newRequestId(),
+        body: { courseId: stageId, sceneId },
       });
+      const opened = await readStudy(receipt.resource.id);
       observeMessage(opened);
       if (attempt !== openAttempt.current) return;
       setDirtyFiles(hasEditorDraft(opened.id));
@@ -515,8 +507,8 @@ function PBLV3WorkspaceContent({
   }, [open]);
   const command = useCallback(
     async (
-      type: string,
-      payload: CommandPayload = {},
+      type: StudyAction['type'],
+      payload: StudyAction['payload'] = {},
       { repeat, fromSuggestion }: { repeat?: boolean; fromSuggestion?: boolean } = {},
     ) => {
       if (!view || commandInFlight.current) return false;
@@ -583,21 +575,11 @@ function PBLV3WorkspaceContent({
         request.type === 'begin' && needsInitialStart(view) ? new AbortController() : null;
       if (openingAttempt) firstOpening.current = openingAttempt;
       try {
-        const body = {
-          studyId: view.id,
-          command: {
-            id: request.id,
-            revision: request.revision,
-            type: request.type,
-            uiLocale: request.uiLocale,
-            ...request.payload,
-          },
-        };
         let result: CommandResponse;
         try {
           result = openingAttempt
-            ? await beginWhenAdmitted(body, openingAttempt.signal)
-            : await pblRequest<CommandResponse>('/api/pbl/v3', body);
+            ? await beginWhenAdmitted(request, openingAttempt.signal)
+            : await sendStudyAction(request);
         } catch (error) {
           if (
             repeat ||
@@ -620,10 +602,7 @@ function PBLV3WorkspaceContent({
             throw error;
           // The host refused before recording this command. Preserve its ID and the submitted answer.
           request.revision = current.revision;
-          result = await pblRequest<CommandResponse>('/api/pbl/v3', {
-            ...body,
-            command: { ...body.command, revision: request.revision },
-          });
+          result = await sendStudyAction(request);
         }
         if (
           request.type === 'decide' &&
@@ -749,44 +728,18 @@ function PBLV3WorkspaceContent({
     preparationAttempt.current = key;
     void prepare();
   }, [view, pending, preparationFailed, prepare, activityGeneration, archivedRecap]);
-  // The event stream observes execution; a separate, idempotent command commits the verdict.
-  // Collect terminal test runs automatically, including after refresh. A failed
-  // collection offers a manual retry instead of an unbounded request loop.
-  const collectionAttempt = useRef('');
-  const [collectionFailed, setCollectionFailed] = useState('');
+  // Test and build results are settled by the Runtime even without a browser.
   const displayRole = learnerFacingRole(view?.role ?? 'mentor', view?.state.journey);
   const codeWithTests = fourStage && view.stage.kind === 'produce' && view.stage.writes === 'code';
   const testStage =
     codeWithTests || (view?.stage.kind === 'check' && view.stage.checker === 'tests');
-  const evaluationKey = view?.evaluation ? `${view.id}:${view.evaluation.id}` : '';
   const buildWorking =
-    !testStage &&
-    (pendingAction === 'compile' ||
-      (view?.evaluation?.purpose === 'compile' &&
-        (pendingAction === 'collect' ||
-          ['starting', 'running', 'unknown'].includes(view.evaluation.state))));
-  useEffect(() => {
-    if (
-      !testStage ||
-      !view?.evaluation ||
-      pending ||
-      view.busy ||
-      dirtyFiles ||
-      !view.environment?.ready ||
-      !['exited', 'cancelled', 'timed_out', 'failed'].includes(view.evaluation.state) ||
-      collectionAttempt.current === evaluationKey
-    )
-      return;
-    collectionAttempt.current = evaluationKey;
-    void command('collect', { evaluationId: view.evaluation.id }).then((ok) => {
-      if (!ok) setCollectionFailed(evaluationKey);
-    });
-  }, [testStage, view, pending, dirtyFiles, evaluationKey, command]);
+    !testStage && (pendingAction === 'compile' || view?.evaluation?.purpose === 'compile');
   const resultUnavailable =
-    testStage &&
+    testStage && !!view?.evaluation && ['unknown', 'unavailable'].includes(view.evaluation.state);
+  const settling =
     !!view?.evaluation &&
-    (collectionFailed === evaluationKey ||
-      ['unknown', 'unavailable'].includes(view.evaluation.state));
+    ['exited', 'cancelled', 'timed_out', 'failed'].includes(view.evaluation.state);
   const initialStart = !!view && needsInitialStart(view);
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
@@ -905,7 +858,9 @@ function PBLV3WorkspaceContent({
             return { key: answerKey, values: next };
           })
         }
-        onSubmit={() => void command('quiz', { answers })}
+        onSubmit={() => {
+          if (answers.every((answer) => answer !== null)) void command('quiz', { answers });
+        }}
       />
     );
   // All teaching actions share their prerequisites, with an explicit path out
@@ -1240,7 +1195,6 @@ function PBLV3WorkspaceContent({
       </div>
     ) : testStage &&
       (pendingAction === 'evaluate' ||
-        pendingAction === 'collect' ||
         !!view.evaluation ||
         !!view.state.collected[view.state.position.milestoneId ?? '']?.tests) ? (
       <div data-testid="pbl-companion-tests">
@@ -1255,11 +1209,7 @@ function PBLV3WorkspaceContent({
     ) : undefined;
   const recordedResult = view && displayedTestResult(view);
   const verdict =
-    codeWithTests &&
-    recordedResult &&
-    !view.evaluation &&
-    pendingAction !== 'evaluate' &&
-    pendingAction !== 'collect'
+    codeWithTests && recordedResult && !view.evaluation && pendingAction !== 'evaluate'
       ? recordedTestVerdict(recordedResult, t, view.testedVersion)
       : undefined;
   const versionTested = view?.testedVersion === 'current' && recordedResult?.status !== 'error';
@@ -1287,7 +1237,7 @@ function PBLV3WorkspaceContent({
         label={t(
           pendingAction === 'evaluate'
             ? 'pblV3.testResult.running'
-            : pendingAction === 'collect'
+            : settling
               ? 'pblV3.testResult.collecting'
               : resultUnavailable
                 ? 'pblV3.testResult.retryCollect'
@@ -1302,18 +1252,11 @@ function PBLV3WorkspaceContent({
         disabled={testActionDisabled}
         data-state={testActionDisabled ? 'pending' : 'ready'}
         onClick={() => {
-          if (view.evaluation) {
-            // A manual retry must not re-arm the automatic collection for this run.
-            setCollectionFailed('');
-            void command('collect', { evaluationId: view.evaluation.id }).then((ok) => {
-              if (!ok) setCollectionFailed(evaluationKey);
-            });
-          } else void command('evaluate');
+          if (view.evaluation) stream.reconnect();
+          else void command('evaluate');
         }}
       >
-        {(view.evaluation && !resultUnavailable) ||
-        pendingAction === 'evaluate' ||
-        pendingAction === 'collect' ? (
+        {(view.evaluation && !resultUnavailable) || pendingAction === 'evaluate' ? (
           <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
         ) : codeWithTests ? (
           <ListChecks size={14} aria-hidden="true" />
@@ -1498,13 +1441,14 @@ function PBLV3WorkspaceContent({
     if (!view) return;
     onboarding.close();
     if (view.onboardingCompleted !== true) {
-      void pblRequest(
-        '/api/pbl/v3/onboarding',
-        { studyId: view.id },
-        AbortSignal.timeout(10_000),
-      ).catch(() => {
-        // Optional UI metadata must not block learning. A later entry can retry.
-      });
+      void studyClient
+        .completePblOnboarding(
+          { id: view.id, idempotencyKey: newRequestId() },
+          { signal: AbortSignal.timeout(10_000) },
+        )
+        .catch(() => {
+          // Optional UI metadata must not block learning. A later entry can retry.
+        });
     }
   };
   const completion = useProjectCompletion(view, {
@@ -1630,7 +1574,9 @@ function PBLV3WorkspaceContent({
                       !!retryWaitReason ||
                       (retry.current.type === 'chat' && speechActive),
                     disabledReason: retryWaitReason,
-                    onClick: () => void command('', {}, { repeat: true }),
+                    onClick: () => {
+                      if (retry.current) void command(retry.current.type, {}, { repeat: true });
+                    },
                   }
                 : undefined
           }
@@ -1666,7 +1612,8 @@ function PBLV3WorkspaceContent({
               setPending(true);
               // The study leaves this scene on the server; reloading lands on the entrance,
               // where the next start opens a new one.
-              void pblRequest('/api/pbl/v3', { action: 'reset', studyId: view.id })
+              void studyClient
+                .resetPblStudy({ id: view.id, idempotencyKey: newRequestId() })
                 .then(() => window.location.reload())
                 .catch((e) => {
                   setError(e.message);
@@ -1996,19 +1943,18 @@ function PBLV3WorkspaceContent({
                     selected.environmentId !== view.environmentId
                   )
                     throw new Error(t('pblV3.workbench.staleBuffer'));
-                  request.revision ??= selected.revision;
-                  let result: { view: LearningView };
+                  // Queued edits can follow an accepted save before its snapshot
+                  // arrives. Only a new write can adopt the acknowledged revision.
+                  const prior = lastSave.current;
+                  request.revision ??=
+                    prior?.resource.id === selected.id
+                      ? Math.max(selected.revision, prior.seq)
+                      : selected.revision;
                   try {
-                    result = await pblRequest('/api/pbl/v3', {
-                      studyId: selected.id,
-                      command: {
-                        id: request.id,
-                        revision: request.revision,
-                        type: 'save',
-                        path,
-                        text,
-                        expectedHash: hash,
-                      },
+                    lastSave.current = await studyClient.savePblStudy({
+                      id: selected.id,
+                      idempotencyKey: request.id,
+                      body: { revision: request.revision, path, text, expectedHash: hash },
                     });
                   } catch (error) {
                     if (
@@ -2023,7 +1969,8 @@ function PBLV3WorkspaceContent({
                       await refresh().catch(() => {});
                     throw error;
                   }
-                  updateView(result.view, selected);
+                  // A lost read cannot undo the acknowledged save.
+                  await refresh().catch(() => {});
                   return {
                     hash: Array.from(new Uint8Array(digest), (b) =>
                       b.toString(16).padStart(2, '0'),
@@ -2208,7 +2155,6 @@ function PBLV3WorkspaceContent({
                         buildWorking ||
                         (testStage &&
                           (pendingAction === 'evaluate' ||
-                            pendingAction === 'collect' ||
                             (!!view.evaluation && !resultUnavailable)))
                       }
                       summary={
@@ -2221,9 +2167,7 @@ function PBLV3WorkspaceContent({
                             pendingAction={pendingAction}
                           />
                         ) : buildWorking ? (
-                          <PendingAction
-                            action={pendingAction === 'collect' ? 'collect' : 'compile'}
-                          />
+                          <PendingAction action={settling ? 'collect' : 'compile'} />
                         ) : undefined
                       }
                       action={
@@ -2281,7 +2225,7 @@ function PBLV3WorkspaceContent({
                             view.stage.kind !== 'check' && (
                               <>
                                 {(['starting', 'running'].includes(view.evaluation.state) ||
-                                  pendingAction === 'collect') && (
+                                  settling) && (
                                   <span
                                     role="status"
                                     aria-busy="true"
@@ -2294,19 +2238,10 @@ function PBLV3WorkspaceContent({
                                       aria-hidden="true"
                                     />
                                     {t(
-                                      pendingAction === 'collect'
-                                        ? 'pblV3.activity.collect'
-                                        : 'pblV3.activity.build',
+                                      settling ? 'pblV3.activity.collect' : 'pblV3.activity.build',
                                     )}
                                   </span>
                                 )}
-                                <button
-                                  className={button}
-                                  disabled={disabled}
-                                  onClick={() => void command('collect')}
-                                >
-                                  {t('pblV3.collect')}
-                                </button>
                                 <pre className="whitespace-pre-wrap text-xs">
                                   {view.evaluation.stdout}
                                   {view.evaluation.stderr}

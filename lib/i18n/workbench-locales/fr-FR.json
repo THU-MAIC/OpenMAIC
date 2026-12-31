@@ -157,6 +157,36 @@
       "teacher-style-clone": "Style de l'enseignant",
       "vocational": "Formation professionnelle",
       "workshop-style": "Atelier interactif"
+    },
+    "description": {
+      "build-personal-skill": "Créez un skill réutilisable à partir de vos cours et échanges.",
+      "curriculum-planner": "Planifiez une série de leçons liées.",
+      "zone-of-proximal-development": "Évaluez les acquis en autonomie, puis guidez la pratique.",
+      "stage-dsl": "Consultez et modifiez la structure de la classe.",
+      "deep-interactive": "Faites explorer des simulations, des jeux et du code.",
+      "deep-research": "Étudiez le sujet à partir de sources récentes.",
+      "fact-check": "Vérifiez les faits à l’aide de sources fiables.",
+      "feynman-learning": "Expliquez une idée simplement pour repérer les lacunes.",
+      "journal-style": "Donnez aux pages l’aspect d’un carnet fait main.",
+      "k12-core-literacy-planning": "Organisez les cours autour des compétences clés.",
+      "learning-to-learn": "Enseignez des méthodes de travail au fil du cours.",
+      "long-form-sitting": "Découpez un long cours en activités de durée définie.",
+      "lecture-style": "Illustrez le sujet par des cas réels et des diapositives.",
+      "page-clone": "Copiez une page et remplacez son contenu.",
+      "papercraft-genui": "Créez un livre animé interactif en papier.",
+      "pptx-import": "Importez des diapositives PowerPoint en gardant leur mise en page.",
+      "predict-observe-explain": "Invitez les élèves à prédire, observer et expliquer.",
+      "pro-editing": "Revoyez le contenu et la mise en page des pages existantes.",
+      "slide-craft": "Disposez textes et images pour faciliter la lecture.",
+      "slide-dsl": "Consultez et modifiez les éléments d’une diapositive.",
+      "social-emotional-learning": "Travaillez les compétences sociales et émotionnelles en classe.",
+      "spiral-curriculum": "Reprenez les idées clés en les approfondissant à chaque étape.",
+      "stage-design": "Préparez et créez une leçon.",
+      "style-clone": "Réutilisez les mises en page d’une présentation modèle.",
+      "teacher-style-clone": "Reprenez le style d’un enseignant à partir de vidéos ou de notes.",
+      "understanding-by-design": "Partez des objectifs pour définir les évaluations et les activités.",
+      "vocational": "Exercez-vous à un geste professionnel en toute sécurité.",
+      "workshop-style": "Guidez les élèves dans de courts exercices pratiques."
     }
   },
   "preview": {
@@ -346,6 +376,7 @@
       "material": "{{count}} document"
     },
     "error": {
+      "materialNotFound": "Document introuvable",
       "materialExtraction": "L'extraction du document a échoué",
       "listMaterials": "Impossible de vérifier les documents",
       "readMaterial": "Impossible de lire le document",

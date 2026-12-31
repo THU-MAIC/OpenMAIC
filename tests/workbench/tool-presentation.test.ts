@@ -552,6 +552,17 @@ describe('material library rows', () => {
       (chip) => chip.label,
     );
 
+  it('distinguishes a missing material from an extraction error', () => {
+    const error = (status: string) =>
+      presentTool(
+        toolNode({ toolName: 'extract_material', toolState: 'failed', toolDetails: { status } }),
+        [],
+        en,
+      ).errorText;
+    expect(error('not_found')).toBe('Material not found');
+    expect(error('failed')).toBe('Material extraction failed');
+  });
+
   it('says whether extract_material started the extraction, or found it going or done', () => {
     expect(chipsOf('extract_material', { status: 'pending', started: true })).toEqual(['Started']);
     expect(chipsOf('extract_material', { status: 'running', started: false })).toEqual([

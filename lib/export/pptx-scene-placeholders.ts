@@ -122,7 +122,7 @@ function readPblBriefing(content: PBLContent): PblBriefing | null {
  * url works inside the classroom iframe, but a link or a QR code has no host to
  * resolve against, and a deck must not carry a `javascript:` or `data:` target.
  */
-function absoluteSceneUrl(url: string | undefined, baseUrl: string | undefined) {
+function absoluteSceneUrl(url: string | undefined, baseUrl?: string) {
   if (!url || !url.trim()) return undefined;
   try {
     const resolved = new URL(url.trim(), baseUrl);
@@ -164,8 +164,13 @@ export function pptxDeckScenes(
 export function planPptxDeck(
   scenes: readonly Scene[],
   t: Translate,
-  { linkInteractivePages, classroomUrl, includePlaceholders = true }: PlanPptxDeckOptions,
+  {
+    linkInteractivePages,
+    classroomUrl: rawClassroomUrl,
+    includePlaceholders = true,
+  }: PlanPptxDeckOptions,
 ): PptxDeckEntry[] {
+  const classroomUrl = absoluteSceneUrl(rawClassroomUrl);
   const pagePaths = new Map(listInteractivePages(scenes).map((p) => [p.scene, p.path]));
   const deck: PptxDeckEntry[] = [];
   let slideIndex = 0;
@@ -187,6 +192,9 @@ export function planPptxDeck(
       const path = pagePaths.get(scene);
       // No pack page: link the scene's own url, made absolute for the QR code.
       const liveUrl = path ? undefined : absoluteSceneUrl(content.url, classroomUrl);
+      const online = liveUrl
+        ? { url: liveUrl, label: t('export.placeholder.openOnline') }
+        : onlineLink(scene);
       const typeLabel = t('export.placeholder.interactiveLabel');
       deck.push({
         kind: 'placeholder',
@@ -196,10 +204,8 @@ export function planPptxDeck(
           sceneType: 'interactive',
           typeLabel,
           title: title || typeLabel,
-          description: t('export.placeholder.interactiveDesc'),
-          online: liveUrl
-            ? { url: liveUrl, label: t('export.placeholder.openOnline') }
-            : onlineLink(scene),
+          description: online ? t('export.placeholder.interactiveDesc') : '',
+          online,
           offline:
             path && linkInteractivePages
               ? {
@@ -234,6 +240,7 @@ export function planPptxDeck(
     } else if (content.type === 'pbl') {
       // Only the briefing reaches the slide: title, goal and milestone titles.
       // Role prompts, evaluation data and chat history never do.
+      const online = onlineLink(scene);
       const typeLabel = t('export.placeholder.pblLabel');
       const briefing = readPblBriefing(content);
       const goal = asText(briefing?.learningObjective) || asText(briefing?.scenario?.goal);
@@ -251,8 +258,8 @@ export function planPptxDeck(
           sceneType: 'pbl',
           typeLabel,
           title: title || truncate(asText(briefing?.title), MAX_TITLE_LENGTH) || typeLabel,
-          description: t('export.placeholder.pblDesc'),
-          online: onlineLink(scene),
+          description: online ? t('export.placeholder.pblDesc') : '',
+          online,
           lead: goal
             ? t('export.placeholder.pblGoal', { goal: truncateToWidth(goal, MAX_PBL_GOAL_WIDTH) })
             : undefined,

@@ -408,7 +408,7 @@ export async function importLegacyClassrooms(
 
   let entries: string[];
   try {
-    entries = await fs.readdir(directory);
+    entries = await fs.readdir(/* turbopackIgnore: true */ directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return summary;
     throw error;

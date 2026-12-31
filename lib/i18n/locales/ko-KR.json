@@ -33,7 +33,8 @@
     "PROVIDER_UNREACHABLE": "모델 서비스에 연결할 수 없습니다. 네트워크와 설정의 API 주소를 확인하거나 나중에 다시 시도하세요.",
     "PROVIDER_QUOTA_EXHAUSTED": "생성 한도를 모두 사용했습니다. 요금제 한도나 계정 잔액을 확인하거나 관리자에게 문의한 후 다시 시도하세요.",
     "RATE_LIMITED": "요청이 너무 많습니다. 나중에 다시 시도하세요.",
-    "UPSTREAM_ERROR": "모델 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요."
+    "UPSTREAM_ERROR": "모델 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요.",
+    "QWEN_VC_RECLONE_REQUIRED": "저장된 복제 음성이 현재 음성 대상과 호환되지 않습니다. 설정에서 다시 복제하거나 해당 음성을 사용하는 내레이터 에이전트를 업데이트하세요. 음성 설정을 사용할 수 없으면 관리자에게 문의하세요."
   },
   "home": {
     "resumeGeneration": "생성 계속",
@@ -243,7 +244,7 @@
     "success": "교실을 성공적으로 가져왔습니다",
     "error": {
       "invalidZip": "유효하지 않은 파일입니다. .maic.zip 또는 .pptx 파일을 선택하세요.",
-      "damaged": "교실 파일이 불완전하거나 손상되었습니다. 다시 내보낸 후 가져오세요.",
+      "damaged": "파일이 손상되었거나 불완전합니다. 다시 내보내거나 다운로드하세요.",
       "newerVersion": "이 교실은 더 새로운 버전의 OpenMAIC에서 내보냈습니다. OpenMAIC을 업데이트한 후 가져오세요.",
       "tooLarge": "교실이 너무 큽니다. 파일 전체는 1GB, 포함된 이미지·오디오·동영상은 각각 200MB까지 가능합니다.",
       "storageFull": "저장 공간이 가득 찼습니다. 필요 없는 교실이나 자료를 삭제한 후 다시 시도하세요.",
@@ -928,6 +929,7 @@
   "pbl": {
     "emptyProject": "PBL 프로젝트가 아직 생성되지 않았습니다. 강좌 생성을 통해 만들어주세요.",
     "v2": {
+      "guidedHistoryConflict": "학습 기록을 통합하지 못했습니다. 기존 기록은 유지됩니다. 강의 지원팀에 문의하세요.",
       "hero": {
         "title": "프로젝트 기반 학습",
         "stage": "단계",
@@ -1048,6 +1050,10 @@
         "pdfNoText": "이 PDF에서 추출할 수 있는 텍스트를 찾지 못했습니다.",
         "imageUploadFailed": "이미지를 업로드하지 못했습니다. 나중에 다시 시도하세요.",
         "imageTooLargeNoStorage": "저장소가 설정되지 않아 이미지를 첨부하기에는 너무 큽니다(로컬 최대 2 MB).",
+        "revisionFirst": "다음 단계로 넘어가기 전에 잠시 멈춰 볼까요?",
+        "revisionSecond": "한 번 더 수정해야 해요.",
+        "revisionFurther": "조금 더 다듬어 주세요.",
+        "revisionNextSteps": "위의 과제 피드백을 참고해 다음 단계에 가장 큰 영향을 주는 한두 가지를 수정해 주세요. 오른쪽에서 다시 제출하면 제가 다시 살펴볼게요.",
         "imageNeedsCaptionNoVision": "현재 모델은 이미지를 읽을 수 없습니다. 제출하기 전에 이미지 설명을 글로 추가하거나, 설정에서 이미지를 지원하는 모델로 바꾸세요.",
         "unsupportedFileType": "지원하지 않는 파일 형식입니다. 텍스트 파일(.txt, .md, .csv, .json, .py 등)과 PDF만 사용할 수 있습니다.",
         "pasteTab": "텍스트 / 이미지 붙여넣기",
@@ -1234,7 +1240,7 @@
     "fileTooLarge": "파일이 너무 큽니다. 압축하거나 나눈 후 다시 시도해 주세요.",
     "courseMaterialCountLimit": "강의 자료 파일은 최대 5개까지 업로드할 수 있습니다",
     "courseMaterialTotalSizeLimit": "강좌 자료의 총 크기는 최대 {{size}}입니다.",
-    "unsupportedCourseMaterial": "{{parser}}에서 지원하지 않는 파일 형식입니다. 지원 형식: {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}}에서 다음 파일을 읽을 수 없습니다: {{files}}. 지원 형식: {{formats}}",
     "unsupportedMaterialFormat": "현재 파서가 이 형식을 지원하지 않습니다. 파서를 변경하거나 다른 파일을 선택하세요.",
     "materialQuotaExceeded": "자료 저장 공간이 가득 찼습니다. 일부 자료를 삭제한 후 다시 시도하세요.",
     "materialUploadFailed": "{{name}} 업로드에 실패했습니다. 다시 시도하세요.",
@@ -1243,7 +1249,7 @@
     "courseMaterialBundleLimit": "강좌당 최대 {{count}}개 파일, 합계 {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "저장된 음성을 다시 복제해야 합니다. 음성 설정에서 적절한 참조 오디오를 업로드하고 새 음성을 선택한 다음 새 생성을 시작하세요. 일시 중지된 작업을 재시도하면 기존 음성을 계속 사용합니다.",
+    "qwenCloneNewGenerationHint": "저장된 음성을 다시 복제해야 합니다. 음성 설정에서 적절한 참조 오디오를 업로드하고 새 음성을 선택한 다음 새 생성을 시작하세요.",
     "pdfLoadFailed": "PDF 파일 불러오기에 실패했습니다. 다시 시도해주세요",
     "pdfParseFailed": "PDF 파싱에 실패했습니다",
     "courseMaterialLoadFailed": "강의 자료를 불러오지 못했습니다. 다시 시도해주세요",

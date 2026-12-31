@@ -474,6 +474,63 @@ it('distinguishes a clean terminal exit from the learner detaching', async () =>
   expect(seen).toHaveLength(2);
 });
 
+it('replays a library submission with the original task, file, locale and key', async () => {
+  const seen = await runtime();
+  const args = [
+    'submit',
+    id,
+    'map',
+    'The dry plots',
+    '--material',
+    'diagram',
+    ...revision,
+    '--locale',
+    'en-US',
+    '--key',
+    key,
+  ];
+  expect((await studies(args)).code).toBe(EXIT.ok);
+  expect((await studies(args)).code).toBe(EXIT.ok);
+  expect(seen[0]).toMatchObject({
+    path: `${study}/submit`,
+    key,
+    body: {
+      kind: 'file',
+      materialId: 'diagram',
+      microtaskId: 'map',
+      content: 'The dry plots',
+      uiLocale: 'en-US',
+      revision: 7,
+    },
+  });
+  expect(seen).toEqual([seen[0], seen[0]]);
+});
+
+it('rejects multiple materials before sending a partial submission', async () => {
+  const files = ['--material', 'report', '--material', 'diagram'];
+  const result = await studies([
+    'submit',
+    id,
+    'map',
+    'My report and diagram',
+    ...revision,
+    ...files,
+  ]);
+  expect(result.code).toBe(EXIT.usage);
+  expect(result.stderr).toContain('--material');
+  expect(result.stderr).not.toContain('Request key:');
+});
+
+it('routes guided recovery and restart to separate revision-checked commands', async () => {
+  const seen = await runtime();
+  await studies(['resume-step', id, ...revision]);
+  await studies(['restart', id, ...revision, '--yes']);
+  expect(seen).toMatchObject([
+    { path: `${study}/resume-step`, body: { revision: 7 } },
+    { path: `${study}/restart`, body: { revision: 7 } },
+  ]);
+});
+
 it('rejects unavailable features, missing guards and unsupported actions before sending', async () => {
   const seen = await runtime(undefined, ['courses']);
   expect((await studies(['show', id])).code).toBe(EXIT.connection);
@@ -481,6 +538,10 @@ it('rejects unavailable features, missing guards and unsupported actions before 
     ['evaluate', id],
     ['save', id, 'file', 'text', ...revision],
     ['reset', id],
+    ['restart', id, ...revision],
+    ['restart', id, '--yes'],
+    ['submit', id, 'map', 'caption', ...revision, '--material', ''],
+    ['message', id, 'map', 'question'],
     ['delete', id, 'file', ...work, '--hash', hash],
     ['next', id, ...revision, '--key', 'bad'],
     ['quiz', id, '0,,1', ...revision],

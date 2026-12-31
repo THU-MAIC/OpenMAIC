@@ -77,6 +77,50 @@ describe('standalone exporter', () => {
     }
   });
 
+  it('keeps chart legends paired with their series through PowerPoint export and reimport', async () => {
+    const data = {
+      labels: ['Q1', 'Q2'],
+      legends: ['R&D', '销售额\u000b📈', 'X-Axis Cost', '\u0001'],
+      series: [
+        [12, 18],
+        [40, 37],
+        [4, 9],
+        [7, 3],
+      ],
+    };
+    const chartSlide: Slide = {
+      ...slide,
+      elements: [
+        {
+          id: 'chart-1',
+          type: 'chart',
+          chartType: 'bar',
+          left: 80,
+          top: 40,
+          width: 600,
+          height: 300,
+          rotate: 0,
+          themeColors: ['#1875bc'],
+          data,
+        },
+      ],
+    };
+
+    const file = await exportPptx([chartSlide]);
+    const deck = await JSZip.loadAsync(await file.arrayBuffer());
+    const [workbook] = deck.file(/^ppt\/embeddings\/.*\.xlsx$/);
+    const sheet = await JSZip.loadAsync(await workbook.async('uint8array'));
+    const headers = await sheet.file('xl/sharedStrings.xml')!.async('string');
+    expect(headers).toContain('<t>X-Axis Cost</t>');
+    expect(headers).toContain('<t>销售额 📈</t>');
+
+    const [result] = await importPptx(file);
+    expect(result.elements.find((element) => element.type === 'chart')?.data).toMatchObject({
+      legends: ['R&D', '销售额 📈', 'X-Axis Cost', 'Series 4'],
+      series: data.series,
+    });
+  });
+
   it('archives a portable manifest and its supplied media bytes in Node', async () => {
     const manifest = {
       formatVersion: 1,
@@ -97,7 +141,10 @@ describe('standalone exporter', () => {
     );
   });
 
-  it('keeps a fetched JPEG background under the correct PPTX media type', async () => {
+  it.each([
+    ['bg.jpg', 'application/octet-stream'],
+    ['cover', 'image/jpeg'],
+  ])('embeds %s as a JPEG background', async (path, type) => {
     const bytes = Uint8Array.of(0xff, 0xd8, 0xff, 0xd9);
     const pptx = await exportPptx(
       [
@@ -105,11 +152,11 @@ describe('standalone exporter', () => {
           ...slide,
           background: {
             type: 'image',
-            image: { src: 'https://example.test/bg.jpg', size: 'cover' },
+            image: { src: `https://example.test/${path}`, size: 'cover' },
           },
         },
       ],
-      { fetchAsset: async () => new Blob([bytes], { type: 'application/octet-stream' }) },
+      { fetchAsset: async () => new Blob([bytes], { type }) },
     );
     const zip = await JSZip.loadAsync(await pptx.arrayBuffer());
     const entry = zip.file(/^ppt\/media\/.*\.jpeg$/)[0];

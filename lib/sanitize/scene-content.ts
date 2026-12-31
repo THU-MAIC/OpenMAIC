@@ -219,9 +219,11 @@ const PROSE_OPTIONS_WITH_MATH_SOURCE: IOptions = {
  * Sanitize one prose-HTML string (a text element's `content`, a shape's
  * `text.content`, or a table cell's `text`). Each inline formula is stored as
  * `<span data-inline-math="LATEX">LATEX</span>`; prose without a formula is
- * sanitized exactly as before.
+ * sanitized exactly as before. These fields hold text by contract, so any other
+ * value becomes empty text.
  */
-export function sanitizeProseHtml(html: string): string {
+export function sanitizeProseHtml(html: unknown): string {
+  if (typeof html !== 'string') return '';
   const lifted = liftInlineMath(html);
   if (lifted === null) return sanitizeHtml(html, PROSE_OPTIONS);
   return sanitizeHtml(lifted, PROSE_OPTIONS_WITH_MATH_SOURCE);
@@ -262,9 +264,10 @@ const LATEX_OPTIONS: IOptions = {
  * Sanitize the KaTeX HTML snapshot stored on a latex element. This strips
  * anything the renderer could not have produced (scripts, event handlers,
  * embedded frames) while keeping the spans / layout SVG that make a formula
- * render.
+ * render. A value that is not text becomes empty text, as for prose.
  */
-export function sanitizeLatexHtml(html: string): string {
+export function sanitizeLatexHtml(html: unknown): string {
+  if (typeof html !== 'string') return '';
   return sanitizeHtml(html, LATEX_OPTIONS)
     .replace(/viewbox=/g, 'viewBox=')
     .replace(/preserveaspectratio=/g, 'preserveAspectRatio=');
@@ -283,7 +286,7 @@ function isRecord(value: unknown): value is JsonRecord {
 function sanitizeCell(row: unknown): unknown {
   if (!Array.isArray(row)) return row;
   return row.map((cell) => {
-    if (!isRecord(cell) || typeof cell.text !== 'string') return cell;
+    if (!isRecord(cell) || cell.text === undefined) return cell;
     return { ...cell, text: sanitizeProseHtml(cell.text) };
   });
 }
@@ -306,15 +309,15 @@ function sanitizeValue(value: unknown): unknown {
 
   if (typeof out.type !== 'string') return out;
 
-  if (out.type === 'text' && typeof out.content === 'string') {
+  if (out.type === 'text' && out.content !== undefined) {
     out.content = sanitizeProseHtml(out.content);
   } else if (out.type === 'shape') {
-    if (isRecord(out.text) && typeof out.text.content === 'string') {
+    if (isRecord(out.text) && out.text.content !== undefined) {
       out.text = { ...out.text, content: sanitizeProseHtml(out.text.content) };
     }
   } else if (out.type === 'table' && Array.isArray(out.data)) {
     out.data = out.data.map(sanitizeCell);
-  } else if (out.type === 'latex' && typeof out.html === 'string') {
+  } else if (out.type === 'latex' && out.html !== undefined) {
     out.html = sanitizeLatexHtml(out.html);
   }
 

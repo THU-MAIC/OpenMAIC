@@ -56,11 +56,18 @@ function changedFields(
   from: object | undefined,
   to: object,
   fixed: ReadonlySet<string> = new Set(),
+  pending?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
   const before = (from ?? {}) as Record<string, unknown>;
   const after = to as Record<string, unknown>;
-  const names = [...new Set([...Object.keys(before), ...Object.keys(after)])];
-  const changed = names.filter((name) => !fixed.has(name) && !sameField(before[name], after[name]));
+  const names = [
+    ...new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(pending ?? {})]),
+  ];
+  const changed = names.filter(
+    (name) =>
+      !fixed.has(name) &&
+      (Object.hasOwn(pending ?? {}, name) || !sameField(before[name], after[name])),
+  );
   if (changed.length === 0) return undefined;
   return Object.fromEntries(changed.map((name) => [name, after[name] ?? null]));
 }
@@ -96,12 +103,23 @@ export function planCourseEdit(
   copy: CourseCopy,
   content: CourseContent,
   changes: CourseChanges,
+  pending?: EditCourseBody,
 ): CourseEditPlan | null {
   const now = Date.now();
+  // An unload can arrive before OR after the outstanding edit. Restate its
+  // fields using current values, even those undone back to the known copy.
+  const prior = new Map(pending?.scenes?.map((page) => [page.id, page]));
+  const priorMoves = new Set(pending?.moved?.map((page) => page.id));
+  const priorRemovals = new Set(pending?.removed);
+  const structural =
+    changes.structure ||
+    priorMoves.size > 0 ||
+    priorRemovals.size > 0 ||
+    !!pending?.scenes?.some((page) => !page.changed || page.changed.includes('order'));
   // Pages sharing a place on the server are set apart when one is written, or the
   // server would put the others last. Only a tab that changed the order says more.
   const orders = distinctOrders(
-    changes.structure
+    structural
       ? content.scenes
       : content.scenes.map(({ id, order }) => ({ id, order: copy.pages.get(id)?.order ?? order })),
   );
@@ -112,10 +130,17 @@ export function planCourseEdit(
   for (const scene of content.scenes) {
     const known = copy.pages.get(scene.id);
     const order = orders.get(scene.id)!;
-    const isMoved = known?.order !== order;
-    const isWritable = changes.structure || changes.pages.has(scene.id);
+    const earlier = prior.get(scene.id);
+    const isMoved =
+      known?.order !== order || priorMoves.has(scene.id) || earlier?.changed?.includes('order');
+    const isWritable =
+      changes.structure || changes.pages.has(scene.id) || !!earlier || priorRemovals.has(scene.id);
     const changed = isWritable && known ? changedPageFields(known, scene) : [];
-    if (isWritable && (!known || changed.length > 0)) {
+    for (const key of earlier?.changed ?? []) {
+      if (key !== 'order' && !changed.includes(key)) changed.push(key);
+    }
+    const replace = !known || priorRemovals.has(scene.id) || (earlier && !earlier.changed);
+    if (isWritable && (replace || changed.length > 0)) {
       const page = {
         // The learner's part of a project is stored apart from the course.
         ...pblSceneAsPersisted(scene),
@@ -128,20 +153,27 @@ export function planCourseEdit(
       scenes.push({
         id: scene.id,
         content: page as never,
-        ...(known ? { changed: isMoved ? [...changed, 'order'] : changed } : {}),
+        ...(!replace ? { changed: isMoved ? [...changed, 'order'] : changed } : {}),
       });
     } else if (known && isMoved) {
       moved.push({ id: scene.id, order });
     }
   }
-  if (!changes.structure && scenes.length === 0) moved.length = 0;
+  if (!structural && scenes.length === 0) moved.length = 0;
   const present = new Set(content.scenes.map((scene) => scene.id));
-  const removed = changes.structure ? [...copy.pages.keys()].filter((id) => !present.has(id)) : [];
-  const stage = changes.stage
-    ? changedFields(copy.stage, content.stage, FIXED_STAGE_FIELDS)
-    : undefined;
-  const outlineState = changes.outline ? outlineStateOf(content.outline) : undefined;
-  const outline = outlineState && changedFields(copy.outline, outlineState);
+  const removed = structural
+    ? [...new Set([...copy.pages.keys(), ...prior.keys(), ...priorRemovals])].filter(
+        (id) => !present.has(id),
+      )
+    : [];
+  const stage =
+    changes.stage || pending?.stage
+      ? changedFields(copy.stage, content.stage, FIXED_STAGE_FIELDS, pending?.stage)
+      : undefined;
+  const outlineState =
+    changes.outline || pending?.outline ? outlineStateOf(content.outline) : undefined;
+  const outline =
+    outlineState && changedFields(copy.outline, outlineState, undefined, pending?.outline);
   if (scenes.length + moved.length + removed.length === 0 && !stage && !outline) return null;
   return {
     body: {

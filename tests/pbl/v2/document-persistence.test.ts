@@ -1,3 +1,4 @@
+import type { RuntimeStore } from '@openmaic/storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { synchronizePBLProjectRuntimeMock } = vi.hoisted(() => ({
@@ -105,6 +106,11 @@ function makeSlideScene(): Scene {
   );
 }
 
+// Only the one-way import transfers the embedded history to a separate log.
+const store = {} as RuntimeStore;
+const prepareImport = (scenes: Scene[]) =>
+  preparePBLScenesForDocumentPersistence('stage-1', scenes, { store });
+
 beforeEach(() => {
   synchronizePBLProjectRuntimeMock.mockClear();
 });
@@ -115,7 +121,7 @@ describe('PBL document persistence cutover', () => {
     if (damagedHybrid.content.type !== 'pbl') throw new Error('expected PBL scene');
     Reflect.set(damagedHybrid.content, 'projectV2', { title: 'broken' });
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [damagedHybrid]);
+    const [persisted] = await prepareImport([damagedHybrid]);
 
     expect(persisted).toBe(damagedHybrid);
     expect(persisted).toEqual(damagedHybrid);
@@ -127,7 +133,7 @@ describe('PBL document persistence cutover', () => {
     Reflect.set(project, 'threads', {});
     const damagedScene = makePBLScene(project);
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [damagedScene]);
+    const [persisted] = await prepareImport([damagedScene]);
 
     expect(persisted).toBe(damagedScene);
     expect(persisted).toEqual(damagedScene);
@@ -139,9 +145,7 @@ describe('PBL document persistence cutover', () => {
     Reflect.set(project, 'gains', [42]);
     Reflect.set(project, 'proficiencyAssessment', {});
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [
-      makePBLScene(project),
-    ]);
+    const [persisted] = await prepareImport([makePBLScene(project)]);
 
     expect(synchronizePBLProjectRuntimeMock).toHaveBeenCalledTimes(1);
     expect(persisted.content.type).toBe('pbl');
@@ -165,7 +169,7 @@ describe('PBL document persistence cutover', () => {
     Reflect.set(project, 'gains', 'oops');
     const damagedScene = makePBLScene(project);
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [damagedScene]);
+    const [persisted] = await prepareImport([damagedScene]);
 
     expect(persisted).toBe(damagedScene);
     expect(synchronizePBLProjectRuntimeMock).not.toHaveBeenCalled();
@@ -189,7 +193,7 @@ describe('PBL document persistence cutover', () => {
     if (hybridScene.content.type !== 'pbl') throw new Error('expected PBL scene');
     hybridScene.content.projectV2 = project;
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [hybridScene]);
+    const [persisted] = await prepareImport([hybridScene]);
 
     expect(persisted).toBe(hybridScene);
     expect(persisted).toEqual(hybridScene);
@@ -200,9 +204,7 @@ describe('PBL document persistence cutover', () => {
     const project = makeProject();
     Reflect.set(project, 'proficiencyAssessment', null);
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [
-      makePBLScene(project),
-    ]);
+    const [persisted] = await prepareImport([makePBLScene(project)]);
 
     expect(synchronizePBLProjectRuntimeMock).toHaveBeenCalledOnce();
     expect(persisted?.content.type).toBe('pbl');
@@ -215,15 +217,13 @@ describe('PBL document persistence cutover', () => {
     const pblScene = makePBLScene(project);
     const slideScene = makeSlideScene();
 
-    const persisted = await preparePBLScenesForDocumentPersistence('stage-1', [
-      pblScene,
-      slideScene,
-    ]);
+    const persisted = await prepareImport([pblScene, slideScene]);
 
     expect(synchronizePBLProjectRuntimeMock).toHaveBeenCalledOnce();
     expect(synchronizePBLProjectRuntimeMock).toHaveBeenCalledWith({
       stageId: 'stage-1',
       sceneId: 'scene-pbl',
+      store,
       project,
     });
     expect(persisted[0]).not.toBe(pblScene);
@@ -239,9 +239,9 @@ describe('PBL document persistence cutover', () => {
   it('does not return stripped scenes when runtime synchronization fails', async () => {
     synchronizePBLProjectRuntimeMock.mockRejectedValueOnce(new Error('runtime unavailable'));
 
-    await expect(
-      preparePBLScenesForDocumentPersistence('stage-1', [makePBLScene(makeProject())]),
-    ).rejects.toThrow('runtime unavailable');
+    await expect(prepareImport([makePBLScene(makeProject())])).rejects.toThrow(
+      'runtime unavailable',
+    );
   });
 
   it('strips hybrid v2 learner state while preserving the original legacy projectConfig', async () => {
@@ -256,7 +256,7 @@ describe('PBL document persistence cutover', () => {
     if (hybridScene.content.type !== 'pbl') throw new Error('expected PBL scene');
     hybridScene.content.projectConfig = projectConfig;
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [hybridScene]);
+    const [persisted] = await prepareImport([hybridScene]);
 
     expect(persisted?.content.type).toBe('pbl');
     if (persisted?.content.type !== 'pbl') return;
@@ -286,9 +286,7 @@ describe('PBL document persistence cutover', () => {
       turnsSinceRetier: 0,
     };
 
-    const [persisted] = await preparePBLScenesForDocumentPersistence('stage-1', [
-      makePBLScene(project),
-    ]);
+    const [persisted] = await prepareImport([makePBLScene(project)]);
 
     expect(persisted?.content.type).toBe('pbl');
     if (persisted?.content.type !== 'pbl') return;

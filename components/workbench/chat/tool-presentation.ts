@@ -361,7 +361,15 @@ export function presentTool(
         label: t('workbench.tool.label.extractMaterial'),
         chips,
         hidePayload: true,
-        ...(failed ? { errorText: t('workbench.tool.error.materialExtraction') } : {}),
+        ...(failed
+          ? {
+              errorText: t(
+                d.status === 'not_found'
+                  ? 'workbench.tool.error.materialNotFound'
+                  : 'workbench.tool.error.materialExtraction',
+              ),
+            }
+          : {}),
       };
     }
 

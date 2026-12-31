@@ -156,6 +156,24 @@ describe('the local PPTX extractor', () => {
     });
   });
 
+  it('tries configured Olive first and reads the slides locally if the service fails', async () => {
+    const olive = getDocumentExtractorProviders().find(({ id }) => id === 'olive-document')!;
+    const service = vi.fn(async () => {
+      throw Object.assign(new Error('Unavailable'), { status: 503 });
+    });
+    const { buffer } = await presentation();
+    const plan = await planSourceExtraction({ bytes: buffer, mime: PPTX }, 'lesson.pptx', {
+      services: { document: null },
+      configuredProviderIds: () => [olive.id],
+      providers: () => [localPptx, { ...olive, extract: service }],
+    });
+
+    const result = await runSourceExtraction(plan, 'lesson.pptx');
+    expect(service).toHaveBeenCalledOnce();
+    expect(result.extractor.id).toBe('local-pptx');
+    expect(result.text).toContain('First XML slide');
+  });
+
   it('keeps an image-only file retryable after a temporary failure of the configured service', async () => {
     const { buffer } = await presentation(true);
     const service = vi.fn(async () => {

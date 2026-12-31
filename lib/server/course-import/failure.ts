@@ -2,9 +2,9 @@ import { JobFailure } from '@/lib/server/render-queue/job-errors';
 
 /** Why a file cannot become a course: the `errorCode` of its import. */
 export type ImportFailureCode =
-  /** Not a readable ZIP archive, or one with entries a course package never has. */
+  /** The ZIP is unreadable, contains disallowed entries or lacks manifest.json. */
   | 'IMPORT_INVALID_PACKAGE'
-  /** The archive holds no course, or a damaged one. */
+  /** The manifest is invalid or the course it describes is damaged. */
   | 'IMPORT_INVALID_COURSE'
   /** Written by a newer version, which uses something this one does not know. */
   | 'IMPORT_UNSUPPORTED_VERSION'

@@ -347,7 +347,7 @@ export async function parsePptxLocally(
  * The most media the slides may hold as data URLs. A browser saves a course in
  * one request of at most 32 MiB, and base64 takes a third more than the bytes.
  */
-const MAX_EMBEDDED_MEDIA_BYTES = 20 * 1024 * 1024;
+export const MAX_EMBEDDED_MEDIA_BYTES = 20 * 1024 * 1024;
 
 export interface SlideMedia {
   kind: 'image' | 'audio' | 'video';

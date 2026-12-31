@@ -29,7 +29,12 @@ export function useCourseMaterialCapabilities(
     if (!unsupported.length) return;
     for (const file of unsupported) remove(file.id);
     onError(
-      unsupportedCourseMaterialMessage(t, PDF_PROVIDERS[providerId]?.name ?? providerId, providers),
+      unsupportedCourseMaterialMessage(
+        t,
+        PDF_PROVIDERS[providerId]?.name ?? providerId,
+        providers,
+        unsupported,
+      ),
     );
   }, [materials, providers, providerId, remove, onError, locked, known, t]);
 }

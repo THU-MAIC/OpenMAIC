@@ -13,6 +13,7 @@ import {
   type OperationHandler,
   type RuntimeRequestContext,
 } from '@/runtime/server/handler';
+import { isOwnerKnownRetired } from '@/lib/server/identity/retirement';
 import { confirmRunOutline, retryRun } from '@/lib/server/generation/run/commands';
 import { generationRunConfig } from '@/lib/server/generation/run/config';
 import {
@@ -46,18 +47,17 @@ import {
 } from '@/lib/server/generation/run/stream';
 
 import { headersOf, requestHeaders } from './hook-headers';
-import { commonRefusal, unstorable } from './owner-command';
+import { commonRefusal, notFound, ownerRetired, unstorable } from './owner-command';
 import { takeStreamSlot } from './stream-slot';
-
-const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
 
 type Accepted = Pick<CommandReceipt, 'seq' | 'state'> & { id: string; duplicate: boolean };
 
 /** Run a command and answer its receipt, or the refusal its failure stands for. */
 async function command(
-  { idempotencyKey }: { idempotencyKey: string },
+  { idempotencyKey, caller }: Pick<RuntimeRequestContext, 'caller'> & { idempotencyKey: string },
   apply: () => Promise<Accepted | ErrorResult>,
 ) {
+  if (await isOwnerKnownRetired(caller.principal.ownerId)) return ownerRetired();
   try {
     const accepted = await apply();
     if ('kind' in accepted) return accepted;
@@ -100,21 +100,19 @@ function parsed<T>(result: Parsed<T>, apply: (value: T) => Promise<Accepted | Er
 const accepted = (id: string, result: CommandResult | null): Accepted | ErrorResult =>
   result ? { id, seq: result.seq, state: result.state, duplicate: result.duplicate } : notFound();
 
-/** The request the host's `authorizeStart` hook is given. */
-const hookRequest = (
-  { caller, headers }: Pick<RuntimeRequestContext, 'caller' | 'headers'>,
-  path = '',
-): StartRequest => ({
+/** The caller and headers the host's `authorizeStart` hook is given. */
+const hookRequest = ({
+  caller,
+  headers,
+}: Pick<RuntimeRequestContext, 'caller' | 'headers'>): StartRequest => ({
   principal: caller.principal,
-  request: new Request(`http://localhost/v1/generations${path}`, {
-    method: 'POST',
-    headers: requestHeaders(headers),
-  }),
+  headers: requestHeaders(headers),
   origin: 'generation-runs',
 });
 
 export const listGenerations: OperationHandler<'listGenerations'> = async ({ caller, query }) => {
   const { ownerId } = caller.principal;
+  if (await isOwnerKnownRetired(ownerId)) return ownerRetired();
   const refusal = unstorable(query.courseId);
   if (refusal) return refusal;
   const runs =
@@ -152,7 +150,7 @@ export const startMediaGeneration: OperationHandler<'startMediaGeneration'> = (c
     const { runId, seq, state, duplicate } = await startMediaGenerationOnce(
       { courseId, elementIds },
       context.idempotencyKey,
-      hookRequest(context, '/media'),
+      hookRequest(context),
     );
     return { id: runId, seq, state, duplicate };
   });
@@ -162,11 +160,7 @@ export const confirmGenerationOutline: OperationHandler<'confirmGenerationOutlin
     const id = context.params.id!;
     return parsed(
       parseConfirmOutline({ ...context.body, commandId: context.idempotencyKey }),
-      async (value) =>
-        accepted(
-          id,
-          await confirmRunOutline(id, value, hookRequest(context, `/${id}/confirm-outline`)),
-        ),
+      async (value) => accepted(id, await confirmRunOutline(id, value, hookRequest(context))),
     );
   });
 
@@ -175,8 +169,7 @@ export const retryGeneration: OperationHandler<'retryGeneration'> = (context) =>
     const id = context.params.id!;
     return parsed(
       parseRetry({ ...context.body, commandId: context.idempotencyKey }),
-      async (value) =>
-        accepted(id, await retryRun(id, value, hookRequest(context, `/${id}/retry`))),
+      async (value) => accepted(id, await retryRun(id, value, hookRequest(context))),
     );
   });
 
@@ -204,7 +197,9 @@ export const getGenerationSnapshot: OperationHandler<'getGenerationSnapshot'> = 
   caller,
   params,
 }) => {
-  const snapshot = await readGenerationRunDetails(params.id!, caller.principal.ownerId);
+  const { ownerId } = caller.principal;
+  if (await isOwnerKnownRetired(ownerId)) return ownerRetired();
+  const snapshot = await readGenerationRunDetails(params.id!, ownerId);
   return snapshot ? json(200, snapshot) : notFound();
 };
 
@@ -213,14 +208,25 @@ export const streamGenerationEvents: OperationHandler<'streamGenerationEvents'> 
 ) => {
   const id = context.params.id!;
   const { signal, afterSeq } = context;
-  if (!(await readGenerationRun(id, context.caller.principal.ownerId))) return notFound();
+  const { ownerId } = context.caller.principal;
+  if (await isOwnerKnownRetired(ownerId)) return ownerRetired();
+  if (!(await readGenerationRun(id, ownerId))) return notFound();
   const refusal = takeStreamSlot(context);
   if (refusal) return refusal;
-  const frames = followFrames(readRunFrames(id, afterSeq), {
-    wakeup: { kind: 'generation-run', runId: id },
-    pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
-    signal,
-  });
+  const read = readRunFrames(id, afterSeq);
+  // Claimed meanwhile: the stream ends, as the notifications do.
+  const retired = new AbortController();
+  const frames = followFrames<RunStreamFrame>(
+    async (write) => {
+      if (await isOwnerKnownRetired(ownerId)) retired.abort();
+      else await read(write);
+    },
+    {
+      wakeup: { kind: 'generation-run', runId: id },
+      pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
+      signal: AbortSignal.any([signal, retired.signal]),
+    },
+  );
   return { kind: 'stream', frames: contractFrames(id, frames) };
 };
 

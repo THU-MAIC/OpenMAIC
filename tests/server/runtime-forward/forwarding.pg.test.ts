@@ -103,40 +103,58 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     return ((await created.json()) as { resource: { id: string } }).resource.id;
   };
 
-  it.each([401, 402, 503])(
-    'forwards the export headers and the host refusal (%i)',
-    async (status) => {
-      const caller = browser();
-      const courseId = await newCourse(caller, 'Tides');
+  it('forwards non-credential export headers and valid host refusals, while rejecting 401/5xx', async () => {
+    const caller = browser();
+    const courseId = await newCourse(caller, 'Tides');
+    configureGenerationRunHooks({
+      name: 'host',
+      async authorizeExport({ headers, principal, ...asked }) {
+        expect(asked).toMatchObject({ courseId, options: { format: 'course-package' } });
+        expect(principal.ownerId).toBe(ownerOf(caller));
+        expect(headers.has('cookie')).toBe(false);
+        expect(headers.get('x-plan')).toBe('trial');
+        expect(headers.has('authorization')).toBe(false);
+        expect(headers.has('x-openmaic-principal')).toBe(false);
+        return {
+          allow: false,
+          status: 402,
+          code: 'NO_CREDIT',
+          message: 'Top up',
+          headers: { 'retry-after': '60' },
+        };
+      },
+    });
+    const response = await v1(
+      'POST',
+      `/courses/${courseId}/exports`,
+      { ...caller, 'x-plan': 'trial', 'idempotency-key': 'export-test' },
+      { format: 'course-package' },
+    );
+    expect(response.status).toBe(402);
+    expect(response.headers.get('retry-after')).toBe('60');
+    expect(await response.json()).toEqual({ error: { code: 'NO_CREDIT', message: 'Top up' } });
+
+    for (const status of [401, 503]) {
+      resetGenerationRunHooksForTests();
       configureGenerationRunHooks({
         name: 'host',
-        async authorizeExport({ headers, principal, ...asked }) {
-          expect(asked).toMatchObject({ courseId, options: { format: 'course-package' } });
-          expect(principal.ownerId).toBe(ownerOf(caller));
-          expect(headers.get('cookie')).toBe(caller.cookie);
-          expect(headers.get('x-plan')).toBe('trial');
-          expect(headers.has('authorization')).toBe(false);
-          expect(headers.has('x-openmaic-principal')).toBe(false);
-          return {
-            allow: false,
-            status,
-            code: 'NO_CREDIT',
-            message: 'Top up',
-            headers: { 'retry-after': '60' },
-          };
-        },
+        authorizeExport: async () => ({
+          allow: false,
+          status,
+          code: 'NO_CREDIT',
+          message: 'Top up',
+        }),
       });
-      const response = await v1(
+      const fault = await v1(
         'POST',
         `/courses/${courseId}/exports`,
-        { ...caller, 'x-plan': 'trial', 'idempotency-key': 'export-test' },
+        { ...caller, 'x-plan': 'trial', 'idempotency-key': `export-fault-${status}` },
         { format: 'course-package' },
       );
-      expect(response.status).toBe(status);
-      expect(response.headers.get('retry-after')).toBe('60');
-      expect(await response.json()).toEqual({ error: { code: 'NO_CREDIT', message: 'Top up' } });
-    },
-  );
+      expect(fault.status).toBe(500);
+      expect(await fault.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    }
+  });
 
   describe('the course library of a page', () => {
     /** The page's client, and the paths of what it sent. `lose` drops that many answers. */
@@ -287,7 +305,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect((await kernel.as('account-9').listGenerations()).generations[0]!.id).toBe(id);
       expect(seen!.principal).toMatchObject({ ownerId: 'account-9', kind: 'user' });
       expect([...seen!.principal.roles]).toEqual(['host:teacher']);
-      expect(seen!.request.headers.get('authorization')).toBeNull();
+      expect(seen!.headers.get('authorization')).toBeNull();
       // Neither a missing nor a wrong credential becomes anyone else.
       expect((await v1('GET', '/generations', {})).status).toBe(401);
       expect((await v1('GET', '/generations', { authorization: 'Bearer x' })).status).toBe(401);
@@ -429,6 +447,57 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
   });
 
+  it('answers a claimed visitor’s generation requests like its other ones, on every route', async () => {
+    const who = browser();
+    const id = await waiting(who);
+    const account = `account-${crypto.randomUUID().slice(0, 8)}`;
+    await claimOwner(ownerOf(who), account, { toKind: 'user' });
+
+    const keyed = { ...who, 'idempotency-key': 'after' };
+    const job = { params: Promise.resolve({ jobId: id }) };
+    const jobs = await import('@/app/api/generate-classroom/route');
+    const oneJob = await import('@/app/api/generate-classroom/[jobId]/route');
+    const answers: Record<string, () => Promise<Response>> = {
+      'v1 list': () => v1('GET', '/generations', who),
+      'v1 start': () => v1('POST', '/generations', keyed, { requirement: 'x' }),
+      'v1 snapshot': () => v1('GET', `/generations/${id}/snapshot`, who),
+      'v1 events': () => v1('GET', `/generations/${id}/events`, who),
+      'v1 confirm': () =>
+        v1('POST', `/generations/${id}/confirm-outline`, keyed, { outlineRevision: 1 }),
+      'v1 hold': () => v1('POST', `/generations/${id}/hold-outline`, keyed),
+      'v1 retry': () => v1('POST', `/generations/${id}/retry`, keyed, {}),
+      'v1 cancel': () => v1('POST', `/generations/${id}/cancel`, keyed),
+      'job start': () =>
+        jobs.POST(request('POST', '/api/generate-classroom', who, { requirement: 'x' })),
+      'job status': () => oneJob.GET(request('GET', `/api/generate-classroom/${id}`, who), job),
+    };
+    const seen: Record<string, unknown> = {};
+    const expected: Record<string, unknown> = {};
+    for (const [name, call] of Object.entries(answers)) {
+      const answer = await call();
+      const isJson = answer.headers.get('content-type')?.includes('application/json');
+      const told = isJson ? await answer.json() : (await answer.body?.cancel(), {});
+      seen[name] = {
+        status: answer.status,
+        code: told.errorCode ?? told.error?.code,
+        cookies: answer.headers.getSetCookie().map((value) => value.split(';')[0]),
+      };
+      expected[name] = { status: 403, code: 'OWNER_RETIRED', cookies: ['anonymous_id='] };
+    }
+    expect(seen).toEqual(expected);
+
+    // The account goes on with it, on the same routes.
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    vi.stubEnv('OWNER_SINGLE_USER_ID', account);
+    expect(await listed(who)).toEqual([id]);
+    const again = await v1('POST', `/generations/${id}/confirm-outline`, keyed, {
+      outlineRevision: 1,
+    });
+    expect(again.status).toBe(202);
+    expect(await drive(id)).toBe('completed');
+    expect((await answers['job status']!()).status).toBe(200);
+  });
+
   it('shows the host’s hook the caller’s headers on both start routes, never the service key', async () => {
     const seen: GenerationStartContext[] = [];
     configureGenerationRunHooks({
@@ -471,20 +540,20 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect(answer.headers.getSetCookie().join()).toContain(cookie);
     }
     expect(seen).toHaveLength(2);
-    for (const { request: shown, ownerId, origin } of seen) {
+    for (const { headers: shown, ownerId, origin } of seen) {
       expect({ ownerId, origin }).toEqual({
         ownerId: ownerOf({ cookie }),
         origin: 'generation-runs',
       });
-      expect(shown.headers.get('cookie')).toBe(headers.cookie);
-      expect(shown.headers.get('x-host-tenant')).toBe('school-7');
-      expect(shown.headers.has('authorization')).toBe(false);
-      expect(shown.headers.has('x-openmaic-principal')).toBe(false);
-      expect(JSON.stringify([...shown.headers])).not.toContain(SERVICE_KEY);
+      expect(shown.has('cookie')).toBe(false);
+      expect(shown.get('x-host-tenant')).toBe('school-7');
+      expect(shown.has('authorization')).toBe(false);
+      expect(shown.has('x-openmaic-principal')).toBe(false);
+      expect(JSON.stringify([...shown])).not.toContain(SERVICE_KEY);
     }
   });
 
-  it('passes on a 401 of the host for a start and for a confirmation', async () => {
+  it('treats a 401 or 5xx from authorizeStart as a host fault on start and confirmation', async () => {
     let signedIn = true;
     configureGenerationRunHooks({
       name: 'host',
@@ -496,7 +565,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
               status: 401,
               code: 'SIGN_IN_AGAIN',
               message: 'Your session ended',
-              headers: { 'set-cookie': 'host_session=; Path=/; Max-Age=0' },
             },
     });
     const who = browser();
@@ -508,23 +576,18 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       [`/generations/${id}/confirm-outline`, { outlineRevision: 1 }],
     ] as const) {
       const answer = await v1('POST', path, headers, body);
-      expect(answer.status).toBe(401);
-      expect(await answer.json()).toEqual({
-        error: { code: 'SIGN_IN_AGAIN', message: 'Your session ended' },
-      });
-      expect(answer.headers.getSetCookie()).toContain('host_session=; Path=/; Max-Age=0');
+      expect(answer.status).toBe(500);
+      expect(await answer.json()).toMatchObject({ error: { code: 'START_CHECK_FAILED' } });
     }
     const { POST } = await import('@/app/api/generate-classroom/route');
     const headless = await POST(
       request('POST', '/api/generate-classroom', who, { requirement: 'x' }),
     );
-    expect(headless.status).toBe(401);
-    expect(await headless.json()).toEqual({
+    expect(headless.status).toBe(500);
+    expect(await headless.json()).toMatchObject({
       success: false,
-      errorCode: 'SIGN_IN_AGAIN',
-      error: 'Your session ended',
+      errorCode: 'START_CHECK_FAILED',
     });
-    expect(headless.headers.getSetCookie()).toContain('host_session=; Path=/; Max-Age=0');
   });
 
   it('refuses a key the same owner used on another generation', async () => {

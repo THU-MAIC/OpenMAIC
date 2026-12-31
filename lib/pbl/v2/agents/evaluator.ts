@@ -45,7 +45,7 @@ import type { LanguageModel } from 'ai';
 
 import { createLogger } from '@/lib/logger';
 import { streamLLM } from '@/lib/ai/llm';
-import { buildVisionUserContent } from '@openmaic/generation';
+import { buildVisionUserContent, parseBase64DataUrl } from '@openmaic/generation';
 import { prepareVisionImages } from '@/lib/server/generation/vision-images';
 import type { ThinkingConfig } from '@/lib/types/provider';
 
@@ -124,8 +124,9 @@ interface RunSharedArgs {
   thinkingConfig?: ThinkingConfig;
   /** When set (image submission + vision-capable model), the user turn is sent
    *  as a multimodal message carrying this image instead of a plain prompt.
-   *  Accepts an http(s) URL or a base64 data URL. */
+   *  A base64 data URL. */
   visionImageSrc?: string;
+  requiresImage?: boolean;
   signal?: AbortSignal;
 }
 
@@ -158,6 +159,15 @@ async function* runShared(args: RunSharedArgs): AsyncGenerator<PBLSSEEvent, void
     const safeImages = visionImageSrc
       ? await prepareVisionImages([{ id: 'submission', src: visionImageSrc }], log)
       : [];
+    if (args.requiresImage && safeImages.length === 0) {
+      yield {
+        type: 'error',
+        code: 'IMAGE_NEEDS_CAPTION',
+        message: 'Add a description to the image.',
+      };
+      yield { type: 'done' };
+      return;
+    }
     if (visionImageSrc && safeImages.length === 0) {
       log.warn('Image submission evaluated without the image', {
         kind,
@@ -212,6 +222,14 @@ async function* runShared(args: RunSharedArgs): AsyncGenerator<PBLSSEEvent, void
   } catch (err) {
     log.warn(`Evaluator turn threw: ${err instanceof Error ? err.message : String(err)}`);
     yield modelFailureEvent(err, 'STREAM_ERROR');
+    yield { type: 'done' };
+    return;
+  }
+
+  // An empty stream carries no evidence to save. Keep its original step
+  // retryable instead of committing a blank card or advancing to the report.
+  if (!fullText.trim()) {
+    yield { type: 'error', code: 'EMPTY_EVALUATION', message: 'The evaluation was empty.' };
     yield { type: 'done' };
     return;
   }
@@ -334,6 +352,16 @@ export async function* runTaskEvaluation(
     args.hasVision && latest?.fileUrl && (latest.mimeType?.startsWith('image/') ?? false)
       ? latest.fileUrl
       : undefined;
+  // The submission dialog sends the picture inline.
+  if (visionImageSrc && !parseBase64DataUrl(visionImageSrc)) {
+    yield {
+      type: 'error',
+      code: 'INVALID_REQUEST',
+      message: 'A submitted image must be sent inline, as a base64 data URL.',
+    };
+    yield { type: 'done' };
+    return;
+  }
   log.info(
     `Task eval start: project=${project.title.slice(0, 40)} milestone=${milestone.title.slice(0, 40)} task=${microtask.title.slice(0, 40)}${visionImageSrc ? ' [vision]' : ''}`,
   );
@@ -347,6 +375,7 @@ export async function* runTaskEvaluation(
     languageModel,
     thinkingConfig,
     visionImageSrc,
+    requiresImage: latest?.mimeType?.startsWith('image/') && !latest.content?.trim(),
     signal,
   })) {
     yield ev;

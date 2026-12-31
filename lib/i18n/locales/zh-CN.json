@@ -33,7 +33,8 @@
     "PROVIDER_UNREACHABLE": "无法连接模型服务，请检查网络及设置中的接口地址，或稍后重试。",
     "PROVIDER_QUOTA_EXHAUSTED": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
     "RATE_LIMITED": "请求过于频繁，请稍后重试。",
-    "UPSTREAM_ERROR": "模型服务返回异常，请稍后重试。"
+    "UPSTREAM_ERROR": "模型服务返回异常，请稍后重试。",
+    "QWEN_VC_RECLONE_REQUIRED": "已保存的克隆音色与当前音色目标不兼容。请在设置中重新克隆、更新使用该音色的主讲智能体；如果音色设置不可用，请联系管理员。"
   },
   "home": {
     "resumeGeneration": "继续生成",
@@ -243,7 +244,7 @@
     "success": "课堂导入成功",
     "error": {
       "invalidZip": "无效文件，请选择 .maic.zip 或 .pptx 文件。",
-      "damaged": "课堂文件不完整或已损坏，请重新导出后再导入。",
+      "damaged": "文件已损坏或不完整。请重新导出或下载。",
       "newerVersion": "这个课堂由更新版本的 OpenMAIC 导出，请升级后再导入。",
       "tooLarge": "课堂文件过大。整个文件不能超过 1 GB，其中每个图片、音频或视频不能超过 200 MB。",
       "storageFull": "存储空间已满，请删除不再需要的课堂或资料后重试。",
@@ -928,6 +929,7 @@
   "pbl": {
     "emptyProject": "PBL项目尚未生成，请通过课程生成创建",
     "v2": {
+      "guidedHistoryConflict": "这门课的学习进度无法自动合并。原记录已保留，请联系课程支持。",
       "hero": {
         "title": "项目实战 · Project-Based Learning",
         "stage": "阶段",
@@ -1048,6 +1050,10 @@
         "pdfNoText": "未能从该 PDF 中提取到文本。",
         "imageUploadFailed": "图片上传失败，请稍后重试。",
         "imageTooLargeNoStorage": "未配置存储时图片过大，本地最大 2 MB。",
+        "revisionFirst": "这版先别急着往下走。",
+        "revisionSecond": "这次还需要再补一轮。",
+        "revisionFurther": "还需要继续改一下。",
+        "revisionNextSteps": "先参照上面的任务点评，把最影响下一步的一两处改稳。改好后在右侧重新提交，我再帮你看。",
         "imageNeedsCaptionNoVision": "当前模型无法识别图片，请用文字补充图片内容后再提交，或在设置中切换支持视觉的模型。",
         "unsupportedFileType": "不支持的文件类型。仅接受文本文件（.txt, .md, .csv, .json, .py 等）与 PDF。",
         "pasteTab": "粘贴文本 / 图片",
@@ -1234,7 +1240,7 @@
     "fileTooLarge": "文件过大，请压缩或拆分后重试。",
     "courseMaterialCountLimit": "最多可上传 5 个课程材料文件",
     "courseMaterialTotalSizeLimit": "这节课的文件总大小超过了 {{size}}。",
-    "unsupportedCourseMaterial": "{{parser}} 不支持该文件类型，当前支持：{{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} 无法读取 {{files}}。支持：{{formats}}",
     "unsupportedMaterialFormat": "当前解析器不支持该格式，请切换解析器或选择其他文件",
     "materialQuotaExceeded": "素材存储空间已满，请删除部分素材后重试。",
     "materialUploadFailed": "上传 {{name}} 失败，请重试。",
@@ -1243,7 +1249,7 @@
     "courseMaterialBundleLimit": "每节课最多 {{count}} 个文件，总共不超过 {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。重试此暂停任务仍会使用原音色。",
+    "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。",
     "pdfLoadFailed": "无法加载 PDF 文件，请重试",
     "pdfParseFailed": "PDF 解析失败",
     "courseMaterialLoadFailed": "无法加载课程材料，请重试",

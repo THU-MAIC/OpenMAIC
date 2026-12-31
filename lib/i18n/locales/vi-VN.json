@@ -33,7 +33,8 @@
     "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ mô hình. Vui lòng kiểm tra mạng và địa chỉ API trong phần cài đặt, hoặc thử lại sau.",
     "PROVIDER_QUOTA_EXHAUSTED": "Đã dùng hết hạn mức tạo nội dung. Hãy kiểm tra hạn mức gói hoặc số dư tài khoản, hoặc liên hệ quản trị viên để xử lý trước khi thử lại.",
     "RATE_LIMITED": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
-    "UPSTREAM_ERROR": "Dịch vụ mô hình trả về lỗi. Vui lòng thử lại sau."
+    "UPSTREAM_ERROR": "Dịch vụ mô hình trả về lỗi. Vui lòng thử lại sau.",
+    "QWEN_VC_RECLONE_REQUIRED": "Giọng nhân bản đã lưu không tương thích với mục tiêu giọng nói hiện tại. Hãy nhân bản lại trong Cài đặt, cập nhật mọi tác nhân thuyết minh đang dùng giọng đó hoặc liên hệ quản trị viên nếu không thể truy cập cài đặt giọng nói."
   },
   "home": {
     "resumeGeneration": "Tiếp tục tạo",
@@ -243,7 +244,7 @@
     "success": "Đã nhập lớp học thành công",
     "error": {
       "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip hoặc .pptx.",
-      "damaged": "Tệp lớp học bị thiếu hoặc hỏng. Hãy xuất lại lớp học rồi nhập tệp mới.",
+      "damaged": "Tệp bị hỏng hoặc không đầy đủ. Hãy xuất hoặc tải lại tệp.",
       "newerVersion": "Lớp học này được xuất từ phiên bản OpenMAIC mới hơn. Hãy cập nhật OpenMAIC rồi nhập lại.",
       "tooLarge": "Lớp học này quá lớn. Tệp lớp học tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video trong đó tối đa 200 MB.",
       "storageFull": "Bộ nhớ của bạn đã đầy. Hãy xóa lớp học hoặc tài liệu không còn cần rồi thử lại.",
@@ -928,6 +929,7 @@
   "pbl": {
     "emptyProject": "Chưa tạo dự án nào. Hãy tạo trong lúc soạn bài học.",
     "v2": {
+      "guidedHistoryConflict": "Không thể hợp nhất tiến độ học tập. Bản ghi gốc được giữ nguyên. Hãy liên hệ bộ phận hỗ trợ khóa học.",
       "hero": {
         "title": "Học theo dự án",
         "stage": "Giai đoạn",
@@ -1048,6 +1050,10 @@
         "pdfNoText": "Không tìm thấy văn bản nào lấy ra được trong PDF này.",
         "imageUploadFailed": "Không thể tải ảnh lên. Vui lòng thử lại sau.",
         "imageTooLargeNoStorage": "Ảnh quá lớn để gửi kèm khi chưa thiết lập nơi lưu trữ (tối đa 2 MB khi lưu tại máy).",
+        "revisionFirst": "Hãy dừng lại một chút trước khi tiếp tục.",
+        "revisionSecond": "Bạn cần chỉnh sửa thêm một lần nữa.",
+        "revisionFurther": "Hãy tiếp tục chỉnh sửa trước khi đi tiếp.",
+        "revisionNextSteps": "Dựa vào nhận xét ở trên, hãy sửa một hoặc hai điểm ảnh hưởng nhiều nhất đến bước tiếp theo. Nộp lại bài ở bên phải để tôi xem lại nhé.",
         "imageNeedsCaptionNoVision": "Model hiện tại không đọc được ảnh. Hãy thêm phần mô tả bằng chữ cho ảnh trước khi nộp, hoặc chuyển sang một model đọc được ảnh trong Cài đặt.",
         "unsupportedFileType": "Loại tệp không được hỗ trợ. Chỉ nhận tệp văn bản (.txt, .md, .csv, .json, .py, …) và PDF.",
         "pasteTab": "Dán chữ / ảnh",
@@ -1234,7 +1240,7 @@
     "fileTooLarge": "Tệp quá lớn. Hãy nén hoặc chia nhỏ tệp rồi thử lại.",
     "courseMaterialCountLimit": "Bạn chỉ tải lên được tối đa 5 tệp tài liệu",
     "courseMaterialTotalSizeLimit": "Tổng dung lượng tài liệu khóa học tối đa là {{size}}.",
-    "unsupportedCourseMaterial": "{{parser}} không hỗ trợ loại tệp này. Định dạng được hỗ trợ: {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} không thể đọc {{files}}. Định dạng được hỗ trợ: {{formats}}",
     "unsupportedMaterialFormat": "Bộ bóc tách hiện tại không hỗ trợ định dạng này. Hãy đổi bộ bóc tách hoặc chọn tệp khác.",
     "materialQuotaExceeded": "Bộ nhớ tài liệu đã đầy. Hãy xóa bớt tài liệu rồi thử lại.",
     "materialUploadFailed": "Tải lên {{name}} thất bại. Vui lòng thử lại.",
@@ -1243,7 +1249,7 @@
     "courseMaterialBundleLimit": "Tối đa {{count}} tệp mỗi khóa học, tổng cộng {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới. Thử lại tác vụ đang tạm dừng vẫn dùng giọng ban đầu.",
+    "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới.",
     "pdfLoadFailed": "Không nạp được tệp PDF, vui lòng thử lại",
     "pdfParseFailed": "Đọc PDF không thành công",
     "courseMaterialLoadFailed": "Không nạp được tài liệu bài học, vui lòng thử lại",

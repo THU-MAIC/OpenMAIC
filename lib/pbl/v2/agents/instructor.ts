@@ -28,6 +28,8 @@ import type {
   PBLMicrotask,
   PBLRole,
   PBLChatMessage,
+  PBLEvaluation,
+  PBLSubmission,
   PBLEngagementSummary,
   PBLProficiency,
 } from '../types';
@@ -44,7 +46,10 @@ import {
   advanceMicrotask as advanceMicrotaskOp,
   normalizeProjectRuntime,
 } from '../operations/kernel/progress';
-import { summarizeLatestSubmissionForMicrotask } from '../operations/runtime/submission';
+import {
+  latestSubmissionForMicrotask,
+  summarizeLatestSubmissionForMicrotask,
+} from '../operations/runtime/submission';
 import {
   applyProficiencyDirective,
   tickTurnOnProject,
@@ -154,29 +159,27 @@ function buildAnchor(microtask: PBLMicrotask): string {
   return `[ACTIVE-TASK ANCHOR]\nThe active microtask is "${microtask.title}". Interpret the latest learner message as an attempt at THIS task first.`;
 }
 
-function newestByCreatedAt<T extends { createdAt: string }>(items: T[]): T | undefined {
-  return items.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-}
-
-function latestSubmission(project: PBLProjectV2, microtaskId: string) {
-  return newestByCreatedAt(project.submissions.filter((s) => s.microtaskId === microtaskId));
-}
-
 function latestTaskEvaluation(project: PBLProjectV2, microtaskId: string) {
-  return newestByCreatedAt(
-    project.evaluations.filter((e) => e.kind === 'task' && e.microtaskId === microtaskId),
-  );
+  return project.evaluations.findLast((e) => e.kind === 'task' && e.microtaskId === microtaskId);
+}
+
+// Only legacy classroom work lacks an explicit link. Preserve its freshness
+// check so a later, unreviewed submission never borrows an older score.
+function assessed(sub: PBLSubmission, evaluation: PBLEvaluation) {
+  return sub.review && typeof sub.review === 'object'
+    ? 'evaluationId' in sub.review && sub.review.evaluationId === evaluation.id
+    : evaluation.createdAt >= sub.createdAt;
 }
 
 export function taskEvaluationStatusForMicrotask(
   project: PBLProjectV2,
   microtaskId: string,
 ): string {
-  const latestSub = latestSubmission(project, microtaskId);
+  const latestSub = latestSubmissionForMicrotask(project, microtaskId);
   const latestEval = latestTaskEvaluation(project, microtaskId);
   if (!latestSub) return 'no submission yet';
   if (!latestEval) return 'latest submission has no task evaluation yet';
-  if (latestEval.createdAt < latestSub.createdAt) {
+  if (!assessed(latestSub, latestEval)) {
     return 'latest submission is newer than the latest task evaluation';
   }
   if (typeof latestEval.score === 'number') {
@@ -194,10 +197,10 @@ function truncateForPrompt(text: unknown, max = 260): string {
 }
 
 function buildTaskEvaluationBlock(project: PBLProjectV2, microtaskId: string): string {
-  const latestSub = latestSubmission(project, microtaskId);
+  const latestSub = latestSubmissionForMicrotask(project, microtaskId);
   if (!latestSub) return '';
   const latestEval = latestTaskEvaluation(project, microtaskId);
-  if (!latestEval || latestEval.createdAt < latestSub.createdAt) {
+  if (!latestEval || !assessed(latestSub, latestEval)) {
     return [
       '## Task evaluation status',
       latestEval
@@ -259,7 +262,7 @@ export function buildPriorSubmissionsBlock(
   for (const milestone of project.milestones) {
     for (const task of milestone.microtasks) {
       if (task.id === activeMicrotaskId) continue;
-      const sub = latestSubmission(project, task.id);
+      const sub = latestSubmissionForMicrotask(project, task.id);
       if (!sub) continue;
       const evalRec = latestTaskEvaluation(project, task.id);
       const kindLabel =
@@ -271,13 +274,8 @@ export function buildPriorSubmissionsBlock(
       const body = trimmedPBLText(sub.summary)
         ? truncateForPrompt(sub.summary, perSnippet)
         : truncateForPrompt(sub.content, perSnippet);
-      // Only treat the evaluation as belonging to THIS (latest) submission when
-      // it is not older than the submission. A newer-but-unevaluated submission
-      // must not borrow the previous version's score — otherwise the Instructor
-      // would tell the learner their just-submitted new version "scored X". This
-      // mirrors the active-task freshness check (latestEval.createdAt < sub.createdAt).
       let evalText: string;
-      if (evalRec && evalRec.createdAt >= sub.createdAt) {
+      if (evalRec && assessed(sub, evalRec)) {
         const score = typeof evalRec.score === 'number' ? `score ${evalRec.score}` : 'reviewed';
         const improve = evalRec.improvements?.length
           ? `; to improve: ${evalRec.improvements.slice(0, 2).join('; ')}`
@@ -1755,7 +1753,14 @@ async function* runSetupFollowup(args: SetupFollowupArgs): AsyncGenerator<PBLSSE
     const r = project.roles.find((r) => r.id === t.agentId);
     return r?.type === 'instructor';
   });
-  const historyMessages = buildSetupHistoryMessages(instructorThread);
+  const platformOpener = syntheticPlatformOpener('setup', project, milestone);
+  const messages = ensureNonEmptyInstructorMessages(
+    [
+      ...buildSetupHistoryMessages(instructorThread),
+      { role: 'user' as const, content: platformOpener },
+    ],
+    platformOpener,
+  );
 
   try {
     const result = streamLLM(
@@ -1763,13 +1768,7 @@ async function* runSetupFollowup(args: SetupFollowupArgs): AsyncGenerator<PBLSSE
         model: languageModel,
         ...instructorRequest(
           { project, milestone, microtask, instructor: instructorRole, phase: 'setup' },
-          [
-            ...historyMessages,
-            {
-              role: 'user' as const,
-              content: syntheticPlatformOpener('setup', project, milestone),
-            },
-          ],
+          messages,
         ),
         ...(signal ? { abortSignal: signal } : {}),
       },

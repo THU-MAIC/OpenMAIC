@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }));
@@ -19,7 +20,9 @@ vi.mock('@/lib/server/pbl-v3/store', () => ({
 }));
 vi.mock('@/lib/server/pbl-v3/runtime', () => ({ learningView: mocks.view }));
 vi.mock('@/lib/server/pbl-v3/workbench', () => ({ workbenchView: mocks.work }));
-import { learningEventResponse } from '@/lib/server/pbl-v3/event-stream';
+import { takeStreamSlot } from '@/runtime/handlers/stream-slot';
+import { sendSse } from '@/runtime/server/sse';
+import { learningEventResponse, learningFrames } from '@/lib/server/pbl-v3/event-stream';
 import { readLearningStream, LEARNING_STREAM_IDLE_MS } from '@/lib/pbl/v3/event-stream';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
 import { SandboxError } from '@/lib/sandbox/errors';
@@ -32,6 +35,8 @@ const view = {
   environmentId: 'env',
   environment: { ready: true },
   files: ['PLAN.md'],
+  state: { status: 'learning' },
+  actions: ['edit'],
   busy: false,
   activitySequence: 1,
 };
@@ -371,17 +376,41 @@ describe('V3 learning SSE projection', () => {
     });
   });
   it('recovers a pinging but hung projection through the real client and reads the durable result on reconnect', async () => {
+    // The browser consumes Runtime snapshots. The other tests above exercise the
+    // original Next stream, whose 'learning' events use a different wire format.
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (_url, options) => learningEventResponse(principal, 'study', options.signal)),
+      vi.fn(async (_url, { signal }) => {
+        const refusal = takeStreamSlot({ caller: { principal, channel: 'service' }, signal });
+        if (refusal) return Response.json({ error: refusal.error }, { status: refusal.status });
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const res = {
+              writeHead: () => res,
+              flushHeaders: () => {},
+              write: (chunk: string) => {
+                if (!signal.aborted) controller.enqueue(new TextEncoder().encode(chunk));
+                return true;
+              },
+              end: () => {
+                if (!signal.aborted) controller.close();
+              },
+            } as unknown as ServerResponse;
+            void sendSse(res, learningFrames(principal, 'study', signal), signal);
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }),
     );
     let finish!: (value: typeof view) => void;
     const receive = vi.fn();
+    mocks.view.mockResolvedValueOnce({ ...view, needsOpening: true });
     const first = readLearningStream('study', new AbortController().signal, receive).catch(
       (error) => error,
     );
     await settle();
     expect(receive).toHaveBeenCalledOnce();
+    expect(receive.mock.calls[0][0].view.actions).toEqual(['edit', 'begin']);
     mocks.view.mockImplementationOnce(
       () =>
         new Promise((resolve) => {

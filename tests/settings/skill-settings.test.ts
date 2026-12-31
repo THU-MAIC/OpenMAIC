@@ -27,7 +27,11 @@ import type { AgentSkillInfo } from '@/lib/workbench/agent-skills';
 
 const mocks = vi.hoisted(() => ({
   t: vi.fn((key: string, options?: { defaultValue?: string }) =>
-    key === 'errors.SKILL_NAME_INVALID' ? key : (options?.defaultValue ?? key),
+    key === 'workbench.skill.description.stage-design'
+      ? 'Plan the steps of a lesson.'
+      : key === 'errors.SKILL_NAME_INVALID'
+        ? key
+        : (options?.defaultValue ?? key),
   ),
   registry: {
     skills: [] as AgentSkillInfo[],
@@ -41,16 +45,14 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: mocks.t, locale: 'en-US', setLocale: () => {} }),
 }));
 
-vi.mock('@/lib/workbench/agent-skills', () => ({
+vi.mock('@/lib/workbench/agent-skills', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/workbench/agent-skills')>()),
   useAgentSkills: () => ({
     skills: mocks.registry.skills,
     loading: mocks.registry.loading,
     error: mocks.registry.error,
     reload: mocks.reload,
   }),
-  skillTitle: (skill: { name: string; title?: string | null }) => skill.title ?? undefined,
-  agentSkillsErrorText: (snapshot: { error: string | null }, t: (key: string) => string) =>
-    snapshot.error ? t(snapshot.error) : null,
 }));
 
 import { SkillSettings } from '@/components/settings/skill-settings';
@@ -128,6 +130,7 @@ describe('the skills list renders from the API shape', () => {
     expect(builtinRow).not.toBeNull();
     expect(builtinRow!.textContent).toContain('Classroom design');
     expect(builtinRow!.textContent).toContain('/stage-design');
+    expect(builtinRow!.textContent).toContain('Plan the steps of a lesson.');
   });
 
   it('shows the owner and built-in groups, each under its own heading', () => {
@@ -334,6 +337,7 @@ describe('the detail view', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     const dialog = document.body.querySelector('[data-testid="skill-settings-detail-dialog"]');
     expect(dialog).not.toBeNull();
+    expect(dialog!.textContent).toContain('Plan the steps of a lesson.');
     expect(dialog!.querySelector('[data-testid="skill-settings-detail-note"]')).not.toBeNull();
     expect(dialog!.querySelector('[data-testid="skill-settings-detail-content"]')).toBeNull();
   });

@@ -86,6 +86,11 @@ export const ProviderPresetView = Type.Object({
   regionalEndpoint: Type.Optional(
     Type.String({ description: 'The only endpoint it takes, with `<region>` for the region.' }),
   ),
+  supportsModelDiscovery: Type.Optional(
+    Type.Literal(false, {
+      description: 'False when its chat endpoint has no model list to fetch.',
+    }),
+  ),
   recommended: Type.Record(Type.String(), Type.String(), {
     description: 'Assignments the preset recommends, by slot.',
   }),

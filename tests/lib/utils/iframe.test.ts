@@ -2,6 +2,39 @@ import { describe, expect, it } from 'vitest';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
 
 describe('patchHtmlForIframe', () => {
+  it('resyncs frame layout after a zero or provisional viewport without a resize loop', () => {
+    const html = '<html><head></head><body></body></html>';
+    expect(patchHtmlForIframe(html)).not.toContain('data-viewport-resize');
+    const preview = patchHtmlForIframe(html, undefined, { syncViewport: true });
+    const shim = preview.match(/<script data-viewport-resize>([\s\S]*?)<\/script>/)?.[1];
+    expect(shim).toBeTruthy();
+
+    const doc = Object.assign(new EventTarget(), { documentElement: {} });
+    const win = Object.assign(new EventTarget(), {
+      innerWidth: 0,
+      innerHeight: 0,
+      requestAnimationFrame: (callback: () => void) => callback(),
+    });
+    let notify!: () => void;
+    class Observer {
+      constructor(private callback: () => void) {}
+      observe(root: unknown) {
+        expect(root).toBe(doc.documentElement);
+        notify = this.callback;
+      }
+    }
+    const widths: number[] = [];
+    win.addEventListener('resize', () => widths.push(win.innerWidth));
+    new Function('window', 'document', 'ResizeObserver', shim as string)(win, doc, Observer);
+    doc.dispatchEvent(new Event('DOMContentLoaded'));
+    for (const width of [0, 1000, 500, 500, 0, 500]) {
+      win.innerWidth = width;
+      win.innerHeight = Math.round(width * 0.5625);
+      notify();
+    }
+    expect(widths).toEqual([1000, 500, 500]);
+  });
+
   it('injects the storage shim and sizing CSS after <head>', () => {
     const out = patchHtmlForIframe(
       '<!DOCTYPE html><html><head><title>t</title></head><body></body></html>',

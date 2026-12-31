@@ -17,10 +17,12 @@ export interface TextLayout {
   bottom: number;
 }
 
+type TextMetricsResult = TextLayout | Pick<TextLayout, 'naturalHeight'>;
+
 function read(
   root: HTMLElement,
   element: PPTTextElement | PPTShapeElement,
-): TextLayout | undefined {
+): TextMetricsResult | undefined {
   const shape = element.type === 'shape';
   const frame = root.querySelector(shape ? '.base-element-shape' : '.base-element-text');
   const prose = frame?.querySelector('.ProseMirror-static');
@@ -36,6 +38,7 @@ function read(
     return;
   const body = prose.getBoundingClientRect();
   const padded = prose.parentElement!.getBoundingClientRect();
+  const naturalHeight = Math.ceil(shape ? body.height : padded.height);
   const range = document.createRange();
   range.selectNodeContents(prose);
   let { left, top, right, bottom } = shape ? body : padded;
@@ -56,13 +59,13 @@ function read(
         style.listStylePosition === 'outside' &&
         (style.listStyleType !== 'none' || style.listStyleImage !== 'none')
       )
-        return;
+        return shape ? undefined : { naturalHeight };
     }
     for (const rect of node.getClientRects()) include(rect);
   }
   const outward = (value: number) => Math.max(0, Math.ceil(value * 64) / 64);
   return {
-    naturalHeight: Math.ceil(shape ? body.height : padded.height),
+    naturalHeight,
     left: outward(box.left - left),
     top: outward(box.top - top),
     right: outward(right - box.right),
@@ -100,7 +103,23 @@ export async function measureClassroomText(
   ids: ReadonlySet<string>,
   signal?: AbortSignal,
 ): Promise<Map<string, TextLayout>> {
-  const empty = new Map<string, TextLayout>();
+  const complete = new Map<string, TextLayout>();
+  for (const [id, result] of await measureClassroomTextMetrics(slide, ids, signal)) {
+    if ('left' in result) complete.set(id, result);
+  }
+  return complete;
+}
+
+/**
+ * Measure sanitized classroom text, keeping heights for horizontal text with outside
+ * list markers. Check for 'left' before using any of the four overflow sides.
+ */
+export async function measureClassroomTextMetrics(
+  slide: Slide,
+  ids: ReadonlySet<string>,
+  signal?: AbortSignal,
+): Promise<Map<string, TextMetricsResult>> {
+  const empty = new Map<string, TextMetricsResult>();
   if (
     !ids.size ||
     signal?.aborted ||
@@ -131,7 +150,7 @@ export async function measureClassroomText(
   let timer = 0;
   let cancel: () => void = () => {};
   try {
-    const stop = new Promise<Map<string, TextLayout>>((resolve) => {
+    const stop = new Promise<Map<string, TextMetricsResult>>((resolve) => {
       cancel = () => resolve(empty);
       timer = window.setTimeout(cancel, 500);
       signal?.addEventListener('abort', cancel, { once: true });
@@ -161,7 +180,7 @@ export async function measureClassroomText(
         await new Promise<void>((resolve) => {
           frame = requestAnimationFrame(() => resolve());
         });
-        const result = new Map<string, TextLayout>();
+        const result = new Map<string, TextMetricsResult>();
         if (document.fonts.status !== 'loaded') return result;
         const nodes = new Map(
           Array.from(

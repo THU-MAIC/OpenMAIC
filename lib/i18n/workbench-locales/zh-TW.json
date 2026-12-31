@@ -160,6 +160,36 @@
       "teacher-style-clone": "名師風格",
       "vocational": "職業實訓",
       "workshop-style": "互動工作坊"
+    },
+    "description": {
+      "build-personal-skill": "從過去的課堂和對話整理出可重複使用的技能。",
+      "curriculum-planner": "規劃一系列相互銜接的課程。",
+      "zone-of-proximal-development": "先了解學生能獨立完成什麼，再引導練習。",
+      "stage-dsl": "檢視和編輯課堂文件結構。",
+      "deep-interactive": "讓學生動手探索模擬實驗、遊戲和程式碼。",
+      "deep-research": "查閱最新資料，深入研究主題。",
+      "fact-check": "用可靠來源查證內容。",
+      "feynman-learning": "用簡單的話解說概念，找出理解上的盲點。",
+      "journal-style": "將頁面設計成手寫筆記的風格。",
+      "k12-core-literacy-planning": "以核心素養為主軸設計中小學課程。",
+      "learning-to-learn": "結合課程內容教授學習方法。",
+      "long-form-sitting": "將長課程分成多個活動並安排時間。",
+      "lecture-style": "搭配真實案例和投影片深入講解。",
+      "page-clone": "複製現有頁面並替換內容。",
+      "papercraft-genui": "製作互動式立體書。",
+      "pptx-import": "匯入 PowerPoint 投影片並保留原始版面。",
+      "predict-observe-explain": "引導學生先預測，再觀察並解釋現象。",
+      "pro-editing": "修改現有頁面的內容和版面。",
+      "slide-craft": "編排圖文，讓頁面更易讀。",
+      "slide-dsl": "檢視和編輯投影片中的元素。",
+      "social-emotional-learning": "在課堂中練習人際互動和情緒管理。",
+      "spiral-curriculum": "反覆學習核心概念，逐步加深理解。",
+      "stage-design": "規劃並建立一堂課。",
+      "style-clone": "沿用參考簡報的版面設計新課程。",
+      "teacher-style-clone": "根據錄影或講義模仿教師的授課風格。",
+      "understanding-by-design": "先確立學習目標，再設計評量和活動。",
+      "vocational": "逐步練習工作任務，檢查操作安全。",
+      "workshop-style": "透過簡短的實作練習引導學生學習。"
     }
   },
   "preview": {
@@ -352,6 +382,7 @@
       "material": "{{count}} 份材料"
     },
     "error": {
+      "materialNotFound": "找不到材料",
       "materialExtraction": "材料解析失敗",
       "listMaterials": "檢查材料失敗",
       "readMaterial": "讀取材料失敗",

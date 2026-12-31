@@ -18,7 +18,7 @@ const mismatch =
 const old =
   'Found data or settings of an earlier database. Restore DATABASE_URL, or add --init-local to start with an empty one.';
 const busy =
-  'This local database is already in use. Use the original terminal or stop it with Ctrl-C.';
+  'This local database is already in use. Use the original terminal or stop it with Ctrl-C. If you just stopped it, wait a few seconds for it to exit, then start again.';
 
 // OPENMAIC_PG_BIN replaces the bundled programs. Never search PATH or dotenv for them.
 export function resolveBin(directory?: string) {

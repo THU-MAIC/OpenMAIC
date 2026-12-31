@@ -478,6 +478,16 @@ describe('online link and QR code', () => {
   for (const linkInteractivePages of [true, false]) {
     const mode = linkInteractivePages ? 'Resource Pack PPTX' : 'standalone PPTX';
 
+    it(`omits scan instructions without an online destination in the ${mode}`, async () => {
+      const zip = await loadZip(await buildDeck(linkInteractivePages, null));
+      const interactive = await readText(zip, 'ppt/slides/slide2.xml');
+      expect(interactive).not.toContain('export.placeholder.interactiveDesc');
+      expect(interactive.includes('export.placeholder.openOffline')).toBe(linkInteractivePages);
+      expect(await readText(zip, 'ppt/slides/slide4.xml')).not.toContain(
+        'export.placeholder.pblDesc',
+      );
+    });
+
     it(`links every placeholder to its online scene in the ${mode}`, async () => {
       const zip = await loadZip(await buildDeck(linkInteractivePages));
       for (const [slideNumber, sceneId] of [
@@ -505,6 +515,16 @@ describe('online link and QR code', () => {
       }
     });
   }
+
+  it.each(['invalid', 'file:///lesson'])(
+    'ignores an invalid classroom address %s',
+    (classroomUrl) => {
+      const entry = planPptxDeck([lesson[1]], t, { linkInteractivePages: false, classroomUrl })[0];
+      if (entry.kind !== 'placeholder') throw new Error('expected a placeholder');
+      expect(entry.placeholder.online).toBeUndefined();
+      expect(entry.placeholder.description).toBe('');
+    },
+  );
 
   it('draws no button or QR code without an online classroom', async () => {
     const zip = await loadZip(await buildDeck(true, null));
@@ -854,6 +874,14 @@ describe('interactive scenes that only have a url', () => {
       label: 'export.placeholder.openOnline',
     });
     expect(placeholder.offline).toBeUndefined();
+  });
+
+  it('keeps the scan prompt for a scene with its own online URL and no classroom', () => {
+    const url = 'https://viewer.example/page';
+    const [entry] = planPptxDeck([urlOnly('u', url)], t, { linkInteractivePages: false });
+    if (entry.kind !== 'placeholder') throw new Error('expected a placeholder');
+    expect(entry.placeholder.online?.url).toBe(url);
+    expect(entry.placeholder.description).toBe('export.placeholder.interactiveDesc');
   });
 
   it('makes a root-relative url absolute, so a QR code scanned on a phone opens', () => {

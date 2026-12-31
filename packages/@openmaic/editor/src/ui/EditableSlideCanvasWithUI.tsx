@@ -59,6 +59,7 @@ export function EditableSlideCanvasWithUI({
   const adapterContext = useMemo(
     () => ({
       slide: documentSlide,
+      renderedSlide: slide,
       selection,
       hiddenElementIds,
       elementIdPrefix,
@@ -76,6 +77,7 @@ export function EditableSlideCanvasWithUI({
       onSelectionChange,
       resolvedHost,
       selection,
+      slide,
     ],
   );
   const creation = useCreationAdapter({

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAssistantMessageEventStream, type AssistantMessage } from '@earendil-works/pi-ai';
 import type { AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
-import { createDirectorCompactionRuntime } from '@/lib/chat/pi/director-compaction';
+import {
+  createDirectorCompactionRuntime,
+  summarizeRevealed,
+} from '@/lib/chat/pi/director-compaction';
 import { toHistoryMessages } from '@/lib/chat/pi/prompts';
 
 const EMPTY_USAGE = {
@@ -13,7 +16,11 @@ const EMPTY_USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function summaryStream(summary: string, callCount: () => void): StreamFn {
+function summaryStream(
+  summary: string,
+  callCount: () => void,
+  reason: 'stop' | 'length' = 'stop',
+): StreamFn {
   return ((_model, _context, _options) => {
     callCount();
     const stream = createAssistantMessageEventStream();
@@ -24,10 +31,10 @@ function summaryStream(summary: string, callCount: () => void): StreamFn {
       provider: 'test',
       model: 'test-summary',
       usage: EMPTY_USAGE,
-      stopReason: 'stop',
+      stopReason: reason,
       timestamp: Date.now(),
     };
-    queueMicrotask(() => stream.push({ type: 'done', reason: 'stop', message }));
+    queueMicrotask(() => stream.push({ type: 'done', reason, message }));
     return stream;
   }) as StreamFn;
 }
@@ -52,6 +59,17 @@ function alternatingUiHistory() {
     ],
   }));
 }
+
+it('checks the finish reason of each concurrent revealed summary independently', async () => {
+  const summarize = (stream: StreamFn) =>
+    summarizeRevealed(stream, 128000, longHistory(), undefined, new AbortController().signal);
+  const complete = summaryStream('Same text', vi.fn());
+  const truncated = summaryStream('Same text', vi.fn(), 'length');
+  await Promise.all([
+    expect(summarize(async (...args) => complete(...args))).resolves.toBe('Same text'),
+    expect(summarize(truncated)).rejects.toThrow(/truncated/i),
+  ]);
+});
 
 describe('Pi Director compaction runtime', () => {
   it('isolates concurrent connectors and keeps another runtime usable after disposal', async () => {

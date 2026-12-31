@@ -1,6 +1,6 @@
 /** What core does with what the files of `host/` export. */
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExtendNextConfig, HostProxy, RegisterHost } from '@/lib/host/types';
@@ -143,6 +143,71 @@ describe('host/proxy.ts', () => {
     const { proxy } = await import('@/proxy');
     await proxy(page('/api/sandbox/preview/resolve'));
     expect(host.hostProxy).not.toHaveBeenCalled();
+  });
+
+  it('rejects pass-through responses so core security checks cannot be skipped', async () => {
+    const { proxy } = await import('@/proxy');
+    host.hostProxy.mockReturnValue(NextResponse.next());
+    await expect(proxy(page('/api/stages'))).rejects.toThrow(/HostProxyContinue/);
+    host.hostProxy.mockReturnValue(NextResponse.rewrite('http://localhost/other'));
+    await expect(proxy(page('/api/stages'))).rejects.toThrow(/HostProxyContinue/);
+  });
+
+  it('can skip ACCESS_CODE while keeping write-origin, host-name and deprecated-header checks', async () => {
+    const { proxy } = await import('@/proxy');
+    vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
+    host.hostProxy.mockReturnValue({ skipAccessCode: true, anonymousOwner: false });
+
+    const ready = await proxy(page('/api/health/ready'));
+    expect(ready.status).toBe(200);
+    expect(ready.headers.get('x-middleware-next')).toBe('1');
+    expect(ready.headers.getSetCookie()).toEqual([]);
+
+    // Cross-site writes are still refused even when skipAccessCode is set.
+    const crossSite = new NextRequest('http://localhost/api/health/ready', {
+      method: 'POST',
+      headers: { host: 'localhost', 'sec-fetch-site': 'cross-site' },
+    });
+    expect((await proxy(crossSite)).status).toBe(403);
+
+    // Stripping request headers in hostProxy cannot bypass write-origin or host-name checks.
+    host.hostProxy.mockReturnValue({ requestHeaders: new Headers(), skipAccessCode: true });
+    expect((await proxy(crossSite)).status).toBe(403);
+
+    vi.stubEnv('ACCESS_CODE', undefined);
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    const unknownHost = new NextRequest('http://openmaic.example.com/api/health/ready', {
+      headers: { host: 'openmaic.example.com' },
+    });
+    expect((await proxy(unknownHost)).status).toBe(403);
+
+    // Deprecated provider headers are still refused on skipped routes.
+    vi.stubEnv('OWNER_SINGLE_USER', 'false');
+    host.hostProxy.mockReturnValue({ skipAccessCode: true });
+    const deprecated = await proxy(page('/api/stages', { 'x-api-key': 'legacy-key' }));
+    expect(deprecated.status).toBe(400);
+  });
+
+  it('applies responseHeaders while ignoring x-middleware-* headers and keeping cookies', async () => {
+    const { proxy } = await import('@/proxy');
+    host.hostProxy.mockReturnValue({
+      responseHeaders: {
+        'Cache-Control': 'private, no-store',
+        'Referrer-Policy': 'no-referrer',
+        'x-middleware-rewrite': 'http://evil.example/',
+        'x-middleware-request-cookie': 'forged=1',
+      },
+      setCookies: ['host_id=1; Path=/'],
+    });
+    const response = await proxy(page('/'));
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+    expect(response.headers.get('x-middleware-request-cookie')).toMatch(/^anonymous_id=/);
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^anonymous_id=/),
+      'host_id=1; Path=/',
+    ]);
   });
 });
 

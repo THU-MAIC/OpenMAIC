@@ -6,6 +6,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  readFrames,
   RuntimeApiError,
   type GenerationEvent,
   type GenerationStreamFrame,
@@ -16,7 +17,9 @@ import {
   GenerationSnapshot,
   GenerationStreamFrame as FrameSchema,
 } from '@/runtime/contract';
+import type { Queryable } from '@openmaic/storage/document/pg';
 import { claimOwner } from '@/lib/persistence/owner-claims';
+import { lockOwnerIdentities } from '@/lib/persistence/owner-merges';
 import {
   configureGenerationRunHooks,
   type GenerationStartContext,
@@ -27,6 +30,11 @@ import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
 import {
   compactFinishedGenerationRuns,
   confirmGenerationRunOutline,
+  createGenerationRunOnce,
+  generateRunId,
+  discardGenerationRun,
+  holdGenerationRunOutline,
+  retryGenerationRun,
   readGenerationRunEvents,
 } from '@/lib/server/generation/run/store';
 import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
@@ -38,7 +46,15 @@ import { Value } from 'typebox/value';
 
 import { uploadMaterial } from '../../server/materials/_upload';
 
-import { bootKernel, drive, framesUntil, MODEL_CONFIG, OUTLINES, type Kernel } from './_kernel';
+import {
+  bootKernel,
+  drive,
+  fakeServices,
+  framesUntil,
+  MODEL_CONFIG,
+  OUTLINES,
+  type Kernel,
+} from './_kernel';
 
 const UNKNOWN = 'run-AAAAAAAAAAAAAAAA';
 const UNTIL = { timeout: 10_000, interval: 20 };
@@ -369,6 +385,170 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
     });
   });
 
+  describe('of an identity claimed into an account', () => {
+    const RETIRED = { status: 403, code: 'OWNER_RETIRED' };
+    const visitor = () => `anon:${crypto.randomUUID()}`;
+    const claim = (from: string, to: string) => claimOwner(from, to, { toKind: 'user' });
+
+    it('refuses every operation of the identity, and serves them to the account', async () => {
+      const anonymous = visitor();
+      const account = owner();
+      const old = kernel.as(anonymous);
+      const now = kernel.as(account);
+      const id = await waiting(old, 'first');
+      await claim(anonymous, account);
+
+      const confirm = { id, idempotencyKey: 'confirm', body: { outlineRevision: 1 } };
+      const operations: Record<string, () => Promise<unknown>> = {
+        list: () => old.listGenerations(),
+        snapshot: () => old.getGenerationSnapshot({ id }),
+        'unknown snapshot': () => old.getGenerationSnapshot({ id: UNKNOWN }),
+        events: () => old.streamGenerationEvents({ id }),
+        start: () => old.startGeneration({ idempotencyKey: 'new', body }),
+        media: () =>
+          old.startMediaGeneration({
+            idempotencyKey: 'media',
+            body: { courseId: 'course', elementIds: ['image'] },
+          }),
+        'repeated start': () => old.startGeneration({ idempotencyKey: 'first', body }),
+        confirm: () => old.confirmGenerationOutline(confirm),
+        hold: () => old.holdGenerationOutline({ id, idempotencyKey: 'hold' }),
+        retry: () => old.retryGeneration({ id, idempotencyKey: 'retry', body: {} }),
+        cancel: () => old.cancelGeneration({ id, idempotencyKey: 'cancel' }),
+      };
+      const answers: Record<string, unknown> = {};
+      for (const [name, call] of Object.entries(operations)) {
+        answers[name] = await call().then(
+          () => 'accepted',
+          ({ status, code }: RuntimeApiError) => ({ status, code }),
+        );
+      }
+      expect(answers).toEqual(
+        Object.fromEntries(Object.keys(operations).map((name) => [name, RETIRED])),
+      );
+      expect(await runCount(anonymous)).toBe(1);
+
+      expect((await now.listGenerations()).generations.map((run) => run.id)).toEqual([id]);
+      expect((await now.getGenerationSnapshot({ id })).state).toBe('awaiting_outline_confirmation');
+      expect(await now.confirmGenerationOutline(confirm)).toMatchObject({ duplicate: false });
+      expect(await drive(id)).toBe('completed');
+      expect((await now.listCourses()).courses).toHaveLength(1);
+    });
+
+    it('refuses a start and each command in their own transactions', async () => {
+      const anonymous = visitor();
+      const id = await waiting(kernel.as(anonymous));
+      await claim(anonymous, owner());
+      const input = { ...body, materialIds: [], interactive: false, taskEngine: false };
+      const run = { ...input, agents: { mode: 'auto' }, outlineReview: 'wait' } as const;
+      const limits = { maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 };
+      const key = (commandId: string) => ({ commandId });
+      for (const write of [
+        () => createGenerationRunOnce(anonymous, run, 'other', { ...limits, id: generateRunId() }),
+        () =>
+          confirmGenerationRunOutline(id, anonymous, { ...key('a'), outlineRevision: 1 }, limits),
+        () => holdGenerationRunOutline(id, anonymous, key('b')),
+        () => retryGenerationRun(id, anonymous, key('c'), limits),
+        () => discardGenerationRun(id, anonymous, key('d')),
+      ]) {
+        await expect(write()).rejects.toMatchObject({ code: 'OWNER_RETIRED' });
+      }
+      expect(await runCount(anonymous)).toBe(1);
+    });
+
+    it('answers a command busy while the claim holds the identity', async () => {
+      vi.stubEnv('OWNER_WRITE_LOCK_WAIT_MS', '100');
+      const anonymous = visitor();
+      const id = await waiting(kernel.as(anonymous));
+      const holder = await kernel.pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await lockOwnerIdentities(holder as unknown as Queryable, [anonymous], 'exclusive');
+        const held = kernel.as(anonymous).cancelGeneration({ id, idempotencyKey: 'cancel' });
+        expect(await refusal(held)).toMatchObject({ status: 503, code: 'OWNER_BUSY' });
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+      expect((await kernel.as(anonymous).getGenerationSnapshot({ id })).state).not.toBe('ended');
+    });
+
+    it('finishes a generation that was executing, for the account', async () => {
+      const anonymous = visitor();
+      const account = owner();
+      const started = await kernel.as(anonymous).startGeneration({
+        idempotencyKey: 'k',
+        body: { ...body, outlineReview: 'auto' },
+      });
+      const { id } = started.resource;
+      let reached = () => {};
+      let release = () => {};
+      const executing = new Promise<void>((resolve) => (reached = resolve));
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const fakes = fakeServices();
+      const execution = drive(id, {
+        ...fakes,
+        sceneContent: async (...args) => {
+          reached();
+          await held;
+          return fakes.sceneContent(...args);
+        },
+      });
+      await executing;
+      await claim(anonymous, account);
+      release();
+      expect(await execution).toBe('completed');
+      const { stageId } = await kernel.as(account).getGenerationSnapshot({ id });
+      const { courses } = await kernel.as(account).listCourses();
+      expect(courses.map((course) => course.id)).toEqual([stageId]);
+    });
+
+    it('ends an open event stream before the next event', async () => {
+      const anonymous = visitor();
+      const account = owner();
+      const id = await waiting(kernel.as(anonymous));
+      const frames: GenerationStreamFrame[] = [];
+      const stream = (async () => {
+        const opened = await kernel.as(anonymous).streamGenerationEvents({ id });
+        for await (const frame of readFrames<GenerationStreamFrame>(opened)) frames.push(frame);
+      })();
+      await vi.waitFor(() => expect(frames.some(caughtUp)).toBe(true), UNTIL);
+      const before = frames.length;
+      await claim(anonymous, account);
+      await kernel.as(account).confirmGenerationOutline({
+        id,
+        idempotencyKey: 'confirm',
+        body: { outlineRevision: 1 },
+      });
+      await expect(
+        Promise.race([
+          stream.then(() => 'ended'),
+          new Promise((resolve) => setTimeout(() => resolve('open'), 8_000)),
+        ]),
+      ).resolves.toBe('ended');
+      expect(frames).toHaveLength(before);
+      await vi.waitFor(() => expect(openRunStreamsOf(anonymous)).toBe(0), UNTIL);
+    }, 20_000);
+
+    it('looks nothing up for an owner that is no visitor', async () => {
+      const client = kernel.as(owner());
+      const id = await waiting(client);
+      const query = vi.spyOn(kernel.pool, 'query');
+      try {
+        await client.listGenerations();
+        await client.getGenerationSnapshot({ id });
+        await framesUntil(await client.streamGenerationEvents({ id }), caughtUp);
+        const asked = query.mock.calls.map(([sql]) => String(sql));
+        expect(asked.length).toBeGreaterThan(0);
+        expect(asked.filter((sql) => /^SELECT to_owner_id FROM owner_merges/.test(sql))).toEqual(
+          [],
+        );
+      } finally {
+        query.mockRestore();
+      }
+    });
+  });
+
   describe('commands', () => {
     it('cancels once, and repeats the answer afterwards', async () => {
       const client = kernel.as(owner());
@@ -546,9 +726,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
         ownerId: credential === 'service' ? id : 'local',
         principal: { ownerId: credential === 'service' ? id : 'local' },
       });
-      const headers = Object.fromEntries(seen!.request.headers);
+      const headers = Object.fromEntries(seen!.headers);
       expect(headers).toMatchObject({ 'x-request-source': 'cli' });
       expect(headers).not.toHaveProperty('authorization');
+      expect(headers).not.toHaveProperty('cookie');
       expect(headers).not.toHaveProperty('x-openmaic-principal');
       expect(JSON.stringify(headers)).not.toContain(kernel.connection.token);
     }

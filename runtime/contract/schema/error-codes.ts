@@ -65,6 +65,7 @@ export const ERROR_CODES = {
 
   // Project studies. The workbench uses the code and optional reason.
   PBL_BACKGROUND_ACCESS_REQUIRED: 'generic',
+  PBL_HISTORY_CONFLICT: 'generic',
   PBL_BUSY: 'generic',
   PBL_NOT_FOUND: 'generic',
   PBL_PACKAGE_INVALID: 'generic',
@@ -158,7 +159,7 @@ export const ERROR_CODES = {
   ACTIVE_RUN_LIMIT: 'copy',
   RUN_STATE_CONFLICT: 'generic',
   GENERATION_FAILED: 'generic',
-  QWEN_VC_RECLONE_REQUIRED: 'generic',
+  QWEN_VC_RECLONE_REQUIRED: 'copy',
   CONTENT_SENSITIVE: 'generic',
   MEDIA_PLACEMENT_FAILED: 'generic',
   TASK_CONNECTION_CHANGED: 'generic',

@@ -322,8 +322,9 @@ describe('runner: model-facing project tools', () => {
 
     const requests = mocks.streamLLM.mock.calls.map(([request]) => request.tools);
     expect(requests).toHaveLength(7);
-    expect(requests[0].generate_scene).toBeDefined();
-    expect(JSON.stringify(requests[0].generate_scene.inputSchema.jsonSchema)).not.toContain(
+    expect(requests[0].edit_deck).toBeDefined();
+    expect(requests[0].generate_scene).toBeUndefined();
+    expect(JSON.stringify(requests[0].edit_deck.inputSchema.jsonSchema)).not.toContain(
       'projectKey',
     );
     for (const tools of requests.slice(0, 4)) {

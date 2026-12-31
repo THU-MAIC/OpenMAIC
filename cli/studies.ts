@@ -16,6 +16,7 @@ import {
   text,
   write,
 } from './study-command';
+import { guidedStudyText } from './study-guided-view';
 import { WORKSPACE_COMMANDS, WORKSPACE_HELP } from './study-workspace';
 
 export const STUDY_HELP = `  studies samples              List the installed project samples
@@ -26,6 +27,20 @@ export const STUDY_HELP = `  studies samples              List the installed pro
   studies onboard <id>         Acknowledge the introduction
   studies show <id>            Current revision, stage, messages and actions
   studies follow <id>          Follow snapshots until Ctrl-C (--after <n>)
+
+  Guided projects and role-plays (use --revision <n> from "studies show"):
+  studies launch <id>          Enter or resume the classroom
+  studies message <id> <task> <text>   Talk to the instructor or a character
+  studies submit <id> <task> <text> [--material <id>]   Submit work for review
+  studies confirm-task <id>    Confirm a completed task
+  studies continue-milestone <id>   Continue after milestone feedback
+  studies enter-scenario <id>  Move from preparation to role-play
+  studies finish-act <id>      End the current act
+  studies resume-step <id>     Retry interrupted teaching without resubmitting
+  studies restart <id> --yes   Discard progress and start over
+  Read final feedback with "studies show". Use --locale <tag> to set the language.
+
+  Programming projects:
   studies history <id> <session> --through <n> [--before <n>]
   studies board <id> <session> --seq <n>
   studies file <id> <path>     Read the file and its hash
@@ -60,6 +75,14 @@ const at = (values: Values) => ({
   uiLocale: values.locale as string | undefined,
 });
 const current = ([id]: string[], values: Values) => ({ id, body: at(values) });
+
+function submissionKind(values: Values) {
+  const ids = values.material as string[] | undefined;
+  if (!ids) return { kind: 'text' as const };
+  if (ids.length !== 1 || !ids[0].trim())
+    throw usage('studies submit accepts only one --material <id>');
+  return { kind: 'file' as const, materialId: ids[0] };
+}
 
 function expectedTurn(values: Values) {
   if (values.session === undefined && values.input === undefined) return;
@@ -105,6 +128,7 @@ function studyControl({
 }
 
 function studyText({ view }: PblStudy) {
+  if (view.guided) return guidedStudyText(view);
   const { state, activeTeachingTurn: turn, evaluation, explainBoard, lastTestResult } = view;
   const { milestoneId } = state.position;
   const tests = milestoneId ? state.collected?.[milestoneId]?.tests : null;
@@ -223,6 +247,36 @@ export const STUDY_COMMANDS: Record<string, Command> = {
   'studies onboard': write(id, {}, byId, (c) => c.completePblOnboarding),
   'studies show': read(id, {}, byId, (c) => c.getPblStudy, studyText),
   'studies follow': follow,
+  'studies launch': write(id, progress, current, (c) => c.launchPblStudy),
+  'studies message': write(
+    [...id, '<task>', '<text>'],
+    progress,
+    ([id, microtaskId, text], v) => ({ id, body: { ...at(v), microtaskId, text } }),
+    (c) => c.messagePblStudy,
+  ),
+  'studies submit': write(
+    [...id, '<task>', '<text>'],
+    { ...progress, material: { ...text, multiple: true } },
+    ([id, microtaskId, content], v) => ({
+      id,
+      body: { ...at(v), microtaskId, content, ...submissionKind(v) },
+    }),
+    (c) => c.submitPblStudy,
+  ),
+  'studies confirm-task': write(id, progress, current, (c) => c.confirmPblTask),
+  'studies continue-milestone': write(id, progress, current, (c) => c.continuePblMilestone),
+  'studies enter-scenario': write(id, progress, current, (c) => c.enterPblScenario),
+  'studies finish-act': write(id, progress, current, (c) => c.finishPblAct),
+  'studies resume-step': write(id, progress, current, (c) => c.resumePblStep),
+  'studies restart': write(
+    id,
+    { ...progress, yes: flag },
+    (args, v) => {
+      confirmed(v);
+      return current(args, v);
+    },
+    (c) => c.restartPblProject,
+  ),
   'studies history': read(
     [...id, '<session>'],
     { through: text, before: text },

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { studyClient } from '@/lib/pbl/study-client';
+import { loseStudyResponse, studyCli } from '../../pbl/v3/study-clients';
 import { Value } from 'typebox/value';
 import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { GET as preview, POST as open } from '@/app/api/pbl/v3/route';
@@ -17,7 +19,7 @@ import { SandboxService } from '@/lib/server/sandbox/service';
 import { operations } from '@/runtime/contract';
 import type { PblStudyFrame, RuntimeClient } from '@/runtime/contract/generated/sdk';
 import { refuseCourseReads } from '../../helpers/course-access';
-import { bootKernel, framesUntil, type Kernel } from './_kernel';
+import { bootKernel, framesUntil, SERVICE_KEY, type Kernel } from './_kernel';
 
 vi.mock('@/lib/server/courses/access', async (original) =>
   (await import('../../helpers/course-access')).revocableCourseAccess(original),
@@ -85,6 +87,35 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     await expect(
       client.getPblHistory({ id, sessionId: randomUUID(), through: 1 }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('retries a lost web acknowledgement from the CLI under the same local identity', async () => {
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+    const body = await sample(kernel.local);
+    const key = randomUUID();
+    await loseStudyResponse({ url: kernel.connection.url, serviceKey: SERVICE_KEY }, '', key, () =>
+      studyClient.openPblStudy({ idempotencyKey: key, body }),
+    );
+    const receipt = await studyCli(
+      kernel.handle.connectionFile,
+      'open',
+      body.courseId,
+      body.sceneId,
+      '--key',
+      key,
+    );
+    expect(receipt).toMatchObject({
+      duplicate: true,
+      idempotencyKey: key,
+      resource: { type: 'pbl_study' },
+    });
+    expect((await kernel.local.getPblProject(body)).studyId).toBe(receipt.resource.id);
+    const rows = await kernel.pool.query(
+      'SELECT id FROM pbl_v3_studies WHERE stage_id=$1 AND scene_id=$2',
+      [body.courseId, body.sceneId],
+    );
+    expect(rows.rows).toEqual([{ id: receipt.resource.id }]);
   });
 
   it('advertises project studies alongside the enabled teaching agent', async () => {

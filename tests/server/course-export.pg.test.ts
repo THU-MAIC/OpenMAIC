@@ -382,7 +382,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
       expect(await jobs()).toEqual([{ id }]);
     });
 
-    it.each(['throws', 'answers with an invalid code'])(
+    it.each(['throws', 'answers with an invalid code', 'refuses with 401', 'refuses with 503'])(
       'exports nothing when the host %s',
       async (failure) => {
         const courseId = await courseOf(await packageOf());
@@ -390,6 +390,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
           name: 'host',
           async authorizeExport() {
             if (failure === 'throws') throw new Error('host failed');
+            if (failure === 'refuses with 401') {
+              return { allow: false, status: 401, code: 'SIGN_IN', message: 'Sign in' };
+            }
+            if (failure === 'refuses with 503') {
+              return { allow: false, status: 503, code: 'BUSY', message: 'Busy' };
+            }
             return { allow: false, status: 403, code: 'invalid', message: 'Refused' };
           },
         });
@@ -398,6 +404,32 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
       },
     );
   });
+
+  it.each(['<svg xmlns="http://www.w3.org/2000/svg"><text>Moon ☾</text></svg>', '<svg'])(
+    'keeps an indexed SVG inline across a package round trip: %s',
+    async (svg) => {
+      const page = manifest().scenes[0]!;
+      const course = manifest({
+        scenes: [{ ...page, actions: [] }],
+        mediaIndex: {
+          'media/moon.svg': { type: 'image', sourceRef: 'gen_img', mimeType: 'image/svg+xml' },
+        },
+      });
+      const courseId = await courseOf(await packageOf(course, { 'media/moon.svg': svg }));
+      const id = await ask(courseId);
+      start();
+      await ended(() => poll(id));
+      const bytes = await contentOf(id);
+      const again = await exported(await courseOf(Buffer.from(bytes)));
+      const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+      for (const result of [await unpacked(bytes), again]) {
+        expect(result.manifest.scenes[0]!.content).toMatchObject({
+          canvas: { elements: [{ src }] },
+        });
+        expect(result.files.size).toBe(0);
+      }
+    },
+  );
 
   it('makes a package that holds the whole course and imports again', async () => {
     const courseId = await courseOf(await packageOf());

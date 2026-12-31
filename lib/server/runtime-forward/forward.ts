@@ -15,7 +15,6 @@ import {
   type OperationInfo,
 } from '@/runtime/contract/generated/sdk';
 import { SERVICE_KEY_ENV } from '@/runtime/server/service-key';
-import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { createLogger } from '@/lib/logger';
 
@@ -59,9 +58,10 @@ const CONNECTION_HEADERS = [
 
 const NOT_FROM_THE_CALLER = new Set([
   ...CONNECTION_HEADERS,
-  // Credentials: this server's take their place.
+  // Credentials and cookies: this server's service key and principal take their place.
   'authorization',
   'proxy-authorization',
+  'cookie',
   PRINCIPAL_HEADER,
   // About the browser's own request to this server.
   'accept-encoding',
@@ -87,9 +87,9 @@ function without(headers: Headers, dropped: ReadonlySet<string>): Headers {
 }
 
 /**
- * The browser's headers as the host's `authorizeStart` sees them: all of them
- * (cookies and a host's own headers included) but the credentials above and
- * what concerns the connection only.
+ * The browser's headers as a host's admission or service-call hook sees them:
+ * all of them (including a host's own custom headers) except credentials,
+ * cookies and what concerns the connection only.
  */
 export function callerHeaders(headers: Headers): Headers {
   return without(headers, NOT_FROM_THE_CALLER);
@@ -97,25 +97,33 @@ export function callerHeaders(headers: Headers): Headers {
 
 const NOT_FROM_THE_RUNTIME = new Set([...CONNECTION_HEADERS, 'content-encoding', 'date']);
 
-/** The commands `authorizeStart` is asked about. */
-const ADMITTED_WITH_COOKIES: ReadonlySet<OperationId> = new Set<OperationId>([
+/**
+ * Operations whose caller headers (without credentials or cookies) are
+ * forwarded for a host hook.
+ */
+const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
+  // `authorizeStart` and `authorizeExport`.
   'startGeneration',
   'startMediaGeneration',
   'confirmGenerationOutline',
   'retryGeneration',
-]);
-
-/**
- * What a hook of the host other than `authorizeStart` is told the page's
- * headers for. It is not given the cookies.
- */
-const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
+  'startExport',
   // `authorizeSessionTurn` and `authorizeUpload`.
   'createSession',
   'sendSessionMessage',
   'answerSessionQuestion',
   'registerMaterial',
   'registerImport',
+  // `authorizePblTeaching` needs the caller's headers only on commands
+  // that can start a new teaching step.
+  'launchPblStudy',
+  'messagePblStudy',
+  'submitPblStudy',
+  'confirmPblTask',
+  'continuePblMilestone',
+  'enterPblScenario',
+  'finishPblAct',
+  'resumePblStep',
   // The service call hook, for a call made while the page waits.
   'checkProvider',
   'synthesizeSpeech',
@@ -126,15 +134,8 @@ const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
 ]);
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
-  if (!caller) return new Headers();
-  if (ADMITTED_WITH_COOKIES.has(operationId)) return callerHeaders(caller);
-  if (operationId === 'startExport' && getGenerationRunHooks().authorizeExport) {
-    return callerHeaders(caller);
-  }
-  if (!TOLD_TO_THE_HOST.has(operationId)) return new Headers();
-  const headers = callerHeaders(caller);
-  headers.delete('cookie');
-  return headers;
+  if (!caller || !TOLD_TO_THE_HOST.has(operationId)) return new Headers();
+  return callerHeaders(caller);
 }
 
 /** The Runtime's response headers to pass on. */

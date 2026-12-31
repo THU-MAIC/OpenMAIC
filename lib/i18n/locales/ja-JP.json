@@ -33,7 +33,8 @@
     "PROVIDER_UNREACHABLE": "モデルサービスに接続できません。ネットワークと設定の API アドレスを確認するか、しばらくしてから再試行してください。",
     "PROVIDER_QUOTA_EXHAUSTED": "生成に利用できる上限に達しました。プランの利用枠やアカウント残高を確認するか、管理者に連絡し、解決後に再試行してください。",
     "RATE_LIMITED": "リクエストが多すぎます。しばらくしてから再試行してください。",
-    "UPSTREAM_ERROR": "モデルサービスがエラーを返しました。しばらくしてから再試行してください。"
+    "UPSTREAM_ERROR": "モデルサービスがエラーを返しました。しばらくしてから再試行してください。",
+    "QWEN_VC_RECLONE_REQUIRED": "保存済みのクローン音声は現在の音声ターゲットと互換性がありません。設定で再クローンするか、この音声を使用しているナレーターエージェントを更新してください。音声設定を利用できない場合は管理者に連絡してください。"
   },
   "home": {
     "resumeGeneration": "生成を続ける",
@@ -243,7 +244,7 @@
     "success": "教室のインポートが完了しました",
     "error": {
       "invalidZip": "無効なファイルです。.maic.zip または .pptx ファイルを選択してください。",
-      "damaged": "教室ファイルが不完全か破損しています。もう一度エクスポートしてからインポートしてください。",
+      "damaged": "ファイルが破損しているか、不完全です。もう一度エクスポートまたはダウンロードしてください。",
       "newerVersion": "この教室は新しいバージョンの OpenMAIC からエクスポートされています。OpenMAIC を更新してからインポートしてください。",
       "tooLarge": "教室が大きすぎます。ファイル全体は 1 GB まで、含まれる画像・音声・動画は 1 つにつき 200 MB までです。",
       "storageFull": "ストレージがいっぱいです。不要な教室や資料を削除してから、もう一度お試しください。",
@@ -928,6 +929,7 @@
   "pbl": {
     "emptyProject": "PBLプロジェクトがまだ生成されていません。コース生成から作成してください。",
     "v2": {
+      "guidedHistoryConflict": "学習履歴を統合できませんでした。元の記録は保持されています。コースのサポートにご連絡ください。",
       "hero": {
         "title": "プロジェクトベースドラーニング",
         "stage": "ステージ",
@@ -1048,6 +1050,10 @@
         "pdfNoText": "この PDF から抽出できるテキストがありません。",
         "imageUploadFailed": "画像をアップロードできませんでした。しばらくしてからもう一度お試しください。",
         "imageTooLargeNoStorage": "ストレージ未設定では画像が大きすぎます（ローカルは最大 2 MB）。",
+        "revisionFirst": "次に進む前に、ここで一度立ち止まりましょう。",
+        "revisionSecond": "もう一度見直しが必要です。",
+        "revisionFurther": "引き続き修正してみましょう。",
+        "revisionNextSteps": "上の課題へのコメントを参考に、次のステップに最も影響する点を一つか二つ修正してください。右側から再提出したら、もう一度確認します。",
         "imageNeedsCaptionNoVision": "現在のモデルは画像を認識できません。送信する前に画像の内容をテキストで補足するか、設定でビジョン対応モデルに切り替えてください。",
         "unsupportedFileType": "未対応のファイル形式です。テキストファイル（.txt, .md, .csv, .json, .py など）と PDF のみ受け付けます。",
         "pasteTab": "テキスト / 画像を貼り付け",
@@ -1234,7 +1240,7 @@
     "fileTooLarge": "ファイルが大きすぎます。圧縮または分割して再試行してください。",
     "courseMaterialCountLimit": "教材ファイルは最大5件までアップロードできます",
     "courseMaterialTotalSizeLimit": "講座の教材は合計{{size}}までです。",
-    "unsupportedCourseMaterial": "{{parser}} はこのファイル形式に対応していません。対応形式：{{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} は {{files}} を読み取れません。対応形式：{{formats}}",
     "unsupportedMaterialFormat": "現在の解析器はこの形式に対応していません。解析器を切り替えるか、別のファイルを選択してください。",
     "materialQuotaExceeded": "資料の保存容量がいっぱいです。資料を削除してから再度お試しください。",
     "materialUploadFailed": "{{name}} のアップロードに失敗しました。再度お試しください。",
@@ -1243,7 +1249,7 @@
     "courseMaterialBundleLimit": "1講座につき最大{{count}}ファイル、合計{{size}}まで"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。この一時停止中の処理を再試行すると、元の音声が使われます。",
+    "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。",
     "pdfLoadFailed": "PDFファイルの読み込みに失敗しました。もう一度お試しください",
     "pdfParseFailed": "PDFの解析に失敗しました",
     "courseMaterialLoadFailed": "教材の読み込みに失敗しました。もう一度お試しください",

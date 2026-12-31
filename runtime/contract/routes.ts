@@ -43,6 +43,10 @@ import {
   ClassroomChatList,
   ListClassroomChatsQuery,
   ClassroomChatPosition,
+  ClassroomChatAction,
+  ClassroomChatOutcome,
+  ClassroomWhiteboardFrame,
+  PublishClassroomWhiteboardBody,
   ClassroomChatControllerToken,
   ClassroomChatSelection,
   StartClassroomChatBody,
@@ -180,6 +184,10 @@ import {
 export const namedSchemas = {
   ClassroomChatList,
   ClassroomChatPosition,
+  ClassroomChatAction,
+  ClassroomChatOutcome,
+  ClassroomWhiteboardFrame,
+  PublishClassroomWhiteboardBody,
   ClassroomChatControllerToken,
   ClassroomChatSelection,
   StartClassroomChatBody,
@@ -405,7 +413,7 @@ export const operations = {
       schema: GenerationList,
       description: 'The active generations',
     },
-    errors: [400],
+    errors: [400, 403],
   },
   startGeneration: {
     method: 'POST',
@@ -418,7 +426,7 @@ export const operations = {
     maxBodyBytes: START_BODY_BYTES,
     command: true,
     response: receipt('Accepted; the receipt names the new generation'),
-    errors: [400, 403, 409, 413, 429],
+    errors: [400, 403, 409, 413, 429, 503],
   },
   startMediaGeneration: {
     method: 'POST',
@@ -445,7 +453,7 @@ export const operations = {
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 403, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   holdGenerationOutline: {
     method: 'POST',
@@ -457,7 +465,7 @@ export const operations = {
     params: GenerationParams,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409],
+    errors: [400, 403, 404, 409, 503],
   },
   retryGeneration: {
     method: 'POST',
@@ -469,7 +477,7 @@ export const operations = {
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 403, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   cancelGeneration: {
     method: 'POST',
@@ -481,7 +489,7 @@ export const operations = {
     params: GenerationParams,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409],
+    errors: [400, 403, 404, 409, 503],
   },
   getGenerationSnapshot: {
     method: 'GET',
@@ -495,7 +503,7 @@ export const operations = {
       schema: GenerationSnapshot,
       description: 'The snapshot',
     },
-    errors: [404],
+    errors: [403, 404],
   },
   streamGenerationEvents: {
     method: 'GET',
@@ -507,7 +515,7 @@ export const operations = {
     params: GenerationParams,
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: GenerationStreamFrame, description: 'The event stream' },
-    errors: [400, 404, 429],
+    errors: [400, 403, 404, 429],
   },
   listClassroomChats: {
     method: 'GET',
@@ -552,13 +560,50 @@ export const operations = {
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 413, 429, 503],
   },
+  publishClassroomWhiteboard: {
+    method: 'POST',
+    path: '/v1/classroom-chats/{id}/whiteboard/publications',
+    tag: 'classroom-chats',
+    summary: 'Publish the next stored whiteboard edit at the playhead',
+    description:
+      'Only the current controller can publish a new edit on a running or generated turn. Save preceding text first and submit the original action coordinates in playback order. The receipt seq identifies the committed frame. It neither advances the stream cursor nor confirms display. On RUN_STATE_CONFLICT pause dependent playback. With reason board_base_changed preserve the board and let the learner stop or ask at the last safe position. With stale_control stop writing and refresh before explicit takeover. Otherwise reload the snapshot without automatically retrying.',
+    params: ClassroomChatParams,
+    body: PublishClassroomWhiteboardBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 501, 503],
+  },
+  getClassroomWhiteboardFrame: {
+    method: 'GET',
+    path: '/v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}',
+    tag: 'classroom-chats',
+    summary: 'Read the exact initial or committed whiteboard frame',
+    description:
+      'Requires chat ownership and current course access. Each whiteboard_base starts a new sequence of edits. After resolving any inherited pending frame, restore the last publication at the playhead after that base, or the base itself if none. A null base means an empty board. If restoration fails, pause dependent playback and never substitute the latest shared board. Reading does not take control. Malformed frame paths return 404. Honor Retry-After on 503 when present.',
+    params: Type.Object({
+      id: ClassroomChatId,
+      frameSeq: Type.String({
+        pattern: '^[1-9][0-9]*$',
+        description:
+          'One-based chat sequence of a base action or publication receipt, as a decimal safe integer. For a published edit use publicationSeq, never its source seq.',
+      }),
+    }),
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: ClassroomWhiteboardFrame,
+      description: 'The exact frame and its canonical digest',
+    },
+    errors: [403, 404, 409, 501, 503],
+  },
   progressClassroomChat: {
     method: 'POST',
     path: '/v1/classroom-chats/{id}/progress',
     tag: 'classroom-chats',
     summary: 'Confirm playback on the controlling page',
     description:
-      'Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. A stopped turn cannot advance.',
+      'Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. Confirm the pending publication on a running or generated turn with the exact frame digest and outcome, keeping the saved text position unchanged (including null). A base cannot be confirmed. A stopped turn cannot advance.',
     params: ClassroomChatParams,
     body: ProgressClassroomChatBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -572,7 +617,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Stop at the displayed position',
     description:
-      'Only the controlling page can stop. Commit the cutoff and advance controlSeq without changing turnSeq.',
+      'Only the controlling page can stop. Advance controlSeq without changing turnSeq. If the requested cutoff crosses an unconfirmed edit, the server keeps the saved position. Use the returned state from the stream or snapshot to determine the cutoff.',
     params: ClassroomChatParams,
     body: StopClassroomChatBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -586,7 +631,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Explicitly take control of the current turn',
     description:
-      'Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered text. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. A stopped turn cannot resume.',
+      'Read a fresh snapshot before takeover. Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered output. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. After resuming, resolve any inherited pending frame before playing the new execution. Use its own base, never a prior base. A stopped turn cannot resume.',
     params: ClassroomChatParams,
     body: ResumeClassroomChatBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -600,7 +645,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Read the current turn at one sequence number',
     description:
-      'Reading requires chat ownership and current course read access. It never grants control.',
+      'Requires chat ownership and current course read access. Reading never grants control. Replace local turn state including the playback outcome through seq, then follow changes after seq. All classroom chat clients must process whiteboard actions in order, publish at the playhead and confirm frames separately. A 503 during access checks or control changes includes Retry-After.',
     params: ClassroomChatParams,
     response: {
       kind: 'json',
@@ -608,7 +653,7 @@ export const operations = {
       schema: ClassroomChatSnapshot,
       description: 'The current turn and its playback position',
     },
-    errors: [403, 404],
+    errors: [403, 404, 503],
   },
   streamClassroomChatEvents: {
     method: 'GET',
@@ -616,7 +661,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Follow changes strictly after afterSeq without taking control',
     description:
-      'Requires chat ownership and current course read access. Start at zero or the last applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the preceding turn to previousPosition before opening the new turn. On stopped or a transition from interrupted to running, discard text beyond position. A control change alone preserves buffered text. A null cutoff retains no answer text. On resync read a fresh snapshot. Disconnecting does not stop generation.',
+      'Requires chat ownership and current course read access. Start at zero or the last fully applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the prior turn to previousPosition. On stopped or a transition from interrupted to running, trim text to position. A null cutoff retains no answer text. At these cutoffs discard the prior outcome, spotlight effects, unpublished edits and stale panel effects, retaining committed frames without implying display. On continuation retire the previous base. Apply the outcome from the generation marker only after playback drains. A control change alone preserves buffered output and outcome. After the stream closes, apply these same rules when later changes are observed in a fresh snapshot or a replay. On resync read a fresh snapshot. Before streaming, an unavailable access check returns 503 with Retry-After. After opening, loss of access may end the stream without an error frame. Disconnecting never stops generation.',
     params: ClassroomChatParams,
     query: AfterSeqQuery,
     response: {
@@ -624,7 +669,7 @@ export const operations = {
       frame: ClassroomChatStreamFrame,
       description: 'Ordered changes, caught_up and resync frames',
     },
-    errors: [400, 403, 404, 429],
+    errors: [400, 403, 404, 429, 503],
   },
   listCourses: {
     method: 'GET',
@@ -781,7 +826,7 @@ export const operations = {
     tag: 'courses',
     summary: 'Change the pages, the outline or the settings of a course at once',
     description:
-      'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. There is no `Idempotency-Key`: after a lost answer send the edit again. Each page named here is written once and gets the next `seq`, so a page more than one past the `seq` the client knew was changed by someone else too: read it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
+      'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. Without saveOrder, retries are new edits. With saveOrder, reuse the sequence for retries and include all outstanding changes in an overtaking edit. For the same owner, course and writer, a duplicate or lower sequence returns the current course seq without writing or advancing versions. Only applied edits advance the affected pages’ seq. Upgrade and drain all older write servers before sending saveOrder. Older servers ignore it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
     params: CourseParams,
     body: EditCourseBody,
     maxBodyBytes: COURSE_CONTENT_BYTES,

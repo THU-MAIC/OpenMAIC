@@ -18,6 +18,12 @@ export type RegisterHost = (role: 'next' | 'standalone') => void | Promise<void>
 export interface HostProxyContinue {
   /** All headers, `cookie` included, that core sees for the rest of this request. */
   readonly requestHeaders?: Headers;
+  /**
+   * Extra headers for the response (such as `Cache-Control` or
+   * `Referrer-Policy`). `x-middleware-*` headers are ignored; use
+   * `setCookies` (or `Set-Cookie` here) for cookies.
+   */
+  readonly responseHeaders?: HeadersInit;
   /** `Set-Cookie` values for the response. */
   readonly setCookies?: readonly string[];
   /**
@@ -25,9 +31,22 @@ export interface HostProxyContinue {
    * host's own auth methods recognizes the request.
    */
   readonly anonymousOwner?: false;
+  /**
+   * `true`: skip the site's `ACCESS_CODE` check for this request (for example,
+   * a readiness probe or a route that authenticates its own caller). Core's
+   * write-origin, host-name, workbench-gate and deprecated-header checks still
+   * run.
+   */
+  readonly skipAccessCode?: boolean;
 }
 
-/** A response ends the request; `undefined` lets it go on unchanged. */
+/**
+ * A terminal `Response` (such as a redirect or `403`) ends the request; a
+ * pass-through `NextResponse.next()` or `NextResponse.rewrite()` is rejected so
+ * core's security checks cannot be skipped accidentally. Return a
+ * {@link HostProxyContinue} object to continue with changes, or `undefined` to
+ * continue unchanged.
+ */
 export type HostProxyResult = Response | HostProxyContinue | undefined;
 
 /**

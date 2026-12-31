@@ -28,7 +28,7 @@ import type {
 import { mediaFetchFor } from '../media-fetch';
 import { estimateVideoDimensions } from '../video-dimensions';
 import { probeAuth } from '../probe-auth';
-import { runPolledTask, type PolledTaskControl } from '../polled-task';
+import { assertResponseOk, runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 
@@ -165,10 +165,7 @@ async function pollVideoStatus(
 
   assertNotRedirected(response, 'Grok Video');
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Grok video poll failed (${response.status}): ${text}`);
-  }
+  await assertResponseOk(response, 'Grok video poll');
 
   return response.json() as Promise<GrokVideoPollResponse>;
 }

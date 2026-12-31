@@ -38,4 +38,12 @@ describe('a refused save', () => {
     await noticeRefusedSave('stage-b', refused);
     expect(toastError).toHaveBeenCalledTimes(2);
   });
+
+  it('explains a blocked history handoff without calling it a permission problem', async () => {
+    await noticeRefusedSave(
+      'old-project',
+      new RuntimeApiError(409, 'PBL_HISTORY_CONFLICT', 'conflict'),
+    );
+    expect(toastError).toHaveBeenLastCalledWith('pbl.v2.guidedHistoryConflict');
+  });
 });

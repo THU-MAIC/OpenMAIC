@@ -251,7 +251,14 @@ export function HeaderControls({
   const failedOutlines = useStageStore((s) => s.failedOutlines);
   const isOwner = useStageStore((s) => s.isOwner);
   const mediaTasks = useMediaGenerationStore((s) => s.tasks);
-  const { busy: exporting, video, videoAvailable, videos, videoOptions } = useCourseExports();
+  const {
+    busy: exporting,
+    videoByCourse,
+    videoAvailable,
+    videos,
+    videoOptions,
+  } = useCourseExports();
+  const video = stage ? videoByCourse.get(stage.id) : undefined;
   const videoExportEnabled = isVideoExportEnabled();
   const latestT = useRef(t);
   useEffect(() => {
@@ -272,7 +279,9 @@ export function HeaderControls({
   // The render service may go away with a video still to be fetched.
   const videoOffered =
     videoExportEnabled &&
-    (videoAvailable || video !== null || videos.some(({ courseId }) => courseId === stage?.id));
+    (videoAvailable ||
+      video !== undefined ||
+      videos.some(({ courseId }) => courseId === stage?.id));
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const openExportMenu = (open: boolean) => {
     setExportMenuOpen(open);

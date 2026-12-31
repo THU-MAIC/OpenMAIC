@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.37.0';
+export const CONTRACT_VERSION = '0.40.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -40,6 +40,115 @@ export type ClassroomChatPosition = {
   event: number;
   /** UTF-16 units displayed within the source fragment, ending on a code point boundary. */
   offset: number;
+};
+
+export type ClassroomChatAction =
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'spotlight';
+      sceneId: string;
+      elementId: string;
+      dimOpacity?: number;
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_base';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_panel';
+      effect: 'open' | 'close';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_edit';
+      publication?: {
+        /** One-based publication receipt sequence in this chat. */
+        publicationSeq: number;
+        /** Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies. */
+        confirmation?: 'displayed' | 'prepared';
+      };
+    };
+
+/** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+export type ClassroomChatOutcome =
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'wait';
+      fromAgentId?: string;
+      options?: string[];
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'soft_close';
+      endReason?: 'user_goodbye' | 'user_done' | 'back_to_lesson' | 'lesson_complete';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'no_response';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'completed';
+    };
+
+export type ClassroomWhiteboardFrame =
+  | {
+      kind: 'base';
+      whiteboard: Record<string, unknown> | null;
+      /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+      digest: string;
+    }
+  | {
+      kind: 'publication';
+      /** The OpenMAIC Whiteboard document at this exact revision. */
+      whiteboard: Record<string, unknown>;
+      /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+      digest: string;
+    };
+
+/** On RUN_STATE_CONFLICT pause dependent playback. For reason board_base_changed preserve concurrent edits and let the learner stop or ask from the last safe position. Taking control cannot repair the base. For stale_control stop sending commands and refresh the snapshot before any deliberate takeover. For unknown or missing reasons refresh without automatically retrying. */
+export type PublishClassroomWhiteboardBody = {
+  /** Sequence that opened this turn. Resuming preserves it. */
+  turnSeq: number;
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
+  controlSeq: number;
+  /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
+  controllerToken: ClassroomChatControllerToken;
+  source: {
+    /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+    seq: number;
+    /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+    event: number;
+  };
 };
 
 /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
@@ -85,7 +194,7 @@ export type StartClassroomChatBody =
 export type AskClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -99,18 +208,26 @@ export type AskClassroomChatBody = {
 export type ProgressClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
   /** Last displayed position, or null before display starts. Receiving events does not advance it. */
   position: ClassroomChatPosition | null;
+  frame?: {
+    /** One-based publication receipt sequence in this chat. */
+    publicationSeq: number;
+    /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+    digest: string;
+    /** Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies. */
+    kind: 'displayed' | 'prepared';
+  };
 };
 
 export type StopClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -121,7 +238,7 @@ export type StopClassroomChatBody = {
 export type ResumeClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -138,37 +255,46 @@ export type ClassroomChatFragment = {
   text: string;
 };
 
+/** On stop or continuation after interruption, omit discarded text, unpublished edits and stale panel actions from the prior execution. Keep committed edits with their actual confirmation state. Only include the current execution’s base. After continuation resolve an inherited unconfirmed publication before using the new base. Without a new base, never reuse a previous one. */
 export type ClassroomChatSnapshot =
   | {
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
       position: ClassroomChatPosition | null;
       courseId: string;
-      /** Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text. */
+      /** Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution. */
       fragments: ClassroomChatFragment[];
       kind: 'question';
       question: string;
     }
   | {
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
       position: ClassroomChatPosition | null;
       courseId: string;
-      /** Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text. */
+      /** Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution. */
       fragments: ClassroomChatFragment[];
       kind: 'discussion';
       sceneId: string;
@@ -185,7 +311,7 @@ export type ClassroomChatEvent =
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       kind: 'question';
       question: string;
@@ -200,7 +326,7 @@ export type ClassroomChatEvent =
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       kind: 'discussion';
       sceneId: string;
@@ -209,12 +335,16 @@ export type ClassroomChatEvent =
       previousPosition: null;
     }
   | {
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
@@ -225,12 +355,13 @@ export type ClassroomChatEvent =
       fragments: ClassroomChatFragment[];
     };
 
+/** A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. A closed stream cannot report later changes on another page. Reconcile with a fresh snapshot as needed. Open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and resume from the last fully applied cursor only if its playback state is still available. Otherwise fetch a fresh snapshot. Neither a receipt nor end of stream confirms playback. */
 export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | ResyncFrame;
 
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
@@ -773,6 +904,11 @@ export type AddCourseBody = {
 
 /** A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page. */
 export type EditCourseBody = {
+  /** Order within one open editor for this course. A retry reuses its sequence. An edit that overtakes earlier saves must include their outstanding changes. Equal or older sequences leave the course unchanged. */
+  saveOrder?: {
+    writer: string;
+    sequence: number;
+  };
   /** Pages to change or to add. One the course does not have, also when it was removed meanwhile, is added whole at its `order`. */
   scenes?: Array<{
     id: string;
@@ -1377,6 +1513,10 @@ export type PblProject = {
     gains?: string[];
     learningObjective?: string;
     finishedWork?: string;
+    scenario?: {
+      characterName: string;
+      roleplayCount: number;
+    };
   };
   started: boolean;
   studyId: string | null;
@@ -1521,6 +1661,13 @@ export type PblStudy = {
       kind: string;
     };
     role: string | null;
+    guided?: {
+      project: Record<string, unknown>;
+      currentTaskId?: string;
+      phase?: string;
+      retryable: boolean;
+      failureCode?: string;
+    };
     files?: string[];
     environmentId?: string | null;
     environment?: {
@@ -1640,6 +1787,13 @@ export type PblStudyFrame =
           kind: string;
         };
         role: string | null;
+        guided?: {
+          project: Record<string, unknown>;
+          currentTaskId?: string;
+          phase?: string;
+          retryable: boolean;
+          failureCode?: string;
+        };
         files?: string[];
         environmentId?: string | null;
         environment?: {
@@ -1725,6 +1879,15 @@ export type PblStudyFrame =
     }
   | {
       type: 'observed';
+      draft?: {
+        revision: number;
+        text: string;
+        speaker?: 'narration' | 'character';
+        previous?: {
+          speaker: 'narration' | 'character';
+          text: string;
+        };
+      };
     };
 
 export type PblStudyReceipt = {
@@ -1879,6 +2042,8 @@ export type ProviderPresetView = {
   customEndpoint: boolean;
   /** The only endpoint it takes, with `<region>` for the region. */
   regionalEndpoint?: string;
+  /** False when its chat endpoint has no model list to fetch. */
+  supportsModelDiscovery?: false;
   /** Assignments the preset recommends, by slot. */
   recommended: Record<string, string>;
 };
@@ -2638,6 +2803,69 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
+  launchPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/launch',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  messagePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/message',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  submitPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/submit',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  confirmPblTask: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/confirm-task',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  continuePblMilestone: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/continue-milestone',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  enterPblScenario: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/enter-scenario',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  finishPblAct: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/finish-act',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  restartPblProject: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/restart',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  resumePblStep: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/resume-step',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   preparePblStudy: {
     method: 'POST',
     path: '/v1/pbl-studies/{id}/prepare',
@@ -2923,6 +3151,20 @@ export const OPERATIONS = {
     path: '/v1/classroom-chats/{id}/ask',
     query: [],
     command: true,
+    answer: 'json',
+  },
+  publishClassroomWhiteboard: {
+    method: 'POST',
+    path: '/v1/classroom-chats/{id}/whiteboard/publications',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getClassroomWhiteboardFrame: {
+    method: 'GET',
+    path: '/v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}',
+    query: [],
+    command: false,
     answer: 'json',
   },
   progressClassroomChat: {
@@ -3649,6 +3891,107 @@ export type ResetPblStudyInput = {
   idempotencyKey: string;
 };
 
+export type LaunchPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type MessagePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    microtaskId: string;
+    text: string;
+  };
+};
+
+export type SubmitPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    microtaskId: string;
+    kind: 'text' | 'file';
+    content: string;
+    filename?: string;
+    mimeType?: string;
+    fileAssetId?: string;
+    /** An image or PDF in the learner’s library, instead of a file asset or inline image. */
+    materialId?: string;
+    fileUrl?: string;
+  };
+};
+
+export type ConfirmPblTaskInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type ContinuePblMilestoneInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type EnterPblScenarioInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type FinishPblActInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type RestartPblProjectInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type ResumePblStepInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
 export type PreparePblStudyInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
@@ -4059,6 +4402,19 @@ export type AskClassroomChatInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: AskClassroomChatBody;
+};
+
+export type PublishClassroomWhiteboardInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PublishClassroomWhiteboardBody;
+};
+
+export type GetClassroomWhiteboardFrameInput = {
+  id: string;
+  /** One-based chat sequence of a base action or publication receipt, as a decimal safe integer. For a published edit use publicationSeq, never its source seq. */
+  frameSeq: string;
 };
 
 export type ProgressClassroomChatInput = {
@@ -4671,6 +5027,33 @@ export interface RuntimeClient {
   requestPblReport(input: RequestPblReportInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/pbl-studies/{id}/reset: Retire this study when the host permits starting over. */
   resetPblStudy(input: ResetPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/{id}/launch: Enter or resume the project workspace. */
+  launchPblStudy(input: LaunchPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/message: Speak to the current instructor or character. */
+  messagePblStudy(input: MessagePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/submit: Submit work for the current task. */
+  submitPblStudy(input: SubmitPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/confirm-task: Confirm a task marked ready by the instructor. */
+  confirmPblTask(input: ConfirmPblTaskInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/continue-milestone: Accept a pending handover. */
+  continuePblMilestone(
+    input: ContinuePblMilestoneInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/enter-scenario: Enter the first role-play act. */
+  enterPblScenario(
+    input: EnterPblScenarioInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/finish-act: Finish the current role-play act. */
+  finishPblAct(input: FinishPblActInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/restart: Reset progress at the observed revision. */
+  restartPblProject(
+    input: RestartPblProjectInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/resume-step: Retry the failed teaching step without resubmitting. */
+  resumePblStep(input: ResumePblStepInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/prepare: Prepare the project environment. */
   preparePblStudy(input: PreparePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/begin: Begin or resume the stage opening. */
@@ -4985,6 +5368,16 @@ export interface RuntimeClient {
   ): Promise<CommandReceipt>;
   /** POST /v1/classroom-chats/{id}/ask: Commit the displayed position and ask the next question atomically. */
   askClassroomChat(input: AskClassroomChatInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/classroom-chats/{id}/whiteboard/publications: Publish the next stored whiteboard edit at the playhead. */
+  publishClassroomWhiteboard(
+    input: PublishClassroomWhiteboardInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** GET /v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}: Read the exact initial or committed whiteboard frame. */
+  getClassroomWhiteboardFrame(
+    input: GetClassroomWhiteboardFrameInput,
+    options?: RequestOptions,
+  ): Promise<ClassroomWhiteboardFrame>;
   /** POST /v1/classroom-chats/{id}/progress: Confirm playback on the controlling page. */
   progressClassroomChat(
     input: ProgressClassroomChatInput,
@@ -5361,7 +5754,9 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
 /**
  * The frames of an open stream operation, parsed, until the stream ends or
  * the loop is left (which closes it). To go on after a lost connection, call
- * the operation again with `afterSeq` set to the last `seq` received.
+ * the operation again with `afterSeq` set to the last fully applied `seq`.
+ * A classroom chat stream can end normally before playback finishes. Do not
+ * automatically reconnect on EOF. See ClassroomChatStreamFrame.
  */
 export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
   if (!response.body) return;

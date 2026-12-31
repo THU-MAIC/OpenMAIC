@@ -33,7 +33,12 @@ import { readMp4VideoMetadata } from '../mp4-metadata';
 import { estimateVideoDimensions } from '../video-dimensions';
 import { MAX_PROVIDER_MEDIA_BYTES, readResponseBodyWithLimit } from '../bounded-download';
 import { connectivityHttpFailure, connectivityTransportFailure } from '../probe-auth';
-import { runPolledTask, type PollResult, type PolledTaskControl } from '../polled-task';
+import {
+  assertResponseOk,
+  runPolledTask,
+  type PollResult,
+  type PolledTaskControl,
+} from '../polled-task';
 import { requireModel } from '../require-model';
 import { openRouterBaseUrl, openRouterHeaders } from './openrouter-image-adapter';
 
@@ -73,10 +78,7 @@ async function downloadVideo(
       ...(options.signal ? { signal: options.signal } : {}),
     },
   );
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`OpenRouter video download failed (${response.status}): ${text}`);
-  }
+  await assertResponseOk(response, 'OpenRouter video download');
   const mimeType = response.headers.get('content-type') || 'video/mp4';
   const clip = await readResponseBodyWithLimit(response, {
     maxBytes: MAX_PROVIDER_MEDIA_BYTES,
@@ -161,10 +163,7 @@ async function pollVideoJob(
     redirect: 'manual',
     ...(signal ? { signal } : {}),
   });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`OpenRouter video poll failed (${response.status}): ${text}`);
-  }
+  await assertResponseOk(response, 'OpenRouter video poll');
   return response.json() as Promise<OpenRouterVideoJob>;
 }
 
@@ -258,6 +257,8 @@ export async function generateWithOpenRouterVideo(
     maxAttempts: MAX_POLL_ATTEMPTS,
     label: 'OpenRouter video generation',
     control,
+    formatTimeout: ({ taskId, elapsedMs }) =>
+      `OpenRouter video generation timed out after ${elapsedMs / 1000}s (task: ${taskId})`,
     // Cancelling a generation should stop the poll immediately, not after the
     // current 10s sleep elapses.
     ...(options.signal ? { signal: options.signal } : {}),

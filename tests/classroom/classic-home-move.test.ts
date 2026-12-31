@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listFolders, listStages } from '@/lib/utils/stage-storage';
 import { ClassicHomePage } from '@/app/classic-home';
 import { I18nProvider } from '@/lib/hooks/use-i18n';
 import { ThemeProvider } from '@/lib/hooks/use-theme';
@@ -16,10 +17,10 @@ import {
 const setStageFolder = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('@/lib/utils/stage-storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/utils/stage-storage')>()),
-  listStages: async () => [
+  listStages: vi.fn(async () => [
     { id: 'c1', name: 'Fractions', sceneCount: 3, createdAt: 1, updatedAt: 2 },
-  ],
-  listFolders: async () => [{ id: 'f1', name: 'Math', createdAt: 1, updatedAt: 1 }],
+  ]),
+  listFolders: vi.fn(async () => [{ id: 'f1', name: 'Math', createdAt: 1, updatedAt: 1 }]),
   setStageFolder,
 }));
 vi.mock('next/navigation', () => ({
@@ -61,6 +62,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
   setStageFolder.mockClear();
+  vi.mocked(listFolders).mockReset();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -110,6 +113,37 @@ async function chooseFolder() {
   )!;
   await act(async () => item.click());
 }
+
+it.each(['focus', 'visibilitychange', 'both'])(
+  'refreshes both lists once on %s and keeps the open course menu',
+  async (event) => {
+    await renderHome();
+    const before = card();
+    const trigger = before!.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    });
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu).not.toBeNull();
+    vi.mocked(listStages).mockClear();
+    vi.mocked(listFolders)
+      .mockClear()
+      .mockResolvedValueOnce([
+        { id: 'f2', name: 'Geometry', order: 0, createdAt: 2, updatedAt: 2 },
+      ]);
+    vi.useFakeTimers();
+    await act(async () => {
+      if (event !== 'focus') document.dispatchEvent(new Event('visibilitychange'));
+      if (event !== 'visibilitychange') window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(listStages).toHaveBeenCalledTimes(1);
+    expect(listFolders).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain('Geometry');
+    expect(card()).toBe(before);
+    expect(document.querySelector('[role="menu"]')).toBe(menu);
+  },
+);
 
 describe.each([
   ['dropping a course on a folder', dropOnFolder],

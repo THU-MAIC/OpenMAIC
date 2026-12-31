@@ -4,7 +4,6 @@
  * from corrupting a run.
  */
 import { createLogger } from '@/lib/logger';
-import { withinAdmissionTimeout } from '@/lib/server/host-hook-admission';
 import { isPlainObject, validHostAttributes } from '@/lib/server/host-hook-attributes';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
 import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
@@ -12,6 +11,7 @@ import { getServiceCallHooks } from '@/lib/server/service-calls/registry';
 import { withServiceCaller } from '@/lib/server/service-calls/scope';
 import type { ServiceCaller } from '@/lib/server/service-calls/types';
 
+import { askHostDecision, withoutCredentials } from './admission';
 import { getGenerationRunHooks } from './registry';
 import type {
   GenerationExecutionContext,
@@ -25,19 +25,6 @@ import type {
 
 const log = createLogger('GenerationRunHooks');
 
-/** The host's `authorizeStart` did not let a request through; the route answers with this. */
-export class GenerationStartRefusedError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly headers: Headers = new Headers(),
-  ) {
-    super(message);
-    this.name = 'GenerationStartRefusedError';
-  }
-}
-
 /** What the host said when it admitted a run or a command on one. */
 export interface GenerationAdmission {
   readonly attributes?: GenerationRunAttributes;
@@ -47,7 +34,7 @@ export interface GenerationAdmission {
 /**
  * Ask the host whether a start may create its run, or a command put it to work
  * again. Answers what the host attached (`undefined` without the hook); throws
- * {@link GenerationStartRefusedError} for a refusal, and with a `500 START_CHECK_FAILED` for a
+ * `HostRefusedError` for a refusal, and with a `500 START_CHECK_FAILED` for a
  * host that failed to answer.
  */
 export async function authorizeGenerationStart(
@@ -56,32 +43,26 @@ export async function authorizeGenerationStart(
   const { authorizeStart, name } = getGenerationRunHooks();
   if (!authorizeStart) return undefined;
   const hook = `authorizeStart (${name})`;
-  try {
-    const answer = await withinAdmissionTimeout(async () => authorizeStart(context), hook);
-    const decision = decisionOf(answer, hook);
-    if (decision.allow) {
-      return {
-        // Left out, a run keeps the ones it has; an empty object clears them.
-        attributes:
-          decision.attributes === undefined
-            ? undefined
-            : validHostAttributes(decision.attributes, hook),
-        limits: validLimits(decision.limits, hook),
-      };
-    }
-    const { status, code, message, headers } = refusalOf(decision, hook);
-    throw new GenerationStartRefusedError(status, code, message, headers);
-  } catch (error) {
-    if (error instanceof GenerationStartRefusedError) throw error;
-    log.error(`${hook} failed; the ${context.action} was not carried out:`, error);
-    throw new GenerationStartRefusedError(
-      500,
-      'START_CHECK_FAILED',
-      context.action === 'start'
-        ? 'The server could not check whether this course may be started. Nothing was started. Try again.'
-        : 'The server could not check whether this course may go on. Nothing was changed. Try again.',
-    );
-  }
+  const asked = { ...context, headers: withoutCredentials(context.headers) };
+  return askHostDecision(
+    hook,
+    async () => authorizeStart(asked),
+    (decision) => ({
+      // Left out, a run keeps the ones it has; an empty object clears them.
+      attributes:
+        decision.attributes === undefined
+          ? undefined
+          : validHostAttributes(decision.attributes, hook),
+      limits: validLimits(decision.limits, hook),
+    }),
+    {
+      code: 'START_CHECK_FAILED',
+      message:
+        context.action === 'start'
+          ? 'The server could not check whether this course may be started. Nothing was started. Try again.'
+          : 'The server could not check whether this course may go on. Nothing was changed. Try again.',
+    },
+  );
 }
 
 /** The limits `hook` answered; throws for one that is no limit. */
@@ -96,44 +77,6 @@ function validLimits(limits: unknown, hook: string): GenerationRunLimits {
     }
   }
   return { maxActive, maxWaiting } as GenerationRunLimits;
-}
-
-/** The answer of `hook`; throws when it is neither an allowance nor a refusal. */
-export function decisionOf(answer: unknown, hook: string): Record<string, unknown> {
-  if (!isPlainObject(answer) || typeof answer.allow !== 'boolean') {
-    throw new Error(`${hook} answered something other than { allow: boolean }`);
-  }
-  return answer;
-}
-
-/** The refusal `hook` answered; throws when it is not one a caller can be answered with. */
-export function refusalOf(
-  decision: Record<string, unknown>,
-  hook: string,
-): { status: number; code: string; message: string; headers: Headers } {
-  const { status, headers } = decision;
-  if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) {
-    throw new Error(`${hook} refused with a status that is not 400-599`);
-  }
-  return {
-    status,
-    ...reasonOf(decision, hook),
-    headers: new Headers((headers as HeadersInit | undefined) ?? undefined),
-  };
-}
-
-/** The code and message of the refusal `hook` answered; throws when either is missing. */
-export function reasonOf(
-  { code, message }: Record<string, unknown>,
-  hook: string,
-): { code: string; message: string } {
-  if (typeof code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) {
-    throw new Error(`${hook} refused with a code that is not upper-case letters, digits and _`);
-  }
-  if (typeof message !== 'string' || !message) {
-    throw new Error(`${hook} refused without a message`);
-  }
-  return { code, message };
 }
 
 /** How {@link runGenerationExecution} ended. */

@@ -304,6 +304,13 @@ async function runToBuildAgent(
 }
 
 describe('skills runner registration', () => {
+  it('directs built-in Skill and file lookups to read before describing saved Skill edits', async () => {
+    const { options } = await runToBuildAgent();
+    const tool = options.tools.find((tool) => tool.name === 'read_skill')!;
+    expect(tool.description.split('.')[0]).toMatch(/use `read`.*built-in Skills.*path/i);
+    expect(tool.description).toContain('skillId');
+  });
+
   it('registers the skill tools and the skill-scoped read tool, with a matching allowlist and prompt block', async () => {
     const { options } = await runToBuildAgent();
 
@@ -314,9 +321,7 @@ describe('skills runner registration', () => {
       'patch_skill',
       'read',
       'fetch_url',
-      'generate_scene',
       'list_scenes',
-      'generate_actions',
       'duplicate_scene',
       'import_pptx',
       'edit_deck',
@@ -360,8 +365,6 @@ describe('skills runner registration', () => {
       'edit_deck',
       'extract_material',
       'fetch_url',
-      'generate_actions',
-      'generate_scene',
       'grep_stage',
       'import_pptx',
       'list_course_issues',

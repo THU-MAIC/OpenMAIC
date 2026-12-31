@@ -33,7 +33,8 @@
     "PROVIDER_UNREACHABLE": "Não foi possível conectar ao serviço do modelo. Verifique sua rede e o endereço da API nas configurações ou tente novamente mais tarde.",
     "PROVIDER_QUOTA_EXHAUSTED": "A cota de geração foi esgotada. Verifique a cota do seu plano ou o saldo da sua conta, ou entre em contato com o administrador antes de tentar novamente.",
     "RATE_LIMITED": "Muitas solicitações. Tente novamente mais tarde.",
-    "UPSTREAM_ERROR": "O serviço do modelo retornou um erro. Tente novamente mais tarde."
+    "UPSTREAM_ERROR": "O serviço do modelo retornou um erro. Tente novamente mais tarde.",
+    "QWEN_VC_RECLONE_REQUIRED": "Uma voz clonada salva é incompatível com o destino de voz atual. Clone-a novamente nas Configurações, atualize qualquer agente narrador que a utilize ou entre em contato com o administrador se as configurações de voz não estiverem disponíveis."
   },
   "home": {
     "resumeGeneration": "Continuar geração",
@@ -243,7 +244,7 @@
     "success": "Sala de aula importada com sucesso",
     "error": {
       "invalidZip": "Arquivo inválido. Selecione um arquivo .maic.zip ou .pptx.",
-      "damaged": "Este arquivo está incompleto ou corrompido. Exporte a sala de aula novamente e importe o novo arquivo.",
+      "damaged": "Este arquivo está corrompido ou incompleto. Exporte ou baixe o arquivo novamente.",
       "newerVersion": "Esta sala de aula foi exportada de uma versão mais recente do OpenMAIC. Atualize o OpenMAIC e importe-a novamente.",
       "tooLarge": "Esta sala de aula é grande demais. O arquivo pode ter até 1 GB, e cada imagem, áudio ou vídeo nele, até 200 MB.",
       "storageFull": "Seu armazenamento está cheio. Exclua salas de aula ou materiais de que não precisa mais e tente novamente.",
@@ -928,6 +929,7 @@
   "pbl": {
     "emptyProject": "O projeto PBL ainda não foi gerado. Crie via geração de curso.",
     "v2": {
+      "guidedHistoryConflict": "Não foi possível conciliar seu progresso. Os registros foram preservados. Fale com o suporte do curso.",
       "hero": {
         "title": "Aprendizagem baseada em projetos",
         "stage": "Etapas",
@@ -1048,6 +1050,10 @@
         "pdfNoText": "Nenhum texto que possa ser extraído foi encontrado neste PDF.",
         "imageUploadFailed": "Não foi possível enviar a imagem. Tente novamente mais tarde.",
         "imageTooLargeNoStorage": "A imagem é grande demais para anexar sem armazenamento configurado (máx. 2 MB localmente).",
+        "revisionFirst": "Vamos fazer uma pausa antes de avançar.",
+        "revisionSecond": "É preciso revisar mais uma vez.",
+        "revisionFurther": "Continue ajustando seu trabalho antes de avançar.",
+        "revisionNextSteps": "Confira os comentários acima e ajuste um ou dois pontos que mais afetam a próxima etapa. Reenvie o trabalho à direita para que eu possa revisá-lo novamente.",
         "imageNeedsCaptionNoVision": "O modelo atual não consegue ler imagens. Adicione uma descrição em texto da imagem antes de enviar ou mude para um modelo com suporte a imagens nas Configurações.",
         "unsupportedFileType": "Tipo de arquivo não aceito. Somente arquivos de texto (.txt, .md, .csv, .json, .py, …) e PDF são permitidos.",
         "pasteTab": "Colar texto / imagem",
@@ -1234,7 +1240,7 @@
     "fileTooLarge": "Arquivo muito grande. Comprima ou divida o arquivo e tente novamente.",
     "courseMaterialCountLimit": "Você pode enviar até 5 arquivos de material do curso",
     "courseMaterialTotalSizeLimit": "Os materiais do curso podem somar até {{size}}.",
-    "unsupportedCourseMaterial": "{{parser}} não suporta este tipo de arquivo. Formatos suportados: {{formats}}",
+    "unsupportedCourseMaterial": "{{parser}} não consegue ler {{files}}. Formatos suportados: {{formats}}",
     "unsupportedMaterialFormat": "O extrator atual não suporta este formato. Troque o extrator ou escolha outro arquivo.",
     "materialQuotaExceeded": "Seu armazenamento de materiais está cheio. Exclua alguns materiais e tente novamente.",
     "materialUploadFailed": "Falha ao enviar {{name}}. Tente novamente.",
@@ -1243,7 +1249,7 @@
     "courseMaterialBundleLimit": "Até {{count}} arquivos por curso, {{size}} no total"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Esta voz salva precisa ser clonada novamente. Envie um áudio de referência adequado nas configurações de voz, selecione a nova voz e inicie uma nova geração. Tentar novamente esta geração pausada mantém a voz original.",
+    "qwenCloneNewGenerationHint": "Esta voz salva precisa ser clonada novamente. Envie um áudio de referência adequado nas configurações de voz, selecione a nova voz e inicie uma nova geração.",
     "pdfLoadFailed": "Falha ao carregar o PDF, tente novamente",
     "pdfParseFailed": "Falha ao analisar o PDF",
     "courseMaterialLoadFailed": "Falha ao carregar o material do curso, tente novamente",

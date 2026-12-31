@@ -41,7 +41,11 @@ export function AudioToolbarOverlay({
   const preventFocusLoss = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
 
   const stopPreview = useCallback(() => {
-    previewRef.current?.pause();
+    const preview = previewRef.current;
+    if (!preview) return;
+    preview.onended = null;
+    preview.onerror = null;
+    preview.pause();
     previewRef.current = null;
     setPreviewing(false);
   }, []);
@@ -69,7 +73,7 @@ export function AudioToolbarOverlay({
 
   const togglePreview = async () => {
     if (!element.src) return;
-    if (previewing) {
+    if (previewRef.current) {
       stopPreview();
       return;
     }
@@ -80,9 +84,9 @@ export function AudioToolbarOverlay({
     previewRef.current = preview;
     try {
       await preview.play();
-      setPreviewing(true);
+      if (previewRef.current === preview) setPreviewing(true);
     } catch {
-      stopPreview();
+      if (previewRef.current === preview) stopPreview();
     }
   };
 

@@ -116,6 +116,10 @@ export interface PBLSubmission {
    *  display / download of the original and, for images, for feeding the
    *  picture to a vision-capable evaluator. Absent for plain text/paste. */
   fileUrl?: string;
+  /** Private original retained by the learner's study, never a public URL. */
+  fileAssetId?: string;
+  /** Outcome of this attempt. Older classroom submissions predate this link. */
+  review?: { evaluationId: string } | { failureCode: 'IMAGE_NEEDS_CAPTION' };
   /** Optional LLM-generated summary, used to keep evaluator prompts
    *  small when the raw content is long. */
   summary?: string;

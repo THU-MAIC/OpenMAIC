@@ -4,6 +4,7 @@ import {
   TEXT_FILE_EXTENSIONS,
   TEXT_FILE_ACCEPT,
   isValidTextFile,
+  submissionImageMimeType,
 } from '@/lib/pbl/v2/operations/runtime/file-validation';
 
 function file(name: string, type = ''): File {
@@ -11,6 +12,17 @@ function file(name: string, type = ''): File {
 }
 
 describe('PBL v2 — file upload type validation', () => {
+  it('uses a canonical image type even with an empty or generic browser label', () => {
+    expect(submissionImageMimeType(file('photo.JPG', 'image/jpg'))).toBe('image/jpeg');
+    expect(submissionImageMimeType(file('picture.png'))).toBe('image/png');
+    expect(submissionImageMimeType(file('scan.TIF', 'application/octet-stream'))).toBe(
+      'image/tiff',
+    );
+    expect(submissionImageMimeType(file('photo.HEIC'))).toBe('image/heic');
+    expect(submissionImageMimeType(file('drawing.png', 'image/svg+xml'))).toBeUndefined();
+    expect(submissionImageMimeType(file('notes.pdf'))).toBeUndefined();
+  });
+
   describe('TEXT_FILE_EXTENSIONS', () => {
     it('contains common text extensions', () => {
       expect(TEXT_FILE_EXTENSIONS.has('txt')).toBe(true);
