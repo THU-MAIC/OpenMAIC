@@ -128,7 +128,7 @@
       "slidesTooLarge": "The media on the slides is too large for a PowerPoint file. Together it can be up to 400 MB.",
       "htmlTooLarge": "This classroom is too large for an offline file. If you exported it with narration and video, try it without narration.",
       "videoUnavailable": "Videos can't be exported right now. Please try again later.",
-      "videoTooLarge": "The media in this classroom is too large for a video. Together it can be up to 320 MB."
+      "videoTooLarge": "The media in this classroom is too large for a video. Together it can be up to 1 GB."
     },
     "classroomZip": "Export Classroom ZIP",
     "classroomZipDesc": "Course structure + media files",

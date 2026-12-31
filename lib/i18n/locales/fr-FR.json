@@ -128,7 +128,7 @@
       "slidesTooLarge": "Les médias des diapositives sont trop volumineux pour un fichier PowerPoint. Ils peuvent atteindre 400 Mo au total.",
       "htmlTooLarge": "Cette classe est trop volumineuse pour un fichier hors ligne. Si vous l’avez exportée avec la narration et les vidéos, essayez sans narration.",
       "videoUnavailable": "L’export vidéo est indisponible pour le moment. Réessayez plus tard.",
-      "videoTooLarge": "Les médias de cette classe sont trop volumineux pour une vidéo. Ils peuvent atteindre 320 Mo au total."
+      "videoTooLarge": "Les médias de cette classe sont trop volumineux pour une vidéo. Ils peuvent atteindre 1 Go au total."
     },
     "classroomZip": "Exporter la classe en ZIP",
     "classroomZipDesc": "Structure du cours + fichiers média",

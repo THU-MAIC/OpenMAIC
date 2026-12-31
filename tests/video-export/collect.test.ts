@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { slideToPng } from '@openmaic/renderer/snapshot';
 import { collectVideoAssets } from '@/lib/video-export-app/asset-collector';
 import { openBytes } from '../import/_package';
-import { videoPackage } from '@/lib/server/course-export/video';
+import { VIDEO_PACKAGE_MAX_BYTES, videoPackage } from '@/lib/server/course-export/video';
+import { IMPORT_PACKAGE_MAX_BYTES } from '@/runtime/contract/schema/imports';
 import type { ExportContext } from '@/lib/server/course-export/runner';
 import {
   sourceDeps,
@@ -197,6 +198,49 @@ describe('collectVideoAssets', () => {
         },
       },
     ]);
+  });
+  it('allows media over 320 MiB and rejects archives exceeding the 1 GiB video package limit', async () => {
+    expect(VIDEO_PACKAGE_MAX_BYTES).toBe(IMPORT_PACKAGE_MAX_BYTES - 4096);
+    const clip = '/api/classroom-media/stage/media/clip.mp4';
+    const scene = {
+      id: 's1',
+      type: 'slide',
+      content: { type: 'slide', canvas: { elements: [{ type: 'video', src: clip }] } },
+    };
+    const context = {
+      source: { stage: { id: 'stage' }, scenes: [scene] },
+      options: { format: 'video-project' },
+      signal: new AbortController().signal,
+    } as unknown as ExportContext;
+    const oneMiB = Buffer.alloc(1024 * 1024);
+    const streamOf = (chunks: number) => ({
+      find: async (ref: string) =>
+        ref === clip
+          ? {
+              bytes: chunks * oneMiB.byteLength,
+              mime: 'video/mp4',
+              read: async () => new Uint8Array(),
+              async *stream() {
+                for (let i = 0; i < chunks; i++) yield oneMiB;
+              },
+            }
+          : null,
+      close() {},
+    });
+
+    let totalBytes = 0;
+    for await (const chunk of videoPackage(context, async () => streamOf(321))) {
+      totalBytes += chunk.byteLength;
+    }
+    expect(totalBytes).toBeGreaterThan(320 * 1024 * 1024);
+    expect(totalBytes).toBeLessThanOrEqual(VIDEO_PACKAGE_MAX_BYTES);
+
+    const drainOversized = async () => {
+      for await (const _chunk of videoPackage(context, async () => streamOf(1024))) {
+        // consume stream until limit trips
+      }
+    };
+    await expect(drainOversized()).rejects.toMatchObject({ code: 'EXPORT_TOO_LARGE' });
   });
   it('releases URLs when capture fails', async () => {
     add('photo', 'image');

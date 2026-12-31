@@ -128,7 +128,7 @@
       "slidesTooLarge": "Los medios de las diapositivas son demasiado grandes para un archivo de PowerPoint. En conjunto pueden ocupar hasta 400 MB.",
       "htmlTooLarge": "Esta clase es demasiado grande para un archivo sin conexión. Si la exportaste con narración y video, prueba sin narración.",
       "videoUnavailable": "No se pueden exportar videos en este momento. Inténtalo de nuevo más tarde.",
-      "videoTooLarge": "Los medios de esta aula son demasiado grandes para un video. En conjunto pueden ocupar hasta 320 MB."
+      "videoTooLarge": "Los medios de esta aula son demasiado grandes para un video. En conjunto pueden ocupar hasta 1 GB."
     },
     "classroomZip": "Exportar ZIP del aula",
     "classroomZipDesc": "Estructura del curso + archivos multimedia",

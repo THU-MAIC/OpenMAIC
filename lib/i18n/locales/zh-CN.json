@@ -128,7 +128,7 @@
       "slidesTooLarge": "幻灯片中的媒体过大，无法放入 PowerPoint 文件，总大小不能超过 400 MB。",
       "htmlTooLarge": "课堂过大，无法导出为离线文件。如果导出时包含了旁白和视频，请改用不含旁白的导出。",
       "videoUnavailable": "暂时无法导出视频，请稍后再试。",
-      "videoTooLarge": "课堂中的媒体过大，无法导出为视频，总大小不能超过 320 MB。"
+      "videoTooLarge": "课堂中的媒体过大，无法导出为视频，总大小不能超过 1 GB。"
     },
     "classroomZip": "导出课堂 ZIP",
     "classroomZipDesc": "课程结构 + 媒体文件",

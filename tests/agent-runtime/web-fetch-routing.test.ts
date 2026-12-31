@@ -99,6 +99,16 @@ describe('hosted web fetch trust boundary', () => {
       finalUrl: 'https://example.com/final',
     });
   });
+  it('falls back to the raw final URL segment when title is omitted and percent-decoding fails', async () => {
+    vi.mocked(provider.extract).mockResolvedValue({
+      markdown: text,
+      finalUrl: 'https://example.com/%D6%D0%CE%C4.html',
+    });
+    expect(await fetchAndExtractUrl(url, options)).toMatchObject({
+      finalUrl: 'https://example.com/%D6%D0%CE%C4.html',
+      title: '%D6%D0%CE%C4.html',
+    });
+  });
   it.each(['http://10.0.0.1/internal', 'https://unseen.example/final'])(
     'rejects an unsafe or unobserved final URL: %s',
     async (finalUrl) => {
