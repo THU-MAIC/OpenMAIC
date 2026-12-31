@@ -489,4 +489,32 @@ describe('narrateScene degradation in executeGenerationRun', () => {
     expect(sceneCommits[0]?.patch?.narrationUnvoiced).toBe(1);
     expect(sceneCommits[1]?.patch).not.toHaveProperty('narrationUnvoiced');
   });
+
+  it('does not count skipped speech actions as narrationUnvoiced when browser-native TTS is selected', async () => {
+    const claim = seedRun();
+    const narrateClip = vi.fn();
+    const isBrowserNativeNarration = vi.fn(async () => true);
+    const services = makeServices({
+      narrationTarget: vi.fn(async () => null),
+      isBrowserNativeNarration,
+      narrateClip,
+    });
+
+    const outcome = await executeGenerationRun(claim, {
+      services,
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome).toBe('completed');
+    expect(isBrowserNativeNarration).toHaveBeenCalledTimes(2);
+    expect(narrateClip).not.toHaveBeenCalled();
+    expect(fakeState.run?.narrationUnvoiced).toBe(0);
+
+    const sceneCommits = fakeState.commits.filter((commit) =>
+      commit.step?.id.endsWith(':narration'),
+    );
+    for (const commit of sceneCommits) {
+      expect(commit.patch).not.toHaveProperty('narrationUnvoiced');
+    }
+  });
 });
