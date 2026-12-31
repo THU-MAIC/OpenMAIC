@@ -820,12 +820,12 @@
       "globalTools": "全局工具"
     },
     "issues": {
-      "buttonLabel": "课程问题",
-      "buttonLabelWithCount": "课程问题（{{count}}）",
-      "summary": "{{count}} 个问题",
-      "summary_one": "{{count}} 个问题",
-      "summary_other": "{{count}} 个问题",
-      "empty": "这门课程暂未发现问题。",
+      "buttonLabel": "课堂检查",
+      "buttonLabelWithCount": "课堂检查（{{count}} 项待完善）",
+      "summary": "{{count}} 项待完善",
+      "summary_one": "{{count}} 项待完善",
+      "summary_other": "{{count}} 项待完善",
+      "empty": "课堂内容完整，无待完善项",
       "goToPage": "前往 {{page}}",
       "pageLabel": "第 {{index}} 页 · {{title}}",
       "untitledPage": "未命名页面",
@@ -840,7 +840,7 @@
       },
       "fixWithAgent": "用 AI 修复",
       "fixPrefill": "请修复这门课程问题清单里的问题。先把清单上的逐项修完，不要另外查找其他问题。",
-      "loadFailed": "没能检查这门课程的问题。"
+      "loadFailed": "暂时无法完成课堂检查。"
     }
   },
   "whiteboard": {

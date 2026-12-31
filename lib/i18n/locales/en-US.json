@@ -820,12 +820,12 @@
       "globalTools": "Global tools"
     },
     "issues": {
-      "buttonLabel": "Course issues",
-      "buttonLabelWithCount": "Course issues ({{count}})",
-      "summary": "{{count}} issues",
-      "summary_one": "{{count}} issue",
-      "summary_other": "{{count}} issues",
-      "empty": "No issues found in this course.",
+      "buttonLabel": "Classroom check",
+      "buttonLabelWithCount": "Classroom check ({{count}} to polish)",
+      "summary": "{{count}} items to polish",
+      "summary_one": "{{count}} item to polish",
+      "summary_other": "{{count}} items to polish",
+      "empty": "Everything looks complete — nothing to polish.",
       "goToPage": "Go to {{page}}",
       "pageLabel": "Page {{index}} · {{title}}",
       "untitledPage": "Untitled page",
@@ -840,7 +840,7 @@
       },
       "fixWithAgent": "Fix with AI",
       "fixPrefill": "Please fix the issues in this course's issues list. Start with the list, fix everything on it, and do not look for other problems.",
-      "loadFailed": "Couldn't check this course for issues."
+      "loadFailed": "Couldn't run classroom check."
     }
   },
   "whiteboard": {

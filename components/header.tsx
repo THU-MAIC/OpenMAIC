@@ -73,20 +73,26 @@ export function Header({
         courseName={courseName}
         sceneTitle={currentSceneTitle}
         actions={
-          <CourseToolbar>
-            <HeaderControls
-              variant="compact"
-              showGlobalControls={false}
-              showCourseActions
-              mode={mode}
-              canEdit={canEdit}
-              onToggleEditMode={onToggleEditMode}
-              workbenchControls
-              onOpenInWorkspace={onOpenInWorkspace}
-              makeOwnCourseHref={makeOwnCourseHref}
-              canCopyCourse={canCopyCourse}
-            />
-          </CourseToolbar>
+          // Header lives inside PlaybackChromeRoot, which stays mounted for a
+          // ~280ms AnimatePresence exit fade after mode flips to 'edit'. Omit
+          // HeaderControls during that window so EditChromeRoot's CommandBar
+          // remains the sole mounted instance.
+          mode !== 'edit' ? (
+            <CourseToolbar>
+              <HeaderControls
+                variant="compact"
+                showGlobalControls={false}
+                showCourseActions
+                mode={mode}
+                canEdit={canEdit}
+                onToggleEditMode={onToggleEditMode}
+                workbenchControls
+                onOpenInWorkspace={onOpenInWorkspace}
+                makeOwnCourseHref={makeOwnCourseHref}
+                canCopyCourse={canCopyCourse}
+              />
+            </CourseToolbar>
+          ) : null
         }
       />
     );
@@ -121,15 +127,17 @@ export function Header({
           )}
         </div>
 
-        <HeaderControls
-          mode={mode}
-          canEdit={canEdit}
-          onToggleEditMode={onToggleEditMode}
-          workbenchControls={workbenchControls}
-          onOpenInWorkspace={onOpenInWorkspace}
-          makeOwnCourseHref={makeOwnCourseHref}
-          canCopyCourse={canCopyCourse}
-        />
+        {mode !== 'edit' && (
+          <HeaderControls
+            mode={mode}
+            canEdit={canEdit}
+            onToggleEditMode={onToggleEditMode}
+            workbenchControls={workbenchControls}
+            onOpenInWorkspace={onOpenInWorkspace}
+            makeOwnCourseHref={makeOwnCourseHref}
+            canCopyCourse={canCopyCourse}
+          />
+        )}
       </header>
     </>
   );

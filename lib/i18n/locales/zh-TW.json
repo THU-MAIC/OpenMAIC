@@ -820,12 +820,12 @@
       "globalTools": "全域工具"
     },
     "issues": {
-      "buttonLabel": "課程問題",
-      "buttonLabelWithCount": "課程問題（{{count}}）",
-      "summary": "{{count}} 個問題",
-      "summary_one": "{{count}} 個問題",
-      "summary_other": "{{count}} 個問題",
-      "empty": "這門課程目前沒有發現問題。",
+      "buttonLabel": "課堂檢查",
+      "buttonLabelWithCount": "課堂檢查（{{count}} 項待完善）",
+      "summary": "{{count}} 項待完善",
+      "summary_one": "{{count}} 項待完善",
+      "summary_other": "{{count}} 項待完善",
+      "empty": "課堂內容完整，無待完善項",
       "goToPage": "前往 {{page}}",
       "pageLabel": "第 {{index}} 頁 · {{title}}",
       "untitledPage": "未命名頁面",
@@ -840,7 +840,7 @@
       },
       "fixWithAgent": "用 AI 修復",
       "fixPrefill": "請修復這門課程問題清單裡的問題。先把清單上的逐項修完，不要另外尋找其他問題。",
-      "loadFailed": "沒能檢查這門課程的問題。"
+      "loadFailed": "暫時無法完成課堂檢查。"
     }
   },
   "whiteboard": {

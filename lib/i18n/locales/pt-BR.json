@@ -788,12 +788,12 @@
       "globalTools": "Ferramentas globais"
     },
     "issues": {
-      "buttonLabel": "Problemas do curso",
-      "buttonLabelWithCount": "Problemas do curso ({{count}})",
-      "summary": "{{count}} problemas",
-      "summary_one": "{{count}} problema",
-      "summary_other": "{{count}} problemas",
-      "empty": "Nenhum problema encontrado neste curso.",
+      "buttonLabel": "Verificação da aula",
+      "buttonLabelWithCount": "Verificação da aula ({{count}} a ajustar)",
+      "summary": "{{count}} itens a ajustar",
+      "summary_one": "{{count}} item a ajustar",
+      "summary_other": "{{count}} itens a ajustar",
+      "empty": "Tudo está completo — nada a ajustar.",
       "goToPage": "Ver {{page}}",
       "pageLabel": "Página {{index}} · {{title}}",
       "untitledPage": "Página sem título",
@@ -808,7 +808,7 @@
       },
       "fixWithAgent": "Corrigir com IA",
       "fixPrefill": "Por favor corrija os problemas da lista de problemas deste curso. Comece pela lista, corrija tudo o que está nela e não procure outros problemas.",
-      "loadFailed": "Não foi possível verificar os problemas deste curso."
+      "loadFailed": "Não foi possível executar a verificação da aula."
     }
   },
   "stage": {

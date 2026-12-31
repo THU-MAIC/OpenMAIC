@@ -95,6 +95,19 @@ describe('the classroom page header with the workbench', () => {
     expect(html).not.toContain('workbench-mode-editing');
     expect(html).not.toContain('classroom-open-in-workspace');
   });
+
+  it('omits header controls while exiting into edit mode so CommandBar stays the sole instance', () => {
+    const workbenchHtml = render({
+      mode: 'edit',
+      workbenchControls: true,
+      onToggleEditMode: vi.fn(),
+    });
+    expect(workbenchHtml).toContain('data-testid="classroom-full-header"');
+    expect(workbenchHtml).not.toContain('classroom-more');
+
+    const classicHtml = render({ mode: 'edit', onToggleEditMode: vi.fn() });
+    expect(classicHtml).not.toContain('classroom-more');
+  });
 });
 
 describe('the classroom page header without the workbench', () => {

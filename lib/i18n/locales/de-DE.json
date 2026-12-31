@@ -820,12 +820,12 @@
       "globalTools": "Globale Werkzeuge"
     },
     "issues": {
-      "buttonLabel": "Probleme im Kurs",
-      "buttonLabelWithCount": "Probleme im Kurs ({{count}})",
-      "summary": "{{count}} Probleme",
-      "summary_one": "{{count}} Problem",
-      "summary_other": "{{count}} Probleme",
-      "empty": "In diesem Kurs wurden keine Probleme gefunden.",
+      "buttonLabel": "Unterrichtsprüfung",
+      "buttonLabelWithCount": "Unterrichtsprüfung ({{count}} offen)",
+      "summary": "{{count}} Punkte zum Verfeinern",
+      "summary_one": "{{count}} Punkt zum Verfeinern",
+      "summary_other": "{{count}} Punkte zum Verfeinern",
+      "empty": "Alles vollständig – nichts weiter zu verfeinern.",
       "goToPage": "Anzeigen {{page}}",
       "pageLabel": "Seite {{index}} · {{title}}",
       "untitledPage": "Unbenannte Seite",
@@ -840,7 +840,7 @@
       },
       "fixWithAgent": "Mit KI beheben",
       "fixPrefill": "Bitte behebe die Probleme aus der Problemliste dieses Kurses. Arbeite zuerst die Liste vollständig ab und suche nicht nach weiteren Problemen.",
-      "loadFailed": "Die Probleme in diesem Kurs konnten nicht geprüft werden."
+      "loadFailed": "Unterrichtsprüfung konnte nicht durchgeführt werden."
     }
   },
   "whiteboard": {

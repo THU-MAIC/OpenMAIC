@@ -820,12 +820,12 @@
       "globalTools": "Công cụ chung"
     },
     "issues": {
-      "buttonLabel": "Vấn đề của bài học",
-      "buttonLabelWithCount": "Vấn đề của bài học ({{count}})",
-      "summary": "{{count}} vấn đề",
-      "summary_one": "{{count}} vấn đề",
-      "summary_other": "{{count}} vấn đề",
-      "empty": "Không tìm thấy vấn đề nào trong bài học này.",
+      "buttonLabel": "Kiểm tra bài học",
+      "buttonLabelWithCount": "Kiểm tra bài học ({{count}} mục cần hoàn thiện)",
+      "summary": "{{count}} mục cần hoàn thiện",
+      "summary_one": "{{count}} mục cần hoàn thiện",
+      "summary_other": "{{count}} mục cần hoàn thiện",
+      "empty": "Nội dung bài học đã đầy đủ, không có mục nào cần hoàn thiện.",
       "goToPage": "Đi tới {{page}}",
       "pageLabel": "Trang {{index}} · {{title}}",
       "untitledPage": "Trang chưa có tiêu đề",
@@ -840,7 +840,7 @@
       },
       "fixWithAgent": "Sửa bằng AI",
       "fixPrefill": "Hãy sửa các vấn đề trong danh sách vấn đề của khóa học này. Hãy bắt đầu từ danh sách, sửa hết các mục trong đó và không tìm thêm vấn đề khác.",
-      "loadFailed": "Không kiểm tra được vấn đề của bài học này."
+      "loadFailed": "Không thể chạy kiểm tra bài học."
     }
   },
   "whiteboard": {

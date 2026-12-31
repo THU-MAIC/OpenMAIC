@@ -136,7 +136,7 @@ test('the owner sees every issue in one list, goes to its page, and the list cle
   // Without issues there is no count beside undo/redo: the list is in the More menu.
   await expect(page.getByTestId('edit-course-issues')).toHaveCount(0);
   await openIssuesFromMenu(page);
-  await expect(page.getByTestId('course-issues-popover')).toContainText(/no issues/i);
+  await expect(page.getByTestId('course-issues-popover')).toContainText(/nothing to polish/i);
 });
 
 /** Where the editor shows the list: the course's own page, and the workspace pane. */
@@ -184,6 +184,6 @@ for (const editor of EDITORS) {
     // Long enough for the sync's fallback clock, should its stream not answer.
     await expect(count).toHaveCount(0, { timeout: 45_000 });
     await openIssuesFromMenu(page);
-    await expect(page.getByTestId('course-issues-popover')).toContainText(/no issues/i);
+    await expect(page.getByTestId('course-issues-popover')).toContainText(/nothing to polish/i);
   });
 }
