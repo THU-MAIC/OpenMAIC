@@ -26,5 +26,8 @@ export function buildRunnerCoursePrompt(
   blocks: Omit<PromptBlocks, 'dslTools'>,
   options: { directPageAuthoring?: boolean } = {},
 ): string {
-  return courseSystemPrompt({ ...blocks, dslTools: dslToolsPrompt(options.directPageAuthoring) });
+  return courseSystemPrompt({
+    ...blocks,
+    dslTools: dslToolsPrompt(options.directPageAuthoring, blocks.unattended),
+  });
 }

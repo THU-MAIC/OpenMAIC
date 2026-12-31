@@ -28,6 +28,9 @@ import {
 } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
+import { courseTasksEnabled } from '@/lib/server/sessions/course-task-policy';
+import { unattendedCourse } from './unattended';
+import { synthesizeSceneNarration } from './scene-tts';
 import { abortable } from './abortable';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import type { ToolActor, ToolObserverConfig } from '@/lib/agent/runtime/tool-observer';
@@ -1247,6 +1250,7 @@ async function agentRunContext(meta: ClaimedAgentSession): Promise<AgentRunConte
       ? await canonicalizeStoredOwner(meta.ownerId)
       : meta.ownerId,
     stageId: meta.stageId,
+    ...(meta.executionPolicy ? { operationId: meta.executionPolicy.operationId } : {}),
     attributes: wrapped ? await readSessionTurnAttributes(meta.id) : {},
     attempt: meta.attempt,
     takeover: meta.claimReason === 'orphaned',
@@ -1423,7 +1427,8 @@ async function executeSession(
 
   const appendEvent = (type: string, data: unknown, ts: number): void => {
     const snapshot = snapshotEventDataForLog(type, data, meta.id.startsWith('pbl-role-'));
-    enqueue(async () => {
+    // A course receipt is read back from session_end. Never publish success if it failed to persist.
+    const persist = async () => {
       const seq = await store.appendRunEvent(id, WORKER_ID, {
         ts,
         attempt,
@@ -1443,7 +1448,8 @@ async function executeSession(
           log.error(`session ${id}: message update prune failed`, error);
         }
       }
-    });
+    };
+    enqueue(persist, !!meta.executionPolicy && type === LIFECYCLE.sessionEnd);
   };
 
   const emit = (type: string, data: unknown): void => {
@@ -1654,6 +1660,12 @@ async function executeSession(
   };
 
   const work = async (attributes: AgentRunContext['attributes']): Promise<void> => {
+    const mutationFence = async (transaction: Queryable) => {
+      assertCurrentStageMutationActive();
+      await store.assertActiveLease(id, WORKER_ID, attempt, transaction);
+      assertCurrentStageMutationActive();
+    };
+    const task = meta.executionPolicy ? await unattendedCourse(meta, mutationFence) : undefined;
     const recovery = await loadEntryHistory();
     const historyMessages = recovery.messages;
     const plan = planResume(historyMessages);
@@ -1708,10 +1720,10 @@ async function executeSession(
           signal: abort.signal,
         })
       : null;
-    let installedSkills = teaching ? [] : await listSkills(meta.ownerId);
-    const requestedSkill = teaching ? null : await findSkill(meta.skillId, meta.ownerId);
+    let installedSkills = teaching ? [] : await listSkills(task ? undefined : meta.ownerId);
+    const requestedSkill = teaching || task ? null : await findSkill(meta.skillId, meta.ownerId);
     const deletedSkill =
-      !teaching && meta.skillId?.startsWith('usk_') && !requestedSkill
+      !teaching && !task && meta.skillId?.startsWith('usk_') && !requestedSkill
         ? await findDeletedUserSkill(meta.skillId, meta.ownerId)
         : null;
     if (meta.skillId && !requestedSkill) {
@@ -1771,6 +1783,7 @@ async function executeSession(
       // A teaching turn that still owes its input a reply or an artifact goes on to the run.
       !(await teaching?.continuation(plan.messages))
     ) {
+      const course = await task?.receipt();
       let unsettled = false;
       let cancelledWhileSettling = false;
       try {
@@ -1795,7 +1808,11 @@ async function executeSession(
           ? { status: 'cancelled' }
           : unsettled
             ? { status: 'failed', error: TEACHING_UNSETTLED, errorCode: 'INTERNAL_ERROR' }
-            : { status: 'succeeded', note: 'entry history already terminal' },
+            : {
+                status: 'succeeded',
+                note: 'entry history already terminal',
+                ...(course ? { course } : {}),
+              },
       );
       await flushAll();
       const settled = await store.finishSession(
@@ -1915,6 +1932,7 @@ async function executeSession(
       onProgress: teaching ? progress : undefined,
       onError: onModelFailure,
       source: 'agent-runtime',
+      beforeRequest: task?.check,
       abortSignal: abort.signal,
     });
     const streamFn: typeof requestStream = (...request) => {
@@ -1941,15 +1959,9 @@ async function executeSession(
     // that carries them never persists a JSON-null key (reference semantics).
     // `getAgentSessionStore` above already guards on DATABASE_URL, so the
     // provider can only be reached with a configured connection string.
-    const mutationFence = async (transaction: Queryable) => {
-      assertCurrentStageMutationActive();
-      await store.assertActiveLease(id, WORKER_ID, attempt, transaction);
-      assertCurrentStageMutationActive();
-    };
-    const ownerScopedStore = (await getBackgroundDocumentStore(
-      meta.ownerId,
-      mutationFence,
-    )) as CourseStore;
+    const ownerScopedStore =
+      task?.store ??
+      ((await getBackgroundDocumentStore(meta.ownerId, mutationFence)) as CourseStore);
     // The owner the run's courses belong to now. A claim can move the run's
     // owner to an account mid-run; the probe then sees the moved courses as
     // the run's own, as the forwarding stores above do.
@@ -2031,10 +2043,12 @@ async function executeSession(
           // Every result URL is registered with this session's durable URL trust
           // gate before the tool result is returned (reference semantics).
           const workspaceId = await backgroundWorkspaceId(meta.ownerId);
-          const capabilities = await resolveRunnerCapabilities({
-            ownerId: meta.ownerId,
-            workspaceId,
-          });
+          const capabilities =
+            task?.capabilities ??
+            (await resolveRunnerCapabilities({
+              ownerId: meta.ownerId,
+              workspaceId,
+            }));
           const webSearchTools = [
             buildWebSearchTool(capabilities.connections.web_search, (urls) =>
               registerSessionUrls(id, urls, 'web_search').then(() => undefined),
@@ -2053,8 +2067,10 @@ async function executeSession(
           // touches the store. One probe factory is threaded into the course+DSL
           // toolset, the curriculum toolset, and the scene-preview tool (reference
           // semantics: three call sites, one probe).
-          const stageAccess = async (stageId: string) =>
-            probeStageAccess(await currentOwner(), stageId);
+          const stageAccess = async (stageId: string) => {
+            if (task && stageId !== meta.stageId) return { kind: 'missing' as const };
+            return probeStageAccess(await currentOwner(), stageId);
+          };
           // The owner's courses generation runs are still producing: the reader
           // tools say so before their results, and the list tools mark them.
           const courseGenerations = async () => listCourseGenerations(await currentOwner());
@@ -2066,7 +2082,7 @@ async function executeSession(
           // The tts slot for this run's owner: narration, the voice catalog and
           // voice registration all use its provider.
           const ttsConnection = capabilities.connections.tts;
-          const directPageAuthoring = isDirectPageAuthoringEnabled();
+          const directPageAuthoring = !!task || isDirectPageAuthoringEnabled();
           const supportsVision = driver.connection.modelInfo?.capabilities?.vision === true;
           const courseDeps: Parameters<typeof buildDslCourseToolset>[0] = {
             projectFence: mutationFence,
@@ -2102,6 +2118,25 @@ async function executeSession(
             getActiveSkill: () => activeSkill,
             directPageAuthoring,
           };
+          if (task) {
+            courseDeps.unattended = {
+              stageId: meta.stageId,
+              interactive: task.permissions.interactive,
+            };
+            delete courseDeps.readVideos;
+            delete courseDeps.startVideo;
+            courseDeps.checkInteractiveRuntime = task.guardRuntime(
+              courseDeps.checkInteractiveRuntime,
+            );
+            courseDeps.imageAllocation = task.media('image');
+            courseDeps.synthesizeTts = (input) =>
+              synthesizeSceneNarration({
+                ...input,
+                roster: null,
+                beforeRequest: task.check,
+                allocation: task.media('audio'),
+              });
+          }
           const projectAuthoring = (): boolean => allowedToolNames.has('read_project');
           const dslTools = buildDslCourseToolset({ ...courseDeps, projectAuthoring });
           const projectTools = projectToolsAfterRead(courseDeps);
@@ -2137,7 +2172,7 @@ async function executeSession(
           // materials block, which must not render it: names, ids and extraction
           // status would change the system prompt and drop the prefix cache.
           // The tools read the store on each call.
-          const materials = await listSessionScopeMaterials(id);
+          const materials = task ? [] : await listSessionScopeMaterials(id);
           // Material-library changes reach the client as the durable
           // `library_changed` with `library: 'materials'`; its material lists
           // refetch, and the course tree does not.
@@ -2145,14 +2180,16 @@ async function executeSession(
             emit(LIFECYCLE.libraryChanged, change);
           // Sources whose extraction this run cares about are watched while it
           // lasts, so a settlement reaches the client without another wait.
-          extractionWatcher = startExtractionWatcher({
-            onSettled: (materialIds) =>
-              onMaterialLibraryChanged({
-                library: 'materials',
-                change: 'extraction_settled',
-                materialIds,
-              }),
-          });
+          extractionWatcher = task
+            ? undefined
+            : startExtractionWatcher({
+                onSettled: (materialIds) =>
+                  onMaterialLibraryChanged({
+                    library: 'materials',
+                    change: 'extraction_settled',
+                    materialIds,
+                  }),
+              });
           const materialTools = buildMaterialTools({
             imageAssetOwnerId: supportsVision ? meta.ownerId : undefined,
             sessionId: id,
@@ -2204,11 +2241,12 @@ async function executeSession(
             id,
             courseGenerations,
           );
-          const sandboxTools = process.env.DATABASE_URL
-            ? await (
-                await import('@/lib/server/sandbox/agent-tools')
-              ).sessionSandboxTools(id, meta.ownerId)
-            : [];
+          const sandboxTools =
+            !task && process.env.DATABASE_URL
+              ? await (
+                  await import('@/lib/server/sandbox/agent-tools')
+                ).sessionSandboxTools(id, meta.ownerId)
+              : [];
 
           const candidateTools = assembleRunnerTools(
             [askUserTool],
@@ -2230,7 +2268,7 @@ async function executeSession(
             skillReadTool ? [skillReadTool] : [],
             fetchUrlTools,
             dslTools,
-            projectTools(recovery.cursorMessages),
+            task ? [] : projectTools(recovery.cursorMessages),
             curriculumTools,
             scenePreviewTools,
             materialTools,
@@ -2243,22 +2281,31 @@ async function executeSession(
 
           const runtime = assembleCapabilityRuntime({
             capabilities,
-            candidateTools,
-            baseAllowedToolNames: [
-              ...PERSONAL_HISTORY_TOOL_NAMES,
-              ...sandboxTools.map((tool) => tool.name),
-            ],
-            basePromptBlocks: () => ({
-              availableSkills: availableSkillsPromptBlock(currentSkills()),
-              curriculum: CURRICULUM_TOOLS_PROMPT,
-              ...(hasScenePreview ? { scenePreview: renderScenePreviewPromptBlock() } : {}),
-              // Always: a conversation with nothing attached can still use the
-              // knowledge base.
-              materials: materialsPromptBlock(materials),
-              roster: ROSTER_TOOLS_PROMPT,
-              voice: voiceCloneToolsPrompt(),
-            }),
-            wrapTools: (rawTools) => withCourseGenerationNotice(rawTools, courseGenerations),
+            candidateTools: task
+              ? candidateTools.filter((tool) => task.allowed(tool.name))
+              : candidateTools,
+            baseAllowedToolNames: task
+              ? []
+              : [...PERSONAL_HISTORY_TOOL_NAMES, ...sandboxTools.map((tool) => tool.name)],
+            basePromptBlocks: () =>
+              task
+                ? {
+                    availableSkills: availableSkillsPromptBlock(currentSkills()),
+                    unattended: courseDeps.unattended,
+                  }
+                : {
+                    availableSkills: availableSkillsPromptBlock(currentSkills()),
+                    curriculum: CURRICULUM_TOOLS_PROMPT,
+                    ...(hasScenePreview ? { scenePreview: renderScenePreviewPromptBlock() } : {}),
+                    // Always: a conversation with nothing attached can still use the
+                    // knowledge base.
+                    materials: materialsPromptBlock(materials),
+                    roster: ROSTER_TOOLS_PROMPT,
+                    voice: voiceCloneToolsPrompt(),
+                  },
+            wrapTools: task
+              ? undefined
+              : (rawTools) => withCourseGenerationNotice(rawTools, courseGenerations),
           });
 
           const allowedToolNames = new Set(runtime.allowedToolNames);
@@ -2273,6 +2320,7 @@ async function executeSession(
           return {
             tools: runtime.tools,
             loadToolsAfterTurn: (results: readonly AgentMessage[]) => {
+              if (task) return [];
               const added = projectTools(results);
               // Compaction budgets the same schemas the next request receives.
               for (const tool of added) allowedToolNames.add(tool.name);
@@ -2347,6 +2395,7 @@ async function executeSession(
       thinkingConfig: driver.connection.thinkingConfig,
       onError: onModelFailure,
       source: 'agent-runtime',
+      beforeRequest: task?.check,
       abortSignal: abort.signal,
     });
     const prepareContext = async (
@@ -2447,7 +2496,12 @@ async function executeSession(
       ...(teaching ? { toolTimeoutMs: 0 } : { transformContext: prepareContext, convertToLlm }),
       allowedToolNames: execution.allowedToolNames,
       ...(plan.kind === 'start' ? {} : { history: modelMessages }),
-      beforeToolCall: teaching?.beforeToolCall,
+      beforeToolCall: task
+        ? async ({ toolCall, args }) => {
+            await task.beforeTool(toolCall.name, args as Record<string, unknown>);
+            return undefined;
+          }
+        : teaching?.beforeToolCall,
       afterToolCall: (toolContext) => {
         teaching?.afterToolCall?.(toolContext);
         toolCalls += 1;
@@ -2946,6 +3000,7 @@ async function executeSession(
           host && contextBudgetReason(loopError)
           ? messageOf(modelFailure)
           : (loopError ?? unsettled);
+      const course = !settledCancelled && !error ? await task?.receipt() : undefined;
       const status = settledCancelled ? 'cancelled' : error ? 'failed' : 'succeeded';
       // Over the context budget is deterministic for this transcript, and a host
       // may say the same of its failure: settle once, without counting an
@@ -2954,6 +3009,7 @@ async function executeSession(
       const final = host ? !host.retryable : contextBlocked;
       emit(LIFECYCLE.sessionEnd, {
         status,
+        ...(course ? { course } : {}),
         toolCalls,
         ...(error
           ? {
@@ -3165,6 +3221,7 @@ export function startAgentRunner(
             leaseTtlMs: config.leaseTtlMs,
             maxAttempts: config.maxAttempts,
             excludeSessionIds: [...ctx.running.keys()],
+            ...(courseTasksEnabled() ? { includeCourseTasks: true } : {}),
           });
           if (!meta) return false;
           // Keep the claim connection until this decision and cleanup finish,
@@ -3176,7 +3233,7 @@ export function startAgentRunner(
           // Process-local fence in addition to the store's lease exclusion.
           if (ctx.running.has(meta.id)) return true;
           log.info(`claiming ${meta.id} (attempt ${meta.attempt})`);
-          if (!meta.title) recoverConversationTitle(meta.id, meta.ownerId);
+          if (!meta.executionPolicy && !meta.title) recoverConversationTitle(meta.id, meta.ownerId);
           void runSession(ctx, meta).catch((error) => {
             log.error(`runSession ${meta.id} crashed`, error);
             ctx.running.delete(meta.id);
@@ -3204,7 +3261,7 @@ export function startAgentRunner(
       `stopTimeout=${config.stopTimeoutMs}ms)`,
   );
   log.info(
-    'agent runner toolset: ask_user always; web_search when a web-search backend is configured; ' +
+    'workbench toolset: ask_user always; web_search when a web-search backend is configured; ' +
       'create_skill/read_skill/patch_skill and the skill-scoped read when skills are installed; ' +
       'fetch_url when enabled (URL trust gate enforced per call); ' +
       'read_stage/patch_stage/grep_stage/list_course_issues and create_stage/read_stage_outline always (owner-scoped store)',

@@ -92,7 +92,20 @@ export interface AgentSessionLease {
   heartbeatAt: number;
 }
 
+/**
+ * A server-selected, single-course operation. References are opaque identifiers,
+ * never credentials. The runner must refuse unknown policy markers.
+ */
+export interface AgentSessionExecutionPolicy {
+  readonly policy: string;
+  readonly operationId: string;
+  readonly authorizationRef: string;
+  readonly mode: 'create';
+}
+
 export interface AgentSessionMeta {
+  /** Absent on ordinary workbench conversations. */
+  readonly executionPolicy?: AgentSessionExecutionPolicy;
   id: string;
   ownerId: string;
   prompt: string;
@@ -126,6 +139,8 @@ export interface AgentSessionMeta {
 }
 
 export interface CreateAgentSessionInput {
+  /** Bind before posting the opening message in the same transaction. */
+  executionPolicy?: AgentSessionExecutionPolicy;
   /** An optional caller-minted stable id. */
   id?: string;
   ownerId: string;
@@ -181,6 +196,8 @@ export interface ClaimedAgentSession extends AgentSessionMeta {
 }
 
 export interface ClaimAgentSessionOptions {
+  /** Only workers enforcing the binding may also claim course tasks, including on takeover. */
+  includeCourseTasks?: boolean;
   leaseTtlMs: number;
   maxAttempts: number;
   /** Restricts a claim to one session instead of scanning the oldest candidates. */

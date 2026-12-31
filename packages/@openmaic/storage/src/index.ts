@@ -193,6 +193,7 @@ export {
   type AgentSessionLease,
   type AgentSessionLifecycleEventType,
   type AgentSessionMessageEntry,
+  type AgentSessionExecutionPolicy,
   type AgentSessionMeta,
   type AgentSessionStatus,
   type AgentSessionSkillStore,

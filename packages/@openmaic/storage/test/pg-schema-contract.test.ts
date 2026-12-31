@@ -517,6 +517,82 @@ UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL;
 ALTER TABLE agent_sessions
   ALTER COLUMN activity_at SET DEFAULT now(),
   ALTER COLUMN activity_at SET NOT NULL;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS execution_policy JSONB
+    CHECK (execution_policy IS NULL OR (
+      jsonb_typeof(execution_policy) = 'object'
+      AND jsonb_typeof(execution_policy->'operationId') = 'string'
+      AND length(btrim(execution_policy->>'operationId')) > 0
+      AND jsonb_typeof(execution_policy->'authorizationRef') = 'string'
+      AND length(btrim(execution_policy->>'authorizationRef')) > 0
+      AND jsonb_typeof(execution_policy->'policy') = 'string'
+      AND length(btrim(execution_policy->>'policy')) > 0
+      AND NOT existing_course AND execution_policy->>'mode' = 'create'
+      AND skill_id IS NULL AND title_state = 'manual'
+    ) IS TRUE);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_sessions_operation_idx
+  ON agent_sessions (owner_id, (execution_policy->>'operationId'))
+  WHERE execution_policy IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION openmaic_guard_course_task() RETURNS trigger AS $$
+BEGIN
+  IF NEW.execution_policy IS DISTINCT FROM OLD.execution_policy OR
+     (NEW.owner_id, NEW.stage_id, NEW.prompt) IS DISTINCT FROM
+     (OLD.owner_id, OLD.stage_id, OLD.prompt) THEN
+    RAISE EXCEPTION 'Immutable course task';
+  END IF;
+  IF NEW.deleted_at IS NOT NULL OR
+     (OLD.status IN ('succeeded','failed','cancelled') AND NEW.status <> OLD.status) THEN
+    RETURN NULL;
+  END IF;
+  -- Skip lease updates from workers that cannot enforce the binding,
+  -- including a takeover, even if the worker checked schema versions recently.
+  IF NEW.lease_worker_id IS NOT NULL AND NEW.lease_worker_id IS DISTINCT FROM OLD.lease_worker_id
+     AND current_setting('openmaic.course_task_claim', true) IS DISTINCT FROM NEW.id THEN
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS openmaic_course_task_guard ON agent_sessions;
+CREATE TRIGGER openmaic_course_task_guard
+  BEFORE UPDATE ON agent_sessions FOR EACH ROW
+  WHEN (OLD.execution_policy IS NOT NULL OR NEW.execution_policy IS NOT NULL)
+  EXECUTE FUNCTION openmaic_guard_course_task();
+
+CREATE OR REPLACE FUNCTION openmaic_guard_course_message() RETURNS trigger AS $$
+DECLARE
+  parent regclass;
+  opening text;
+  posted boolean;
+BEGIN
+  -- A custom event table can share its schema with the default store. Follow
+  -- its actual session foreign key rather than guessing the parent table name.
+  SELECT confrelid::regclass INTO STRICT parent FROM pg_constraint
+    WHERE conrelid = TG_RELID AND contype = 'f'
+      AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                         WHERE attrelid = TG_RELID AND attname = 'session_id')];
+  EXECUTE format('SELECT prompt FROM %s WHERE id = $1 AND execution_policy IS NOT NULL FOR UPDATE', parent)
+    INTO opening USING NEW.session_id;
+  IF opening IS NULL THEN RETURN NEW; END IF;
+  EXECUTE format('SELECT EXISTS (SELECT FROM %s WHERE session_id = $1 AND type = ''user_message'')',
+                 TG_RELID::regclass) INTO posted USING NEW.session_id;
+  IF NEW.type <> 'user_message' OR posted OR NEW.data->>'text' IS DISTINCT FROM opening
+     OR NEW.data ?| ARRAY['materials','elementRefs','courseRefs','questionAnswer'] THEN
+    RAISE EXCEPTION 'Only the opening text is allowed in a course task';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS openmaic_course_message_guard ON agent_session_events;
+CREATE TRIGGER openmaic_course_message_guard
+  BEFORE INSERT ON agent_session_events FOR EACH ROW
+  WHEN (NEW.type IN ('user_message','user_question'))
+  EXECUTE FUNCTION openmaic_guard_course_message();
 `;
 
 const EXPECTED_USER_SKILL_PG_SCHEMA = `

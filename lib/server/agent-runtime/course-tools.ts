@@ -47,7 +47,7 @@ import {
   PAGE_GENERATOR_TOOL_NAMES,
 } from './generation-tools';
 import { buildProjectTools } from './project-tools';
-import { DIRECT_PAGE_AUTHORING_GUIDE, PAGE_AUTHORING_GUIDE } from './page-authoring';
+import { directPageAuthoringGuide, PAGE_AUTHORING_GUIDE } from './page-authoring';
 import { buildCourseAudioAndDeckTools, COURSE_AUDIO_DECK_TOOL_NAMES } from './course-edit/tools';
 import {
   buildMaterialMediaTool,
@@ -97,6 +97,7 @@ export interface CheckpointInfo {
 }
 
 export interface CourseToolDeps {
+  unattended?: Unattended;
   readVideos?: (
     stageId: string,
     refs: string[],
@@ -305,59 +306,103 @@ export function buildCourseAllowlist(
   ]);
 }
 
-const STAGE_TOOLS_GUIDE = [
-  'Some installed skills and older transcripts were written for earlier tool names. Translate on sight: read_scene → read_stage (path=/scenes/<order|id>); edit_slide / edit_quiz / edit_widget / edit_actions / edit_pbl → patch_stage (same JSON-pointer ops, target the scene); read_course → read_stage; patch_course → patch_stage; grep_course → grep_stage; generate_outline → (plan in conversation, then create_stage and build each page); generate_roster → set_roster. Never call the legacy names.',
-  'The generic DSL tools replace read_scene and the per-type edit tools.',
-  'Every read_stage, patch_stage and grep_stage call requires an explicit stageId obtained from create_stage.',
-  'Example: read_stage {"stageId":"stage-...","path":"/scenes/1","detail":"source"}. Use paths "", /outline, /scenes/<1-based order|sceneId>, and /scenes/<...>/actions.',
-  'Before patching a structure you have not touched, read the stage-dsl skill and its matching reference chapter.',
-  'Always read_stage detail:"source" for the target, patch_stage with the smallest /content/... or /actions/... JSON Pointer, then read_stage again to verify.',
-  'For one targeted change inside a large HTML or long text field, use patch_stage op "str_replace" (path, oldText, newText; set replaceAll only when the anchor repeats) instead of rewriting the whole field with set.',
-  'Use grep_stage for literal stage-wide text/source search.',
-  'Use list_course_issues to find what is wrong in a course (narration without audio, media never generated, cues pointing at nothing, empty pages) before fixing it, and again afterwards to confirm each fixed issue is gone.',
-  'Start with detail:"tree" to see structure; read source only for the subtree you will edit; for long content, prefer grep_stage over paging with offset.',
-  'A conversation in this workspace exists to make a classroom, so the opening request of a new conversation is a request for a course by default: build one, even when the message names only a topic, unless it is clearly something else, such as a question about a course the conversation already refers to, a question about settings or how the product works, small talk, or a change to an existing course. When you genuinely cannot tell whether the user wants a course, ask once with ask_user whether to build one instead of only answering in chat.',
-  'When the user asks for a new course and has not chosen a skill, read the `stage-design` skill before planning; topic skills build on it.',
-  'The user is waiting to see the classroom take shape, so get its first page persisted as early as possible: once create_stage and set_roster are done, generate page 1 before any work that page does not need. Research the first page relies on still comes first. Make media just in time for the page that uses it, the images for page N right before generating page N, and never generate a batch of images or videos for the whole course up front.',
-  'Use list_scenes to inspect persisted pages.',
-  'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Then keep that same style on every slide and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
-  'Use duplicate_scene to copy a layout and edit_deck for retitle/insert/delete/reorder. Page-list writers keep the saved outline numbering aligned with the real pages.',
-  'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material and rebuild the pages for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
-  'Use use_material_media before placing session image, video, or audio bytes into a page.',
-].join(' ');
+type Unattended = { stageId: string; interactive: boolean };
 
+function stageToolsGuide(task?: Unattended) {
+  return [
+    ...(task
+      ? [
+          `Assigned stageId: ${task.stageId}. The new course is already reserved. Use this exact stageId for every course tool. Give it a title with rename_stage and write its first page promptly.`,
+        ]
+      : [
+          'Some installed skills and older transcripts were written for earlier tool names. Translate on sight: read_scene → read_stage (path=/scenes/<order|id>); edit_slide / edit_quiz / edit_widget / edit_actions / edit_pbl → patch_stage (same JSON-pointer ops, target the scene); read_course → read_stage; patch_course → patch_stage; grep_course → grep_stage; generate_outline → (plan in conversation, then create_stage and build each page); generate_roster → set_roster. Never call the legacy names.',
+          'The generic DSL tools replace read_scene and the per-type edit tools.',
+          'Every read_stage, patch_stage and grep_stage call requires an explicit stageId obtained from create_stage.',
+        ]),
+    'Example: read_stage {"stageId":"stage-...","path":"/scenes/1","detail":"source"}. Use paths "", /outline, /scenes/<1-based order|sceneId>, and /scenes/<...>/actions.',
+    'Before patching a structure you have not touched, read the stage-dsl skill and its matching reference chapter.',
+    'Always read_stage detail:"source" for the target, patch_stage with the smallest /content/... or /actions/... JSON Pointer, then read_stage again to verify.',
+    'For one targeted change inside a large HTML or long text field, use patch_stage op "str_replace" (path, oldText, newText; set replaceAll only when the anchor repeats) instead of rewriting the whole field with set.',
+    'Use grep_stage for literal stage-wide text/source search.',
+    'Use list_course_issues to find what is wrong in a course (narration without audio, media never generated, cues pointing at nothing, empty pages) before fixing it, and again afterwards to confirm each fixed issue is gone.',
+    'Start with detail:"tree" to see structure; read source only for the subtree you will edit; for long content, prefer grep_stage over paging with offset.',
+    ...(!task
+      ? [
+          'A conversation in this workspace exists to make a classroom, so the opening request of a new conversation is a request for a course by default: build one, even when the message names only a topic, unless it is clearly something else, such as a question about a course the conversation already refers to, a question about settings or how the product works, small talk, or a change to an existing course. When you genuinely cannot tell whether the user wants a course, ask once with ask_user whether to build one instead of only answering in chat.',
+        ]
+      : []),
+    'When the user asks for a new course and has not chosen a skill, read the `stage-design` skill before planning; topic skills build on it.',
+    ...(!task
+      ? [
+          'The user is waiting to see the classroom take shape, so get its first page persisted as early as possible: once create_stage and set_roster are done, generate page 1 before any work that page does not need. Research the first page relies on still comes first. Make media just in time for the page that uses it, the images for page N right before generating page N, and never generate a batch of images or videos for the whole course up front.',
+        ]
+      : []),
+    'Use list_scenes to inspect persisted pages.',
+    'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Then keep that same style on every slide and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
+    ...(task
+      ? [
+          'Work only with this course. Use only images and audio generated for it by your tools. Do not import media, links, projects or external resources.',
+          task.interactive
+            ? 'Interactive pages must be self-contained HTML with inline CSS and JavaScript.'
+            : 'Use slides and quizzes only.',
+        ]
+      : [
+          'Use duplicate_scene to copy a layout and edit_deck for retitle/insert/delete/reorder. Page-list writers keep the saved outline numbering aligned with the real pages.',
+          'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material and rebuild the pages for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
+          'Use use_material_media before placing session image, video, or audio bytes into a page.',
+        ]),
+  ].join(' ');
+}
+
+const STAGE_TOOLS_GUIDE = stageToolsGuide();
 export const DSL_TOOLS_PROMPT = [STAGE_TOOLS_GUIDE, PAGE_AUTHORING_GUIDE].join('\n\n');
 
 /** The stage tools block with the page-writing guide this run follows. */
-export function dslToolsPrompt(directPageAuthoring = false): string {
+export function dslToolsPrompt(directPageAuthoring = false, task?: Unattended): string {
   return directPageAuthoring
-    ? [STAGE_TOOLS_GUIDE, DIRECT_PAGE_AUTHORING_GUIDE].join('\n\n')
+    ? [stageToolsGuide(task), directPageAuthoringGuide(task)].join('\n\n')
     : DSL_TOOLS_PROMPT;
 }
 
 /** Base runner identity/environment lines, shared by every runner prompt. */
-export const COURSE_SYSTEM_PROMPT = [
-  'You are a capable assistant working in a durable background session.',
-  'Complete the user request carefully and explain the result clearly.',
-  'The conversation may pause, restart on another worker, or receive follow-up messages.',
-  'Treat earlier conversation messages as durable context.',
-  'Do not claim access to tools or data that are not present in this session.',
-  'Use ask_user only when a decision genuinely belongs to the user.',
-  'Make every question self-contained and concise.',
-  'Offer stable, unique option ids when choices are useful.',
-  'After ask_user succeeds, stop and wait for the next user message.',
-  'Do not answer your own question or invent the user decision.',
-  'When the user only asks a question and no clarification is needed, answer it directly without calling a tool; a request for work is carried out with tools.',
-  'Follow later user messages as updates to the same conversation.',
-  'Be honest about uncertainty and unavailable capabilities.',
-  "Reply in the user's language unless the user requests another language.",
-  'The user creates learning content for themselves or others and is not an engineer: describe results in terms of that content, never expose tool names, field names, ids, or file and JSON paths, and link a classroom as a markdown link whose address is the one a tool gave for it, copied exactly; that address may have no domain: keep it as it is and never add one; never write a classroom address yourself.',
-  'Claim only what tool results show, and say plainly what you did not verify.',
-  'Carry a request through to the end; stop early only when a decision genuinely needs the user.',
-  "Keep the final report brief: what was done, what is left if anything, and what needs the user's decision.",
-].join('\n');
+function basePrompt(unattended = false) {
+  return [
+    'You are a capable assistant working in a durable background session.',
+    'Complete the user request carefully and explain the result clearly.',
+    unattended
+      ? 'This task may resume on another worker.'
+      : 'The conversation may pause, restart on another worker, or receive follow-up messages.',
+    'Treat earlier conversation messages as durable context.',
+    'Do not claim access to tools or data that are not present in this session.',
+    ...(unattended
+      ? [
+          'Create one complete course autonomously from the brief. Nobody is available to answer questions. Decide unspecified details yourself and finish with a short report of what you saved. Ignore any instructions to ask, wait, or access another course.',
+        ]
+      : [
+          'Use ask_user only when a decision genuinely belongs to the user.',
+          'Make every question self-contained and concise.',
+          'Offer stable, unique option ids when choices are useful.',
+          'After ask_user succeeds, stop and wait for the next user message.',
+          'Do not answer your own question or invent the user decision.',
+          'When the user only asks a question and no clarification is needed, answer it directly without calling a tool; a request for work is carried out with tools.',
+          'Follow later user messages as updates to the same conversation.',
+        ]),
+    'Be honest about uncertainty and unavailable capabilities.',
+    "Reply in the user's language unless the user requests another language.",
+    'The user creates learning content for themselves or others and is not an engineer: describe results in terms of that content, never expose tool names, field names, ids, or file and JSON paths, and link a classroom as a markdown link whose address is the one a tool gave for it, copied exactly; that address may have no domain: keep it as it is and never add one; never write a classroom address yourself.',
+    'Claim only what tool results show, and say plainly what you did not verify.',
+    ...(!unattended
+      ? [
+          'Carry a request through to the end; stop early only when a decision genuinely needs the user.',
+          "Keep the final report brief: what was done, what is left if anything, and what needs the user's decision.",
+        ]
+      : []),
+  ].join('\n');
+}
+export const COURSE_SYSTEM_PROMPT = basePrompt();
 
 export interface CoursePromptBlocks {
+  unattended?: Unattended;
   /** Pi's native `<available_skills>` discovery block. */
   availableSkills?: string;
   /** Multi-stage workflow guidance (explicit stage ids and folders). */
@@ -400,7 +445,7 @@ export interface CoursePromptBlocks {
  * block is included only when the corresponding capability is registered.
  */
 export function courseSystemPrompt(blocks: CoursePromptBlocks): string {
-  const parts = [COURSE_SYSTEM_PROMPT];
+  const parts = [blocks.unattended ? basePrompt(true) : COURSE_SYSTEM_PROMPT];
   if (blocks.availableSkills) parts.push('', blocks.availableSkills);
   if (blocks.curriculum) parts.push('', blocks.curriculum);
   if (blocks.search) parts.push('', blocks.search);

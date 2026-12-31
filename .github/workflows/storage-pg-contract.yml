@@ -145,6 +145,7 @@ jobs:
             tests/kernel/server/course-add.pg.test.ts \
             tests/kernel/server/course-edit.pg.test.ts \
             tests/kernel/server/course-generation.pg.test.ts \
+            tests/kernel/server/course-tasks.pg.test.ts \
             tests/kernel/server/courses.pg.test.ts \
             tests/kernel/server/classroom-access.pg.test.ts \
             tests/kernel/server/classroom-list.pg.test.ts \

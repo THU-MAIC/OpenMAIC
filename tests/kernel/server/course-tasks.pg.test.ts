@@ -1,0 +1,647 @@
+/** Real Runtime, session log, tools and PG. Script only the provider responses. */
+import { randomUUID } from 'node:crypto';
+import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
+import { runSession } from '@/lib/server/agent-runtime/runner';
+import { listUserSkills } from '@/lib/server/agent-runtime/user-skills';
+import {
+  configureCourseTaskHost,
+  submitCourseTask,
+  readCourseTask,
+} from '@/lib/server/sessions/course-tasks';
+import { resetCourseTaskHostForTests } from '@/lib/server/sessions/course-task-policy';
+import { bootKernel, type Kernel } from './_kernel';
+
+const media = vi.hoisted(() => ({
+  image: vi.fn(async () => ({
+    base64:
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    width: 1,
+    height: 1,
+  })),
+  speech: vi.fn(async () => ({
+    audio: new Uint8Array([73, 68, 51, 4, 0, 0, 0, 0, 0, 0]),
+    format: 'mp3',
+  })),
+}));
+vi.mock('@/lib/server/model-config/media', async (original) => ({
+  ...(await original<typeof import('@/lib/server/model-config/media')>()),
+  serverMediaConnection: async (slot: string) =>
+    slot === 'video'
+      ? null
+      : {
+          providerId: 'openai-' + slot,
+          apiKey: 'test',
+          modelId: slot === 'image' ? 'gpt-image-1' : 'tts-1',
+          origin: 'configuration',
+        },
+}));
+vi.mock('@/lib/server/media/image-registry', async (original) => ({
+  ...(await original<typeof import('@/lib/server/media/image-registry')>()),
+  generateImage: media.image,
+}));
+vi.mock('@/lib/audio/tts-providers', async (original) => ({
+  ...(await original<typeof import('@/lib/audio/tts-providers')>()),
+  generateTTS: media.speech,
+}));
+vi.mock('@/lib/server/agent-runtime/user-skills', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/agent-runtime/user-skills')>()),
+  listUserSkills: vi.fn(async () => []),
+}));
+vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
+  resolveAgentDriverModel: async () => ({
+    connection: { model, modelString: 'test:driver', resolution: { registryId: 'openai' } },
+    piModel: {
+      api: 'openai-completions',
+      provider: 'test',
+      id: 'driver',
+      contextWindow: 128000,
+      maxTokens: 8192,
+    },
+    reservedOutputTokens: 8192,
+  }),
+}));
+
+const ownerId = 'teacher';
+const principal = {
+  ownerId,
+  kind: 'service',
+  roles: new Set<string>(),
+  assurance: 'verified',
+} as const;
+const task = () => ({
+  ownerId,
+  operationId: randomUUID(),
+  mode: 'create' as const,
+  text: '/my-private Explain tides',
+});
+const submit = (input = task()) => submitCourseTask(principal, input);
+const requests: { prompt: string; names: string[]; deck: string }[] = [];
+type Step = { name: string; input: object; before?: () => Promise<void> };
+const steps: Step[] = [];
+const model = new MockLanguageModelV3({
+  doStream: async ({ prompt, tools }) => {
+    requests.push({
+      deck: JSON.stringify(tools?.find((t) => t.name === 'edit_deck')),
+      prompt: JSON.stringify(prompt),
+      names: tools?.map((tool) => tool.name) ?? [],
+    });
+    const step = steps.shift();
+    await step?.before?.();
+    return {
+      stream: simulateReadableStream({
+        chunks: [
+          ...(step
+            ? [
+                {
+                  type: 'tool-call' as const,
+                  toolCallId: randomUUID(),
+                  toolName: step.name,
+                  input: JSON.stringify(step.input),
+                },
+              ]
+            : [
+                { type: 'text-start' as const, id: '1' },
+                { type: 'text-delta' as const, id: '1', delta: 'Done.' },
+                { type: 'text-end' as const, id: '1' },
+              ]),
+          {
+            type: 'finish' as const,
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+            finishReason: {
+              unified: step ? ('tool-calls' as const) : ('stop' as const),
+              raw: 'stop',
+            },
+          },
+        ],
+      }),
+    };
+  },
+});
+const insert = (
+  stageId: string,
+  html = '<button onclick="publishState({})">Try</button><script>publishState({})</script>',
+) => ({
+  name: 'edit_deck',
+  input: {
+    stageId,
+    op: 'insert',
+    type: 'interactive',
+    title: 'Tide',
+    atOrder: 1,
+    content: { html, widgetType: 'simulation', widgetConfig: { type: 'simulation' } },
+    actions: [{ type: 'speech', text: 'Try it.' }],
+  },
+});
+async function claim(sessionId: string, includeCourseTasks = true) {
+  return (await getAgentSessionStore()).claimNextSession(randomUUID(), process.pid, {
+    sessionId,
+    includeCourseTasks,
+    leaseTtlMs: 10000,
+    maxAttempts: 5,
+  });
+}
+async function run(sessionId: string) {
+  const meta = await claim(sessionId);
+  expect(meta).toBeTruthy();
+  await runSession({ running: new Map(), shuttingDown: false }, meta!);
+}
+
+describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', () => {
+  let kernel: Kernel;
+  let revoked: boolean;
+  let interactive: boolean;
+  let allowMedia: boolean;
+  const selectPolicy = vi.fn(async () => ({
+    policy: 'single-course-v1' as const,
+    authorizationRef: 'grant',
+  }));
+  beforeAll(async () => {
+    kernel = await bootKernel('openmaic_course_tasks');
+  }, 60000);
+  afterAll(() => kernel?.close());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+    requests.length = steps.length = 0;
+    revoked = false;
+    interactive = true;
+    allowMedia = false;
+    configureCourseTaskHost({
+      selectPolicy,
+      authorizeExecution: async (binding) => !revoked && binding.authorizationRef === 'grant',
+      authorizeScriptedInteractive: async () => interactive,
+      authorizeMedia: async () => allowMedia,
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetCourseTaskHostForTests();
+  });
+  const pages = async (stageId: string) =>
+    (await kernel.pool.query('SELECT data FROM document_scenes WHERE stage_id=$1', [stageId])).rows;
+  const events = async (sessionId: string) =>
+    (
+      await kernel.pool.query(
+        'SELECT type FROM agent_session_events WHERE session_id=$1 ORDER BY seq',
+        [sessionId],
+      )
+    ).rows.map((e) => e.type);
+
+  it('rolls back the reservation with a rejected opening and serializes concurrent retries', async () => {
+    const input = { ...task(), stageId: randomUUID() };
+    await getAgentSessionStore();
+    await kernel.pool.query(
+      "ALTER TABLE agent_session_events ADD CONSTRAINT reject_opening CHECK (type <> 'user_message') NOT VALID",
+    );
+    try {
+      await expect(submitCourseTask(principal, input)).rejects.toThrow(/reject_opening/);
+    } finally {
+      await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_opening');
+    }
+    expect(await readCourseTask(input)).toBeNull();
+    const [first, second] = await Promise.all([
+      submitCourseTask(principal, input),
+      submitCourseTask(principal, input),
+    ]);
+    expect(first).toEqual(second);
+    expect(first.stageId).toBe(input.stageId);
+    expect((await events(first.sessionId)).filter((type) => type === 'user_message')).toHaveLength(
+      1,
+    );
+  });
+
+  it('fails closed on an unknown persisted policy before skill or model discovery', async () => {
+    const store = await getAgentSessionStore();
+    const session = await store.createSession({
+      ownerId,
+      prompt: 'Test',
+      executionPolicy: {
+        mode: 'create',
+        policy: 'unsupported',
+        operationId: randomUUID(),
+        authorizationRef: 'grant',
+      },
+    });
+    await store.postUserMessage(session.id, { text: session.prompt });
+    await run(session.id);
+    expect(await store.getSession(session.id)).toMatchObject({
+      status: 'failed',
+      error: 'UNKNOWN_EXECUTION_POLICY',
+    });
+    expect(requests).toEqual([]);
+    expect(listUserSkills).not.toHaveBeenCalled();
+  });
+
+  it('replays the accepted command and the same finished course, using the ordinary authoring loop', async () => {
+    const input = task();
+    const start = await submit(input);
+    const { sessionId, stageId } = start;
+    expect(await submit(input)).toEqual(start);
+    expect(selectPolicy).toHaveBeenCalledTimes(1);
+    expect(await readCourseTask({ ...input, ownerId: 'other' })).toBeNull();
+    await expect(submit({ ...input, text: 'Another' })).rejects.toMatchObject({
+      code: 'TASK_CONFLICT',
+    });
+    expect(await claim(sessionId, false)).toBeNull();
+    steps.push(
+      { name: 'read', input: { path: 'stage-dsl/references/coding-project.md' } },
+      insert(stageId),
+      {
+        name: 'patch_stage',
+        input: {
+          stageId,
+          target: '/scenes/1',
+          intent: 'Update',
+          ops: [
+            {
+              op: 'set',
+              path: '/content/html',
+              value: '<button>Updated</button><script>publishState({})</script>',
+            },
+          ],
+        },
+      },
+    );
+    await run(sessionId);
+    const done = await readCourseTask(input);
+    expect(done).toMatchObject({
+      ...start,
+      state: 'completed',
+      total: 1,
+      summary: { speech: 1, interactive: 1 },
+    });
+    expect(await submit(input)).toEqual(done);
+    expect((await pages(stageId))[0].data.content.html).toContain('Updated');
+    expect(listUserSkills).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(4);
+    expect(requests[0].deck).toContain('interactive');
+    expect(requests[0].deck).not.toContain('pbl');
+    for (const { prompt, names } of requests) {
+      expect(prompt).toContain(stageId);
+      expect(names.sort()).toEqual([
+        'edit_deck',
+        'grep_stage',
+        'list_course_issues',
+        'list_scenes',
+        'patch_stage',
+        'read',
+        'read_stage',
+        'rename_stage',
+      ]);
+    }
+    expect(await events(sessionId)).toContain('checkpoint');
+  });
+  it('rejects a supplied existing target, additional messages, rebinding and pre-upgrade claims', async () => {
+    const { sessionId: id, stageId } = await submit();
+    await expect(submitCourseTask(principal, { ...task(), stageId })).rejects.toMatchObject({
+      code: 'TASK_CONFLICT',
+    });
+    const client = kernel.as(ownerId);
+    await expect(client.getSessionSnapshot({ id })).rejects.toThrow();
+    await expect(
+      client.sendSessionMessage({ id, idempotencyKey: randomUUID(), body: { text: 'Again' } }),
+    ).rejects.toThrow();
+    await expect(
+      (await getAgentSessionStore()).postUserMessage(id, { text: 'Again' }),
+    ).rejects.toThrow(/opening/);
+    await expect(
+      kernel.pool.query('UPDATE agent_sessions SET execution_policy=NULL WHERE id=$1', [id]),
+    ).rejects.toThrow(/Immutable/);
+    const legacy = () =>
+      kernel.pool.query(
+        `UPDATE agent_sessions SET status='running',lease_worker_id='old',lease_heartbeat_at=0,attempt=attempt+1 WHERE id=$1`,
+        [id],
+      );
+    expect((await legacy()).rowCount).toBe(0);
+    await claim(id);
+    expect((await legacy()).rowCount).toBe(0);
+  });
+
+  it('blocks same-owner reads and writes, foreign media and questions, then accepts a corrected call', async () => {
+    const other = await submit();
+    const start = await submit();
+    steps.push(
+      { name: 'rename_stage', input: { stageId: other.stageId, name: 'Hidden name' } },
+      insert(other.stageId),
+    );
+    await run(other.sessionId);
+    requests.length = 0;
+    steps.push(
+      { name: 'ask_user', input: { question: 'Which?' } },
+      { name: 'read_stage', input: { stageId: other.stageId, detail: 'source' } },
+      insert(other.stageId),
+      insert(start.stageId, '<img src="/api/assets/ast_remote"><script>publishState({})</script>'),
+      insert(start.stageId),
+      {
+        name: 'patch_stage',
+        input: {
+          stageId: start.stageId,
+          target: '/scenes/1',
+          intent: 'Edit',
+          ops: [
+            {
+              op: 'str_replace',
+              path: '/content/html',
+              oldText: 'Try',
+              newText: '<img src="//example.org/a.png">',
+            },
+          ],
+        },
+      },
+    );
+    await run(start.sessionId);
+    expect(requests).toHaveLength(7);
+    expect(requests.at(-1)?.prompt).not.toContain('Hidden name');
+    expect(await events(start.sessionId)).not.toContain('user_question');
+    expect(await pages(other.stageId)).toHaveLength(1);
+    const saved = await pages(start.stageId);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].data.content.html).toContain('Try');
+    expect(await readCourseTask(start)).toMatchObject({ state: 'completed', total: 1 });
+  });
+
+  it('checks authorization before the first request and again after model output', async () => {
+    const start = await submit();
+    revoked = true;
+    await run(start.sessionId);
+    expect(requests).toHaveLength(0);
+    expect(await readCourseTask(start)).toMatchObject({
+      state: 'failed',
+      errorCode: 'TASK_FORBIDDEN',
+    });
+    revoked = false;
+    const next = await submit();
+    steps.push({
+      ...insert(next.stageId),
+      before: async () => {
+        revoked = true;
+      },
+    });
+    await run(next.sessionId);
+    expect(requests).toHaveLength(1);
+    expect(await pages(next.stageId)).toEqual([]);
+    expect(await readCourseTask(next)).toMatchObject({ state: 'failed' });
+  });
+
+  it.each([false, true])(
+    'fences the old lease and resumes the original course (revoked=%s)',
+    async (deny) => {
+      const start = await submit();
+      const { sessionId, stageId } = start;
+      let replacement: Awaited<ReturnType<typeof claim>> = null;
+      steps.push(insert(stageId), {
+        ...insert(stageId),
+        before: async () => {
+          await kernel.pool.query('UPDATE agent_sessions SET lease_heartbeat_at=0 WHERE id=$1', [
+            sessionId,
+          ]);
+          replacement = await claim(sessionId);
+        },
+      });
+      await run(sessionId);
+      expect(replacement).toMatchObject({
+        stageId,
+        attempt: 2,
+        claimReason: 'orphaned',
+        executionPolicy: { operationId: start.operationId, authorizationRef: 'grant' },
+      });
+      expect(await pages(stageId)).toHaveLength(1);
+      revoked = deny;
+      requests.length = 0;
+      await runSession({ running: new Map(), shuttingDown: false }, replacement!);
+      expect(requests).toHaveLength(deny ? 0 : 1);
+      expect(await readCourseTask(start)).toMatchObject({
+        sessionId,
+        stageId,
+        state: deny ? 'failed' : 'completed',
+      });
+      expect(await pages(stageId)).toHaveLength(1);
+      if (!deny) expect(await events(sessionId)).toContain('session_resumed');
+    },
+  );
+
+  it('keeps simulation settings and local SVG paint servers on insert and patch', async () => {
+    const { stageId, sessionId } = await submit();
+    const page = insert(
+      stageId,
+      '<svg><defs><pattern id="gridPattern"/></defs><rect fill="url(#gridPattern)"/></svg><script>publishState({})</script>',
+    );
+    const config = {
+      type: 'simulation',
+      concept: 'Area',
+      description: 'Adjust the base.',
+      variables: [{ name: 'base', label: 'Base', min: 4, max: 12, default: 8, step: 1 }],
+    };
+    page.input.content.widgetConfig = config;
+    const updated = { ...config, presets: [{ name: 'Wide', variables: { base: 11 } }] };
+    const patch = (value: object) => ({
+      name: 'patch_stage',
+      input: {
+        stageId,
+        target: '/scenes/1',
+        intent: 'Update simulation settings',
+        ops: [{ op: 'set', path: '/content/widgetConfig', value }],
+      },
+    });
+    steps.push(page, patch(updated), patch({ ...updated, description: '/api/assets/other' }));
+    await run(sessionId);
+    expect(requests.at(-1)?.prompt).toContain('TASK_FORBIDDEN');
+    expect((await pages(stageId))[0]?.data.content).toMatchObject({
+      html: expect.stringContaining('fill="url(#gridPattern)"'),
+      widgetConfig: updated,
+    });
+  });
+
+  it('rejects nested resource references in widget settings and external SVG paint servers', async () => {
+    const other = await submit();
+    const { stageId, sessionId } = await submit();
+    for (const resource of [
+      { stageId: other.stageId },
+      { label: 'ast_unallocated' },
+      { src: '../other/file.png' },
+      { label: 'https://example.org/external' },
+      { icon: '//example.org/external' },
+    ]) {
+      const page = insert(stageId);
+      Object.assign(page.input.content.widgetConfig, { variables: [resource] });
+      steps.push(page);
+    }
+    steps.push(insert(stageId, '<svg><rect fill="url(other.svg#grid)"/></svg>'));
+    await run(sessionId);
+    expect(requests).toHaveLength(7);
+    expect(await pages(stageId)).toEqual([]);
+  });
+
+  it('uses the ordinary slide and quiz writers and refuses hidden references', async () => {
+    const start = await submit();
+    const { stageId, sessionId } = start;
+    const shape = {
+      type: 'shape',
+      left: 10,
+      top: 10,
+      width: 100,
+      height: 100,
+      viewBox: [100, 100],
+      path: 'M0 0 L100 0 L100 100 L0 100 Z',
+      fill: '#ffffff',
+      fixedRatio: false,
+    };
+    const slide = (element: object) => ({
+      name: 'edit_deck',
+      input: {
+        stageId,
+        op: 'insert',
+        type: 'slide',
+        title: 'High tide',
+        content: { canvas: { elements: [element] } },
+        actions: [{ type: 'speech', text: 'Watch the sea.' }],
+      },
+    });
+    steps.push(slide({ ...shape, pattern: '//elsewhere/secret.png' }), slide(shape), {
+      name: 'edit_deck',
+      input: {
+        stageId,
+        op: 'insert',
+        type: 'quiz',
+        title: 'Question',
+        content: {
+          questions: [
+            {
+              id: 'q1',
+              type: 'single',
+              question: 'Which answer?',
+              options: [
+                { label: 'Alpha', value: 'A' },
+                { label: 'Beta', value: 'B' },
+              ],
+              answer: ['A'],
+              analysis: 'Because Alpha.',
+            },
+          ],
+        },
+      },
+    });
+    await run(sessionId);
+    expect(await readCourseTask(start)).toMatchObject({
+      state: 'completed',
+      total: 2,
+      summary: { slides: 1, quizzes: 1, speech: 1 },
+    });
+    expect(JSON.stringify(await pages(stageId))).not.toContain('secret.png');
+  });
+
+  it('allocates and counts only the authorized course media, ignoring model overrides', async () => {
+    allowMedia = true;
+    const start = await submit();
+    const { stageId } = start;
+    const element = {
+      type: 'image',
+      fixedRatio: true,
+      left: 10,
+      top: 10,
+      width: 100,
+      height: 100,
+      src: '',
+    };
+    const write = {
+      name: 'edit_deck',
+      input: {
+        stageId,
+        op: 'insert',
+        type: 'slide',
+        title: 'Tides',
+        content: { canvas: { elements: [element] } },
+        actions: [{ type: 'speech', text: 'Listen.' }],
+      },
+    };
+    steps.push(
+      {
+        name: 'generate_image',
+        input: { stageId, prompt: 'Sea', model: 'unapproved', ownerId: 'elsewhere' },
+      },
+      {
+        ...write,
+        before: async () => {
+          element.src = (
+            await kernel.pool.query("SELECT id FROM asset_entries WHERE meta->>'stageId'=$1", [
+              stageId,
+            ])
+          ).rows[0]?.id;
+        },
+      },
+      { name: 'generate_tts', input: { stageId, order: 1, voice: 'unapproved' } },
+    );
+    await run(start.sessionId);
+    expect(media.image).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'gpt-image-1' }),
+      expect.objectContaining({ stageId }),
+    );
+    expect(media.speech).toHaveBeenCalledWith(
+      expect.objectContaining({ voice: 'alloy' }),
+      'Listen.',
+    );
+    expect(await readCourseTask(start)).toMatchObject({
+      state: 'completed',
+      summary: { images: 1, voiced: 1, imageEnabled: true, ttsEnabled: true },
+    });
+    const other = await submit();
+    steps.push({ ...write, input: { ...write.input, stageId: other.stageId } });
+    await run(other.sessionId);
+    expect(await pages(other.stageId)).toEqual([]);
+  });
+
+  it('never publishes success after losing the terminal receipt', async () => {
+    const start = await submit();
+    steps.push(insert(start.stageId));
+    await kernel.pool.query(
+      `ALTER TABLE agent_session_events ADD CONSTRAINT reject_receipt CHECK(type <> 'session_end' OR NOT (data ? 'course')) NOT VALID`,
+    );
+    try {
+      await run(start.sessionId);
+      expect((await (await getAgentSessionStore()).getSession(start.sessionId))?.status).toBe(
+        'failed',
+      );
+      expect(await readCourseTask(start)).toMatchObject({ state: 'failed' });
+    } finally {
+      await kernel.pool.query('ALTER TABLE agent_session_events DROP CONSTRAINT reject_receipt');
+    }
+  });
+
+  it('offers only authorized page types and rejects forced interactive inserts', async () => {
+    interactive = false;
+    const start = await submit();
+    steps.push(insert(start.stageId));
+    await run(start.sessionId);
+    expect(requests[0].deck).not.toMatch(/interactive|pbl/);
+    expect(requests[0].prompt).not.toContain('Interactive pages:');
+    expect(await pages(start.stageId)).toEqual([]);
+    expect(await readCourseTask(start)).toMatchObject({ state: 'failed' });
+  });
+  it('does not accept a text-only turn as a course', async () => {
+    const start = await submit();
+    await run(start.sessionId);
+    expect(await readCourseTask(start)).toMatchObject({
+      state: 'failed',
+      errorCode: 'COURSE_TASK_INCOMPLETE',
+    });
+  });
+  it('keeps workbench questions and personal discovery enabled', async () => {
+    const store = await getAgentSessionStore();
+    const session = await store.createSession({ ownerId, prompt: 'Help' });
+    await store.postUserMessage(session.id, { text: 'Help' });
+    steps.push({ name: 'ask_user', input: { question: 'Which topic?' } });
+    await run(session.id);
+    expect(listUserSkills).toHaveBeenCalledWith(ownerId);
+    expect(requests[0].names).toContain('ask_user');
+    expect(requests[0].deck).toContain('pbl');
+    expect(await events(session.id)).toContain('user_question');
+    await store.postUserMessage(session.id, { text: 'Tides' });
+    await run(session.id);
+    expect((await store.getSession(session.id))?.status).toBe('succeeded');
+  });
+});

@@ -156,6 +156,7 @@ export function getLengthToolCallCount(message: AssistantMessage): number | unde
 }
 
 export interface CallLlmStreamFnOptions {
+  beforeRequest?: () => Promise<void>;
   /** Resolved Vercel AI SDK model instance (from resolveModelFromRequest). */
   languageModel: LanguageModel;
   /** Only explicitly vision-capable models receive tool images; unknown defaults to omission. */
@@ -503,6 +504,10 @@ async function pump(
       : opts.maxOutputTokens && requestedMaxTokens
         ? Math.min(opts.maxOutputTokens, requestedMaxTokens)
         : (requestedMaxTokens ?? opts.maxOutputTokens);
+    if (opts.beforeRequest) {
+      await opts.beforeRequest();
+      if (combinedAbort.signal?.aborted) return;
+    }
     armIdleTimer();
     const result = await streamLLM(
       {

@@ -213,6 +213,34 @@ or role-play and `authorizeUpload` before an upload is registered. Hooks are
 registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
 says which process asks which hook.
 
+**Unattended course creation.** A trusted server can import
+`configureCourseTaskHost`, `submitCourseTask` and `readCourseTask` from
+`@/lib/server/sessions/course-tasks`. Register the host before starting the
+Runtime on each participating worker. Workers without this registration
+continue to claim ordinary sessions. The host authenticates the caller and
+authorizes access to the operation on both submission and lookup.
+
+- `selectPolicy(principal, task)` returns `null` to refuse, or
+  `{ policy: 'single-course-v1', authorizationRef }`. Use a non-secret grant
+  reference. `authorizeExecution(binding)` must check the current grant for
+  the bound owner, operation, session and course on every call, including
+  after a worker restart.
+- Call `submitCourseTask(principal, { ownerId, operationId, mode: 'create', text })`.
+  An optional `stageId` must be unused. PostgreSQL reserves the course and
+  records the binding and first message together. Repeat the same request
+  after a lost reply, or poll `readCourseTask({ ownerId, operationId })`.
+  It returns `null` for an unknown operation. The states are `queued`,
+  `running`, `completed` (with a positive saved page count in `total`) and
+  `failed` (with `errorCode`). Counts describe saved work. They do not
+  establish that the lesson satisfies the brief.
+- The workbench runner uses direct page authoring and built-in skills.
+  Personal skills, libraries, follow-ups and dynamic tools are unavailable.
+  Images and synthesized narration require `authorizeMedia(binding, kind)`
+  for `image` or `tts` and a configured provider. Only enable
+  `authorizeScriptedInteractive(binding)` for isolated playback that runs
+  untrusted scripts in an opaque origin, blocks network access and navigation,
+  and offers no privileged bridge.
+
 Handlers only see a transport-independent context (`server/handler.ts`), so
 another transport can be added without touching them. A stream operation
 answers an ordered sequence of frames, and the context carries an abort signal;
