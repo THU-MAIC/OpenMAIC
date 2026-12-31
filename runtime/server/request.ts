@@ -12,6 +12,7 @@ import {
   IdempotencyKey,
   type OperationDefinition,
 } from '@/runtime/contract';
+import { capBodyStream } from '@/lib/server/capped-stream';
 
 import { refuse, type ErrorResult } from './handler';
 
@@ -24,7 +25,7 @@ const invalid = (message: string) => ({ refusal: refuse(400, 'INVALID_REQUEST', 
  * The body's bytes, or null as soon as more than `maxBytes` arrived: what is
  * left is not read. Rejects when the caller goes away first.
  */
-function readCapped(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
+export function readCapped(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
   if (Number(req.headers['content-length'] ?? 0) > maxBytes) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     if (req.destroyed) throw new Error('The caller closed the request');
@@ -49,15 +50,34 @@ function readCapped(req: IncomingMessage, maxBytes: number): Promise<Buffer | nu
   });
 }
 
+/** {@link readCapped} for a standard request. */
+export async function readCappedStream(
+  req: Request,
+  maxBytes: number,
+): Promise<Buffer<ArrayBuffer> | null> {
+  if (Number(req.headers.get('content-length')) > maxBytes) return null;
+  if (!req.body) return Buffer.alloc(0);
+  const capped = capBodyStream(req.body, maxBytes);
+  try {
+    return Buffer.from(await new Response(capped.stream).arrayBuffer());
+  } catch (error) {
+    if (capped.exceeded()) return null;
+    throw error;
+  }
+}
+
+/** Reads a request's body; null when it is larger than `maxBytes`. */
+export type ReadBytes = (maxBytes: number) => Promise<Buffer | null>;
+
 /** The body of an operation that has one: JSON, or the bytes of a `PUT` without a schema. */
 export async function readBody(
-  req: IncomingMessage,
+  readBytes: ReadBytes,
   operation: OperationDefinition,
 ): Promise<Parsed<unknown>> {
   const raw = operation.method === 'PUT' && !operation.body;
   if (!operation.body && !raw) return { value: undefined };
   const maxBytes = operation.maxBodyBytes ?? 64 * 1024;
-  const bytes = await readCapped(req, maxBytes);
+  const bytes = await readBytes(maxBytes);
   if (!bytes) {
     // The rest of the body is still on its way: this connection cannot serve
     // another request.

@@ -1,13 +1,16 @@
 /**
  * `startRuntime()`: the kernel's one entry point. It starts the background
  * workers (`lib/server/instrumentation-node.ts`), then the HTTP listener, and
- * writes the connection file.
+ * writes the connection file. `OPENMAIC_RUNTIME_ROLE` leaves out the workers
+ * (`api`) or everything but them and the health endpoints (`worker`).
  *
  * A host passes its own identity here (`./extensions.ts`); without one the
- * service key identifies remote callers.
+ * service key identifies remote callers. With `OPENMAIC_RUNTIME_PUBLIC`, or one
+ * of the web extensions, the listener serves browsers itself
+ * (`./server/gateway.ts`).
  */
 import { CONTRACT_VERSION } from '@/runtime/contract';
-import type { RuntimeIdentity } from '@/runtime/extensions';
+import type { RuntimeIdentity, RuntimeWebExtensions } from '@/runtime/extensions';
 import { createAgent, deleteAgent, listAgents, updateAgent } from '@/runtime/handlers/agents';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
 import {
@@ -133,17 +136,23 @@ import {
   HOST_ENV,
   isLoopbackAddress,
   PORT_ENV,
+  PUBLIC_ENV,
   readListenConfig,
+  readPublic,
+  readRole,
+  ROLE_ENV,
   type RuntimeEnv,
   type RuntimeListenConfig,
+  type RuntimeRole,
 } from '@/runtime/server/config';
 import {
   ConnectionFileNotPrivateError,
   holdConnectionFile,
 } from '@/runtime/server/connection-file';
 import { generateLocalToken } from '@/runtime/server/credentials';
+import { createGateway, createHealthListener } from '@/runtime/server/gateway';
 import type { HandlerTable } from '@/runtime/server/handler';
-import { listen } from '@/runtime/server/http';
+import { listen, listenWith, type RuntimeHttpOptions } from '@/runtime/server/http';
 import { resolveLocalOwner } from '@/runtime/server/local-owner';
 import { readServiceKey, SERVICE_KEY_ENV, serviceKeyIdentity } from '@/runtime/server/service-key';
 import {
@@ -152,16 +161,19 @@ import {
 } from '@/lib/server/boot-configuration-error';
 import { createClassroomHost } from '@/lib/server/native-chat/classroom-host';
 import { createLogger } from '@/lib/logger';
+import { secureCookiesForPublicSite } from '@/lib/server/cookie-secure';
 import { closeBeforeDatabase } from '@/lib/server/request-drain';
 
 const log = createLogger('Runtime');
 
-export interface StartRuntimeOptions {
+export interface StartRuntimeOptions extends RuntimeWebExtensions {
   /** Who a request comes from when it does not carry the local token. Default: the service key. */
   identity?: RuntimeIdentity;
   /**
    * Start the background workers in this process (the default). Off only
-   * where they already run, such as a test that drives the HTTP listener.
+   * where they already run, such as a test that drives the HTTP listener: the
+   * rest of the start is left out as well. To serve HTTP without workers, set
+   * `OPENMAIC_RUNTIME_ROLE=api`.
    */
   workers?: boolean;
   /**
@@ -176,6 +188,7 @@ export interface StartRuntimeOptions {
 export interface RuntimeHandle {
   /** Where a client on this machine connects. */
   readonly url: string;
+  /** Where the connection file belongs. A public or `worker` process writes none. */
   readonly connectionFile: string;
   /** Stop listening and remove the connection file. The workers stop on their own signal. */
   close(): Promise<void>;
@@ -183,6 +196,21 @@ export interface RuntimeHandle {
 
 export interface RuntimeExtensions {
   readonly identity: RuntimeIdentity;
+  /** Set when the listener serves browsers itself. */
+  readonly web?: RuntimeWebExtensions;
+}
+
+/** Where browsers are served publicly, only a host's identity accepts a credential on `/v1/*`. */
+const noIdentity: RuntimeIdentity = {
+  name: 'none',
+  authenticatesRemoteCallers: false,
+  authenticate: async () => ({ status: 'not-applicable' }),
+};
+
+function webExtensions(options: StartRuntimeOptions): RuntimeWebExtensions | undefined {
+  const { requestGate, httpRoutes, staticDir, renderBootstrap, renderHtmlHead } = options;
+  const web = { requestGate, httpRoutes, staticDir, renderBootstrap, renderHtmlHead };
+  return Object.values(web).some((value) => value !== undefined) ? web : undefined;
 }
 
 const handlers: HandlerTable = {
@@ -295,65 +323,119 @@ const handlers: HandlerTable = {
 
 /**
  * The listen settings and the extension points, checked before anything
- * starts. Refuses a non-loopback listener that no identity protects.
+ * starts. Refuses a non-loopback listener that no identity protects, unless it
+ * serves browsers, whose requests the gate and the owner methods check.
  */
 export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): {
   listen: RuntimeListenConfig;
   extensions: RuntimeExtensions;
+  role: RuntimeRole;
+  /** Anyone may reach the listener: no local token, connection file or service key. */
+  isPublic: boolean;
+  serviceKey: string | undefined;
 } {
   const env = options.env ?? process.env;
   let listen!: RuntimeListenConfig;
   let identity!: RuntimeIdentity;
+  let role!: RuntimeRole;
+  let isPublic!: boolean;
+  let serviceKey: string | undefined;
+  let web = webExtensions(options);
   runConfigurationCheck(() => {
     listen = readListenConfig(env);
-    identity = options.identity ?? serviceKeyIdentity(readServiceKey(env));
-    if (!isLoopbackAddress(listen.host) && !identity.authenticatesRemoteCallers) {
+    role = readRole(env);
+    serviceKey = readServiceKey(env);
+    isPublic = readPublic(env) || (web !== undefined && !isLoopbackAddress(listen.host));
+    if (isPublic) web ??= {};
+    identity = options.identity ?? (isPublic ? noIdentity : serviceKeyIdentity(serviceKey));
+    if (
+      role !== 'worker' &&
+      !web &&
+      !isLoopbackAddress(listen.host) &&
+      !identity.authenticatesRemoteCallers
+    ) {
       throw new Error(
         `${HOST_ENV}=${listen.host} accepts connections from other machines, but no credential ` +
           `for remote callers is configured. Set ${SERVICE_KEY_ENV}, or listen on 127.0.0.1.`,
       );
     }
   });
-  return {
-    listen,
-    extensions: { identity },
-  };
+  return { listen, extensions: { identity, web }, role, isPublic, serviceKey };
 }
 
 export async function startRuntime(options: StartRuntimeOptions = {}): Promise<RuntimeHandle> {
   // Set by launcher/processes.mjs, which starts the web server as well.
   const launched = !!process.env.OPENMAIC_ENTRY;
   const { localClients = launched ? 'optional' : 'required' } = options;
-  const { listen: config, extensions } = resolveRuntimeConfiguration(options);
+  const {
+    listen: config,
+    extensions,
+    role,
+    isPublic,
+    serviceKey,
+  } = resolveRuntimeConfiguration(options);
+  if (launched && (isPublic || role === 'worker')) {
+    throw new InvalidBootConfigurationError(
+      `The web server needs a Runtime of its own next to it, which ` +
+        `${isPublic ? `${PUBLIC_ENV}=true` : `${ROLE_ENV}=worker`} is not. ` +
+        'Unset it here, and start such a Runtime with `pnpm runtime`.',
+    );
+  }
 
   if (options.workers !== false) {
     const { registerNode } = await import('@/lib/server/instrumentation-node');
-    await registerNode('standalone');
+    // The name hosts know the whole Runtime by (lib/host/types.ts).
+    await registerNode(role === 'all' ? 'standalone' : role);
   }
 
   const localOwner = resolveLocalOwner();
+  if (isPublic) secureCookiesForPublicSite();
+  const localToken = isPublic ? undefined : generateLocalToken();
   const authenticator: Authenticator = {
-    localToken: generateLocalToken(),
+    localToken,
     localOwner: () => localOwner,
     identity: extensions.identity,
   };
-  const listener = await listen({ authenticator, handlers }, config.host, config.port).catch(
-    (error: NodeJS.ErrnoException) => {
-      // A setting the operator has to change, reported as one: the port is
-      // taken, or the address is not one of this machine's.
-      if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
-        throw new InvalidBootConfigurationError(
-          `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
-            `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
-        );
-      }
-      throw error;
-    },
-  );
+  const { web } = extensions;
+  const http: RuntimeHttpOptions = { authenticator, handlers };
+  const gateway =
+    role === 'worker'
+      ? createHealthListener()
+      : web &&
+        createGateway({
+          ...http,
+          extensions: web,
+          publicMode: isPublic ? { serviceKey } : undefined,
+        });
+  // Node ends a request that takes over five minutes to arrive, which a large
+  // upload or a tunnel does. Its headers still have to arrive within a minute.
+  const serverOptions = web ? { requestTimeout: 0, headersTimeout: 60_000 } : {};
+  const bound = gateway
+    ? listenWith(gateway, config.host, config.port, serverOptions)
+    : listen(http, config.host, config.port);
+  const listener = await bound.catch((error: NodeJS.ErrnoException) => {
+    // A setting the operator has to change, reported as one: the port is
+    // taken, or the address is not one of this machine's.
+    if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
+      throw new InvalidBootConfigurationError(
+        `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
+          `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
+      );
+    }
+    throw error;
+  });
   const { address } = listener;
   // `localhost` or a host name may resolve to more than the name suggests:
   // judge the address actually bound.
-  if (!isLoopbackAddress(address.address) && !extensions.identity.authenticatesRemoteCallers) {
+  const isExposed = !isLoopbackAddress(address.address);
+  if (isExposed && web && !isPublic) {
+    await listener.close();
+    throw new InvalidBootConfigurationError(
+      `${HOST_ENV}=${config.host} bound ${address.address}, which is not a loopback address. ` +
+        `Set ${PUBLIC_ENV}=true to serve browsers there.`,
+    );
+  }
+  if (isExposed && role !== 'worker' && !web && !extensions.identity.authenticatesRemoteCallers) {
     await listener.close();
     throw new InvalidBootConfigurationError(
       `${HOST_ENV}=${config.host} bound ${address.address}, which is not a loopback address, ` +
@@ -362,29 +444,34 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   }
 
   const url = connectUrl(address.address, address.port);
-  const connectionFile = await holdConnectionFile(
-    config.connectionFile,
-    {
-      version: 1,
-      url,
-      token: authenticator.localToken,
-      pid: process.pid,
-      contractVersion: CONTRACT_VERSION,
-      startedAt: new Date().toISOString(),
-    },
-    { requirePrivate: localClients === 'required' },
-  ).catch(async (error: unknown) => {
-    await listener.close();
-    if (error instanceof ConnectionFileNotPrivateError) {
-      throw new InvalidBootConfigurationError(error.message);
-    }
-    throw error;
-  });
-  process.once('exit', connectionFile.release);
+  const connectionFile =
+    localToken === undefined || role === 'worker'
+      ? undefined
+      : await holdConnectionFile(
+          config.connectionFile,
+          {
+            version: 1,
+            url,
+            token: localToken,
+            pid: process.pid,
+            contractVersion: CONTRACT_VERSION,
+            startedAt: new Date().toISOString(),
+          },
+          { requirePrivate: localClients === 'required' },
+        ).catch(async (error: unknown) => {
+          await listener.close();
+          if (error instanceof ConnectionFileNotPrivateError) {
+            throw new InvalidBootConfigurationError(error.message);
+          }
+          throw error;
+        });
+  if (connectionFile) process.once('exit', connectionFile.release);
   log.info(
     `Runtime listening on ${url}` +
-      (isLoopbackAddress(address.address) ? '' : ` (bound to ${address.address})`) +
-      `; connection file ${config.connectionFile}`,
+      (isExposed ? ` (bound to ${address.address})` : '') +
+      (role === 'all' ? '' : `; role ${role}`) +
+      (isPublic ? '; public' : '') +
+      (connectionFile ? `; connection file ${config.connectionFile}` : ''),
   );
 
   // The launcher gives the web server this address.
@@ -392,15 +479,17 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
 
   // No command handler admits classroom work yet. Keep its lifetime local
   // to this listener, independent of any reader or agent worker.
-  const classrooms = createClassroomHost(5_000);
+  const classrooms = role === 'worker' ? undefined : createClassroomHost(5_000);
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> =>
     (closing ??= (async () => {
       process.off('SIGTERM', onSignal);
       process.off('SIGINT', onSignal);
-      connectionFile.release();
-      process.off('exit', connectionFile.release);
-      await Promise.all([listener.close(), classrooms.close()]);
+      if (connectionFile) {
+        connectionFile.release();
+        process.off('exit', connectionFile.release);
+      }
+      await Promise.all([listener.close(), classrooms?.close()]);
     })());
   // The workers drain on the same signals (instrumentation-node.ts), and the
   // database is closed after both; stop taking requests and end the open

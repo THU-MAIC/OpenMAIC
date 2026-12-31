@@ -423,7 +423,7 @@ has nothing to conflict with. New pages and routes are new files under `app/`.
 
 | File | Exports | Called |
 |---|---|---|
-| `host/server.ts` | `registerHost(role)` | Once at the start of each server process, with `'next'` in the web server and `'standalone'` in the Runtime |
+| `host/server.ts` | `registerHost(role)` | Once at the start of each server process, with `'next'` in the web server and `'standalone'` in the Runtime (`'api'` or `'worker'` with that [`OPENMAIC_RUNTIME_ROLE`](./deployment.mdx#the-runtime)) |
 | `host/web.tsx` | `HostProviders`, `errorSentences`, `metadata`, `viewport` | By the root layout, for every page |
 | `host/proxy.ts` | `hostProxy(request)` | First for every page and API request |
 | `host/next.ts` | `extendNextConfig(config)` | When Next.js reads its configuration |

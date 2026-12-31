@@ -2,32 +2,7 @@ import type { NextConfig } from 'next';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 
 import { extendNextConfig } from './host/next';
-
-type ResponseHeader = { key: string; value: string };
-
-/**
- * Construct anti-framing response headers.
- * Always emits CSP `frame-ancestors`; includes legacy `X-Frame-Options: SAMEORIGIN`
- * only when no external ancestor origins are configured (since X-Frame-Options
- * has no allow-list syntax and would block approved cross-origin embeds).
- */
-function buildFrameSecurityHeaders(rawAllowedAncestors?: string): ResponseHeader[] {
-  const configuredAncestors = (rawAllowedAncestors ?? '').trim().split(/\s+/).filter(Boolean);
-
-  if (configuredAncestors.length === 0) {
-    return [
-      { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
-      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
-    ];
-  }
-
-  return [
-    {
-      key: 'Content-Security-Policy',
-      value: `frame-ancestors 'self' ${configuredAncestors.join(' ')}`,
-    },
-  ];
-}
+import { buildFrameSecurityHeaders } from './lib/server/frame-security';
 
 const nextConfig: NextConfig = {
   // Keep Next dev from creating or rewriting repository agent instructions.
