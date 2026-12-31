@@ -30,6 +30,11 @@ const MODELS_WITHOUT_CONFIGURABLE_THINKING = new Set<string>([
   'tokendance:qwen3.8-max',
   'tokendance:seed-2.1-pro',
   'tokendance:minimax-m3',
+  // Keep Unbound's model defaults until the gateway's per-model reasoning
+  // controls have been verified.
+  'unbound:openai-gpt-4o-mini-2024-07-18',
+  'unbound:gemini-3-5-flash-lite',
+  'unbound:openai-gpt-54-mini',
   'ollama:llama3.3',
   'ollama:gemma3',
   'ollama:deepseek-r1',
