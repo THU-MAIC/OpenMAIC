@@ -28,6 +28,7 @@ import {
   WIDGET_MS,
   estimateSpeechDurationMs,
 } from '@/lib/choreography/timing';
+import { chunkAtProgress, splitCaptionChunks } from './captions';
 import { PauseGate, pausableDelay, type StepControl } from './pause-gate';
 
 /** Default laser options of the classroom's canvas store. */
@@ -57,7 +58,11 @@ export interface SequencerPorts {
    * its end (or the step was cancelled), `false` when it could not start, in
    * which case the reading timer paces the speech instead.
    */
-  playAudio(ref: string, control: StepControl): Promise<boolean>;
+  playAudio(
+    ref: string,
+    control: StepControl,
+    onProgress?: (fraction: number) => void,
+  ): Promise<boolean>;
   /** Play a slide video in place; resolves when it ends, fails, or hits its cap. */
   playVideo(elementId: string, control: StepControl): Promise<void>;
   /** Post a widget message to the interactive scene's iframe. */
@@ -141,12 +146,28 @@ export class SceneSequencer {
     switch (action.type) {
       case 'speech': {
         const text = typeof action.text === 'string' ? action.text : '';
-        this.setView({ ...this.view, caption: text.trim() ? text : null });
+        const chunks = splitCaptionChunks(text);
+        this.setView({ ...this.view, caption: chunks[0] ?? null });
+        const onProgress =
+          chunks.length > 1
+            ? (fraction: number) => {
+                if (control.signal.aborted) return;
+                this.setView({ ...this.view, caption: chunkAtProgress(chunks, fraction) });
+              }
+            : undefined;
         const played = action.audioRef
-          ? await this.ports.playAudio(action.audioRef, control).catch(() => false)
+          ? await this.ports.playAudio(action.audioRef, control, onProgress).catch(() => false)
           : false;
         if (!played && !control.signal.aborted) {
-          await pausableDelay(estimateSpeechDurationMs(text), control);
+          if (chunks.length <= 1) {
+            await pausableDelay(estimateSpeechDurationMs(text), control);
+          } else {
+            for (const chunk of chunks) {
+              this.setView({ ...this.view, caption: chunk });
+              await pausableDelay(estimateSpeechDurationMs(chunk), control);
+              if (control.signal.aborted) break;
+            }
+          }
         }
         // The line is over: its caption must not linger over what follows
         // (a video, or a quiz the scene now holds on).

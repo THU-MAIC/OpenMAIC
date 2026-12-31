@@ -287,8 +287,8 @@ export function App({ data }: { data: PlayerData }) {
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        {/* The caption overlays the scene on wide screens and takes a strip below
-            it on narrow or short ones (see `.caption-bar`). */}
+        {/* Captions sit in a fixed-height strip below the scene on every
+            viewport width (see `.caption-bar`). */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <main
             ref={sceneRef}
