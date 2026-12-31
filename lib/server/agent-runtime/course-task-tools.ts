@@ -65,8 +65,7 @@ const allowed = new Set(['read_stage', 'grep_stage', 'list_scenes', 'edit_deck',
 export async function courseTaskTools(scope: CourseTaskScope) {
   const { meta, media, writes, authorize, signal } = scope;
   const { stageId } = meta;
-  const { store, validate, checkInput, draftWrite, checkInteractiveRuntime } =
-    courseTaskStore(scope);
+  const { store, validate, checkInput, checkInteractiveRuntime } = courseTaskStore(scope);
   // Validate existing references before even the first provider call. This
   // also restores the asset allowlist if a replacement worker finishes first.
   await store.loadDocument(stageId);
@@ -258,5 +257,5 @@ export async function courseTaskTools(scope: CourseTaskScope) {
       return { issue: 'arguments' as const, field };
     }
   }
-  return { tools, complete, preflight, draftWrite, clearPatch };
+  return { tools, complete, preflight, clearPatch };
 }

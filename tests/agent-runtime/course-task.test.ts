@@ -491,49 +491,30 @@ describe('unattended course execution', () => {
     await expect(run()).resolves.toMatchObject({ total: 1 });
   });
 
-  it('can finish after correcting a read but a read cannot clear a rejected write', async () => {
-    const target = '/scenes/missing';
-    mocks.stream
-      .mockReturnValueOnce(reply(write))
-      .mockReturnValueOnce(reply(call('read_stage', { stageId: 'one', path: target })))
-      .mockReturnValueOnce(
-        reply(call('read_stage', { stageId: 'one', path: '/scenes/1' }), finish),
-      );
-    await expect(run()).resolves.toMatchObject({ total: 1 });
-    mocks.stream
-      .mockReturnValueOnce(
-        reply(call('patch_stage', { stageId: 'one', ...revision.input, target })),
-      )
-      .mockReturnValueOnce(reply(read, finish));
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
-  });
-
-  it('cannot finish after a missing read skipped a sibling patch', async () => {
-    const missing = call('read_stage', { stageId: 'one', path: '/scenes/missing' });
-    mocks.stream
-      .mockReturnValueOnce(reply(write))
-      .mockReturnValueOnce(
-        reply(missing, call('patch_stage', { stageId: 'one', ...revision.input }), finish),
-      )
-      .mockReturnValueOnce(reply(read, finish));
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
-    expect(course.scenes[0]!.actions![1]).not.toMatchObject({ text: revision.input.ops[0]!.value });
-  });
-
-  it('does not finish after a failed read skips narration, even after a page edit', async () => {
+  it('skips the rest of a failed batch but allows a later finish without the optional edits', async () => {
     mocks.media.mockImplementation(async (_, kind) => kind === 'tts');
     mocks.stream
       .mockReturnValueOnce(reply(write))
       .mockReturnValueOnce(
         reply(
           call('read_stage', { stageId: 'one', path: '/scenes/missing' }),
+          call('patch_stage', { stageId: 'one', ...revision.input }),
           call('generate_tts', { stageId: 'one', order: 1 }),
+          finish,
         ),
       )
-      .mockReturnValueOnce(
-        reply(read, call('patch_stage', { stageId: 'one', ...revision.input }), finish),
-      );
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
+      .mockImplementationOnce((_, ctx) => {
+        expect(ctx.messages.slice(-4).map((r: { isError: boolean }) => r.isError)).toEqual([
+          true,
+          true,
+          true,
+          true,
+        ]);
+        expect(course.outline).toMatchObject({ generationComplete: false });
+        return reply(finish);
+      });
+    await expect(run()).resolves.toMatchObject({ total: 1, summary: { voiced: 0 } });
+    expect(course.scenes[0]!.actions![1]).not.toMatchObject({ text: revision.input.ops[0]!.value });
   });
 
   it.each(['image', 'tts'])('stops on withdrawal of unused %s permission', async (kind) => {
@@ -594,8 +575,15 @@ describe('unattended course execution', () => {
             ]),
           );
         })
-        .mockReturnValueOnce(reply(finish));
-      await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
+        .mockImplementationOnce((_, ctx) => {
+          expect(ctx.messages.at(-1)).toMatchObject({ isError: true });
+          expect(JSON.parse(ctx.messages.at(-1).content[0].text)).toMatchObject({
+            issue: 'invalid-patch',
+            written: false,
+          });
+          return reply(finish);
+        });
+      await expect(run()).resolves.toMatchObject({ total: 1 });
     },
   );
 
@@ -626,48 +614,6 @@ describe('unattended course execution', () => {
         ),
       );
     await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_FAILED' });
-  });
-
-  it('cannot clear a rejected patch by editing another page', async () => {
-    const patch = (order: number) =>
-      call('patch_stage', {
-        stageId: 'one',
-        ...revision.input,
-        target: '/scenes/' + order,
-        ops: [{ op: 'set', path: '/actions/1/text', value: order === 1 ? '' : 'Changed.' }],
-      });
-    mocks.stream
-      .mockReturnValueOnce(reply(write, call('edit_deck', { ...write.arguments, atOrder: 2 })))
-      .mockReturnValueOnce(reply(patch(1)))
-      .mockReturnValueOnce(reply(patch(2), call('finish_course', { total: 2 })));
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
-    expect(course.scenes[1]?.actions?.[1]).toMatchObject({ text: 'Changed.' });
-  });
-
-  it('matches a rejected patch by scene id after a new page shifts its order', async () => {
-    mocks.stream
-      .mockReturnValueOnce(reply(write))
-      .mockReturnValueOnce(
-        reply(
-          call('patch_stage', {
-            stageId: 'one',
-            ...revision.input,
-            ops: [{ op: 'set', path: '/actions/1/text', value: '' }],
-          }),
-        ),
-      )
-      .mockReturnValueOnce(reply(write))
-      .mockImplementationOnce(() =>
-        reply(
-          call('patch_stage', {
-            stageId: 'one',
-            ...revision.input,
-            target: '/scenes/' + course.scenes[1]!.id,
-          }),
-          call('finish_course', { total: 2 }),
-        ),
-      );
-    await expect(run()).resolves.toMatchObject({ total: 2 });
   });
 
   it.each(['spotlight', 'laser'])('diagnoses a missing %s target only on a draft', async (type) => {
@@ -812,43 +758,21 @@ describe('unattended course execution', () => {
     await expect(run()).resolves.toMatchObject({ total: 4 });
   });
 
-  it('matches a skipped patch between two inserted pages', async () => {
-    const patch = call('patch_stage', { stageId: 'one', ...revision.input });
-    const second = call('edit_deck', { ...write.arguments, atOrder: 2 });
-    const invalid = call('edit_deck', { ...write.arguments, content: undefined });
-    mocks.stream
-      .mockReturnValueOnce(reply(invalid, patch, second))
-      .mockReturnValueOnce(reply(invalid, patch, second))
-      .mockReturnValueOnce(reply(write, patch, second, call('finish_course', { total: 2 })));
-    await expect(run()).resolves.toMatchObject({ total: 2 });
-  });
-
-  it('does not treat an unrelated write as a corrected read', async () => {
-    mocks.stream
-      .mockReturnValueOnce(reply(call('read_stage', { stageId: 'one', path: '/scenes/missing' })))
-      .mockReturnValueOnce(reply(write, finish));
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
-  });
-
-  it('matches the effective append position after a correction', async () => {
-    const { atOrder: _, ...append } = slide.input;
-    mocks.stream
-      .mockReturnValueOnce(reply(badQuiz))
-      .mockReturnValueOnce(reply(call('edit_deck', { ...append, stageId: 'one' }), finish));
-    await expect(run()).resolves.toMatchObject({ total: 1 });
-  });
-
-  it('resolves a skipped patch after retrying the insert that changes its page order', async () => {
-    const patch = call('patch_stage', { stageId: 'one', ...revision.input });
-    mocks.stream
-      .mockReturnValueOnce(reply(write))
-      .mockReturnValueOnce(
-        reply(call('edit_deck', { ...write.arguments, content: undefined }), patch),
-      )
-      .mockReturnValueOnce(reply(write, patch, call('finish_course', { total: 2 })));
-    await expect(run()).resolves.toMatchObject({ total: 2 });
-    expect(course.scenes[0]?.actions?.[1]).toMatchObject({ text: revision.input.ops[0]!.value });
-  });
+  it.each([read, call('generate_tts', { stageId: 'one', order: 1 })])(
+    'does not reset the correction budget with a non-writing $name',
+    async (noop) => {
+      mocks.media.mockImplementation(async (_, kind) => kind === 'tts');
+      mocks.stream.mockReturnValueOnce(
+        reply(call('edit_deck', { ...quiz.input, atOrder: 1, stageId: 'one' })),
+      );
+      for (let i = 0; i < 4; i++) {
+        mocks.stream.mockReturnValueOnce(reply(badQuiz)).mockReturnValueOnce(reply(noop));
+      }
+      mocks.stream.mockReturnValueOnce(reply(finish));
+      await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_FAILED' });
+      expect(mocks.stream).toHaveBeenCalledTimes(8);
+    },
+  );
 
   it('resets the correction budget after progressing past a read miss', async () => {
     for (let atOrder = 1; atOrder <= 4; atOrder++)
@@ -859,37 +783,25 @@ describe('unattended course execution', () => {
     await expect(run()).resolves.toMatchObject({ total: 4 });
   });
 
-  it('cannot satisfy a missing target with an unrelated patch', async () => {
-    mocks.stream
-      .mockReturnValueOnce(reply(write))
-      .mockReturnValueOnce(
-        reply(
-          call('patch_stage', { ...revision.input, stageId: 'one', target: '/scenes/missing' }),
-        ),
-      )
-      .mockReturnValueOnce(reply(patchText([replacement]), finish));
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
-  });
-
-  it('keeps distinct skipped inserts pending after a rejected batch', async () => {
-    mocks.stream
-      .mockReturnValueOnce(
-        reply(
-          call('edit_deck', { ...write.arguments, content: undefined }),
-          call('edit_deck', { ...quiz.input, stageId: 'one' }),
-        ),
-      )
-      .mockReturnValueOnce(reply(write, finish));
-    await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
-  });
-
-  it('cannot finish on an earlier checkpoint after a rejection', async () => {
+  it('still requires every declared page after abandoning an invalid insert', async () => {
     mocks.stream
       .mockReturnValueOnce(reply(write))
       .mockReturnValueOnce(reply(badQuiz, finish))
-      .mockReturnValueOnce(reply(finish));
+      .mockReturnValueOnce(reply(call('finish_course', { total: 2 })));
     await expect(run()).rejects.toMatchObject({ code: 'COURSE_TASK_INCOMPLETE' });
     expect(course.scenes).toHaveLength(1);
+    expect(course.outline).toMatchObject({ generationComplete: false });
+  });
+
+  it('revalidates persisted content when finishing after a rejected edit', async () => {
+    mocks.stream
+      .mockReturnValueOnce(reply(write))
+      .mockReturnValueOnce(reply(badQuiz))
+      .mockImplementationOnce(() => {
+        course.scenes[0]!.actions = [{ type: 'speech', id: 'speech', text: '' }];
+        return reply(finish);
+      });
+    await expect(run()).rejects.toMatchObject({ code: 'TASK_FORBIDDEN' });
     expect(course.outline).toMatchObject({ generationComplete: false });
   });
 

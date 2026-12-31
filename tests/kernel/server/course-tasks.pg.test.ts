@@ -453,6 +453,26 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('single-course tasks', () => {
     expect((await scenes(receipt.stageId))[0].data.content.html).toBe(activity.input.content.html);
   });
 
+  it('can abandon an optional patch and finish with the validated saved page', async () => {
+    const task = create();
+    const receipt = await submit(task);
+    steps = [
+      write,
+      { ...revision, input: { ...revision.input, target: '/scenes/missing' } },
+      finish,
+    ];
+    await run(receipt.sessionId);
+    expect(prompts[2]).toContain('scene-not-found');
+    expect(await readCourseTask(task)).toMatchObject({
+      state: 'completed',
+      total: 1,
+      sessionId: receipt.sessionId,
+    });
+    const pages = await scenes(receipt.stageId);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].data.actions[1].text).toBe(write.input.actions[1]!.text);
+  });
+
   it('lets a missing scene target be corrected without guessing an id or repeating the page', async () => {
     const task = create();
     const receipt = await submit(task);

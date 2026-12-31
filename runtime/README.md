@@ -245,6 +245,14 @@ A retry of the same request keeps the original grant. The host should
 avoid concurrent edits until the task ends. A successful receipt commits
 with the course completion flag. Failure can leave partial pages.
 
+A recoverable authoring error returns a diagnostic before writing and skips
+the remaining calls in that batch, including `finish_course`. The agent can
+correct the input or abandon an optional change. It gets up to three
+consecutive correction attempts between successful page writes. A later
+`finish_course` must declare the saved page count. The final transaction
+checks the write marker and validates the stored course under the current
+grant. It does not require replaying failed or skipped calls.
+
 By default the task may read the shipped teaching, layout and DSL references
 in `COURSE_TASK_REFERENCES`. Keep `skills/agent-runtime` under the application
 package root. Neither the personal catalog nor a configured skills directory

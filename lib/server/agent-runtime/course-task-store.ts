@@ -8,7 +8,7 @@ import { CourseTaskError } from '@/lib/server/sessions/course-task-types';
 import type { Scene } from '@/lib/types/stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
 import { pageContentGaps } from './course-edit/page-content-gaps';
-import { resolveCoursePath, validationError } from './dsl-tools';
+import { validationError } from './dsl-tools';
 import type { CourseStore } from './course-tools';
 import type { OwnerScopedDocumentStore } from './owner-scoped-documents';
 import { containsReadSceneMediaPlaceholder } from './course-edit/media-byte-omission';
@@ -17,13 +17,6 @@ import {
   type InteractiveRuntimeClient,
 } from './interactive-runtime';
 import { checkScriptedHtml } from './course-task-scripted';
-
-export interface DraftWrite {
-  op: string;
-  sceneId?: string;
-  order?: number;
-  change?: unknown;
-}
 
 export interface CourseTaskScope {
   meta: ClaimedAgentSession;
@@ -296,46 +289,6 @@ export function courseTaskStore({
     return unknownAction;
   }
 
-  // Match retries to the last validated page, even if a later insert shifts its order.
-  let scenes: Scene[] = [];
-  function draftWrite(
-    name: string,
-    args: Record<string, unknown>,
-    skippedInserts = 0,
-  ): DraftWrite | undefined {
-    if (name === 'edit_deck' && (!args.op || args.op === 'insert')) {
-      const end = scenes.length + skippedInserts + 1;
-      const at =
-        typeof args.atOrder === 'number' && Number.isInteger(args.atOrder) && args.atOrder > 0
-          ? Math.min(args.atOrder, end)
-          : end;
-      return { op: 'insert', order: at };
-    }
-    if (name !== 'generate_tts' && name !== 'patch_stage' && name !== 'edit_deck') return;
-    const op = name === 'edit_deck' ? String(args.op) : name;
-    if (op === 'reorder') return { op };
-    if (name === 'patch_stage') {
-      const path = typeof args.target === 'string' && resolveCoursePath({ scenes }, args.target);
-      const page = path && typeof path === 'object' && 'scene' in path ? path.scene : undefined;
-      // A numeric target following a skipped insert can name a page that
-      // does not exist yet. Never bind it to the page currently at that order.
-      const order = skippedInserts && /^\/scenes\/([1-9]\d*)$/.exec(String(args.target));
-      if (order) return { op, order: Number(order[1]) };
-      return { op, sceneId: page?.id, order: page?.order, change: args.ops };
-    }
-    if (skippedInserts && !args.sceneId && typeof args.order === 'number')
-      return { op, order: args.order };
-    const page = scenes.find((s) =>
-      args.sceneId ? s.id === args.sceneId : s.order === args.order,
-    );
-    return {
-      op,
-      sceneId: page?.id,
-      order: page?.order,
-      change: name === 'generate_tts' ? (args.force ?? false) : args.title,
-    };
-  }
-
   function validate(course: AppDocument, draft = false) {
     if (
       course.stage.id !== stageId ||
@@ -348,7 +301,6 @@ export function courseTaskStore({
       if (scene.order !== index + 1) forbidden();
       checkScene(scene, stageId, allowed, scripted, draft);
     }
-    scenes = course.scenes;
   }
   // The workbench normally saves a broken activity with feedback. For
   // unattended writes, remember a failed check until the persistence fence,
@@ -452,7 +404,6 @@ export function courseTaskStore({
     store: scoped as CourseStore,
     validate,
     checkInput,
-    draftWrite,
     checkInteractiveRuntime,
   };
 }

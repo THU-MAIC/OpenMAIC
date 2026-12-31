@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { convertToLlm, InMemorySessionRepo, type StreamFn } from '@earendil-works/pi-agent-core';
 import { AgentSessionLeaseLostError, type ClaimedAgentSession } from '@openmaic/storage';
 import type { PgAgentSessionStore } from '@openmaic/storage/agent-session/pg';
@@ -23,7 +22,7 @@ import { abortable } from './abortable';
 import { resolveAgentDriverModel } from './agent-driver-model';
 import { agentSessionStoreIn } from './store';
 import { courseTaskMedia } from './course-task-media';
-import { InvalidDraft, forbidden, type DraftWrite } from './course-task-store';
+import { InvalidDraft, forbidden } from './course-task-store';
 import { courseTaskTools } from './course-task-tools';
 import { assertCurrentStageMutationActive } from './mutation-fence';
 import { createAgentCompactionRuntime } from './compaction';
@@ -133,7 +132,7 @@ export async function executeCourseTask(
   // loop, so a denied call cannot be repaired by retrying or claiming success.
   let failure: unknown;
   let draftError: InvalidDraft | undefined;
-  const { tools, complete, preflight, draftWrite, clearPatch } = await courseTaskTools({
+  const { tools, complete, preflight, clearPatch } = await courseTaskTools({
     meta,
     documents,
     media,
@@ -222,38 +221,9 @@ export async function executeCourseTask(
   let rejection: string | undefined;
   // Limit consecutive corrections, not the number of pages in a course.
   let corrections = 0;
-  let pendingRead = false;
-  const pendingWrites: DraftWrite[] = [];
-  let skippedInserts = 0;
-  let retry: DraftWrite | undefined;
-  function matchingWrite(next: DraftWrite) {
-    return pendingWrites.findIndex((prior, index) => {
-      if (prior.op !== next.op) return false;
-      if (prior.sceneId) return prior.sceneId === next.sceneId;
-      if (prior.order !== undefined) {
-        if (prior.order !== next.order) return false;
-        // Repeatedly skipping the same unresolved slot adds no new work.
-        return (
-          !next.sceneId || !pendingWrites.slice(0, index).some((write) => write.op === 'insert')
-        );
-      }
-      // A missing target has no trustworthy id. The model must supply
-      // the corrected target for the same change, not an unrelated edit.
-      return isDeepStrictEqual(prior.change, next.change);
-    });
-  }
-  function rememberWrite(name: string, args: Record<string, unknown>) {
-    const write = draftWrite(name, args, skippedInserts);
-    if (!write) return;
-    if (write.op === 'insert') skippedInserts++;
-    const index = matchingWrite(write);
-    if (index < 0) pendingWrites.push(write);
-    else if (write.sceneId) pendingWrites[index] = write;
-  }
   function reject(tool: string, issue: keyof typeof hints, field?: string | number) {
     if (rejection) return;
     if (++corrections > 3) throw new CourseTaskError('COURSE_TASK_FAILED');
-    if (tool === 'read_stage') pendingRead = true;
     rejection = JSON.stringify({ tool, issue, field, written: false, hint: hints[issue] });
   }
 
@@ -274,22 +244,13 @@ export async function executeCourseTask(
         // Pi would otherwise coerce invalid arguments or echo raw values
         // into the next request before the permission hook can block them.
         if (rejection || tool.name !== 'patch_stage') clearPatch();
-        if (rejection) {
-          // A read miss can skip a later write in the same batch. Looking
-          // up the page again is not enough to finish that work.
-          rememberWrite(tool.name, input as Record<string, unknown>);
-          throw new Error(rejection);
-        }
-        // Resolve against the pre-write order, including for a delete or reorder.
-        retry = draftWrite(tool.name, input as Record<string, unknown>);
+        if (rejection) throw new Error(rejection);
         return tool.prepareArguments ? tool.prepareArguments(input) : input;
       },
       execute: async (...args) => {
         try {
           if (failure) throw failure;
           await recheck();
-          if (tool.name === 'finish_course' && (pendingRead || pendingWrites.length))
-            throw new CourseTaskError('COURSE_TASK_INCOMPLETE');
           draftError = undefined;
           const result = await tool.execute(...args);
           if (failure) throw failure;
@@ -303,17 +264,15 @@ export async function executeCourseTask(
     allowedToolNames: runtime.allowedToolNames,
     afterToolCall: ({ assistantMessage, toolCall, result, isError }) => {
       const { name } = toolCall;
-      if (!isError) {
-        if (name === 'read_stage' || name === 'list_scenes') pendingRead = false;
-        if (
-          retry &&
-          !(result.details as { alreadyApplied?: boolean } | undefined)?.alreadyApplied
-        ) {
-          const index = matchingWrite(retry);
-          if (index >= 0) pendingWrites.splice(index, 1);
-          if (!pendingWrites.length) corrections = 0;
-        }
-      }
+      if (
+        !isError &&
+        (name === 'edit_deck' ||
+          (name === 'patch_stage' &&
+            !(result.details as { alreadyApplied?: boolean } | undefined)?.alreadyApplied) ||
+          (name === 'generate_tts' &&
+            (result.details as { changed?: boolean } | undefined)?.changed))
+      )
+        corrections = 0;
       if (name === 'edit_deck' || name === 'patch_stage' || name === 'read_stage') {
         if (isError && !failure) {
           // The shared DSL reports these before persistence. Do not relay
@@ -345,7 +304,6 @@ export async function executeCourseTask(
           } else if (name === 'patch_stage' && typeof details.failedOp === 'number')
             reject(name, 'invalid-patch', details.failedOp);
           if (rejection) {
-            rememberWrite(name, toolCall.arguments);
             return { isError: true, content: [{ type: 'text', text: rejection }], details: {} };
           }
         }
@@ -367,7 +325,6 @@ export async function executeCourseTask(
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const calls = event.message.content.filter((part) => part.type === 'toolCall');
       rejection = undefined;
-      skippedInserts = 0;
       try {
         for (const [index, call] of calls.entries()) {
           if (call.name === 'ask_user' || call.name === 'clarification_required')
