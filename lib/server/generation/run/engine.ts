@@ -1016,7 +1016,19 @@ async function executeClaimedRun(
     const scene: Scene = structuredClone(actions.scene) as Scene;
     const target = await services.narrationTarget(owner);
     if (!target) {
-      await appendScene(sceneIndex, stepId, scene);
+      const browserNative = (await services.isBrowserNativeNarration?.(owner)) ?? false;
+      const unvoiced = browserNative
+        ? 0
+        : (scene.actions ?? []).filter(
+            (action): action is SpeechAction =>
+              action.type === 'speech' && !!action.text?.trim() && !action.audioId?.trim(),
+          ).length;
+      if (unvoiced > 0) {
+        log.warn(
+          `run ${run.id}: ${stepId} left ${unvoiced} speech clip(s) unvoiced (no TTS target)`,
+        );
+      }
+      await appendScene(sceneIndex, stepId, scene, unvoiced);
       return;
     }
     scene.actions = splitLongSpeechActions(scene.actions || [], target.providerId);

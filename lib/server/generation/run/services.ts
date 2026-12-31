@@ -214,6 +214,12 @@ export interface RunStepServices {
   ): Promise<SceneActionsResult>;
   /** The tts slot when it narrates on the server; null when it is off or browser speech. */
   narrationTarget(ownerId: string): Promise<RunNarrationTarget | null>;
+  /**
+   * Whether the owner's `tts` slot is set to `browser-native-tts` (spoken in
+   * the browser at playback time rather than persisted as server audio).
+   * Consulted only when `narrationTarget` returns `null`.
+   */
+  isBrowserNativeNarration?(ownerId: string): Promise<boolean>;
   /** Synthesize and store one clip; its asset id, or null when the asset store had no room. */
   narrateClip(ownerId: string, input: NarrateClipInput, ctx: StepContext): Promise<string | null>;
   /** Release allocations no commit names (a narration attempt's clips, unused material images). */
@@ -541,6 +547,18 @@ export const defaultRunStepServices: RunStepServices = {
       TTS_PROVIDERS[providerId as BuiltInTTSProviderId]?.defaultModelId ||
       undefined;
     return { connection, providerId, ...(modelId ? { modelId } : {}) };
+  },
+
+  async isBrowserNativeNarration(ownerId) {
+    try {
+      const connection = await resolveMediaSlot('tts', {
+        workspaceId: await backgroundWorkspaceId(ownerId),
+      });
+      return connection.providerId === 'browser-native-tts';
+    } catch (error) {
+      if (error instanceof SlotDisabledError || error instanceof SlotUnassignedError) return false;
+      throw error;
+    }
   },
 
   async narrateClip(ownerId, input, ctx) {
