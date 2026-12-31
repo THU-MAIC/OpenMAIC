@@ -4,6 +4,11 @@ import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  HostRefusedError,
+  MAX_REFUSAL_MESSAGE_LENGTH,
+} from '@/lib/server/generation-run-hooks/admission';
+import { admitExport } from '@/lib/server/generation-run-hooks/export';
+import {
   configureGenerationRunHooks,
   getGenerationRunHooks,
   resetGenerationRunHooksForTests,
@@ -11,12 +16,12 @@ import {
 import {
   authorizeGenerationStart,
   classifyHostFailure,
-  GenerationStartRefusedError,
   reportGenerationRunEvent,
   resetRunEventQueueForTests,
   runGenerationExecution,
 } from '@/lib/server/generation-run-hooks/runtime';
 import type {
+  ExportContext,
   GenerationExecutionContext,
   GenerationStartContext,
 } from '@/lib/server/generation-run-hooks/types';
@@ -49,9 +54,17 @@ const startContext = {
   principal: { ownerId: 'owner-1' },
   ownerId: 'owner-1',
   input: {},
-  request: new Request('http://localhost/v1/generations'),
+  headers: new Headers(),
   origin: 'generation-runs',
 } as unknown as GenerationStartContext;
+
+const exportContext = {
+  principal: { ownerId: 'owner-1', kind: 'user', roles: new Set(), assurance: 'verified' },
+  exportId: 'exp-1',
+  courseId: 'course-1',
+  options: { format: 'video' },
+  headers: new Headers(),
+} as unknown as ExportContext;
 
 const runContext: GenerationExecutionContext = {
   kind: 'generation-run',
@@ -116,33 +129,75 @@ describe('authorizeGenerationStart', () => {
       attributes: { plan: 'pro' },
       limits: { maxActive: 3, maxWaiting: null },
     });
-    expect(authorizeStart).toHaveBeenCalledWith(startContext);
+    expect(authorizeStart).toHaveBeenCalledWith({
+      ...startContext,
+      headers: expect.any(Headers),
+    });
   });
 
-  it('turns a refusal into the error the route answers with', async () => {
+  it('gives the host the headers without any credential or cookie', async () => {
+    let seen: Headers | undefined;
+    configureGenerationRunHooks({
+      name: 'h',
+      authorizeStart: async ({ headers }) => {
+        seen = headers;
+        return { allow: true };
+      },
+    });
+    const headers = new Headers({
+      authorization: 'Bearer x',
+      'proxy-authorization': 'Basic x',
+      cookie: 'session=x',
+      'x-openmaic-principal': 'x',
+      'x-client-channel': 'desktop',
+    });
+    await authorizeGenerationStart({ ...startContext, headers });
+    expect([...seen!]).toEqual([['x-client-channel', 'desktop']]);
+    expect(headers.get('cookie')).toBe('session=x');
+  });
+
+  it('turns a refusal into the error the route answers with and sanitizes its message', async () => {
     configureGenerationRunHooks({
       name: 'h',
       authorizeStart: async () => ({
         allow: false,
         status: 402,
         code: 'QUOTA_EXHAUSTED',
-        message: 'No quota left',
+        message: 'No\r\nquota \u001b[31mleft\u2028now',
         headers: { 'retry-after': '60' },
       }),
     });
     const refused = await authorizeGenerationStart(startContext).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(GenerationStartRefusedError);
+    expect(refused).toBeInstanceOf(HostRefusedError);
     expect(refused).toMatchObject({
       status: 402,
       code: 'QUOTA_EXHAUSTED',
-      message: 'No quota left',
+      message: 'No quota  [31mleft now',
     });
-    expect((refused as GenerationStartRefusedError).headers.get('retry-after')).toBe('60');
+    expect((refused as HostRefusedError).headers.get('retry-after')).toBe('60');
+
+    resetGenerationRunHooksForTests();
+    configureGenerationRunHooks({
+      name: 'h',
+      authorizeStart: async () => ({
+        allow: false,
+        status: 429,
+        code: 'QUOTA_EXHAUSTED',
+        message: '🌊'.repeat(400),
+      }),
+    });
+    const longRefused = (await authorizeGenerationStart(startContext).catch(
+      (error: unknown) => error,
+    )) as HostRefusedError;
+    expect([...longRefused.message]).toHaveLength(MAX_REFUSAL_MESSAGE_LENGTH);
+    expect([...longRefused.message].slice(-2)).toEqual(['🌊', '…']);
   });
 
   it.each([
     ['no decision', undefined],
-    ['a status outside 400-599', { allow: false, status: 302, code: 'X', message: 'm' }],
+    ['a status outside 400-499', { allow: false, status: 302, code: 'X', message: 'm' }],
+    ['401', { allow: false, status: 401, code: 'SIGN_IN', message: 'm' }],
+    ['a server error', { allow: false, status: 503, code: 'BUSY', message: 'm' }],
     ['a lower-case code', { allow: false, status: 403, code: 'nope', message: 'm' }],
     ['no message', { allow: false, status: 403, code: 'NOPE', message: '' }],
     ['non-string attributes', { allow: true, attributes: { n: 1 } }],
@@ -160,7 +215,7 @@ describe('authorizeGenerationStart', () => {
       },
     });
     const error = await authorizeGenerationStart(startContext).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(GenerationStartRefusedError);
+    expect(error).toBeInstanceOf(HostRefusedError);
     expect(error).toMatchObject({ status: 500, code: 'START_CHECK_FAILED' });
     expect((error as Error).message).toContain('Nothing was started');
   });
@@ -179,6 +234,68 @@ describe('authorizeGenerationStart', () => {
       expect(await answer).toMatchObject({ status: 500, code: 'START_CHECK_FAILED' });
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('admitExport', () => {
+  it('strips credentials and cookies, sanitizes refusal messages, and rejects 401/5xx', async () => {
+    let seen: Headers | undefined;
+    configureGenerationRunHooks({
+      name: 'h',
+      authorizeExport: async ({ headers }) => {
+        seen = headers;
+        return { allow: true };
+      },
+    });
+    const headers = new Headers({
+      authorization: 'Bearer x',
+      'proxy-authorization': 'Basic x',
+      cookie: 'session=x',
+      'x-openmaic-principal': 'x',
+      'x-plan': 'trial',
+    });
+    await admitExport({ ...exportContext, headers });
+    expect([...seen!]).toEqual([['x-plan', 'trial']]);
+
+    resetGenerationRunHooksForTests();
+    configureGenerationRunHooks({
+      name: 'h',
+      authorizeExport: async () => ({
+        allow: false,
+        status: 402,
+        code: 'NO_CREDIT',
+        message: 'Top\r\nup\u001b[31m now',
+        headers: { 'retry-after': '30' },
+      }),
+    });
+    const refused = (await admitExport(exportContext).catch(
+      (error: unknown) => error,
+    )) as HostRefusedError;
+    expect(refused).toBeInstanceOf(HostRefusedError);
+    expect(refused).toMatchObject({
+      status: 402,
+      code: 'NO_CREDIT',
+      message: 'Top up [31m now',
+    });
+    expect(refused.headers.get('retry-after')).toBe('30');
+
+    for (const status of [401, 503]) {
+      resetGenerationRunHooksForTests();
+      configureGenerationRunHooks({
+        name: 'h',
+        authorizeExport: async () => ({
+          allow: false,
+          status,
+          code: 'NO_CREDIT',
+          message: 'Top up',
+        }),
+      });
+      const fault = (await admitExport(exportContext).catch(
+        (error: unknown) => error,
+      )) as HostRefusedError;
+      expect(fault).toBeInstanceOf(HostRefusedError);
+      expect(fault).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
     }
   });
 });

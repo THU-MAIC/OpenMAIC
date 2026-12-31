@@ -726,9 +726,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
         ownerId: credential === 'service' ? id : 'local',
         principal: { ownerId: credential === 'service' ? id : 'local' },
       });
-      const headers = Object.fromEntries(seen!.request.headers);
+      const headers = Object.fromEntries(seen!.headers);
       expect(headers).toMatchObject({ 'x-request-source': 'cli' });
       expect(headers).not.toHaveProperty('authorization');
+      expect(headers).not.toHaveProperty('cookie');
       expect(headers).not.toHaveProperty('x-openmaic-principal');
       expect(JSON.stringify(headers)).not.toContain(kernel.connection.token);
     }

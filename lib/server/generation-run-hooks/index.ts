@@ -22,6 +22,7 @@ export type {
   GenerationStartContext,
   GenerationStartDecision,
   GenerationStartOrigin,
+  HostAdmissionRefusal,
   MaterialContext,
   MaterialDecision,
   PblTeachingContext,

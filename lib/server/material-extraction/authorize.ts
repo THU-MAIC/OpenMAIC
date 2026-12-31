@@ -12,9 +12,8 @@ import {
 } from '@/lib/persistence/material-extraction-format';
 import type { OwnerExtractionClaim } from '@/lib/persistence/owner-material-extraction';
 import type { OwnerMaterialRecord } from '@/lib/persistence/owner-materials';
-import { shown } from '@/lib/server/generation-run-hooks/admission';
+import { decisionOf, reasonOf, shown } from '@/lib/server/generation-run-hooks/admission';
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
-import { decisionOf, reasonOf } from '@/lib/server/generation-run-hooks/runtime';
 
 import { MaterialExtractionError, MaterialRefusedError } from './errors';
 

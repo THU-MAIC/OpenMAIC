@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { createLogger } from '@/lib/logger';
-import { refusalOf } from '@/lib/server/generation-run-hooks/runtime';
+import { refusalOf } from '@/lib/server/generation-run-hooks/admission';
 import { isPlainObject } from '@/lib/server/host-hook-attributes';
 
 import { ServiceCallHookError, ServiceCallRefusedError } from './refusal';
