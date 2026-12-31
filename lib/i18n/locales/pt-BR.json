@@ -127,7 +127,7 @@
       "slidesTooLarge": "As mídias dos slides são grandes demais para um arquivo do PowerPoint. Juntas, podem ter até 400 MB.",
       "htmlTooLarge": "Esta aula é grande demais para um arquivo offline. Se você exportou com narração e vídeo, tente sem narração.",
       "videoUnavailable": "Não é possível exportar vídeos no momento. Tente novamente mais tarde.",
-      "videoTooLarge": "As mídias desta sala de aula são grandes demais para um vídeo. Juntas, podem ter até 320 MB."
+      "videoTooLarge": "As mídias desta sala de aula são grandes demais para um vídeo. Juntas, podem ter até 1 GB."
     },
     "classroomZip": "Exportar ZIP da Sala",
     "classroomZipDesc": "Estrutura do curso + arquivos de mídia",

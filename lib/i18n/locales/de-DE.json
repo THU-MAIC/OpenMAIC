@@ -127,7 +127,7 @@
       "slidesTooLarge": "Die Medien auf den Folien sind zu groß für eine PowerPoint-Datei. Zusammen dürfen sie bis zu 400 MB groß sein.",
       "htmlTooLarge": "Dieser Kurs ist zu groß für eine Offline-Datei. Falls Sie ihn mit Erzählung und Video exportiert haben, versuchen Sie es ohne Erzählung.",
       "videoUnavailable": "Videos können gerade nicht exportiert werden. Bitte versuche es später erneut.",
-      "videoTooLarge": "Die Medien in diesem Kurs sind zu groß für ein Video. Zusammen dürfen sie bis zu 320 MB groß sein."
+      "videoTooLarge": "Die Medien in diesem Kurs sind zu groß für ein Video. Zusammen dürfen sie bis zu 1 GB groß sein."
     },
     "classroomZip": "Kurs-ZIP exportieren",
     "classroomZipDesc": "Kursstruktur + Mediendateien",
