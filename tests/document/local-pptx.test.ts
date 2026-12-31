@@ -86,6 +86,21 @@ describe('the local PPTX extractor', () => {
     expect(result.images).toEqual([]);
   });
 
+  it('shows chart dates by their number format', async () => {
+    const deck = new PptxGenJS();
+    deck
+      .addSlide()
+      .addChart(
+        deck.ChartType.line,
+        [{ name: 'Visitors', labels: ['46023', '46054'], values: [120, 150] }],
+        { catLabelFormatCode: 'm/d/yyyy' },
+      );
+    const buffer = Buffer.from((await deck.write({ outputType: 'nodebuffer' })) as Uint8Array);
+
+    const result = await extract(buffer);
+    expect(result.text).toBe('## Slide 1\n\nVisitors\n1/1/2026 | 120\n2/1/2026 | 150');
+  });
+
   it('preserves native equations as LaTeX and decodes font-encoded symbols', async () => {
     const deck = new PptxGenJS();
     const slide = deck.addSlide();
