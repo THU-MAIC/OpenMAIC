@@ -13,6 +13,7 @@ import type { ConfiguredTTSVoice } from '@/lib/audio/types';
  * read-only. Every change is validated against the whole configuration before
  * it is stored, so a stored workspace configuration always resolves.
  */
+import { getProvider, supportsChatSelection, type ProviderId } from '@/lib/ai/providers';
 import type { WebFetchProviderInfo } from '@/lib/web-fetch/types';
 import { DEFAULT_WEB_FETCH_PROVIDER, webFetchProviderMetadata } from '@/lib/web-fetch/registry';
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
@@ -371,6 +372,11 @@ function capabilityModels(
         ? pinned
         : undefined;
     if (allowed) ids = workspace ? ids?.filter((id) => allowed.includes(id)) : allowed;
+    // A curated provider starts empty until discovery or an operator grant.
+    // Pinned rows can narrow the reviewed catalogue but cannot expand it.
+    if (capability === 'chat' && getProvider(registryId as ProviderId)?.curatedCatalogue) {
+      ids = (ids ?? []).filter((id) => offered.some((model) => model.id === id));
+    }
     const models = ids
       ? ids.map(
           (id) =>
@@ -711,7 +717,8 @@ export function modelSettingsView(
           capabilities,
           requiresBaseUrl: needsOwnEndpoint(preset),
           customEndpoint:
-            Boolean(preset.capabilities.chat) ||
+            (Boolean(preset.capabilities.chat) &&
+              !getProvider(preset.capabilities.chat?.registryId as ProviderId)?.curatedCatalogue) ||
             preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID ||
             regionalEndpoint !== undefined,
           ...(regionalEndpoint ? { regionalEndpoint } : {}),
@@ -743,6 +750,13 @@ async function checkProvider(id: string, provider: Provider): Promise<void> {
   if (!preset) throw new ModelSettingsError('INVALID_PROVIDER', 'Unknown preset');
   const problem = workspacePresetProblem(preset);
   if (problem) throw new ModelSettingsError('INVALID_PROVIDER', problem);
+  const registry = getProvider(preset.capabilities.chat?.registryId as ProviderId);
+  if (!supportsChatSelection(registry, provider.baseUrl, provider.models)) {
+    throw new ModelSettingsError(
+      'INVALID_PROVIDER',
+      'Use the official endpoint and catalogue models',
+    );
+  }
   // A proxy would route around the transport the checks below rely on.
   if (provider.proxy) {
     throw new ModelSettingsError(
@@ -938,7 +952,18 @@ export async function applyModelSettingsChange(
     const baseUrl =
       (typedBaseUrl && officialEndpointOf({ preset: change.preset, baseUrl: typedBaseUrl })) ||
       typedBaseUrl;
-    const models = change.models === undefined ? existing?.models : (change.models ?? undefined);
+    // Models discovered on one account must not become another key's default choices.
+    const chat = getProviderPreset(change.preset)?.capabilities.chat;
+    const reset =
+      chat &&
+      getProvider(chat.registryId as ProviderId)?.curatedCatalogue &&
+      (existing?.preset !== change.preset || apiKey !== existing.apiKey);
+    const models =
+      change.models === undefined
+        ? reset
+          ? undefined
+          : existing?.models
+        : (change.models ?? undefined);
     const declaredSource =
       change.modelContextWindows === undefined
         ? existing?.modelContextWindows

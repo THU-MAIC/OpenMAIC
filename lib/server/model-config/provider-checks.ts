@@ -10,6 +10,7 @@
  * the provider's key: a response body, a parser's output or a transport error
  * is logged and never answered.
  */
+import { getProvider, type ProviderId } from '@/lib/ai/providers';
 import { callLLM } from '@/lib/ai/llm';
 import { getProviderPreset } from '@/lib/config/provider-presets';
 import { createLogger } from '@/lib/logger';
@@ -226,13 +227,21 @@ export async function listSavedProviderModels(workspaceId: string | null, provid
   }
 
   if (!baseUrl) throw missing('Base URL is required');
+  const catalogue = getProvider(registryId as ProviderId)?.curatedCatalogue;
+  if (catalogue && !apiKey.trim()) throw missing('API key is required');
   const problem = await validateClientBaseUrl(baseUrl);
   if (problem) throw new ProviderCheckError('INVALID_REQUEST', 400, problem);
   try {
-    const all = await fetchModels(baseUrl, apiKey);
-    const models = all.filter(({ id }) => !NON_CHAT_PATTERN.test(id));
+    const all = catalogue
+      ? await fetchModels(baseUrl, apiKey, catalogue)
+      : await fetchModels(baseUrl, apiKey);
+    const models = catalogue
+      ? [...new Set(all.filter((row) => row.eligible).map((row) => row.id))].map((id) => ({ id }))
+      : all
+          .filter(({ id }) => !NON_CHAT_PATTERN.test(id))
+          .map(({ id, ownedBy }) => ({ id, ...(ownedBy ? { ownedBy } : {}) }));
     return {
-      models: models.map(({ id, ownedBy }) => ({ id, ...(ownedBy ? { ownedBy } : {}) })),
+      models,
       total: all.length,
       filtered: all.length - models.length,
     };

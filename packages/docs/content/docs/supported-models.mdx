@@ -38,7 +38,7 @@ All preset IDs:
 
 | Capability | Presets |
 | --- | --- |
-| Chat | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible`, and the token plans |
+| Chat | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `unbound`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible`, and the token plans |
 | TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
 | ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
 | Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
@@ -48,6 +48,12 @@ All preset IDs:
 | Document parsing | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind`, `minicpm-ocr`, `deepseek-ocr` |
 
 `azure`, `openai-compatible`, `searxng` and `mineru` need a `baseUrl`; `alidocmind` authenticates with `credentials` (a key pair). `minicpm-ocr` defaults to the hosted API and takes a `baseUrl` for a self-hosted web demo. Self-hosted TTS, ASR, image, search and document presets, key-pair presets and Bedrock can only be configured in `openmaic.yml`; see [Configuration](./configuration.mdx).
+
+### Unbound AI
+
+When `allowUserKeys` permits workspace keys, open **Settings → Model Services → Unbound AI**, save your [API key](https://useunbound.ai/docs) and choose **Fetch Models**. OpenMAIC queries `GET https://api.useunbound.ai/v1/models` on the server. Refresh after changing keys. Select a returned model for course outlines, content or classroom chat. All three reviewed models support streaming and tools. Only the Gemini and GPT-5.4 Mini entries accept image input. New IDs, Spicy variants and media generation services are excluded.
+
+For a shared key, use the `school` example in `openmaic.example.yml` and set `UNBOUND_API_KEY` in the server environment. Only authorize the models the organization intends to pay for. Set a spending limit on the key. Model tests and generation can incur charges, including calls to any explicitly configured fallback.
 
 ## LLM models
 
@@ -66,6 +72,7 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 | MiniMax         | `minimax`         | MiniMax M4 (`MiniMax-M4`)<br />MiniMax M3.1 Flash (`MiniMax-M3.1-Flash`)<br />MiniMax M3 (`MiniMax-M3`)<br />MiniMax M2.7 (`MiniMax-M2.7`)<br />MiniMax M2.7 Highspeed (`MiniMax-M2.7-highspeed`)<br />MiniMax M2.5 (`MiniMax-M2.5`)<br />MiniMax M2.5 Highspeed (`MiniMax-M2.5-highspeed`)<br />MiniMax M2.1 (`MiniMax-M2.1`)<br />MiniMax M2.1 Highspeed (`MiniMax-M2.1-highspeed`)<br />MiniMax M2 (`MiniMax-M2`) |
 | SiliconFlow     | `siliconflow`     | DeepSeek-V3.2 (`deepseek-ai/DeepSeek-V3.2`)<br />DeepSeek-R1 (`deepseek-ai/DeepSeek-R1`)<br />Qwen3-VL-32B-Instruct (`Qwen/Qwen3-VL-32B-Instruct`) |
 | Doubao          | `doubao`          | Doubao Seed 2.1 Pro (`doubao-seed-2-1-pro-260628`)<br />Doubao Seed 2.1 Turbo (`doubao-seed-2-1-turbo-260628`)<br />Doubao Seed Evolving (`doubao-seed-evolving`)<br />Doubao Seed Character (`doubao-seed-character-260628`)<br />Doubao Seed 2.0 Pro (`doubao-seed-2-0-pro-260215`)<br />Doubao Seed 2.0 Lite (`doubao-seed-2-0-lite-260215`)<br />Doubao Seed 2.0 Mini (`doubao-seed-2-0-mini-260215`) |
+| Unbound AI | `unbound` | GPT-4o Mini (`openai-gpt-4o-mini-2024-07-18`), Gemini 3.5 Flash-Lite (`gemini-3-5-flash-lite`), GPT-5.4 Mini (`openai-gpt-54-mini`) |
 | OpenRouter      | `openrouter`      | DeepSeek V4 Pro (`deepseek/deepseek-v4-pro`)<br />DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`)                                                                                                                                                                                                                                                                                                                         |
 | Grok            | `grok`            | Grok 4.6 (`grok-4.6`)<br />Grok 4.5 (`grok-4.5`)<br />Grok 4.3 (`grok-4.3`)<br />Grok Build 0.1 (`grok-build-0.1`)<br />Grok 4.20 Reasoning (`grok-4.20-reasoning`)<br />Grok 4.20 (`grok-4.20`)<br />Grok 4.20 Multi-Agent (`grok-4.20-multi-agent`) |
 | Tencent Hunyuan | `tencent-hunyuan` | Tencent Hy3 (`hy3`) |

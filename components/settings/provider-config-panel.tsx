@@ -130,7 +130,12 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
       const additions = ids.filter((id) => !current.includes(id));
       // Report models as added only once the server saved them; a refused
       // or lost write leaves a failure the user can retry.
-      if (additions.length && !(await saveModels([...current, ...additions]))) {
+      // An account may lose access, or a model may no longer qualify.
+      const refresh = registry?.curatedCatalogue && current.some((id) => !ids.includes(id));
+      if (
+        (refresh || additions.length) &&
+        !(await saveModels(registry?.curatedCatalogue ? ids : [...current, ...additions]))
+      ) {
         setFetchStatus('error');
         setFetchMessage(t('settings.serverConfig.fetchNotSaved'));
         return;
@@ -146,7 +151,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
       setFetchMessage(<ProviderFailure error={error} fallback="settings.fetchModelsFailed" />);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry.id, models, t]);
+  }, [entry.id, models, registry, t]);
 
   const commitBaseUrl = (value: string) => {
     const next = value.trim();
@@ -366,15 +371,17 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
                   {t('settings.fetchModels')}
                 </Button>
               ) : null}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEditing({ index: null, id: '' })}
-                className="gap-1.5"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {t('settings.addNewModel')}
-              </Button>
+              {!registry?.curatedCatalogue && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditing({ index: null, id: '' })}
+                  className="gap-1.5"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t('settings.addNewModel')}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -444,7 +451,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
                 </div>
 
                 {/* Edit/Delete Buttons — only for the workspace's own services */}
-                {editable && (
+                {editable && !registry?.curatedCatalogue && (
                   <div className="flex items-center gap-1">
                     <Button
                       variant="outline"

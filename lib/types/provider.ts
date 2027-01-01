@@ -20,6 +20,7 @@ export type BuiltInProviderId =
   | 'siliconflow'
   | 'doubao'
   | 'openrouter'
+  | 'unbound'
   | 'grok'
   | 'tencent-hunyuan'
   | 'xiaomi'
@@ -183,6 +184,11 @@ export interface ProviderConfig {
   baseUrlPlaceholder?: string;
   /** Whether this provider exposes a usable model-discovery endpoint. */
   supportsModelDiscovery?: boolean;
+  /** Only exact catalogue ids on the official endpoint. Workspace discovery
+   * intersects the catalogue with this account's supported models. */
+  curatedCatalogue?: {
+    accepts: (row: Record<string, unknown>) => boolean;
+  };
   /**
    * Known alternate base URLs for this provider (e.g. regional endpoints).
    * Rendered in the settings UI as quick-select chips under the base URL input.
