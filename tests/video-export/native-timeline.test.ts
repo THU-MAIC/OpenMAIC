@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { compileVideoTimeline, emitHyperframes } from '@/lib/video-export';
 import { EASE_DEFS } from '@/lib/video-export/emit-hyperframes/effects';
 import {
   DEFAULT_TIMELINE_SCRIPT_PATH,
   NATIVE_TIMELINE_SCRIPT,
 } from '@/lib/video-export/emit-hyperframes/native-timeline';
+
+import { NO_ASSETS, NO_PROBE, slide } from './helpers';
+import { QUIZ_SCROLL_LAYOUT_720P, quizScrollScene } from './quiz-scroll-fixture';
 
 interface MockStyle {
   opacity: string;
@@ -124,6 +128,40 @@ function loadRuntime(elements: MockElement[] = []) {
 }
 
 describe('native timeline runtime', () => {
+  const page = (order: number) => slide(`slide-${order}`, [], { order });
+  it.each([
+    [quizScrollScene(0), page(1)],
+    [page(0), quizScrollScene(1), page(2)],
+    [page(0), quizScrollScene(1), page(2), quizScrollScene(3), page(4)],
+  ])('bounds quiz crossfades on forward and backward seeks (case %#)', (...scenes) => {
+    const ir = compileVideoTimeline(
+      { stage: { id: 'stage', name: 'Quiz' }, scenes },
+      {
+        timing: NO_PROBE,
+        assets: NO_ASSETS,
+        quizLayout: { measureQuestionList: () => QUIZ_SCROLL_LAYOUT_720P },
+      },
+    );
+    const html = emitHyperframes(ir).files.find((file) => file.path === 'index.html')!.content;
+    const quizzes = ir.scenes.filter((scene) => scene.type === 'quiz');
+    const elements = quizzes.flatMap((scene) =>
+      [1, 2].map((n) => makeElement(`scene-${scene.index + 1}-visual-${n}`)),
+    );
+    const tl = loadRuntime(elements).api.timeline();
+    new Function('tl', html.match(/^tl\..+$/gm)!.join('\n'))(tl);
+    const visible = (ms: number) => {
+      tl.seek(ms / 1000);
+      return elements.filter((el) => el.style.visibility !== 'hidden').map((el) => el.id);
+    };
+    for (const scene of quizzes) {
+      const [cover, list] = scene.visuals;
+      expect(visible(cover.startMs)).toEqual([`scene-${scene.index + 1}-visual-1`]);
+      expect(visible(list.startMs + 1000)).toEqual([`scene-${scene.index + 1}-visual-2`]);
+      expect(visible(list.startMs + list.durationMs)).toEqual([]);
+      if (cover.startMs > 0) expect(visible(cover.startMs - 1)).toEqual([]);
+    }
+  });
+
   it('stays deterministic and free of wall-clock or random APIs', () => {
     expect(DEFAULT_TIMELINE_SCRIPT_PATH).toBe('assets/runtime/timeline.js');
     expect(NATIVE_TIMELINE_SCRIPT).not.toMatch(/requestAnimationFrame\s*\(/);
