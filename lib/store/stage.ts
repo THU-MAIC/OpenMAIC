@@ -278,6 +278,14 @@ const DOCUMENT_CHANGE_KINDS = new Set<PendingChange['kind']>([
   'outline',
 ]);
 
+function dropPendingDocumentChanges(stageId: string): void {
+  if (pendingStageId !== stageId) return;
+  for (const [key, entry] of [...pendingChanges]) {
+    if (DOCUMENT_CHANGE_KINDS.has(entry.change.kind)) pendingChanges.delete(key);
+  }
+  if (pendingChanges.size === 0) cancelScheduledSave();
+}
+
 function markPendingChanges(stageId: string | undefined, ...changes: PendingChange[]): void {
   if (!stageId || isStageDeleted(stageId)) return;
   if (changes.some((change) => DOCUMENT_CHANGE_KINDS.has(change.kind))) documentEditClock += 1;
@@ -852,6 +860,10 @@ function leaveCourse(): void {
   const state = useStageStore.getState();
   const stageId = state.stage?.id;
   if (!stageId || pendingStageId !== stageId || pendingChanges.size === 0) return;
+  if (state.readOnly) {
+    dropPendingDocumentChanges(stageId);
+    if (pendingChanges.size === 0) return;
+  }
   const dirty = new Map(pendingChanges);
   const snapshot = persistenceSnapshot(state);
   const epoch = stageDeletionEpoch(stageId);
@@ -1022,11 +1034,13 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
     // complete after a deletion. Capture that BEFORE removing the scene so the
     // completion (end) page survives even for decks whose
     // generationComplete flag was never recorded — e.g. generated before the
-    // flag existed, or edited without a reload so loadFromStorage's self-heal
-    // never ran. Without this, the deletion breaks the scenes===outlines count
-    // and the "Course complete" page disappears.
+    // flag existed (loadFromStorage infers it in memory without writing on
+    // read, so deleting a scene is where it persists alongside the edit).
+    // Without this, the deletion breaks the scenes===outlines count and the
+    // "Course complete" page disappears.
     const state = get();
     const wasComplete = !state.generationComplete && isDeckComplete(state);
+    const shouldPersistComplete = state.generationComplete || wasComplete;
 
     const scenes = state.scenes.filter((scene) => scene.id !== sceneId);
     const currentSceneId = get().currentSceneId;
@@ -1056,16 +1070,20 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
         stage: nextStage,
         scenes,
         currentSceneId: scenes[newIndex]?.id || null,
+        ...(wasComplete ? { generationComplete: true } : {}),
       });
     } else {
-      set({ stage: nextStage, scenes });
+      set({
+        stage: nextStage,
+        scenes,
+        ...(wasComplete ? { generationComplete: true } : {}),
+      });
     }
-
-    if (wasComplete) get().setGenerationComplete(true);
 
     markPendingChanges(
       get().stage?.id,
       { kind: 'structure' },
+      ...(shouldPersistComplete ? ([{ kind: 'outline' }] as PendingChange[]) : []),
       ...(nextStage !== state.stage ? ([{ kind: 'stage' }] as PendingChange[]) : []),
       ...(currentSceneId === sceneId ? ([{ kind: 'currentScene' }] as PendingChange[]) : []),
     );
@@ -1200,7 +1218,10 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   },
 
   setViewerAccess: ({ isOwner }) => {
-    set({ isOwner, readOnly: !isOwner });
+    const readOnly = !isOwner;
+    set({ isOwner, readOnly });
+    const stageId = get().stage?.id;
+    if (readOnly && stageId) dropPendingDocumentChanges(stageId);
   },
 
   // Getters
@@ -1441,11 +1462,12 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
           return;
         }
 
-        // Self-heal decks generated before generationComplete was tracked: if
-        // every outline already has a matching scene and none failed,
-        // generation must have finished, so treat the deck as complete and
-        // persist the flag. This keeps a slide the user deletes from a
-        // pre-existing finished deck from showing as a pending outline.
+        // Infer completion in memory for decks generated before
+        // generationComplete was tracked: if every outline already has a
+        // matching scene and none failed, generation must have finished. Do not
+        // write back on the read path (visitors have no write permission); if
+        // the author later deletes a scene, `deleteScene` persists the flag
+        // alongside that edit.
         //
         // Matching is by `order`, as everywhere outlines meet scenes. For a
         // never-edited deck order is a faithful key; the only way it diverges
@@ -1514,7 +1536,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
           // No run to follow: nothing would ever lift the fence.
           setServerGeneratingStage(null);
         }
-        if (generationComplete && !persistedComplete) void get().saveToStorage();
         log.info('Loaded from storage:', stageId);
       } else {
         log.warn('No data found for stage:', stageId);
@@ -1544,12 +1565,16 @@ function startFlushRound(): FlushRound | null {
   if (!pendingStageId || pendingChanges.size === 0) return null;
 
   const stageId = pendingStageId;
-  const dirtySnapshot = new Map(pendingChanges);
   const state = useStageStore.getState();
   if (state.stage?.id !== stageId) {
     resetPendingChanges(state.stage?.id ?? null);
     return null;
   }
+  if (state.readOnly) {
+    dropPendingDocumentChanges(stageId);
+    if (pendingChanges.size === 0) return null;
+  }
+  const dirtySnapshot = new Map(pendingChanges);
   const snapshot = persistenceSnapshot(state);
   // Capture the deletion epoch WITH the data snapshot: the pair is what the
   // storage layer validates immediately before each write.
@@ -1703,6 +1728,10 @@ export function writePendingChangesForUnload(): boolean {
   if (!stageId || pendingChanges.size === 0) return savesCourseLeft;
   const state = useStageStore.getState();
   if (state.stage?.id !== stageId) return savesCourseLeft;
+  if (state.readOnly) {
+    dropPendingDocumentChanges(stageId);
+    if (pendingChanges.size === 0) return savesCourseLeft;
+  }
 
   const saveInFlight =
     wholeDocumentSavesInFlight.has(stageId) || flushInFlight?.stageId === stageId;

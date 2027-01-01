@@ -58,8 +58,16 @@ export function useClassroomSession({
           noteStageGenerationOwnership(classroomId, ownership);
 
           // Both surfaces share the stage store and its save queue.
-          if (result.outcome === 'found' && useStageStore.getState().stage?.id === classroomId) {
-            useStageStore.getState().setViewerAccess({ isOwner: result.meta.isOwner });
+          // Fail closed when the sidecar is unavailable so playback cannot
+          // write before ownership is confirmed; a retry that resolves
+          // `isOwner: true` restores editability. Leave `'absent'` untouched
+          // so deployments without server persistence stay editable.
+          if (useStageStore.getState().stage?.id === classroomId) {
+            if (result.outcome === 'found') {
+              useStageStore.getState().setViewerAccess({ isOwner: result.meta.isOwner });
+            } else if (result.outcome === 'unavailable') {
+              useStageStore.getState().setViewerAccess({ isOwner: false });
+            }
           }
           if (variant === 'page') {
             if (result.outcome === 'found') {
@@ -74,6 +82,9 @@ export function useClassroomSession({
         } catch {
           if (!isCurrent()) return 'unresolved';
           noteStageGenerationOwnership(classroomId, 'unresolved');
+          if (useStageStore.getState().stage?.id === classroomId) {
+            useStageStore.getState().setViewerAccess({ isOwner: false });
+          }
           if (variant === 'page') noteStageOwnership(classroomId, false, null);
           return 'unresolved';
         } finally {
