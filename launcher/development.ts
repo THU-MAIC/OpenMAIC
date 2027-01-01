@@ -10,7 +10,7 @@ import path from 'node:path';
 import { text } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 
-import { normalizePath, type Connect, type Plugin, type ViteDevServer } from 'vite';
+import type { Connect, Plugin, ViteDevServer } from 'vite';
 
 import { buildFrameSecurityHeaders } from '../lib/server/frame-security';
 import { staticFileHeaders } from '../lib/server/static-headers';
@@ -29,27 +29,61 @@ const PRIVATE_PATHS = [
   'OPENMAIC_RUNTIME_CONNECTION_FILE',
 ];
 
-/** What `server.fs.deny` has: names anywhere, and these files and directories of the deployment. */
-export function privateFiles(root: string, settings: NodeJS.ProcessEnv): string[] {
+function privatePaths(root: string, settings: NodeJS.ProcessEnv) {
   const configured = PRIVATE_PATHS.flatMap((name) => settings[name]?.trim() || []);
   const paths = ['data', 'logs', ...configured].flatMap((name) => {
-    const file = path.resolve(root, name);
+    const file = path.resolve(root, name.replaceAll('\\', '/'));
     try {
       return [file, realpathSync(file)];
     } catch {
       return [file];
     }
   });
+  return paths.map((file) => file.replaceAll('\\', '/'));
+}
+
+/** What `server.fs.deny` has: names anywhere, and these files and directories of the deployment. */
+export function privateFiles(root: string, settings: NodeJS.ProcessEnv): string[] {
+  const paths = privatePaths(root, settings);
   return [
     ...PRIVATE_NAMES,
     ...new Set(
       paths.flatMap((file) => {
         // A directory of the checkout's path may have a name that reads as a pattern.
-        const pattern = normalizePath(file).replace(/[\\()[\]{}!*?+@|]/g, '\\$&');
+        const pattern = file.replace(/[\\()[\]{}!*?+@|]/g, '\\$&');
         return [pattern, `${pattern}/**`];
       }),
     ),
   ];
+}
+
+// Vite also transforms requests such as JSON imports. Check literal paths before
+// any transform, independently of how its glob matcher interprets a drive or
+// a checkout directory containing brackets.
+export function privateRequest(root: string, files: string[]) {
+  const canonical = (name: string) =>
+    path.posix
+      .normalize(name.replaceAll('\\', '/'))
+      .replace(/^\/(?=[a-z]:\/)/i, '')
+      .replace(/[. ]+(?=\/|$)/g, '')
+      .toLowerCase();
+  const denied = new Set(files.map(canonical));
+  return (url: string) => {
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(pathnameOf(url)).replaceAll('\\', '/');
+    } catch {
+      return true;
+    }
+    let file = canonical(pathname.startsWith('/@fs/') ? pathname.slice(4) : root + pathname);
+    while (file) {
+      if (denied.has(file)) return true;
+      const parent = path.posix.dirname(file);
+      if (parent === file) break;
+      file = parent;
+    }
+    return false;
+  };
 }
 
 /** Joined, not resolved, as the Runtime reads it: `//name/` names no host. */
@@ -126,7 +160,9 @@ export function developmentServer({
       server: { fs: { deny: privateFiles(root, settings) } },
     }),
     configureServer(server) {
+      const denied = privateRequest(root, privatePaths(root, settings));
       server.middlewares.use((request, response, next) => {
+        if (denied(request.url ?? '/')) return void response.writeHead(403).end();
         for (const { key, value } of buildFrameSecurityHeaders(settings.ALLOWED_FRAME_ANCESTORS)) {
           response.setHeader(key, value);
         }

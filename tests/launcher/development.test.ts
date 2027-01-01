@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createServer, isFileLoadingAllowed, resolveConfig, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { developmentServer, privateFiles } from '@/launcher/development';
+import { developmentServer, privateFiles, privateRequest } from '@/launcher/development';
 import { pageHead } from '@/lib/server/page-head';
 import type { RuntimeRequestGate, RuntimeWebExtensions } from '@/runtime/extensions';
 import viteConfig from '@/vite.config';
@@ -137,6 +137,17 @@ describe('the private files of a checkout', () => {
     for (const target of targets) {
       expect((await get(target, { accept: '*/*' })).body, target).not.toContain(SECRET);
     }
+  });
+
+  it('checks Windows drive paths and configured files outside the root before transforms', () => {
+    const denied = privateRequest('C:\\Work [site]', [
+      'c:/work [site]/elsewhere/connection.json',
+      'D:\\Private Files\\db',
+    ]);
+    expect(denied('/ELSEWHERE%5cCONNECTION.JSON?import')).toBe(true);
+    expect(denied('/@fs/c:/Work%20[site]/elsewhere/connection.json?raw')).toBe(true);
+    expect(denied('/@fs/d:/private%20files/db/models.json?url')).toBe(true);
+    expect(denied('/@fs/D:/private%20files/db-public/models.json')).toBe(false);
   });
 
   it('leaves the sources', async () => {

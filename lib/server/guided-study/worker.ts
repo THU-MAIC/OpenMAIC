@@ -1,4 +1,6 @@
 import 'server-only';
+import { isStudyWorker } from '@/lib/server/runtime/study-work';
+import { subscribeAgentEventWakeup } from '@/lib/server/agent-runtime/event-notify-bus';
 
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
@@ -189,20 +191,32 @@ export async function recoverTeaching() {
 export function startGuidedRecovery() {
   if (!process.env.DATABASE_URL) return;
   let pending: Promise<void> | undefined;
+  let requested = false;
   const pass = () => {
-    pending ??= recoverTeaching()
+    if (pending) {
+      requested = true;
+      return;
+    }
+    requested = false;
+    pending = recoverTeaching()
       .catch(() => {
         console.warn('[project-study] Pending work scan unavailable.');
       })
       .finally(() => {
         pending = undefined;
+        if (requested) pass();
       });
   };
+  const unsubscribe = isStudyWorker()
+    ? subscribeAgentEventWakeup({ kind: 'guided-teaching' }, pass)
+    : undefined;
   const timer = setInterval(pass, 30_000);
   timer.unref();
   pass();
   return {
     async stop() {
+      requested = false;
+      unsubscribe?.();
       clearInterval(timer);
     },
   };

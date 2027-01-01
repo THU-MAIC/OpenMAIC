@@ -14,6 +14,7 @@ import {
 } from '@/runtime/contract';
 import { capBodyStream } from '@/lib/server/capped-stream';
 
+import { uploadDeadline } from './node-web';
 import { refuse, type ErrorResult } from './handler';
 
 type Parsed<T> = { readonly value: T } | { readonly refusal: ErrorResult };
@@ -32,13 +33,16 @@ export function readCapped(
   if (Number(req.headers['content-length'] ?? 0) > maxBytes) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     if (req.destroyed) throw new Error('The caller closed the request');
+    const deadline = uploadDeadline(req);
     const chunks: Buffer[] = [];
     let size = 0;
     const settle = (finish: () => void) => {
+      clearTimeout(deadline);
       req.off('data', onData).off('end', onEnd).off('error', onGone).off('close', onGone);
       finish();
     };
     const onData = (chunk: Buffer) => {
+      deadline.refresh();
       size += chunk.byteLength;
       if (size > maxBytes) {
         req.pause();

@@ -98,9 +98,11 @@ export function createInProcessRuntime(
           const body = bytes instanceof Uint8Array ? new Uint8Array(bytes) : bytesBody(bytes);
           return new Response(body, { status, headers });
         }
-        streams.add(abort);
-        signal.addEventListener('abort', () => streams.delete(abort), { once: true });
         if (stopping()) abort.abort();
+        if (!signal.aborted) {
+          streams.add(abort);
+          signal.addEventListener('abort', () => streams.delete(abort), { once: true });
+        }
         return new Response(
           sseBody(result.frames, signal, () => abort.abort()),
           {

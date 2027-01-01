@@ -26,6 +26,10 @@ import { AUDIO_BODY_BYTES } from '@/runtime/contract';
 import { encodePrincipal } from '@/runtime/contract/generated/sdk';
 import type { RuntimeIdentity, RuntimeWebExtensions } from '@/runtime/extensions';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
+import { takeStreamSlot } from '@/runtime/handlers/stream-slot';
+import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
+import { sseBody } from '@/runtime/server/sse';
+import { createInProcessRuntime } from '@/runtime/server/in-process';
 import { createGateway } from '@/runtime/server/gateway';
 import { json, type HandlerTable } from '@/runtime/server/handler';
 import { listenWith, type RuntimeListener } from '@/runtime/server/http';
@@ -57,13 +61,21 @@ let base = '';
 let directory: string;
 
 interface Setup extends RuntimeWebExtensions {
+  uploadIdleMs?: number;
   handlers?: HandlerTable;
   isPublic?: boolean;
   identity?: RuntimeIdentity;
 }
 
-async function serve({ handlers = {}, isPublic = true, identity, ...extensions }: Setup = {}) {
+async function serve({
+  uploadIdleMs,
+  handlers = {},
+  isPublic = true,
+  identity,
+  ...extensions
+}: Setup = {}) {
   const factory = createGateway({
+    uploadIdleMs,
     authenticator: {
       localToken: isPublic ? undefined : LOCAL_TOKEN,
       localOwner: () => ({
@@ -154,6 +166,113 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   fs.rmSync(directory, { recursive: true, force: true });
+});
+
+it('rejects oversized direct bodies with and without an announced length', async () => {
+  await serve();
+  vi.stubEnv('ACCESS_CODE', ACCESS_CODE);
+  for (const chunked of [true, false]) {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (chunked) headers['transfer-encoding'] = 'chunked';
+    expect(
+      (
+        await send('/api/access-code/verify', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ code: 'x'.repeat(16 * 1024) }),
+        })
+      ).status,
+    ).toBe(413);
+  }
+  vi.stubEnv('ACCESS_CODE', undefined);
+  const pdf = await send('/api/parse-pdf', {
+    method: 'POST',
+    headers: {
+      'content-length': String(52 * 1024 * 1024),
+      'content-type': 'multipart/form-data; boundary=test',
+    },
+  });
+  expect(pdf.status).toBe(413);
+});
+
+it('defaults dynamic responses to private, preserving explicit media policies', async () => {
+  const policy = 'private, max-age=300, must-revalidate';
+  await serve({
+    httpRoutes: [
+      {
+        method: 'GET',
+        pattern: '/api/classroom-media/*',
+        handler: () => new Response('media', { headers: { 'cache-control': policy } }),
+      },
+    ],
+  });
+  for (const target of [
+    '/api/access-code/status',
+    '/api/stage-meta/demo',
+    '/api/generate-classroom/demo',
+  ]) {
+    expect((await send(target)).headers.get('cache-control'), target).toBe('private, no-store');
+  }
+  expect((await send('/api/classroom-media/demo/file')).headers.get('cache-control')).toBe(policy);
+});
+
+it('releases admission once when the frame producer fails', async () => {
+  const abort = new AbortController();
+  const release = vi.fn(() => abort.abort());
+  const frames = (async function* () {
+    yield { frame: { type: 'ready' } };
+    throw new Error('producer failed');
+  })();
+  const reader = sseBody(frames, abort.signal, release).getReader();
+  await reader.read();
+  await expect(reader.read()).rejects.toThrow('producer failed');
+  expect(release).toHaveBeenCalledOnce();
+});
+
+it('cleans up an iterator admitted after the caller disconnected', async () => {
+  const streams = new Set<AbortController>();
+  const lookup = Promise.withResolvers<void>();
+  const admitted = Promise.withResolvers<void>();
+  const cleanup = vi.fn(async () => ({ done: true as const, value: undefined }));
+  const runtime = createInProcessRuntime(
+    {
+      authenticator: {
+        localToken: LOCAL_TOKEN,
+        identity: noIdentity,
+        localOwner: () => ({
+          ownerId: 'local',
+          kind: 'user',
+          roles: new Set(),
+          assurance: 'verified',
+        }),
+      },
+      handlers: {
+        streamGenerationEvents: async () => {
+          admitted.resolve();
+          await lookup.promise;
+          return {
+            kind: 'stream',
+            frames: { [Symbol.asyncIterator]: () => ({ next: cleanup, return: cleanup }) },
+          };
+        },
+      },
+    },
+    streams,
+    () => false,
+  );
+  const abort = new AbortController();
+  const response = runtime.answer(
+    new Request('http://localhost/v1/generations/' + RUN + '/events', {
+      signal: abort.signal,
+      headers: { authorization: 'Bearer ' + LOCAL_TOKEN },
+    }),
+  );
+  await admitted.promise;
+  abort.abort();
+  lookup.resolve();
+  await response;
+  expect(streams.size).toBe(0);
+  expect(cleanup).toHaveBeenCalledOnce();
 });
 
 describe('a public listener', () => {
@@ -447,9 +566,9 @@ describe('/api/v1', () => {
     expect(createFolder).not.toHaveBeenCalled();
   });
 
-  it('leaves a recording unread until the ones before it make room', async () => {
+  it.each(['disconnect', 'timeout'])('frees the recording budget on %s', async (cause) => {
     const transcribe = vi.fn(async () => json<'transcribe'>(200, { text: 'heard' }));
-    await serve({ handlers: { transcribe } });
+    await serve({ uploadIdleMs: cause === 'timeout' ? 600 : undefined, handlers: { transcribe } });
     // A body is read through this, from its first byte.
     const read = vi.spyOn(Readable.prototype, 'iterator');
     const target = '/api/v1/transcriptions';
@@ -474,7 +593,7 @@ describe('/api/v1', () => {
       });
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(read).toHaveBeenCalledTimes(4);
-      open.pop()!.destroy();
+      if (cause === 'disconnect') open.pop()!.destroy();
       expect(JSON.parse((await waiting).text)).toEqual({ text: 'heard' });
       expect(read).toHaveBeenCalledTimes(5);
       expect(transcribe).toHaveBeenCalledOnce();
@@ -494,6 +613,70 @@ describe('/api/v1', () => {
       (await read('/api/v1/sandbox-settings', { ...own, 'sec-fetch-site': 'cross-site' })).status,
     ).toBe(403);
     expect((await read('/api/v1/sandbox-settings', own)).status).toBe(501);
+  });
+
+  it.each(['/v1', '/api/v1'])(
+    'releases server-ended streams for one owner on %s',
+    async (prefix) => {
+      const owners = new Set<string>();
+      await serve({
+        isPublic: false,
+        handlers: {
+          streamGenerationEvents: async (context) => {
+            owners.add(context.caller.principal.ownerId);
+            return (
+              takeStreamSlot(context) ?? {
+                kind: 'stream',
+                frames: (async function* () {
+                  yield { frame: { type: 'caught_up' } as never };
+                })(),
+              }
+            );
+          },
+        },
+      });
+      const headers: Record<string, string> = {};
+      if (prefix === '/v1') headers.authorization = 'Bearer ' + LOCAL_TOKEN;
+      else
+        headers.cookie = (await send('/api/v1/capabilities')).headers
+          .getSetCookie()[0]!
+          .split(';')[0]!;
+      for (let i = 0; i < 34; i++) {
+        const response = await send(prefix + '/generations/' + RUN + '/events', { headers });
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toContain('no-cache');
+      }
+      expect(owners.size).toBe(1);
+      for (const owner of owners) expect(openRunStreamsOf(owner)).toBe(0);
+    },
+  );
+
+  it('allows progress for longer than the idle deadline', async () => {
+    await serve({
+      uploadIdleMs: 400,
+      handlers: { transcribe: async () => json<'transcribe'>(200, { text: 'heard' }) },
+    });
+    const response = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        base + '/api/v1/transcriptions',
+        { method: 'POST', headers: { 'content-type': 'application/json' } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode!);
+        },
+      );
+      req.on('error', reject);
+      req.write('{"audio":"AAAA",');
+      let count = 0;
+      const timer = setInterval(() => {
+        if (++count < 6) req.write(' ');
+        else {
+          clearInterval(timer);
+          req.end('"mimeType":"audio/webm"}');
+        }
+      }, 100);
+    });
+    expect(response).toBe(200);
   });
 
   const events = (onEnd: () => void): HandlerTable => ({

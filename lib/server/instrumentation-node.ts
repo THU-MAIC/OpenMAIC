@@ -2,6 +2,7 @@
  * Process-scoped boot, schema monitoring and shutdown for every role of the
  * Runtime, which listens once this is done: nothing here may wait for the database.
  */
+import { configureStudyWork } from './runtime/study-work';
 import type { HostRole } from '@/lib/host/types';
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
 import { closeClassroomHosts } from './native-chat/classroom-host';
@@ -28,6 +29,8 @@ export async function registerNode(role: HostRole, requireWorkers = false): Prom
     await exitOnBootFailure(error);
     throw error;
   }
+
+  configureStudyWork(role);
 
   // Warn-only checks on the configuration that passed validation: single-user
   // mode without ACCESS_CODE serves one library to whoever can reach the

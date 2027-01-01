@@ -87,8 +87,8 @@ const PING = Buffer.from(': ping\n\n');
 
 /**
  * `frames` as the body of a `Response`, until they end or `signal` aborts. The
- * next frame is taken only when the reader wants one. `onCancel` is told that
- * the reader went away.
+ * next frame is taken only when the reader wants one. `onCancel` releases admission
+ * on every exit, including an end initiated by the producer.
  */
 export function sseBody(
   frames: AsyncIterable<StreamItem<{ type: string }>>,
@@ -105,10 +105,12 @@ export function sseBody(
   let ping = () => {};
   let onAbort = () => {};
   const finish = () => {
+    if (!open) return;
     open = false;
     clearInterval(heartbeat);
     clearTimeout(afterBacklog);
     signal.removeEventListener('abort', onAbort);
+    onCancel();
     // Lets go of what the frames hold when nobody asks for the next one.
     void Promise.resolve(inScope(() => iterator.return?.())).catch(() => {});
   };
@@ -141,9 +143,6 @@ export function sseBody(
         controller.error(error);
       }
     },
-    cancel() {
-      finish();
-      onCancel();
-    },
+    cancel: finish,
   });
 }

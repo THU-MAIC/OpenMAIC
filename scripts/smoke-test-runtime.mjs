@@ -23,6 +23,9 @@ const child = spawn(process.execPath, ['--enable-source-maps', 'runtime/run.mjs'
     // Unreachable: the workers log it and try again.
     DATABASE_URL: 'postgres://openmaic:unused@127.0.0.1:9/openmaic',
     OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
+    // Public listeners deliberately never publish a local token.
+    OPENMAIC_RUNTIME_PUBLIC: 'false',
+    OPENMAIC_RUNTIME_HOST: '127.0.0.1',
     OPENMAIC_RUNTIME_CONNECTION_FILE: file,
   },
   stdio: ['ignore', 'pipe', 'pipe'],

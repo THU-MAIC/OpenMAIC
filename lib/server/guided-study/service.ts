@@ -36,6 +36,7 @@ import {
   type GuidedAction,
 } from './teaching';
 import { learnerProject } from './learner-project';
+import { dispatchStudyWork } from '@/lib/server/runtime/study-work';
 import { currentDraft, pendingWork, studyWork, wakeTeaching } from './worker';
 import { inspectSubmissionFile, retainSubmissionFile, releaseSubmissionFiles } from './attachments';
 
@@ -193,7 +194,9 @@ export async function actOnGuided(
         // A worker cannot borrow the request's transient credentials.
         await authorizeStudyWorker(tx.db, ownerId, study.courseId);
         beforeTeaching?.(study.courseId);
-        tx.afterCommit(() => wakeTeaching(ownerId, id));
+        tx.afterCommit(() =>
+          dispatchStudyWork('guided-teaching', studyDatabase, () => wakeTeaching(ownerId, id)),
+        );
       }
       if (file) await retainSubmissionFile(tx, study.id, file);
       if (action.action === 'reset') await releaseSubmissionFiles(tx, study.id);

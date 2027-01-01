@@ -21,6 +21,7 @@ vi.mock('@/lib/server/health', () => ({
 }));
 
 import { startRuntimeSchemaMonitor } from '@/lib/persistence/schema-boot-check';
+import { isStudyWorker } from '@/lib/server/runtime/study-work';
 import { startBackgroundWorkers } from '@/lib/server/runtime/workers';
 import { resolveRuntimeConfiguration, startRuntime, type RuntimeHandle } from '@/runtime/start';
 
@@ -78,6 +79,7 @@ describe('OPENMAIC_RUNTIME_ROLE', () => {
     const get = await start({ OPENMAIC_RUNTIME_ROLE: 'api' });
     expect(startBackgroundWorkers).not.toHaveBeenCalled();
     expect(startRuntimeSchemaMonitor).toHaveBeenCalledOnce();
+    expect(isStudyWorker()).toBe(false);
     expect(host.registerHost).toHaveBeenCalledExactlyOnceWith('api');
     expect((await get('/v1/capabilities', local())).status).toBe(200);
   });
@@ -85,6 +87,7 @@ describe('OPENMAIC_RUNTIME_ROLE', () => {
   it('worker runs the workers and answers only its health', async () => {
     const get = await start({ OPENMAIC_RUNTIME_ROLE: 'worker' }, { staticDir: directory });
     expect(startBackgroundWorkers).toHaveBeenCalledOnce();
+    expect(isStudyWorker()).toBe(true);
     expect(host.registerHost).toHaveBeenCalledExactlyOnceWith('worker');
     expect(fs.existsSync(connectionFile)).toBe(false);
     expect(await (await get('/api/health')).json()).toEqual({ success: true, status: 'ok' });

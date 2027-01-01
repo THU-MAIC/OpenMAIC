@@ -49,21 +49,36 @@ export function requestUrl(req: IncomingMessage): string | undefined {
   return URL.canParse(url) ? url : undefined;
 }
 
+const UPLOAD_IDLE_MS = 60_000;
+
+// Only while waiting for input. Closing the request interrupts a pending read
+// even if the peer sent headers and never sent the first byte.
+export function uploadDeadline(req: IncomingMessage, ms = UPLOAD_IDLE_MS) {
+  return setTimeout(() => req.destroy(), ms).unref();
+}
+
 /**
  * The request's body, read from the connection only as it is asked for: one
  * nobody reads is left to Node, and a large upload never collects here.
  */
-export function webBody(req: IncomingMessage): ReadableStream<Uint8Array> {
+export function webBody(req: IncomingMessage, idleMs = UPLOAD_IDLE_MS): ReadableStream<Uint8Array> {
+  let deadline: NodeJS.Timeout | undefined;
   let chunks: AsyncIterator<Buffer> | undefined;
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         chunks ??= req.iterator({ destroyOnReturn: false }) as AsyncIterator<Buffer>;
-        const { done, value } = await chunks.next();
-        if (done) controller.close();
-        else controller.enqueue(new Uint8Array(value));
+        if (idleMs) deadline = uploadDeadline(req, idleMs);
+        try {
+          const { done, value } = await chunks.next();
+          if (done) controller.close();
+          else controller.enqueue(new Uint8Array(value));
+        } finally {
+          clearTimeout(deadline);
+        }
       },
       async cancel() {
+        clearTimeout(deadline);
         await chunks?.return?.();
       },
     },
@@ -123,6 +138,7 @@ export function rawHandlerOf(
     request: Request,
     params: Readonly<Record<string, string>>,
   ) => Response | Promise<Response>,
+  tunnel = false,
 ): RuntimeRawHandler {
   return async (req, res, params) => {
     const gone = new AbortController();
@@ -130,7 +146,7 @@ export function rawHandlerOf(
     const request = new Request(requestUrl(req)!, {
       method: req.method,
       headers: webHeaders(req),
-      body: webBody(req),
+      body: webBody(req, tunnel ? 0 : undefined),
       duplex: 'half',
       signal: gone.signal,
     } as RequestInit);

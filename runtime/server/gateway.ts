@@ -14,6 +14,9 @@ import type {
   RuntimeWebExtensions,
 } from '@/runtime/extensions';
 import { coreRoutes } from '@/runtime/routes';
+import { MAX_EXTRACT_DOCUMENT_FILE_SIZE_BYTES } from '@/lib/constants/generation';
+import { capBodyStream } from '@/lib/server/capped-stream';
+import { apiError } from '@/lib/server/api-response';
 import { createLogger } from '@/lib/logger';
 import { applyFrameSecurityHeaders } from '@/lib/server/frame-security';
 import { healthReport, isDatabaseReady } from '@/lib/server/health';
@@ -42,6 +45,7 @@ const log = createLogger('Runtime');
 const NO_STORE = { headers: { 'cache-control': 'no-store' } };
 
 export interface GatewayOptions {
+  readonly uploadIdleMs?: number;
   readonly authenticator: Authenticator;
   readonly handlers: HandlerTable;
   readonly extensions: RuntimeWebExtensions;
@@ -115,6 +119,32 @@ function chain(routes: readonly CompiledRoute[], last: Route): Route {
   return (request) => answer(request, 0);
 }
 
+// Contract operations enforce their own limits after admission. Direct readers
+// parse JSON or multipart here, with room for the PDF form fields and boundary.
+async function boundedRequest(request: Request, answer: Route): Promise<Response> {
+  if (!request.body) return answer(request);
+  const pathname = getUrl(request).pathname;
+  const limit =
+    pathname === '/api/access-code/verify'
+      ? 16 * 1024
+      : pathname === '/api/parse-pdf'
+        ? MAX_EXTRACT_DOCUMENT_FILE_SIZE_BYTES + 1024 * 1024
+        : 200 * 1024 * 1024;
+  const tooLarge = () => apiError('INVALID_REQUEST', 413, 'Request body too large');
+  if (Number(request.headers.get('content-length')) > limit) return tooLarge();
+  const capped = capBodyStream(request.body, limit);
+  try {
+    const response = await answer(
+      new Request(request, { body: capped.stream, duplex: 'half' } as RequestInit),
+    );
+    // Some parsers translate every read failure into a malformed-body response.
+    return capped.exceeded() ? tooLarge() : response;
+  } catch (error) {
+    if (capped.exceeded()) return tooLarge();
+    throw error;
+  }
+}
+
 export function createGateway(options: GatewayOptions): ListenerFactory {
   const { extensions, publicMode } = options;
   const site = createStaticSite(extensions);
@@ -145,7 +175,9 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
           method,
           pattern,
           handler: answer,
-          ...(duplex && { rawHandler: rawHandlerOf(answer) }),
+          ...(duplex && {
+            rawHandler: rawHandlerOf(answer, pattern === '/api/sandbox/preview/tunnel'),
+          }),
         };
       }),
     ]);
@@ -173,7 +205,7 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
       const { pathname } = getUrl(request);
       if (pathname.startsWith('/api/v1/')) return answerBrowserRequest(request, runtime.call);
       if (pathname.startsWith('/v1/')) return runtime.answer(request);
-      return core(request);
+      return boundedRequest(request, core);
     };
     const route = chain(hostRoutes, upstream);
     /** The host's first; one of core's own only where the host has no route in its place. */
@@ -214,10 +246,17 @@ export function createGateway(options: GatewayOptions): ListenerFactory {
               signal,
               ...(method === 'GET' || method === 'HEAD'
                 ? {}
-                : { body: webBody(req), duplex: 'half' }),
+                : { body: webBody(req, options.uploadIdleMs), duplex: 'half' }),
             } as RequestInit),
           ));
         const headers = new Headers(response.headers);
+        const { pathname } = getUrl(incoming);
+        if (
+          (pathname.startsWith('/api/') || pathname.startsWith('/v1/')) &&
+          !headers.has('cache-control')
+        ) {
+          headers.set('cache-control', 'private, no-store');
+        }
         applyFrameSecurityHeaders(headers);
         gate.decorate(headers);
         await sendResponse(req, res, response, headers);

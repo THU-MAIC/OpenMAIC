@@ -36,6 +36,7 @@ import { studyExplainBoard } from './whiteboard';
 import { installedProject } from './catalog';
 import { applyStudyCommand, type StudyAdmission } from './commands';
 import { authorizeProjectCourse, authorizeStudy } from './study-access';
+import { dispatchStudyWork } from '@/lib/server/runtime/study-work';
 import { wakeLearningExecution } from './lifecycle-schedule';
 
 async function requireStudyScene(principal: OwnerPrincipal, stageId: string, sceneId: string) {
@@ -274,7 +275,9 @@ export async function submitStudyAction(
     commandStudy(principal, id, command, admission),
   );
   if (!accepted.receipt.duplicate) {
-    if (action === 'evaluate' || action === 'compile') wakeLearningExecution();
+    if (action === 'evaluate' || action === 'compile') {
+      await dispatchStudyWork('learning-execution', async () => store.pool, wakeLearningExecution);
+    }
     return accepted;
   }
   const { rows } = await store.pool.query<{ result: unknown }>(

@@ -16,6 +16,9 @@ vi.mock('@/lib/server/legacy-classroom-import', () => ({
 vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
   startCheckpointCollector: () => ({ stop: async () => {} }),
 }));
+vi.mock('@/lib/server/guided-study/worker', () => ({
+  startGuidedRecovery: () => ({ stop: async () => {} }),
+}));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: () => ({ stop: async () => {} }),
 }));
