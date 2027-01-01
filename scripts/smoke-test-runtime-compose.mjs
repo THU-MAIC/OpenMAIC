@@ -1,20 +1,19 @@
 #!/usr/bin/env node
 /**
- * The web server and the Runtime as `docker compose` starts them, in one
- * container, or with `runtime` as `docker compose --profile runtime` does, in
- * one each: generate a course through the web server, then stop the Runtime in
- * the middle of a second one, which has to hand it back, and start it again to
- * finish it. In one container, also kill it in the middle of a third one: the
- * container restarts by itself. Only the model is a fake.
+ * OpenMAIC as `docker compose` starts it, in one container, or with `worker` as
+ * `docker compose --profile worker` does, with the background workers in another:
+ * load the page, generate a course through the API, then stop the container with
+ * the workers in the middle of a second one, which has to hand it back, and start
+ * it again to finish it. Also kill it in the middle of a third one. Only the
+ * model is a fake.
  *
- *     node scripts/smoke-test-runtime-compose.mjs <image> [runtime]
+ *     node scripts/smoke-test-runtime-compose.mjs <image> [worker]
  *
  * Needs Docker and nothing installed. It works in a directory and a Compose
  * project of its own and removes both.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { connect, createServer } from 'node:net';
@@ -24,8 +23,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const [image, profile] = process.argv.slice(2);
-assert.ok(image, 'Usage: node scripts/smoke-test-runtime-compose.mjs <image> [runtime]');
-/** The service whose container the Runtime is in. */
+assert.ok(image, 'Usage: node scripts/smoke-test-runtime-compose.mjs <image> [worker]');
+/** The service whose container the workers are in. */
 const host = profile ?? 'openmaic';
 
 // Node runs the TypeScript below as it is, but wants the extension of an import.
@@ -69,7 +68,7 @@ async function until(what, seconds, probe) {
   }
 }
 
-// Slow enough to stop the Runtime while the outline is being written.
+// Slow enough to stop the workers while the outline is being written.
 const model = await startFakeModel(300);
 // The fake listens on this machine's loopback, which a container does not reach.
 const relay = createServer((socket) => {
@@ -87,12 +86,7 @@ try {
   const write = (file, lines) => writeFileSync(path.join(directory, file), `${lines.join('\n')}\n`);
   write('.env.local', [
     'ALLOW_LOCAL_NETWORKS=true',
-    ...(profile
-      ? [
-          'OPENMAIC_RUNTIME_URL=http://runtime:4000',
-          `OPENMAIC_RUNTIME_SERVICE_KEY=${randomBytes(48).toString('base64')}`,
-        ]
-      : []),
+    ...(profile ? ['OPENMAIC_RUNTIME_ROLE=api'] : []),
   ]);
   write('openmaic.yml', [
     'providers:',
@@ -109,13 +103,24 @@ try {
     volumes: ['./openmaic.yml:/app/openmaic.yml:ro'],
   };
   write('docker-compose.override.yml', [
-    JSON.stringify({ services: { openmaic: service, runtime: service } }),
+    JSON.stringify({ services: { openmaic: service, worker: service } }),
   ]);
 
   compose('up', '--detach', '--no-build', '--quiet-pull');
   const client = createRuntimeClient({ baseUrl: 'http://127.0.0.1:3000/api' });
-  await until('the web server reaches the Runtime', 90, () => client.getCapabilities());
-  say('the web server reaches the Runtime');
+  await until('the API answers', 90, () => client.getCapabilities());
+  say('the API answers');
+
+  const page = await fetch('http://127.0.0.1:3000/');
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('x-frame-options'), 'SAMEORIGIN');
+  assert.match(html, /window\.__OPENMAIC_BOOTSTRAP__ = \{/);
+  const [script] = /\/assets\/index-[\w-]+\.js/.exec(html) ?? [];
+  const asset = await fetch(`http://127.0.0.1:3000${script}`);
+  assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.match(asset.headers.get('cache-control'), /immutable/);
+  say('the page and its script load');
 
   const start = async (idempotencyKey) => {
     const body = { requirement: 'Teach photosynthesis', outlineReview: 'auto' };
@@ -133,7 +138,7 @@ try {
 
   const working = async (idempotencyKey) => {
     const id = await start(idempotencyKey);
-    await until(`the Runtime works on ${id}`, 30, async () =>
+    await until(`the workers have ${id}`, 30, async () =>
       compose('logs', host).includes(`claimed ${id}`),
     );
     await delay(1000);
@@ -145,26 +150,21 @@ try {
     .split('\n')
     .filter((line) => line.startsWith(`${host} `));
   // 137 would be the end of the grace period.
-  assert.equal(stopped, profile ? 'runtime 143' : 'openmaic 0');
+  assert.equal(stopped, `${host} 143`);
   assert.match(compose('logs', host), new RegExp(`${second}: interrupted`));
-  if (profile) {
-    assert.equal(compose('exec', '-T', 'openmaic', 'ls', 'data/runtime').trim(), '');
-  }
-  say('the Runtime stopped and handed the second course back');
+  say('the workers stopped and handed the second course back');
 
   compose('start', host);
   await completed(second);
   say('started again and finished it');
 
-  if (profile) {
-    assert.doesNotMatch(compose('logs', 'openmaic'), /GenerationRunner/);
-  } else {
-    const third = await working('third');
-    compose('exec', '-T', host, 'pkill', '-KILL', '-f', 'runtime/run.mjs');
-    await completed(third);
-    assert.match(compose('logs', host), /The Runtime exited \(SIGKILL\)/);
-    say('killed the Runtime: the container restarted and finished the third course');
-  }
+  const third = await working('third');
+  compose('kill', '--signal', 'SIGKILL', host);
+  compose('start', host);
+  await completed(third);
+  say('killed the workers: started again, they finished the third course');
+
+  if (profile) assert.doesNotMatch(compose('logs', 'openmaic'), /GenerationRunner/);
   assert.deepEqual(model.unexpected, []);
 } catch (error) {
   // First, so that nothing below can hide it.

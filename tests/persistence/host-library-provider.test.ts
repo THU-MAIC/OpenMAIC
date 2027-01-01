@@ -55,7 +55,7 @@ function courseDocument(stageId: string) {
 
 describe('library provider', () => {
   let pool: PGlitePool;
-  let web: typeof import('../helpers/web-runtime');
+  let web: typeof import('../helpers/runtime');
   let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>>;
 
   beforeEach(async () => {
@@ -96,7 +96,7 @@ describe('library provider', () => {
     // Seeding went through the stores, which sealed the (empty) registration;
     // each test registers its own, as a fresh process would.
     resetPersistenceHooksForTests();
-    web = await import('../helpers/web-runtime');
+    web = await import('../helpers/runtime');
     runtime = await web.startTestRuntime();
   }, 30_000);
 

@@ -44,7 +44,7 @@ export class LocalMaterialByteStore implements MaterialByteStore {
   private readonly root: string;
 
   constructor(root: string = serverDataRoot()) {
-    this.root = resolve(/* turbopackIgnore: true */ root);
+    this.root = resolve(root);
   }
 
   /** Written to a temporary file and renamed into place: a reader never sees a torn object. */

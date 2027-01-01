@@ -8,7 +8,10 @@
     "loading": "Loading...",
     "loadingClassroom": "Loading classroom...",
     "retry": "Retry",
-    "close": "Close"
+    "close": "Close",
+    "pageNotFound": "Page not found",
+    "pageFailed": "This page could not be displayed.",
+    "reload": "Reload"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "The image service rejected the current API key. Check it in Settings.",

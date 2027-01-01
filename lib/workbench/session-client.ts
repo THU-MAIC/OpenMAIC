@@ -1,7 +1,7 @@
 /**
  * The workbench conversations as the browser calls them: the list and the
- * commands of the `sessions` of the Runtime contract, which the web server
- * forwards under `/api/v1`.
+ * commands of the `sessions` of the Runtime contract, served to
+ * browsers under `/api/v1`.
  *
  * A message whose answer never came may have been delivered. Its text goes back
  * to the composer, and sending the same again is the same intent: it goes out
@@ -122,7 +122,7 @@ const rowOf = (session: SessionListItem): ProHomeSessionItem => ({
 
 /** The client over `fetchImpl`. A refusal is the SDK's `RuntimeApiError`. */
 export function createSessionClient(fetchImpl: typeof fetch) {
-  // No token: the web server resolves the owner from the page's own identity.
+  // No token: the server resolves the owner from the page's own identity.
   const runtime = createRuntimeClient({ baseUrl: '/api', fetch: fetchImpl });
   /** The last message without an answer, by conversation ('' for a new one). */
   const unanswered = new Map<string, { said: string; key: string; at: number }>();

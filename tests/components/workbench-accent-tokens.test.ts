@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
-const tokenFile = 'app/workbench-accent.css';
+const tokenFile = 'web/workbench-accent.css';
 const covered = [
   'components/workbench/workspace-shell.css',
   'components/workbench/composer-input.css',
@@ -29,7 +29,7 @@ describe('workbench accent tokens', () => {
   it('loads the shared roles only once, at the root', () => {
     const root = read(tokenFile);
     expect(
-      read('app/globals.css').match(/@import ['"]\.\/workbench-accent\.css['"]/g),
+      read('web/globals.css').match(/@import ['"]\.\/workbench-accent\.css['"]/g),
     ).toHaveLength(1);
     expect(root).toMatch(/:root\s*\{/);
     expect(root).toMatch(/\.dark\s*\{/);

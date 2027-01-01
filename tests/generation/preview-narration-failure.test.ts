@@ -24,10 +24,14 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
     locale: 'en-US',
   }),
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: () => {}, replace: () => {} }),
-  useSearchParams: () => new URLSearchParams('run=run-AAAAAAAAAAAAAAAA'),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+    useSearchParams: () => [new URLSearchParams('run=run-AAAAAAAAAAAAAAAA'), vi.fn()],
+  };
+});
 const followed = vi.hoisted(() => ({ view: null as RunView | null }));
 vi.mock('@/lib/generation-run-client/use-generation-run', () => ({
   useGenerationRun: () => ({
@@ -46,7 +50,7 @@ vi.mock('@/lib/generation-run-client/commands', () => ({
   retryPausedRun: vi.fn(),
 }));
 
-import GenerationPreviewPage from '@/app/generation-preview/page';
+import GenerationPreviewPage from '@/web/pages/generation-preview';
 import { viewFromSnapshot } from '@/lib/generation-run-client/reducer';
 import { outline, snapshot } from '../generation-run-client/fixtures';
 

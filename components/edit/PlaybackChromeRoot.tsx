@@ -1,7 +1,7 @@
 'use client';
 
 import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router-dom';
 import { exitClassroom } from '@/lib/workbench/classroom-exit';
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
@@ -1916,7 +1916,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     // The keyboard can shorten a portrait viewport past its width without rotating the phone.
     const mobileLandscape = viewportLandscape && portraitComposerWidth !== visibleViewport?.width;
     const rotateClassroom = mobile && landscapeRequested && !mobileLandscape;
-    const router = useRouter();
+    const navigate = useNavigate();
     const exitHref = useClassroomExitHref();
     // `null` is the classroom (roundtable) tab. The choice persists across scenes,
     // so notes and chat keep following playback.
@@ -1979,7 +1979,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const exitMobileClassroom = () => {
       if (document.fullscreenElement) void document.exitFullscreen();
       if (hostPanel.onMobileExit) hostPanel.onMobileExit();
-      else exitClassroom(router, new URLSearchParams(window.location.search), exitHref);
+      else exitClassroom(navigate, new URLSearchParams(window.location.search), exitHref);
     };
 
     return (

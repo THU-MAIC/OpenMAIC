@@ -1,7 +1,7 @@
 import { createHmac } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { throughGate } from '../helpers/web-server';
+import { throughGate } from '../helpers/browser';
 import { ACCESS_TOKEN_MAX_AGE_MS } from '@/lib/server/access-token-shared';
 
 const CODE = 'demo-code-that-is-long-enough';
@@ -62,7 +62,7 @@ describe('proxy access-token gate', () => {
 });
 
 // The retired classroom chat route has no handler. The access gate still
-// answers first; once it lets the request through, Next serves its own 404.
+// answers first; once it lets the request through, the Runtime answers its own 404.
 describe('proxy access-token gate for the retired POST /api/chat', () => {
   function legacyChatRequest(cookieValue?: string): Request {
     const headers = new Headers({ 'content-type': 'application/json' });

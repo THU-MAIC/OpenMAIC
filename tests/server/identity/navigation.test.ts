@@ -9,7 +9,7 @@ import {
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import { isDocumentNavigation } from '@/lib/server/identity/navigation';
-import { throughGate } from '../../helpers/web-server';
+import { throughGate } from '../../helpers/browser';
 
 /**
  * The page request establishes the anonymous owner (proxy.ts,
@@ -118,9 +118,6 @@ describe('the page request establishes the anonymous owner', () => {
 
   it.each([
     ['an API request', '/api/stages', {}],
-    ['an RSC fetch', '/classroom/x', { rsc: '1', 'sec-fetch-dest': 'empty' }],
-    ['a router prefetch', '/classroom/x', { 'next-router-prefetch': '1' }],
-    ['a Server Action', '/workbench', { 'next-action': 'abc' }],
     ['a script fetch', '/', { 'sec-fetch-dest': 'empty', accept: '*/*' }],
     ['an image', '/logo.png', { 'sec-fetch-dest': 'image', accept: 'image/*' }],
   ])('does not mint for %s', async (_label, path, headers) => {

@@ -21,10 +21,10 @@ import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
 import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
-import { startTestRuntime } from '../helpers/web-runtime';
+import { startTestRuntime } from '../helpers/runtime';
 import { MemoryStorage, NOW, course, dumpLegacyDatabases, freshBrowser } from './harness';
 import { DOCS_COURSE, GEN_IMAGE, NARRATION, TABLES_COURSE, seedLatestBrowser } from './fixtures';
-import { throughWebServer } from '../helpers/web-server';
+import { sendAsBrowser } from '../helpers/browser';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_legacy_browser_import_test';
@@ -73,7 +73,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
       return handlePersistenceRequest(request, { poolFactory: () => pool });
     }
     if (path.startsWith('/api/v1/')) {
-      return throughWebServer(request);
+      return sendAsBrowser(request);
     }
     if (path === '/api/identity/legacy-import-binding') {
       const route = await import('@/runtime/routes/legacy-import-binding');
@@ -338,7 +338,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
 
   /** The browser loading a page: the document request, through the proxy. */
   async function loadPage(path = '/'): Promise<void> {
-    const { throughGate } = await import('../helpers/web-server');
+    const { throughGate } = await import('../helpers/browser');
     const response = await throughGate(
       new Request(`http://localhost${path}`, {
         headers: {

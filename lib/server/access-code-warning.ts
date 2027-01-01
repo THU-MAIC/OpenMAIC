@@ -14,10 +14,8 @@ let warned = false;
 let warnedUnset = false;
 
 /**
- * The startup hook has no public API for the actual listening address. In
- * particular, `next dev` and `next start` ignore HOSTNAME and default to a
- * wildcard bind. Warn conservatively even when network exposure is unknown,
- * rather than interpreting a missing/loopback HOSTNAME as a safe deployment.
+ * Warn whatever address the server listens on: a reverse proxy or a container's
+ * published port can lead to a loopback one as well.
  * Keep the same truthiness check as the gate: do not trim the access code.
  */
 export function warnIfAccessCodeIsUnset(accessCode: string | undefined): void {

@@ -1,11 +1,11 @@
 /**
  * Marks a boot failure as a refused configuration.
  *
- * `instrumentation.ts` runs each fatal configuration check through
+ * `instrumentation-node.ts` runs each fatal configuration check through
  * {@link runConfigurationCheck}, so what such a check throws is reported as
  * "Invalid server configuration" with its message alone (the message names the
  * setting and the fix). Anything else that fails during boot — a module that
- * cannot be loaded (for example a chunk missing from a standalone build) or a
+ * cannot be loaded (for example a file missing from the build) or a
  * bug in startup code — is not marked, and is reported with its stack instead
  * (see `lib/server/boot-failure.ts`).
  */

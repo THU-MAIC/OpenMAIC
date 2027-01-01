@@ -9,15 +9,8 @@
     "Zlib",
     "Unlicense"
   ],
-  "fontPackages": ["@fontsource/", "@fontsource-variable/", "geist"],
+  "fontPackages": ["@fontsource/", "@fontsource-variable/"],
   "exceptions": [
-    {
-      "name": "geist",
-      "version": "1.7.0",
-      "path": "pnpm-lock.yaml",
-      "license": "SIL OPEN FONT LICENSE",
-      "reason": "The distributed LICENSE.txt identifies the SIL Open Font License version 1.1."
-    },
     {
       "name": "@darabonba/typescript",
       "version": "1.0.4",

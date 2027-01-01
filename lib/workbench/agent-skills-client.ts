@@ -1,6 +1,6 @@
 /**
  * The skills of the agent as the browser calls them: the `skills` of the
- * Runtime contract, which the web server forwards under `/api/v1`. A refusal is
+ * Runtime contract, served to browsers under `/api/v1`. A refusal is
  * the SDK's `RuntimeApiError`.
  */
 import {
@@ -12,7 +12,7 @@ import { sendCommand } from '@/lib/utils/runtime-command';
 
 const RUNTIME_BASE_URL = '/api';
 
-/** No token: the web server resolves the owner from the page's own identity. */
+/** No token: the server resolves the owner from the page's own identity. */
 const runtime = createRuntimeClient({
   baseUrl: RUNTIME_BASE_URL,
   fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),

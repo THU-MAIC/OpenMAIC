@@ -9,7 +9,7 @@ import { expect, it } from 'vitest';
 const serverExceptions = ['agent-runtime/generation-tools.ts -> lib/store/media-generation'];
 
 const clientPath = /^(?:components|lib\/(?:store|hooks))(?:\/|$)/;
-const framework = /^(?:next|react|react-dom)(?:\/|$)/;
+const framework = /^(?:react|react-dom|react-router-dom|vite)(?:\/|$)/;
 
 function serverImports(file: string, source: string) {
   // Include type imports, re-exports, literal import() and CommonJS require().
@@ -39,7 +39,7 @@ it('checks relative paths and lazy imports without matching comments or sibling 
       'runtime/example.ts',
       `
     // import 'react';
-    import type { T } from 'next/navigation';
+    import type { T } from 'react-router-dom';
     export * from '../../store/stage';
     void import('@/components/widget');
     require('@/lib/hooks/use-stage');
@@ -47,7 +47,7 @@ it('checks relative paths and lazy imports without matching comments or sibling 
   `,
     ),
   ).toEqual([
-    'runtime/example.ts -> next/navigation',
+    'runtime/example.ts -> react-router-dom',
     'runtime/example.ts -> lib/store/stage',
     'runtime/example.ts -> components/widget',
     'runtime/example.ts -> lib/hooks/use-stage',
@@ -97,7 +97,7 @@ function hasClientDirective(file: string) {
   return scanner.scan() === ts.SyntaxKind.StringLiteral && scanner.getTokenValue() === 'use client';
 }
 
-it('prevents new browser modules on the standalone worker graph', () => {
+it('prevents new browser modules in the Runtime', () => {
   const { metafile } = buildSync({
     entryPoints: ['runtime/main.ts'],
     bundle: true,
@@ -109,8 +109,8 @@ it('prevents new browser modules on the standalone worker graph', () => {
   });
   // What a deployment registers comes with the Runtime, its interface does not.
   const inputs = Object.keys(metafile.inputs);
-  expect(inputs).toContain('host/server.ts');
-  for (const file of ['host/web.tsx', 'host/proxy.ts', 'host/next.ts']) {
+  expect(inputs).toEqual(expect.arrayContaining(['host/server.ts', 'host/proxy.ts']));
+  for (const file of ['host/web.tsx', 'host/vite.ts']) {
     expect(inputs).not.toContain(file);
   }
   const found: string[] = [];

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { throughGate } from '../../helpers/web-server';
+import { throughGate } from '../../helpers/browser';
 import { OWNER_ROLES } from '@/lib/server/identity';
 import {
   resetOwnerAuthenticationForTests,

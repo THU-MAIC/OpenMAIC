@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
-import { throughGate } from '../../helpers/web-server';
+import { throughGate } from '../../helpers/browser';
 import {
   configureOwnerAuthentication,
   OWNER_ROLES,

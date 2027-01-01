@@ -4,10 +4,6 @@ interface ClassroomExitContext {
   readonly searchParams: Pick<URLSearchParams, 'get'>;
 }
 
-interface ClassroomExitRouter {
-  readonly push: (href: string) => void;
-}
-
 /**
  * Resolve where a standalone classroom should exit without depending on
  * browser globals, so direct links and SSR callers get the same safe default.
@@ -40,11 +36,11 @@ export function resolveClassroomExit({
 
 /** An explicit host route takes precedence over the default URL contract. */
 export function exitClassroom(
-  router: ClassroomExitRouter,
+  navigate: (href: string) => void,
   searchParams: Pick<URLSearchParams, 'get'>,
   hostHref?: string,
 ): void {
-  router.push(hostHref ?? resolveClassroomExit({ searchParams }).href);
+  navigate(hostHref ?? resolveClassroomExit({ searchParams }).href);
 }
 
 export function classroomExitLabelKey(

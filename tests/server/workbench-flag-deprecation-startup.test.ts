@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetWorkbenchFlagDeprecationWarningForTests } from '@/lib/server/workbench-flag-deprecation';
 
-// register() starts the background workers. Real ones keep polling the
+// registerNode() starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
@@ -46,12 +46,11 @@ const LEGACY_WORKBENCH_FLAG = 'NEXT_PUBLIC_PRO_WORKBENCH_ENABLED';
 beforeEach(() => {
   resetWorkbenchFlagDeprecationWarningForTests();
   vi.stubEnv('LOG_LEVEL', 'warn');
-  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv(WORKBENCH_FLAG, undefined);
   vi.stubEnv(LEGACY_WORKBENCH_FLAG, undefined);
   // Keep the unrelated startup warnings quiet so only this one can appear.
   vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
-  // register() refuses to boot without a database; these cases start past it.
+  // registerNode() refuses to boot without a database; these cases start past it.
   vi.stubEnv('DATABASE_URL', 'postgres://workbench-flag-test/openmaic');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   // Avoid installing shutdown listeners in the test process.
@@ -64,8 +63,8 @@ afterEach(() => {
 });
 
 async function boot(): Promise<void> {
-  const { register } = await import('@/instrumentation');
-  await register();
+  const { registerNode } = await import('@/lib/server/instrumentation-node');
+  await registerNode('standalone');
 }
 
 describe('deprecated workbench flag startup warning', () => {
@@ -99,15 +98,6 @@ describe('deprecated workbench flag startup warning', () => {
   ])('does not warn when %s', async (_case, current, previous) => {
     vi.stubEnv(WORKBENCH_FLAG, current);
     vi.stubEnv(LEGACY_WORKBENCH_FLAG, previous);
-
-    await boot();
-
-    expect(console.warn).not.toHaveBeenCalled();
-  });
-
-  it('does not run on Edge', async () => {
-    vi.stubEnv('NEXT_RUNTIME', 'edge');
-    vi.stubEnv(LEGACY_WORKBENCH_FLAG, 'true');
 
     await boot();
 

@@ -1,6 +1,6 @@
 /**
- * holdProcessExit: Next.js' own SIGTERM/SIGINT exit is held until the app's
- * shutdown has settled, open requests keep a bounded grace, and the hold never
+ * holdProcessExit: an exit asked for on SIGTERM/SIGINT is held until the app's
+ * shutdown has settled, and the hold never
  * outlives its deadline or a caller that exits on its own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +22,6 @@ function hold(options: { exitOwnedElsewhere?: () => boolean } = {}) {
   const handle = holdProcessExit({
     shutdown: shutdown.promise,
     signalCode: 143,
-    httpGraceMs: 10_000,
     deadlineMs: 30_000,
     ...options,
   });
@@ -30,7 +29,7 @@ function hold(options: { exitOwnedElsewhere?: () => boolean } = {}) {
 }
 
 describe('holdProcessExit', () => {
-  it('defers the exit Next.js asks for until the shutdown has settled', async () => {
+  it('defers the exit another listener asks for until the shutdown has settled', async () => {
     const { finishShutdown } = hold();
     process.exit(143);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -57,32 +56,15 @@ describe('holdProcessExit', () => {
     handle.release();
   });
 
-  it('lets open requests finish until the grace after the signal, then exits with its code', async () => {
+  it("exits with the signal's code once the shutdown is done", async () => {
     const { finishShutdown } = hold();
-    finishShutdown();
-    await vi.advanceTimersByTimeAsync(9_999);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(exit).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(exit).toHaveBeenCalledWith(143);
-  });
-
-  it('exits as soon as Next.js asks once the shutdown is done', async () => {
-    const { finishShutdown } = hold();
-    finishShutdown();
-    await vi.advanceTimersByTimeAsync(2_000);
-    process.exit(0);
-    expect(exit).toHaveBeenCalledOnce();
-    expect(exit).toHaveBeenCalledWith(0);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(exit).toHaveBeenCalledOnce();
-  });
-
-  it('exits without the grace when the shutdown outlasted it', async () => {
-    const { finishShutdown } = hold();
-    await vi.advanceTimersByTimeAsync(15_000);
     finishShutdown();
     await vi.advanceTimersByTimeAsync(0);
-    expect(exit).toHaveBeenCalledWith(143);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(143);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(exit).toHaveBeenCalledOnce();
   });
 
   it('exits at the deadline when the shutdown never settles', async () => {
@@ -112,11 +94,10 @@ describe('holdProcessExit', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
-  it("keeps deferring Next.js' exit for an owner until it releases the hold", async () => {
+  it('keeps deferring another exit for an owner until it releases the hold', async () => {
     const { handle, finishShutdown } = hold({ exitOwnedElsewhere: () => true });
     finishShutdown();
-    // The grace runs out before Next.js asks (a request was still open).
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(0);
     process.exit(143);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(exit).not.toHaveBeenCalled();
@@ -129,7 +110,6 @@ describe('holdProcessExit', () => {
     const handle = holdProcessExit({
       shutdown: shutdown.promise,
       signalCode: 143,
-      httpGraceMs: 10_000,
       deadlineMs: 2 ** 31,
     });
     process.exit(143);
@@ -154,7 +134,6 @@ describe('holdProcessExit', () => {
     holdProcessExit({
       shutdown: shutdown.promise,
       signalCode: 143,
-      httpGraceMs: 0,
       deadlineMs: 30_000,
     });
     shutdown.reject(new Error('worker drain failed'));

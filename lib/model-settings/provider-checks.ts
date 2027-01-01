@@ -10,7 +10,7 @@ import {
 
 import type { PlanQuota } from './plan-status';
 
-// No token: the web server resolves the owner from the page's own identity.
+// No token: the server resolves the owner from the page's own identity.
 const runtime = createRuntimeClient({
   baseUrl: '/api',
   fetch: (input, init) => fetch(input, init),

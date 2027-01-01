@@ -98,6 +98,8 @@ export interface RuntimeWebExtensions {
   readonly httpRoutes?: readonly RuntimeHttpRoute[];
   /** The directory of the built web app, with its `index.html`. */
   readonly staticDir?: string;
+  /** The `index.html` to answer every page address with where there is no `staticDir`. */
+  readonly pageTemplate?: string;
   /**
    * What the page finds as `window.__OPENMAIC_BOOTSTRAP__`, in place of
    * `<!--OPENMAIC_BOOTSTRAP-->`; also `GET /api/bootstrap`. Any JSON value. The

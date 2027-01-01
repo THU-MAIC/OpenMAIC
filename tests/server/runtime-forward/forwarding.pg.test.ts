@@ -26,7 +26,7 @@ import {
   SERVICE_KEY,
   type Kernel,
 } from '../../kernel/server/_kernel';
-import { throughWebServer } from '../../helpers/web-server';
+import { sendAsBrowser } from '../../helpers/browser';
 
 const ACCESS_CODE = 'demo-code-that-is-long-enough';
 
@@ -43,8 +43,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
   beforeEach(() => {
     vi.stubEnv('OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER', '50');
     vi.stubEnv('OWNER_SINGLE_USER', undefined);
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     setDeploymentConfigForTests(MODEL_CONFIG);
   });
   afterEach(() => {
@@ -65,7 +64,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   async function v1(method: 'GET' | 'POST', path: string, headers: Headers, body?: unknown) {
-    return throughWebServer(request(method, `/api/v1${path}`, headers, body));
+    return sendAsBrowser(request(method, `/api/v1${path}`, headers, body));
   }
   let key = 0;
   async function start(headers: Headers, extra: object = {}): Promise<string> {
@@ -161,7 +160,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       const sent: string[] = [];
       const library = createCourseLibraryClient(async (url, init) => {
         sent.push(String(url));
-        const answer = await throughWebServer(
+        const answer = await sendAsBrowser(
           new Request(`http://localhost${String(url)}`, {
             ...init,
             headers: { ...(init!.headers as Headers), ...headers },
@@ -321,7 +320,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect(await listed({})).toContain(id);
       // The cursor of the anonymous owner's stream, sent by a reconnecting EventSource.
       const leave = new AbortController();
-      const response = await throughWebServer(
+      const response = await sendAsBrowser(
         new Request('http://localhost/api/v1/notifications', {
           headers: { 'last-event-id': '900' },
           signal: leave.signal,
@@ -385,7 +384,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       const who = browser();
       const id = await created('/courses', who, 'Before');
       const leave = new AbortController();
-      const stream = await throughWebServer(
+      const stream = await sendAsBrowser(
         new Request('http://localhost/api/v1/notifications?tail=true', {
           headers: who,
           signal: leave.signal,
@@ -461,8 +460,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       'v1 retry': () => v1('POST', `/generations/${id}/retry`, keyed, {}),
       'v1 cancel': () => v1('POST', `/generations/${id}/cancel`, keyed),
       'job start': () =>
-        throughWebServer(request('POST', '/api/generate-classroom', who, { requirement: 'x' })),
-      'job status': () => throughWebServer(request('GET', `/api/generate-classroom/${id}`, who)),
+        sendAsBrowser(request('POST', '/api/generate-classroom', who, { requirement: 'x' })),
+      'job status': () => sendAsBrowser(request('GET', `/api/generate-classroom/${id}`, who)),
     };
     const seen: Record<string, unknown> = {};
     const expected: Record<string, unknown> = {};
@@ -513,7 +512,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     };
     const answers = [
       await v1('POST', '/generations', headers, { requirement: 'x' }),
-      await throughWebServer(
+      await sendAsBrowser(
         request('POST', '/api/generate-classroom', headers, { requirement: 'x' }),
       ),
     ];
@@ -571,7 +570,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect(answer.status).toBe(500);
       expect(await answer.json()).toMatchObject({ error: { code: 'START_CHECK_FAILED' } });
     }
-    const headless = await throughWebServer(
+    const headless = await sendAsBrowser(
       request('POST', '/api/generate-classroom', who, { requirement: 'x' }),
     );
     expect(headless.status).toBe(500);
@@ -599,10 +598,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
 
   describe('the headless classroom API', () => {
     async function submit(headers: Headers, body: unknown = { requirement: 'Teach' }) {
-      return throughWebServer(request('POST', '/api/generate-classroom', headers, body));
+      return sendAsBrowser(request('POST', '/api/generate-classroom', headers, body));
     }
     async function poll(headers: Headers, jobId: string) {
-      return throughWebServer(request('GET', `/api/generate-classroom/${jobId}`, headers));
+      return sendAsBrowser(request('GET', `/api/generate-classroom/${jobId}`, headers));
     }
 
     it('starts a generation of the browser’s owner with every request, whatever key it sends', async () => {
@@ -615,23 +614,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect((await listed(who)).sort()).toEqual(ids.sort());
       expect((await poll(who, ids[0]!)).status).toBe(200);
       expect((await poll(other, ids[0]!)).status).toBe(404);
-    });
-
-    it('answers 503 in its own envelope while the Runtime is away', async () => {
-      const who = browser();
-      const { jobId } = await (await submit(who)).json();
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:9');
-      for (const response of [await submit(who), await poll(who, jobId)]) {
-        expect(response.status).toBe(503);
-        expect(response.headers.get('retry-after')).toBe('5');
-        expect(await response.json()).toMatchObject({
-          success: false,
-          errorCode: 'RUNTIME_UNAVAILABLE',
-        });
-      }
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-      expect(await listed(who)).toEqual([jobId]);
-      expect((await poll(who, jobId)).status).toBe(200);
     });
   });
 });

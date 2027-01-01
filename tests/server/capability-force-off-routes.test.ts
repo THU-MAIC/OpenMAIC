@@ -111,7 +111,7 @@ describe('capability force-off route guards (#665)', () => {
     it('rejects a retired header before a disabled provider can be called', async () => {
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
       vi.stubEnv('ACCESS_CODE', '');
-      const { throughGate } = await import('../helpers/web-server');
+      const { throughGate } = await import('../helpers/browser');
       const response = await throughGate(
         jsonRequest(
           'http://localhost/api/generate/tts',

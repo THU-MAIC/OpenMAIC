@@ -308,7 +308,7 @@ When the maintainers decide enough releases have passed:
 
 1. Delete `lib/legacy-browser-import/` and its tests (`tests/legacy-browser-import/`,
    `e2e/tests/legacy-browser-import.spec.ts`), with `components/model-settings-init.tsx`
-   (and its uses in `app/layout.tsx` and `components/access-code-guard.tsx`), the
+   (and its uses in `web/layout.tsx` and `components/access-code-guard.tsx`), the
    proposal saving and `legacyModelSettings` in `lib/store/settings.ts` (the
    fields are still dropped) and its cases in
    `tests/store/settings-model-settings-migration.test.ts`, and the model

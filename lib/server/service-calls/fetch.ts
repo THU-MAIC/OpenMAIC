@@ -151,7 +151,7 @@ export async function serviceFetch<Input extends string | URL | Request>(
     let refusal: ReturnType<typeof refusalOf>;
     try {
       refusal = refusalOf(answer, label);
-      // As for the other hooks: a 401 is about the web server's own key to the Runtime.
+      // As for the other hooks: a 401 is about the caller's own credential.
       if (refusal.status === 401 || refusal.status > 499) {
         throw new Error(`${label} refused with ${refusal.status}; use a 4xx other than 401`);
       }

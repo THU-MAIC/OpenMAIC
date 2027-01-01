@@ -281,6 +281,10 @@ describe('the gate', () => {
     expect(JSON.parse(refused.text).error.code).toBe('UNAUTHENTICATED');
     expect((await send('/api/access-code/status')).status).toBe(200);
     expect((await send('/api/health/ready')).status).toBe(503);
+    // What a page starts with, before it can ask for the code. Nothing but reading it.
+    expect((await send('/api/bootstrap')).status).toBe(200);
+    expect((await send('/api/bootstrap', { method: 'POST' })).status).toBe(401);
+    expect((await send('/api/bootstrap/x')).status).toBe(401);
     const cookie = `openmaic_access=${createAccessToken(ACCESS_CODE)}`;
     expect((await send('/api/v1/capabilities', { headers: { cookie } })).status).toBe(200);
     const other = `openmaic_access=${createAccessToken('another-code')}`;
@@ -688,6 +692,39 @@ describe('the web app', () => {
     expect([part.status, part.text]).toEqual([206, 'svg']);
     const head = await send('/logo.svg', { method: 'HEAD' });
     expect([head.headers.get('content-length'), head.text]).toEqual(['6', '']);
+  });
+
+  it('gives a page from elsewhere the owner its next requests go on with', async () => {
+    const answer = await send('/api/bootstrap');
+    expect(answer.headers.get('set-cookie')).toMatch(/^anonymous_id=/);
+    const headers = { 'sec-fetch-site': 'cross-site' };
+    expect((await send('/api/bootstrap', { headers })).headers.get('set-cookie')).toBeNull();
+  });
+
+  it('compresses what is worth it, for those who take it', async () => {
+    const script = 'let a;'.repeat(1000);
+    write('assets/large-B4x9_kQz.js', script);
+    const ask = async (encoding: string, init: RequestInit = {}) => {
+      const answer = await fetch(`${base}/assets/large-B4x9_kQz.js`, {
+        ...init,
+        headers: { ...init.headers, 'accept-encoding': encoding },
+      });
+      return { answer, text: await answer.text() };
+    };
+    for (const encoding of ['gzip', 'br, gzip;q=0.5', '*']) {
+      const { answer, text } = await ask(encoding);
+      expect(answer.headers.get('content-encoding'), encoding).toBe('gzip');
+      expect(answer.headers.get('vary')).toBe('accept-encoding');
+      expect(text).toBe(script);
+    }
+    for (const encoding of ['identity', 'gzip;q=0']) {
+      const { answer, text } = await ask(encoding);
+      expect(answer.headers.get('content-encoding'), encoding).toBeNull();
+      expect(answer.headers.get('content-length')).toBe(String(script.length));
+      expect(text).toBe(script);
+    }
+    const part = await ask('gzip', { headers: { range: 'bytes=0-4' } });
+    expect([part.answer.status, part.text]).toEqual([206, 'let a']);
   });
 
   it('serves nothing outside of its directory, and no page for a missing file or route', async () => {

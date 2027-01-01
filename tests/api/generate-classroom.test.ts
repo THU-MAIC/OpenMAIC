@@ -3,8 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { StoredRun } from '@/lib/server/generation/run/store';
 import type { GenerationRunMediaCheckpoint } from '@/lib/server/generation/run/types';
 
-import { startTestRuntime } from '../helpers/web-runtime';
-import { throughWebServer } from '../helpers/web-server';
+import { startTestRuntime } from '../helpers/runtime';
+import { sendAsBrowser } from '../helpers/browser';
 
 const mocks = vi.hoisted(() => ({
   buildRequestOrigin: vi.fn(),
@@ -123,11 +123,11 @@ async function postGenerateClassroom(body: unknown) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return throughWebServer(request);
+  return sendAsBrowser(request);
 }
 
 async function pollJob(jobId: string) {
-  return throughWebServer(new Request(`http://localhost/api/generate-classroom/${jobId}`));
+  return sendAsBrowser(new Request(`http://localhost/api/generate-classroom/${jobId}`));
 }
 
 function readyMaterial(id: string, ownerId = 'owner-1') {
@@ -511,7 +511,7 @@ describe('POST /api/generate-classroom', () => {
     });
 
     it('on invalid JSON', async () => {
-      const res = await throughWebServer(
+      const res = await sendAsBrowser(
         new Request('http://localhost/api/generate-classroom', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

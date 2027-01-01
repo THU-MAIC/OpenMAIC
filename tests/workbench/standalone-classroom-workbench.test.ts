@@ -15,10 +15,13 @@ import { WorkbenchPanelProvider } from '@/lib/workbench/panel-context';
 
 const probe = vi.hoisted(() => ({
   playbackProps: null as Record<string, unknown> | null,
-  replace: vi.fn(),
+  navigate: vi.fn(),
   workbench: true,
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: probe.replace }) }));
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => probe.navigate,
+}));
 vi.mock('@/lib/config/feature-flags', () => ({
   isMaicEditorEnabled: () => true,
   isWorkbenchEnabled: () => probe.workbench,
@@ -73,7 +76,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   probe.playbackProps = null;
-  probe.replace.mockClear();
+  probe.navigate.mockClear();
   probe.workbench = true;
   runtime(true);
   useStageStore.setState({
@@ -108,7 +111,7 @@ describe('the standalone classroom with the workbench', () => {
   it('opens the course in the workspace, in the right pane', async () => {
     await render();
     await act(async () => (probe.playbackProps!.onOpenInWorkspace as () => void)());
-    expect(probe.replace).toHaveBeenCalledWith('/workspace?course=stage-1');
+    expect(probe.navigate).toHaveBeenCalledWith('/workspace?course=stage-1', { replace: true });
   });
 
   it('keeps Learn | Edit but no way in while the workspace is unreachable', async () => {

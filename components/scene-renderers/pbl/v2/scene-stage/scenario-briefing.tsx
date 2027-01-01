@@ -18,7 +18,6 @@
  */
 
 import { useMemo, type ReactNode } from 'react';
-import Image from 'next/image';
 import { BookOpen, Film, Target, User, Users } from 'lucide-react';
 import type { PBLProjectV2, PBLScenarioCharacter } from '@/lib/pbl/v2/types';
 import { trimmedPBLText } from '@/lib/pbl/v2/readers';
@@ -174,9 +173,8 @@ function CharacterCard({
   );
 }
 
-/** Avatar with graceful degradation: only LOCAL paths go through next/image
- *  (external URLs need pre-registered domains); anything else falls back to the
- *  name's initial on the scene accent — mirrors the ScenarioStage avatar. */
+/** Avatar with graceful degradation: only LOCAL paths are loaded;
+ *  anything else falls back to the name's initial on the scene accent — mirrors the ScenarioStage avatar. */
 function BriefingAvatar({
   name,
   avatar,
@@ -195,7 +193,7 @@ function BriefingAvatar({
       aria-hidden
     >
       {isImg ? (
-        <Image src={avatar} alt="" width={32} height={32} className="h-8 w-8 object-cover" />
+        <img src={avatar} alt="" width={32} height={32} className="h-8 w-8 object-cover" />
       ) : (
         initial
       )}

@@ -1,4 +1,4 @@
-// Standalone evals import the same server modules as Next. Resolve server-only
+// Standalone evals import the same server modules as the Runtime. Resolve server-only
 // for this process and allow tsx's CommonJS output to load ESM-only exports.
 // Setting --conditions=import globally breaks CommonJS dependencies such as pg.
 import { registerHooks } from 'node:module';

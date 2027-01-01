@@ -20,7 +20,7 @@ import {
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { Scene, Stage } from '@/lib/types/stage';
 
-import { startTestRuntime, v1 } from '../helpers/web-runtime';
+import { startTestRuntime, v1 } from '../helpers/runtime';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_course_rename_test';

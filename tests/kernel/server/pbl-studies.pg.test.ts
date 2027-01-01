@@ -27,8 +27,8 @@ import {
 } from '@/runtime/contract/generated/sdk';
 import { refuseCourseReads } from '../../helpers/course-access';
 import { authorSource } from '../../pbl/v3/author-fixture';
-import { throughWebServer } from '../../helpers/web-server';
-import { bootKernel, framesUntil, SERVICE_KEY, type Kernel } from './_kernel';
+import { sendAsBrowser } from '../../helpers/browser';
+import { bootKernel, framesUntil, type Kernel } from './_kernel';
 
 vi.mock('@/lib/server/courses/access', async (original) =>
   (await import('../../helpers/course-access')).revocableCourseAccess(original),
@@ -139,7 +139,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
     const body = await sample(kernel.local);
     const key = randomUUID();
-    await loseStudyResponse({ url: kernel.connection.url, serviceKey: SERVICE_KEY }, '', key, () =>
+    await loseStudyResponse({ url: kernel.connection.url }, '', key, () =>
       studyClient.openPblStudy({ idempotencyKey: key, body }),
     );
     const receipt = await studyCli(
@@ -340,15 +340,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     const owner = vi
       .spyOn(identity, 'withRequestOwner')
       .mockImplementation(async (_, handle) => handle(principal, new Headers()));
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     const page = createRuntimeClient({
       baseUrl: '/api',
       fetch: (url, init) => {
         const headers = new Headers(init?.headers);
         headers.set('x-openmaic-sandbox', '1');
         headers.set('origin', 'http://localhost');
-        return throughWebServer(
+        return sendAsBrowser(
           new Request(new URL(String(url), 'http://localhost'), { ...init, headers }),
         );
       },

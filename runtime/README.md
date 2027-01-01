@@ -1,6 +1,6 @@
 # Runtime
 
-The OpenMAIC Runtime kernel: one Node process that serves every client (the
+The OpenMAIC Runtime: one Node process that serves the web app and every client (the
 web app, the `openmaic` CLI, later desktop and embedded clients) through one
 public contract. See [#2605](https://github.com/THU-MAIC/OpenMAIC/issues/2605)
 for the plan.
@@ -11,6 +11,7 @@ runtime/
 ├── run.mjs          `pnpm runtime`: starts the build of it
 ├── bundle.mjs       Which build that is; builds again when the sources changed
 ├── start.ts         startRuntime({ identity }): workers + HTTP + connection file
+├── web-app.ts       What it serves browsers: the build of the web app and the host's part of it
 ├── extensions.ts    The types of a host's identity, gate and routes
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, call the operation
@@ -50,20 +51,21 @@ it imports the generated SDK and nothing else from here.
 The web app is a client too. Its pages use the generated SDK against
 `/api/v1/*`. The Runtime answers every `/api/*` route and the two pages an account
 provider sends the browser back to, `/auth/callback` and `/oauth/{plan}/callback`
-(`routes/`). Next serves the pages only. Until the Runtime serves those too, the web
-server stands in front of it (`lib/server/web-front.ts`): each request passes the
-checks of `server/gate.ts`, and what is the Runtime's goes to its private listener as
-it arrives, in both directions, with the service key. The web server does not start
-without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`:
+(`routes/`). It also serves the pages: `web-app.ts` gives it what `vite build` wrote to
+`dist/web/`, when that is there. Every request of a browser passes the checks of
+`server/gate.ts` first.
 
-- **By default the launcher sets them.** `pnpm dev`, `pnpm start` and the Docker
-  image start the Runtime, then the web server with its address and a key that
-  exists in memory only ([`launcher/`](../launcher/README.md)).
-- **With `OPENMAIC_RUNTIME_URL` in the configuration** they start the web server
-  alone, and the operator runs `pnpm runtime`.
-
-Hot reloads of `next dev` do not reach the Runtime: restart it after a change to
-what it runs.
+- `index.html` answers every page address. It has the page's `<head>` and its bootstrap
+  put in: the language, the features that are on and the host's own values. `GET
+  /api/bootstrap` answers with the same values. Neither needs the access code, so nothing private may be in it.
+- `pnpm start` and the Docker image run this process alone. In development Vite serves the
+  sources and passes everything else on, pages included ([`launcher/`](../launcher/README.md)). Hot reloads
+  do not reach the Runtime: restart it after a change to what it runs.
+- `OPENMAIC_RUNTIME_ROLE` splits it: `api` serves pages and API without the workers,
+  `worker` runs the workers alone.
+- Where other machines reach it, `OPENMAIC_RUNTIME_PUBLIC` says for whom: `true` for
+  browsers, which is what `pnpm start` and the image set, and otherwise for services with
+  `OPENMAIC_RUNTIME_SERVICE_KEY`, without the web app.
 
 What `/api/v1/*` does before it runs an operation
 (`lib/server/runtime-forward/browser-request.ts`):
@@ -81,8 +83,6 @@ What `/api/v1/*` does before it runs an operation
   `cookie`, `x-openmaic-principal`, hop-by-hop headers and what describes the
   browser's own connection (`host`, `content-length`, `content-encoding`,
   `accept-encoding`, `expect`).
-- The web server answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the
-  Runtime cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
   at the Runtime. A stream also ends within about 30 seconds after the browser is
   signed out or signed in as another owner.
@@ -146,8 +146,8 @@ writes it with esbuild.
   `node_modules`, and what is read from the project directory (`skills/`,
   `lib/prompts/`, the document parser, `openmaic.yml`).
 - **Worker threads** are built beside it. Start one as
-  `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, which this build and Next's
-  both recognize; any other form fails the build.
+  `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, the form this build recognizes;
+  any other one fails it.
 - **A host's hooks** are in it: `host/server.ts` is part of the start
   ([Hosting](../packages/docs/content/docs/hosting.mdx#the-host-directory)). A host
   that passes options to `startRuntime()` starts it from an entry of its own:
@@ -272,6 +272,7 @@ the types are in `extensions.ts`:
 | `requestGate(request)` | Runs first. Answers a `Response` to end the request, or changes to go on with, as `host/proxy.ts` does. It gets the request without its body |
 | `httpRoutes` | `{ method, pattern, handler, rawHandler }`, with patterns such as `/api/lists/{id}` and `/files/*`. They come before core's routes, and `next()` goes on to what a route shadows. A `rawHandler` gets Node's own request and response and comes before every `handler` |
 | `staticDir` | The built web app. `index.html` answers every page address |
+| `pageTemplate` | The `index.html` alone, where another server has the files: `pnpm dev` |
 | `renderBootstrap(request)` | JSON for `window.__OPENMAIC_BOOTSTRAP__`, escaped and put in place of `<!--OPENMAIC_BOOTSTRAP-->`. Also `GET /api/bootstrap` |
 | `renderHtmlHead(request)` | HTML in place of `<!--OPENMAIC_HEAD-->`, put in as it is |
 

@@ -11,6 +11,8 @@ export type RuntimeEnv = Readonly<Record<string, string | undefined>>;
 
 export const HOST_ENV = 'OPENMAIC_RUNTIME_HOST';
 export const PORT_ENV = 'OPENMAIC_RUNTIME_PORT';
+/** What hosting platforms set. Read where {@link PORT_ENV} is not set. */
+const PLATFORM_PORT_ENV = 'PORT';
 export const CONNECTION_FILE_ENV = 'OPENMAIC_RUNTIME_CONNECTION_FILE';
 export const PUBLIC_ENV = 'OPENMAIC_RUNTIME_PUBLIC';
 export const ROLE_ENV = 'OPENMAIC_RUNTIME_ROLE';
@@ -26,7 +28,7 @@ export interface RuntimeListenConfig {
 
 export function readListenConfig(env: RuntimeEnv = process.env): RuntimeListenConfig {
   const host = env[HOST_ENV]?.trim() || DEFAULT_HOST;
-  const rawPort = env[PORT_ENV]?.trim() || undefined;
+  const rawPort = env[PORT_ENV]?.trim() || env[PLATFORM_PORT_ENV]?.trim() || undefined;
   const port = rawPort ? Number(rawPort) : 0;
   if (!/^\d{1,5}$/.test(rawPort ?? '0') || port > 65535) {
     throw new Error(

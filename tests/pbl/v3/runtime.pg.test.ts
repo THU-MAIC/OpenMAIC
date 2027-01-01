@@ -14735,11 +14735,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await claimStageMeta(pool, stageId, principal.ownerId);
 
     const key = randomUUID();
-    const serviceKey = 's'.repeat(40);
-    const env = {
-      OPENMAIC_RUNTIME_CONNECTION_FILE: join(mocked.root, 'connection.json'),
-      OPENMAIC_RUNTIME_SERVICE_KEY: serviceKey,
-    };
+    const env = { OPENMAIC_RUNTIME_CONNECTION_FILE: join(mocked.root, 'connection.json') };
     const { OWNER_SINGLE_USER, OWNER_SINGLE_USER_ID } = process.env;
     vi.stubEnv('OWNER_SINGLE_USER', 'true');
     vi.stubEnv('OWNER_SINGLE_USER_ID', principal.ownerId);
@@ -14755,22 +14751,18 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       vi.stubEnv('OWNER_SINGLE_USER_ID', OWNER_SINGLE_USER_ID);
     });
 
-    const first = await startRuntime({ workers: false, env });
+    const first = await startRuntime({ workers: false, httpRoutes: [], env });
     let seq;
     try {
-      seq = await loseStudyResponse(
-        { url: first.url, serviceKey },
-        '/' + id + '/evaluate',
-        key,
-        () =>
-          sendStudyAction({
-            studyId: id,
-            id: key,
-            revision,
-            type: 'evaluate',
-            uiLocale: 'en-US',
-            payload: {},
-          }),
+      seq = await loseStudyResponse({ url: first.url }, '/' + id + '/evaluate', key, () =>
+        sendStudyAction({
+          studyId: id,
+          id: key,
+          revision,
+          type: 'evaluate',
+          uiLocale: 'en-US',
+          payload: {},
+        }),
       );
     } finally {
       await first.close();

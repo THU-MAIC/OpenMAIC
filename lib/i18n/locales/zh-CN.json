@@ -8,7 +8,10 @@
     "loading": "加载中...",
     "loadingClassroom": "正在加载课堂...",
     "retry": "重试",
-    "close": "关闭"
+    "close": "关闭",
+    "pageNotFound": "找不到这个页面",
+    "pageFailed": "这个页面无法显示。",
+    "reload": "重新加载"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "图片服务拒绝了当前 API 密钥，请前往设置检查。",

@@ -1,6 +1,6 @@
 /**
  * The owner's custom agents as the browser calls them: the `agents` of the
- * Runtime contract, which the web server forwards under `/api/v1`. Built-in
+ * Runtime contract, served to browsers under `/api/v1`. Built-in
  * agents are in code. Used by the registry store (`./store.ts`); nothing here
  * keeps state. A refusal is the SDK's `RuntimeApiError`.
  */
@@ -10,7 +10,7 @@ import { sendCommand } from '@/lib/utils/runtime-command';
 import type { CustomAgent, CustomAgentFields } from './schema';
 import type { AgentConfig } from './types';
 
-/** No token: the web server resolves the owner from the page's own identity. */
+/** No token: the server resolves the owner from the page's own identity. */
 const runtime = createRuntimeClient({
   baseUrl: '/api',
   fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),

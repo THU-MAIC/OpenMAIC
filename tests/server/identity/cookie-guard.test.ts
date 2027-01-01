@@ -16,12 +16,11 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(__dirname, '..', '..', '..');
 /** App code, plus the server-side sources of every workspace package. */
 const SCANNED = [
-  'app',
+  'web',
   'lib',
   'components',
   join('runtime', 'routes'),
   'host',
-  'instrumentation.ts',
   ...packageSourceDirs(),
 ];
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;

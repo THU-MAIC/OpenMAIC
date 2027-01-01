@@ -97,8 +97,8 @@ export async function askHostDecision<T>(
     const decision = decisionOf(await withinAdmissionTimeout(ask, hook), hook);
     if (decision.allow) return onAllow(decision);
     const { status, code, message, headers } = refusalOf(decision, hook);
-    // To the web server a 401 is about its own key, and to a client a 502 or
-    // 504 leaves open whether it was accepted.
+    // To a client a 401 is about its own credential, and a 502 or 504 leaves
+    // open whether it was accepted.
     if (status === 401 || status > 499) {
       throw new Error(`${hook} refused with ${status}; a refusal is a 4xx other than 401`);
     }

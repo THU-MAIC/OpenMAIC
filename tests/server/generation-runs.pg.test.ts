@@ -95,9 +95,9 @@ import {
 } from '@/runtime/contract/generated/sdk';
 
 import { createGenerationRun } from '../helpers/create-generation-run';
-import { startTestRuntime } from '../helpers/web-runtime';
+import { startTestRuntime } from '../helpers/runtime';
 import { finalizeOwnerMaterial, registerOwnerMaterial } from '../persistence/_owner-materials';
-import { throughWebServer } from '../helpers/web-server';
+import { sendAsBrowser } from '../helpers/browser';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_runs_test';
@@ -340,7 +340,7 @@ function cookie(value: string) {
 
 /** A request of the browser with this cookie to `/api/v1/*`. */
 async function v1(who: string, method: 'GET' | 'POST', path: string, body?: unknown, key?: string) {
-  return throughWebServer(
+  return sendAsBrowser(
     new Request(`http://localhost/api/v1${path}`, {
       method,
       headers: {

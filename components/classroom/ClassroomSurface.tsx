@@ -21,7 +21,7 @@
  * hydration, a transport-persistence UI fence and a background uploader; all
  * three depend on server-side machinery this workspace does not have, so they
  * are dropped and the load follows the ordinary path
- * (`app/classroom/[id]/page.tsx`). The stage-meta sidecar is still consulted:
+ * (`/classroom/:id` in `web/routes.tsx`). The stage-meta sidecar is still consulted:
  * both variants gate the run's Retry on ownership, and the standalone page
  * also applies its viewer-specific edit access.
  */
@@ -40,7 +40,7 @@ import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { FileQuestion, Loader2 } from 'lucide-react';
-import Link from 'next/link';
+import { Link } from 'react-router-dom';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { defaultClassroomLoadDeps, runClassroomLoad } from '@/lib/classroom/load-classroom';
 import {
@@ -354,7 +354,7 @@ function ClassroomSurfaceContent({
                 <p className="text-lg font-medium">{t('classroom.notFound')}</p>
                 <p className="text-sm text-muted-foreground">{t('classroom.notFoundDesc')}</p>
                 <Link
-                  href={exitHref ?? '/'}
+                  to={exitHref ?? '/'}
                   className="mt-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
                 >
                   {t(exitHref ? 'workbench.common.backToWorkspace' : 'classroom.backToHome')}

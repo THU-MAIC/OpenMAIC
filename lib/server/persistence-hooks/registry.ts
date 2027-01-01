@@ -18,7 +18,7 @@ import type {
 /**
  * The process-wide host extension hooks, registered the way the owner
  * auth methods are (`lib/server/identity/registry.ts`): once, from
- * `instrumentation.ts` `register()`, before the server serves a request.
+ * `host/server.ts` `registerHost()`, before the server serves a request.
  *
  * Two entry points, because they are consumed by different layers and sealed
  * at different moments: {@link configurePersistenceHooks} (course creation,
@@ -28,9 +28,8 @@ import type {
  * after its first use throws: a process must not serve some requests with a
  * hook and others without.
  *
- * The state lives on `globalThis` because Next can evaluate this module more
- * than once in one process (the instrumentation hook and route bundles), and
- * all of them must see the one registration.
+ * The state lives on `globalThis` because a second copy of this module (a
+ * bundle, a module reset in a test) must see the one registration.
  */
 
 interface RegistryState {
@@ -150,7 +149,7 @@ function describeHooksProblem(
 
 /**
  * Register the process-wide persistence hooks. Server-only and single-shot:
- * call it once from `instrumentation.ts` `register()`. Throws -- failing the
+ * call it once from `host/server.ts` `registerHost()`. Throws -- failing the
  * boot -- when called twice, after the hooks were first read, or with a value
  * that is not a {@link PersistenceHooks} (including an unknown or removed hook
  * name, so such a hook is reported rather than silently never called).
@@ -167,7 +166,7 @@ export function configurePersistenceHooks(hooks: PersistenceHooks): void {
   if (state.hooksInUse) {
     throw new Error(
       'configurePersistenceHooks was called after persistence started using hooks. Call it from ' +
-        'instrumentation.ts register(), before the server serves a request.',
+        'host/server.ts registerHost(), before the server serves a request.',
     );
   }
   const snapshot = snapshotHooks(hooks);
@@ -230,7 +229,7 @@ export function configureAssetByteStore(registration: AssetByteStoreRegistration
   if (state.byteStoreInUse) {
     throw new Error(
       'configureAssetByteStore was called after an asset byte store was built. Call it from ' +
-        'instrumentation.ts register(), before the server serves a request.',
+        'host/server.ts registerHost(), before the server serves a request.',
     );
   }
   const name: unknown =
@@ -313,7 +312,7 @@ export function getConfiguredMaterialByteStore(): MaterialByteStore | undefined 
 }
 
 /**
- * Boot-time validation, called from `instrumentation.ts` after the host has
+ * Boot-time validation, called from `instrumentation-node.ts` after the host has
  * registered. Does not seal anything. Throws when:
  *
  * - `ASSET_S3_BUCKET` is set beside a configured byte store (set after

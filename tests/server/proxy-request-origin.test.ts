@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { throughGate } from '../helpers/web-server';
+import { throughGate } from '../helpers/browser';
 
 const SITE = 'https://openmaic.example.com';
 

@@ -10,8 +10,8 @@ import type { ServiceCallHooks } from './types';
 /**
  * The process-wide service call hook, registered the way the generation run
  * hooks are (`lib/server/generation-run-hooks/registry.ts`): once per process,
- * at startup, sealed by the first read, and kept on `globalThis` because Next
- * can evaluate this module more than once in one process.
+ * at startup, sealed by the first read, and kept on `globalThis`, where
+ * every copy of this module finds it.
  */
 interface RegistryState {
   hooks?: ServiceCallHooks;

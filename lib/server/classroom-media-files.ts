@@ -93,7 +93,7 @@ export async function findClassroomMedia(
   return result;
 }
 
-// Next can load separate copies of this module for different routes.
+// One for the process, whichever copy of this module asks.
 const LOOKUPS = Symbol.for('openmaic.classroom-media.lookups');
 const shared = globalThis as typeof globalThis & {
   [LOOKUPS]?: Map<string, Promise<ClassroomMediaFile | null>>;

@@ -4,17 +4,12 @@ import { SandboxError } from '@/lib/sandbox/errors';
 vi.mock('server-only', () => ({}));
 const state = vi.hoisted(() => ({
   config: vi.fn(),
-  sandboxEnabled: vi.fn(),
   createDocument: vi.fn(),
   loadDocument: vi.fn(),
   beforeAssetAllocate: vi.fn(),
-  notFound: vi.fn(() => {
-    throw new Error('NEXT_NOT_FOUND');
-  }),
 }));
 vi.mock('@/lib/server/sandbox/settings', () => ({
   resolvedSandboxConfig: state.config,
-  sandboxWorkspaceEnabled: state.sandboxEnabled,
 }));
 vi.mock('@/lib/server/sandbox/store', () => ({ SandboxStore: { open: vi.fn(async () => ({})) } }));
 vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
@@ -29,11 +24,8 @@ vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
 vi.mock('@/lib/server/persistence-hooks/registry', () => ({
   getPersistenceHooks: () => ({ name: 'test', beforeAssetAllocate: state.beforeAssetAllocate }),
 }));
-vi.mock('next/navigation', () => ({ notFound: state.notFound }));
-vi.mock('@/app/pbl-v3/pbl-examples', () => ({ default: () => null }));
 
 import { createSample } from '@/lib/server/pbl-v3/study-service';
-import PBLExamplesPage from '@/app/pbl-v3/page';
 
 const user: OwnerPrincipal = {
   ownerId: 'owner',
@@ -55,9 +47,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('OWNER_SINGLE_USER', 'false');
   vi.stubEnv('OWNER_SINGLE_USER_ID', '');
-  state.notFound.mockImplementation(() => {
-    throw new Error('NEXT_NOT_FOUND');
-  });
   state.config.mockResolvedValue({});
   state.loadDocument.mockResolvedValue(null);
 });
@@ -83,18 +72,5 @@ describe('creating a sample classroom', () => {
       id: classroomId,
     });
     expect(state.createDocument).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('the sample page', () => {
-  it('is not found while the sandbox is off', async () => {
-    state.sandboxEnabled.mockResolvedValue(false);
-    await expect(PBLExamplesPage()).rejects.toThrow('NEXT_NOT_FOUND');
-  });
-
-  it('renders while the sandbox is on', async () => {
-    state.sandboxEnabled.mockResolvedValue(true);
-    await expect(PBLExamplesPage()).resolves.toBeTruthy();
-    expect(state.notFound).not.toHaveBeenCalled();
   });
 });

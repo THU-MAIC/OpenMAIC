@@ -110,11 +110,8 @@ test('mobile library searches shared courses and keeps course actions separate f
   await expect(page.getByRole('menuitem')).toHaveCount(3);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('home-library-drawer')).toBeVisible();
-  const navigation = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === '/classroom/mobile-home-python',
-  );
   await page.getByRole('link', { name: 'Python basics', exact: true }).click();
-  await navigation;
+  await page.waitForURL('**/classroom/mobile-home-python');
   await expect(page.getByTestId('home-library-drawer')).not.toBeVisible();
 });
 

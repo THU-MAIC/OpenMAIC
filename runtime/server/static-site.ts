@@ -2,11 +2,13 @@
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
+import { createGzip } from 'node:zlib';
 
 import type { RuntimeWebExtensions } from '@/runtime/extensions';
 import { getUrl } from '@/lib/server/http';
 import { parseRangeHeader } from '@/lib/server/http-range';
+import { staticFileHeaders } from '@/lib/server/static-headers';
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8',
@@ -35,6 +37,15 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
 };
+
+/** Worth compressing; the other types are compressed already. */
+const COMPRESSIBLE = /\.(?:css|html|js|json|map|mjs|otf|svg|ttf|txt|wasm|webmanifest)$/i;
+const MIN_COMPRESSED_BYTES = 1024;
+
+const acceptsGzip = (headers: Headers) =>
+  /(?:^|,)\s*(?:gzip|\*)\s*(?:;\s*q=(?!0(?:\.0+)?\s*(?:,|$))[\d.]+\s*)?(?:,|$)/i.test(
+    headers.get('accept-encoding') ?? '',
+  );
 
 /** A build names these by their content: `/assets/index-B4x9_kQz.js`. */
 const HASHED = /^\/assets\/.+-[\w-]{8,}\.\w+$/;
@@ -72,7 +83,10 @@ async function answerFile(request: Request, pathname: string, file: string) {
     'x-content-type-options': 'nosniff',
     'accept-ranges': 'bytes',
     etag,
+    ...staticFileHeaders(pathname),
   });
+  const compressible = COMPRESSIBLE.test(file) && info.size >= MIN_COMPRESSED_BYTES;
+  if (compressible) headers.set('vary', 'accept-encoding');
   if (request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });
   }
@@ -82,6 +96,14 @@ async function answerFile(request: Request, pathname: string, file: string) {
   if (range.kind === 'unsatisfiable') {
     headers.set('content-range', `bytes */${info.size}`);
     return new Response(null, { status: 416, headers });
+  }
+  if (compressible && range.kind !== 'range' && acceptsGzip(request.headers)) {
+    headers.set('content-encoding', 'gzip');
+    headers.delete('accept-ranges');
+    if (request.method === 'HEAD') return new Response(null, { headers });
+    // Whichever ends first ends the other; the response reports the error.
+    const compressed = pipeline(createReadStream(file), createGzip(), () => {});
+    return new Response(Readable.toWeb(compressed) as ReadableStream<Uint8Array>, { headers });
   }
   const part = range.kind === 'range' ? { start: range.start, end: range.end } : undefined;
   if (part) headers.set('content-range', `bytes ${part.start}-${part.end}/${info.size}`);
@@ -97,14 +119,16 @@ const notFound = () => new Response('Not found', { status: 404 });
 
 export function createStaticSite({
   staticDir,
+  pageTemplate,
   renderBootstrap,
   renderHtmlHead,
 }: RuntimeWebExtensions): (request: Request) => Promise<Response> {
-  if (!staticDir) return async () => notFound();
-  const root = path.resolve(staticDir);
+  const root = staticDir && path.resolve(staticDir);
+  const indexFile = root ? path.join(root, 'index.html') : pageTemplate;
+  if (!indexFile) return async () => notFound();
 
   const page = async (request: Request): Promise<Response> => {
-    const template = await readFile(path.join(root, 'index.html'), 'utf8').catch(() => undefined);
+    const template = await readFile(indexFile, 'utf8').catch(() => undefined);
     if (template === undefined) return notFound();
     const [head, bootstrap] = await Promise.all([
       renderHtmlHead?.(request),
@@ -135,7 +159,7 @@ export function createStaticSite({
     if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
     const { pathname } = getUrl(request);
     if (pathname === '/' || pathname === '/index.html') return page(request);
-    const file = fileOf(root, pathname);
+    const file = root && fileOf(root, pathname);
     const answer = file && (await answerFile(request, pathname, file));
     if (answer) return answer;
     // A missing script or image is missing; an address with a dot can still be a page.

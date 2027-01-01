@@ -213,7 +213,7 @@ describe('embedded persistence route', () => {
     expect(failedPool.end).toHaveBeenCalledOnce();
     expect(workingPool.end).not.toHaveBeenCalled();
 
-    // Next dev HMR reloads module code but retains globalThis. The initialized
+    // A hot reload reloads module code but retains globalThis. The initialized
     // handler must be reused rather than opening another pool.
     vi.resetModules();
     const reloaded = await import('@/runtime/routes/persistence');

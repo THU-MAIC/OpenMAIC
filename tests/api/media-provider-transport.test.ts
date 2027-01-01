@@ -14,7 +14,7 @@
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@/lib/logger';
-import { throughGate } from '../helpers/web-server';
+import { throughGate } from '../helpers/browser';
 
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { generateImageStep } from '@/lib/server/generation/steps/image';

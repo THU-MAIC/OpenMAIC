@@ -233,8 +233,10 @@ AI-assisted PRs are held to the same quality standard as any other PR. Community
 
 ```
 OpenMAIC/
-├── app/              # Next.js app router pages and API routes
+├── web/              # Pages, routes and styles of the web app
 ├── components/       # React components
+├── runtime/          # The server: API routes, workers and the public contract
+├── host/             # A deployment's own code
 ├── lib/              # Shared utilities and core logic (i18n in lib/i18n/locales/)
 ├── packages/         # Workspace packages and vendored libraries
 ├── public/           # Static assets

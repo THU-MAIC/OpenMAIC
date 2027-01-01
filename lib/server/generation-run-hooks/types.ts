@@ -27,7 +27,7 @@
  * - {@link GenerationRunHooks.onRunEvent}: be told, after the fact, how a run
  *   progressed.
  *
- * Registered once, at server bootstrap, from `instrumentation.ts`
+ * Registered once, at server bootstrap, from `instrumentation-node.ts`
  * `register()` (see `./registry.ts`). With nothing registered, generation
  * behaves exactly as it did before the hooks existed.
  */

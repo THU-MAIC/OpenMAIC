@@ -1,7 +1,7 @@
 /**
  * Feature flags. Public flags come from `NEXT_PUBLIC_*` env vars, which
- * Next.js inlines at build time so they are safe to read from client
- * components. Server-only flags must not use the `NEXT_PUBLIC_` prefix.
+ * the build of the web app inlines (`vite.config.ts`), so they are safe to read
+ * in the browser. Server-only flags must not use the `NEXT_PUBLIC_` prefix.
  *
  * Truthy values: `'true'` or `'1'`. Unless a flag documents a different
  * default, anything else (including unset) is treated as disabled.
@@ -62,8 +62,8 @@ export function isServerPersistenceConfigured(): boolean {
 
 /**
  * Build-time workbench affordance. This public flag is separate from the
- * server runtime gate because Next.js inlines NEXT_PUBLIC values into client
- * bundles; both gates must be on before a workbench page is reachable.
+ * server runtime gate because the build inlines NEXT_PUBLIC values into the
+ * browser's bundle; both gates must be on before a workbench page is reachable.
  *
  * `NEXT_PUBLIC_PRO_WORKBENCH_ENABLED` is the previous name, still read when the
  * new one is unset, until its removal in 1.6.0, so existing deployments keep

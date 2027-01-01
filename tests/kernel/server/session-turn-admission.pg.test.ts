@@ -32,7 +32,7 @@ import {
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 
 import { bootKernel, SERVICE_KEY, type Kernel } from './_kernel';
-import { throughWebServer } from '../../helpers/web-server';
+import { sendAsBrowser } from '../../helpers/browser';
 
 const CLAIM = { leaseTtlMs: 60_000, maxAttempts: 5 };
 const NO_CREDIT = {
@@ -68,8 +68,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeSessionTurn', () => {
   }, 60_000);
   beforeEach(() => {
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     asked = [];
   });
   afterEach(() => {
@@ -434,7 +433,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeSessionTurn', () => {
           ['retry-after', '60'],
         ],
       }));
-      const answer = await throughWebServer(
+      const answer = await sendAsBrowser(
         new Request('http://localhost/api/v1/sessions', {
           method: 'POST',
           headers: { ...headers, 'idempotency-key': newKey() },

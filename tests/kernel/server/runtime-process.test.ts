@@ -20,6 +20,8 @@ const SERVICE_KEY = 'k'.repeat(48);
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmaic-runtime-smoke-'));
 const children = new Set<ChildProcess>();
 const itOnPosix = it.skipIf(process.platform === 'win32');
+/** With a build of the web app, a Runtime on every interface serves browsers and starts. */
+const itWithoutWebApp = it.skipIf(fs.existsSync('dist/web/index.html'));
 
 interface Started {
   child: ChildProcess;
@@ -140,7 +142,7 @@ describe('the runtime process on loopback', () => {
 });
 
 describe('the runtime process on every interface', () => {
-  it(
+  itWithoutWebApp(
     'refuses to start without a credential for remote callers',
     async () => {
       const started = startRuntime('open', { OPENMAIC_RUNTIME_HOST: '0.0.0.0' });

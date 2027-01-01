@@ -88,23 +88,11 @@ test.describe('Home library skeleton', () => {
       .toBeLessThanOrEqual(1);
   });
 
-  test('is on screen, with the hero, before the page scripts run', async ({ page }) => {
-    // The page as painted from its server HTML: none of its scripts load.
-    await page.route('**/_next/static/**/*.js', (route) => route.abort());
-    await page.goto('/');
-    await expect(skeleton(page)).toBeVisible();
-    const logo = page.locator('img[alt="OpenMAIC"]');
-    await expect(logo).toBeVisible();
-    // The hero's entrance is CSS: it finishes without any script.
-    await expect.poll(() => logo.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
-  });
-
   test('is dark from the first paint in dark mode', async ({ browser }) => {
     const context = await browser.newContext({ colorScheme: 'dark' });
     const page = await context.newPage();
-    await page.route('**/_next/static/**/*.js', (route) => route.abort());
+    await page.route('**/assets/**/*.js', (route) => route.abort());
     await page.goto('/');
-    await expect(skeleton(page)).toBeVisible();
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
     await context.close();
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { Mic, MicOff, Loader2 } from 'lucide-react';
 import { useAudioRecorder } from '@/lib/hooks/use-audio-recorder';
 import { useASRAvailable } from '@/lib/hooks/use-asr-available';
@@ -144,7 +144,10 @@ export function SpeechButton({
             <Loader2 className={cn(iconSize, 'animate-spin')} />
           ) : isRecording ? (
             /* Mini equalizer bars */
-            <span className="flex items-center gap-[2.5px] relative z-10">
+            <span
+              className="flex items-center gap-[2.5px] relative z-10"
+              style={{ '--speech-bar-height': `${barH}px` } as CSSProperties}
+            >
               {[0, 1, 2].map((i) => (
                 <span
                   key={i}
@@ -162,29 +165,6 @@ export function SpeechButton({
           ) : (
             <MicOff className={cn(iconSize, 'relative z-10')} />
           )}
-
-          {/* Injected keyframes */}
-          <style jsx>{`
-            @keyframes speech-bar {
-              0% {
-                height: 3px;
-              }
-              100% {
-                height: ${barH}px;
-              }
-            }
-            @keyframes speech-ring {
-              0%,
-              100% {
-                opacity: 0.3;
-                transform: scale(1);
-              }
-              50% {
-                opacity: 0.7;
-                transform: scale(1.08);
-              }
-            }
-          `}</style>
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" className="text-xs">

@@ -1,6 +1,6 @@
 /**
  * Client for the workspace model settings: the `model-settings` resource of
- * the Runtime contract, which the web server forwards under `/api/v1`.
+ * the Runtime contract, served to browsers under `/api/v1`.
  *
  * Everything the settings UI shows comes from the server's view: slots,
  * providers, presets and the revision to write against (the resource's `seq`).
@@ -88,7 +88,7 @@ function revisionOf(view: ModelSettingsView | null): number {
 }
 
 export function createModelSettingsClient(fetchImpl: Fetch) {
-  // No token: the web server resolves the owner from the page's own identity.
+  // No token: the server resolves the owner from the page's own identity.
   const runtime = createRuntimeClient({ baseUrl: '/api', fetch: fetchImpl as typeof fetch });
   const idle: ModelSettingsState = { phase: 'idle', view: null };
   let state = idle;

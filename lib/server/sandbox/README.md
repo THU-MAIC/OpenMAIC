@@ -85,7 +85,7 @@ Queued/running Agent work keeps the environment leased beyond it; once that work
 terminal status (`succeeded`, `failed` or `cancelled`), the next pass releases without
 another interval. This is independent of the provider's renewable `sandbox.lifetimeMs` lease;
 keep the cloud lease at least five minutes for normal hosted use. The application runs a
-30-second reconciliation schedule from `instrumentation.ts`. Replicas share the existing
+30-second reconciliation schedule from `lib/server/instrumentation-node.ts`. Replicas share the existing
 study/environment locks, and application restart does not reset durable usage timestamps.
 Inactivity and grace comparisons use PostgreSQL's clock. Maintenance claims the least
 recently checked environments in durable batches of 100; failed or busy attempts also
@@ -574,7 +574,7 @@ DBs need their own flush/backup procedure. These are file checkpoints, not live 
 
 Configure the origins and gateway key in `.env.example`. Start `pnpm sandbox:preview`
 next to the app. The standalone deployment must package the gateway script separately;
-it is not part of Next's standalone entry point. Reverse-proxy wildcard preview DNS/TLS
+it is not part of the Runtime's build. Reverse-proxy wildcard preview DNS/TLS
 to that listener, preserve Host/Upgrade and disable buffering. App and preview must use
 **different registrable domains**, not sibling subdomains sharing a parent cookie scope.
 For Chromium-based local development use `http://localhost:3200` and

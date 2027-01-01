@@ -1,27 +1,24 @@
 /**
- * Process-scoped boot, schema monitoring and shutdown for every Node role.
- * Next waits for register(), so the schedules must not block on database I/O.
+ * Process-scoped boot, schema monitoring and shutdown for every role of the
+ * Runtime, which listens once this is done: nothing here may wait for the database.
  */
 import type { HostRole } from '@/lib/host/types';
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
 import { closeClassroomHosts } from './native-chat/classroom-host';
 import type { ExitHold } from '@/lib/server/exit-hold';
-import { closeRequestListeners, httpCloseGraceMs } from '@/lib/server/request-drain';
+import { closeRequestListeners } from '@/lib/server/request-drain';
 
 const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
 /** How long a signal's shutdown may hold the process; a longer agent drain budget extends it. */
 const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
 
-export async function registerNode(role: HostRole = 'next', requireWorkers = false): Promise<void> {
+export async function registerNode(role: HostRole, requireWorkers = false): Promise<void> {
   const { warnIfDefaultDatabasePasswordIsPublished } =
     await import('@/lib/server/database-password-warning');
   warnIfDefaultDatabasePasswordIsPublished();
 
-  // A boot that fails here must stop the process. Next.js logs a throw from
-  // `register` as "Failed to prepare server" but keeps listening and answers
-  // every request with a 500, so the throw alone leaves a deployment that
-  // looks alive and serves nothing. exitOnBootFailure prints the failure and
-  // exits non-zero (see lib/server/boot-failure.ts): a refused configuration as
+  // A boot that fails here must stop the process: exitOnBootFailure prints the
+  // failure and exits non-zero (see lib/server/boot-failure.ts): a refused configuration as
   // one line with the original message, anything else with its stack. The
   // rethrow is reached only where the exit is stubbed (tests).
   try {
@@ -75,7 +72,7 @@ export async function registerNode(role: HostRole = 'next', requireWorkers = fal
   const workers: BackgroundWorkers = {};
   let schemaMonitor: ReturnType<typeof startRuntimeSchemaMonitor> | undefined;
   let shutdownPromise: Promise<void> | undefined;
-  // Holds Next's exit on SIGTERM/SIGINT until the shutdown below has settled.
+  // Holds every exit on SIGTERM/SIGINT until the shutdown below has settled.
   let exitHold: ExitHold | undefined;
   const shutdown = (): Promise<void> => {
     shutdownPromise ??= (async () => {
@@ -213,7 +210,7 @@ export async function registerNode(role: HostRole = 'next', requireWorkers = fal
 
   // `api` starts none. What its streams need, the event notify bus, starts with
   // the first of them and stops with the shutdown above.
-  if (role !== 'next' && role !== 'api') {
+  if (role !== 'api') {
     await startBackgroundWorkers(
       workers,
       retireOnSchemaRefusal,
@@ -222,11 +219,9 @@ export async function registerNode(role: HostRole = 'next', requireWorkers = fal
     );
   }
 
-  // Next.js handles SIGTERM/SIGINT itself: it stops accepting connections,
-  // finishes open requests and exits, without waiting for the shutdown above,
-  // which would cut running agent sessions off instead of draining them. Its
-  // exit is therefore held until that shutdown has settled; a schema-refusal
-  // retirement under way exits with its own code instead.
+  // An exit by anything else would cut running agent sessions off instead of
+  // draining them. It is therefore held until the shutdown above has settled; a
+  // schema-refusal retirement under way exits with its own code instead.
   const { holdProcessExit } = await import('@/lib/server/exit-hold');
   const { agentRuntimeConfig } = await import('@/lib/server/agent-runtime/config');
   const onSignal = (signalCode: number) => () => {
@@ -235,8 +230,6 @@ export async function registerNode(role: HostRole = 'next', requireWorkers = fal
         console.error('[instrumentation] Shutdown failed', error),
       ),
       signalCode,
-      // The Runtime's requests have ended with the shutdown.
-      httpGraceMs: role === 'next' ? httpCloseGraceMs() : 0,
       deadlineMs: Math.max(SIGNAL_EXIT_TIMEOUT_MS, agentRuntimeConfig.stopTimeoutMs + 5_000),
       exitOwnedElsewhere: () => schemaRetirement !== undefined,
     });
@@ -246,8 +239,7 @@ export async function registerNode(role: HostRole = 'next', requireWorkers = fal
   // (launcher/lifetime.mjs): the second one must not end the process before its shutdown has.
   process.on('SIGTERM', () => {});
   process.once('SIGINT', onSignal(130));
-  // The terminal was closed. Next.js does not listen for that, so pass it on as
-  // SIGTERM. It can arrive twice, from the system and from the shell: the second
+  // The terminal was closed: the same as SIGTERM. It can arrive twice, from the system and from the shell: the second
   // one must not end the process before its shutdown has.
   process.once('SIGHUP', () => process.emit('SIGTERM', 'SIGTERM'));
   process.on('SIGHUP', () => {});
@@ -264,7 +256,7 @@ export async function registerNode(role: HostRole = 'next', requireWorkers = fal
 
 /**
  * The fatal boot validations: each throws on a configuration the server must
- * not start with, and the throw stops the process (see `register`). Warnings (the unset ACCESS_CODE warning, the model-routing
+ * not start with, and the throw stops the process (see `registerNode`). Warnings (the unset ACCESS_CODE warning, the model-routing
  * checks) are not here and never stop the process.
  */
 async function validateBootConfiguration(role: HostRole): Promise<void> {
@@ -282,10 +274,6 @@ async function validateBootConfiguration(role: HostRole): Promise<void> {
   runConfigurationCheck(() => requireDatabaseUrl());
   const { resolvePersistencePoolMax } = await import('@/lib/persistence/pool-size');
   runConfigurationCheck(resolvePersistencePoolMax);
-  if (role === 'next') {
-    const { runtimeEndpoint } = await import('@/lib/server/runtime-forward/endpoint');
-    runConfigurationCheck(() => runtimeEndpoint());
-  }
   const { pblIdleTimeoutMs, pblArchiveFailureGraceMs } =
     await import('@/lib/server/pbl-v3/lifecycle-config');
   runConfigurationCheck(() => pblIdleTimeoutMs());
@@ -307,10 +295,10 @@ async function validateBootConfiguration(role: HostRole): Promise<void> {
   // The provider that consumes it is lazy and memoised, so a malformed ceiling
   // would otherwise let the process boot, pass its health check, and then fail
   // every persistence request -- documents and runtime included -- until it was
-  // fixed and the process restarted. `register` runs before the server is
+  // fixed and the process restarted. `registerNode` runs before the server is
   // ready, so throwing here is what makes a misconfigured deployment fail to
   // start instead of failing to work. First, so the throw cannot skip the
-  // teardown registration for something `register` has already started.
+  // teardown registration for something `registerNode` has already started.
   const { resolveAssetQuotaBytes } = await import('@/lib/persistence/asset-quota');
   runConfigurationCheck(resolveAssetQuotaBytes);
 

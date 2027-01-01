@@ -8,7 +8,10 @@
     "loading": "Chargement…",
     "loadingClassroom": "Chargement de la classe…",
     "retry": "Réessayer",
-    "close": "Fermer"
+    "close": "Fermer",
+    "pageNotFound": "Page introuvable",
+    "pageFailed": "Impossible d’afficher cette page.",
+    "reload": "Recharger"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "Le service d’images a refusé la clé API actuelle. Vérifiez-la dans les paramètres.",

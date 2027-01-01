@@ -5,7 +5,7 @@ const FAILED = Symbol.for('openmaic.service-calls.failed');
 
 /** The host refused the request; nothing was sent. */
 export class ServiceCallRefusedError extends Error {
-  /** Recognized across the copies of this module Next evaluates in one process. */
+  /** Recognized across copies of this module in one process. */
   readonly [REFUSED] = true;
 
   constructor(

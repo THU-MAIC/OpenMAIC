@@ -8,7 +8,10 @@
     "loading": "読み込み中...",
     "loadingClassroom": "教室を読み込み中...",
     "retry": "再試行",
-    "close": "閉じる"
+    "close": "閉じる",
+    "pageNotFound": "ページが見つかりません",
+    "pageFailed": "このページを表示できませんでした。",
+    "reload": "再読み込み"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "画像サービスが現在の API キーを拒否しました。設定で確認してください。",

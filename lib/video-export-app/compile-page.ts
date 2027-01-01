@@ -1,7 +1,7 @@
-// The fonts of the classroom (app/layout.tsx), so text wraps the same here.
+// The fonts of the classroom (web/main.tsx), so text wraps the same here.
 import '@fontsource-variable/inter';
 import '@openmaic/renderer/fonts.css';
-import '@/app/slide-fonts';
+import '@/web/slide-fonts';
 import { measureSlideElementGeometry } from '@openmaic/renderer/snapshot';
 import { toSrt, toVtt } from '@/lib/video-export';
 import { resolveVideoExportCta } from './cover-config';

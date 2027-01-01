@@ -28,7 +28,7 @@
 import type { GeneratedAgentConfig, Scene } from '@/lib/types/stage';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
-/** No token: the web server resolves the owner from the page's own identity. */
+/** No token: the server resolves the owner from the page's own identity. */
 const runtime = createRuntimeClient({
   baseUrl: '/api',
   fetch: (url, init) => fetch(url, { ...init, credentials: 'include', cache: 'no-store' }),

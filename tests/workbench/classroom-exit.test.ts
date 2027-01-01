@@ -43,19 +43,19 @@ describe('resolveClassroomExit', () => {
 
 describe('exitClassroom', () => {
   it('pushes the resolved destination and never uses browser history', () => {
-    const router = { push: vi.fn() };
+    const navigate = vi.fn();
 
-    exitClassroom(router, params());
+    exitClassroom(navigate, params());
 
-    expect(router.push).toHaveBeenCalledWith('/');
+    expect(navigate).toHaveBeenCalledWith('/');
   });
 
   it('returns to the workspace for a workspace-attached classroom', () => {
-    const router = { push: vi.fn() };
+    const navigate = vi.fn();
 
-    exitClassroom(router, params('from=workspace'));
+    exitClassroom(navigate, params('from=workspace'));
 
-    expect(router.push).toHaveBeenCalledWith('/workspace');
+    expect(navigate).toHaveBeenCalledWith('/workspace');
   });
 });
 

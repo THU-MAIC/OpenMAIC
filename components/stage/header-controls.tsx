@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   Archive,
@@ -25,7 +25,6 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import Link from 'next/link';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -71,9 +70,9 @@ import { useIsHidden } from '@/lib/workbench/shell-extensions';
 import { isCourseWriteLocked } from '@/lib/workbench/course-read-only';
 import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 
-function useSafeRouter() {
+function useSafeNavigate() {
   try {
-    return useRouter();
+    return useNavigate();
   } catch {
     return null;
   }
@@ -202,7 +201,7 @@ export function HeaderControls({
 }: HeaderControlsProps) {
   const { t, locale } = useI18n();
   const { theme, setTheme } = useTheme();
-  const router = useSafeRouter();
+  const navigate = useSafeNavigate();
   const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
@@ -266,8 +265,8 @@ export function HeaderControls({
       }
       const data = (await res.json()) as { id: string };
       toast.success(t('classroom.copySuccess'));
-      if (router) {
-        router.push(`/classroom/${data.id}`);
+      if (navigate) {
+        navigate(`/classroom/${data.id}`);
       } else if (typeof window !== 'undefined') {
         window.location.assign(`/classroom/${data.id}`);
       }
@@ -911,7 +910,7 @@ export function HeaderControls({
                   asChild
                   className="cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2"
                 >
-                  <Link href={makeOwnCourseHref} data-testid="classroom-create-new-course">
+                  <Link to={makeOwnCourseHref} data-testid="classroom-create-new-course">
                     <Sparkles
                       className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400"
                       aria-hidden="true"
@@ -930,7 +929,7 @@ export function HeaderControls({
             </DropdownMenu>
           ) : makeOwnCourseHref ? (
             <Link
-              href={makeOwnCourseHref}
+              to={makeOwnCourseHref}
               data-testid="classroom-make-own-course"
               title={t('stage.makeOwnCourseHint')}
               aria-label={t('stage.makeOwnCourse')}

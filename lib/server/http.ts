@@ -1,7 +1,4 @@
-/**
- * HTTP helpers over the standard `Request`, `Response` and `Headers`, for code
- * that runs outside of Next.js as well.
- */
+/** HTTP helpers over the standard `Request`, `Response` and `Headers`. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export function jsonResponse(data: unknown, init?: ResponseInit): Response {
@@ -82,7 +79,7 @@ export function deleteCookie(
   appendCookie(res, name, '', { ...opts, maxAge: 0, expires: new Date(0) });
 }
 
-/** One for the process: a bundler may give the web server several copies of this module. */
+/** One for the process: a test or a bundle may hold several copies of this module. */
 const requestHeaders = ((globalThis as Record<symbol, unknown>)[
   Symbol.for('openmaic.request-headers')
 ] ??= new AsyncLocalStorage<Headers>()) as AsyncLocalStorage<Headers>;

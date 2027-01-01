@@ -38,7 +38,7 @@ import {
 } from '@/runtime/contract/generated/sdk';
 import { startRuntime } from '@/runtime/start';
 
-import { throughWebServer } from '../../helpers/web-server';
+import { sendAsBrowser } from '../../helpers/browser';
 import { bootKernel, SERVICE_KEY, servicePrincipal, type Kernel } from './_kernel';
 
 const LOCAL = 'http://localhost:3000';
@@ -291,8 +291,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
     vi.stubEnv('OPENMAIC_SECRET_KEY', 'plans-test-secret');
     vi.stubEnv('ALLOW_LOCAL_NETWORKS', 'true');
     // Where the callback pages find the Runtime.
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     resetInstanceKeyForTests();
     resetDiscoveryForTests();
     deployment();
@@ -355,7 +354,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
   const callback = (address: string, plan = 'olive') => {
     const url = new URL(address);
     url.pathname = `/oauth/${plan}/callback`;
-    return throughWebServer(new Request(url));
+    return sendAsBrowser(new Request(url));
   };
 
   async function savedKey(ownerId: string) {
@@ -642,19 +641,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
       await due();
       expect(await outcomeOf(kernel.as(alice), code)).toBe('connected');
       expect(await savedKey(alice)).toBe(vendor.issued[1]);
-    });
-
-    it('can be opened again after the Runtime was away', async () => {
-      const client = kernel.as(owner());
-      const signIn = await start(client);
-      const address = returned(signIn, good());
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:1');
-      const away = await callback(address);
-      expect(away.status).toBe(503);
-      expect(away.headers.get('retry-after')).toBe('5');
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-      expect((await callback(address)).status).toBe(200);
-      expect(await outcomeOf(client, signIn)).toBe('connected');
     });
 
     it('keeps a credential that was saved when a later step fails', async () => {
@@ -995,7 +981,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
     }
     const approved = () => ({ ...good(), client_id: 'client-issued' });
     const page = async (address: string) => {
-      const response = await throughWebServer(new Request(address));
+      const response = await sendAsBrowser(new Request(address));
       return { status: response.status, html: await response.text() };
     };
     const connect = async () => page(returned(await begin(), approved()));

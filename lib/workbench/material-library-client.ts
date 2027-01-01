@@ -34,7 +34,7 @@ export const MATERIAL_LIBRARY_PAGE_SIZE = 100;
 /** The longest text the contract searches for. */
 const QUERY_MAX_LENGTH = 200;
 
-// No token: the web server resolves the owner from the page's own identity.
+// No token: the server resolves the owner from the page's own identity.
 const runtime = createRuntimeClient({
   baseUrl: '/api',
   fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),

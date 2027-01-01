@@ -58,7 +58,6 @@ beforeEach(() => {
   }) as never);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(process, 'once').mockReturnValue(process);
-  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
 });
 

@@ -25,6 +25,8 @@ const log = createLogger('Runtime');
 
 function answerJson(status: number, body: unknown, extra?: HeadersInit): Response {
   const headers = new Headers(extra);
+  // A host's refusal may add headers, not describe this body.
+  for (const name of ['content-length', 'content-encoding', 'content-type']) headers.delete(name);
   headers.set('cache-control', 'no-store');
   headers.set('x-content-type-options', 'nosniff');
   return jsonResponse(body, { status, headers });
