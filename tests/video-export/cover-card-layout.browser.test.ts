@@ -1088,7 +1088,8 @@ describe('Quiz/PBL cover cards in a real browser', () => {
                     (node) => node.getAttribute('dir'),
                   ),
                   scrollEndOffsetPx: lastOffsetAt(scrollEndMs),
-                  bottomHoldOffsetPx: lastOffsetAt(bottomHoldEndMs),
+                  // The clip end is exclusive. Keep the prompt visible for the shaping screenshots.
+                  bottomHoldOffsetPx: lastOffsetAt(bottomHoldEndMs - 1),
                   transform: getComputedStyle(content).transform,
                   arabicPromptDirection: arabicPrompt
                     ? getComputedStyle(arabicPrompt).direction
