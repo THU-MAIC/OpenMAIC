@@ -74,7 +74,6 @@ import React,{useCallback,useLayoutEffect,useEffect,useMemo,useRef,useState} fro
 import {createRoot} from 'react-dom/client';
 import {createInteractiveMediaSession,mediaDocumentId,MEDIA_CONTROL} from './lib/interactive/media-bridge';
 import {patchHtmlForIframe} from './lib/utils/iframe';
-import {interactivePageFrame,INTERACTIVE_PAGE_SANDBOX_WITH_POPUPS,isFencedScriptedPage} from './lib/interactive/scripted-page-fence';
 const NativeAudio=window.Audio;window.audios=[];window.Audio=function(...args){const a=new NativeAudio(...args);window.audios.push(a);return a;};
 const html=patchHtmlForIframe(${JSON.stringify(activity)}, undefined, {mediaId:'current'});
 ${

@@ -385,7 +385,6 @@ import {createObservationSession} from './lib/interactive/observation-bridge';
 import {createInteractiveMediaSession,mediaDocumentId,MEDIA_CONTROL} from './lib/interactive/media-bridge';
 import {patchHtmlForIframe} from './lib/utils/iframe';
 import {supportsInteractiveObservation, OBSERVATION_SCOPE_ID} from './lib/interactive/observation';
-import {interactivePageFrame,INTERACTIVE_PAGE_SANDBOX_WITH_POPUPS,isFencedScriptedPage} from './lib/interactive/scripted-page-fence';
 import {sampleInteractiveState} from './lib/interactive/chat-observation';
 const useI18n=()=>({t:k=>k});
 const widget={documentTokenByScene:{},sendMessageByScene:{},registerObservation(){},

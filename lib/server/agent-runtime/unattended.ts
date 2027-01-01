@@ -20,7 +20,6 @@ import type { CourseDocument, CourseStore } from './course-tools';
 import type { InteractiveRuntimeClient } from './interactive-runtime';
 import { getSessionMaterialQueryable } from './session-materials';
 import { getOwnerScopedDocumentStore } from './owner-scoped-documents';
-import { cspBlocksPageNetwork } from '@/lib/interactive/csp-policy';
 
 const PLAYABLE_MIME =
   /^(image\/(png|jpeg|gif|webp|avif)|audio\/(mpeg|mp3|wav|x-wav|mp4|ogg|webm|aac|flac))$/i;
@@ -43,16 +42,6 @@ const allowed = new Set([
 
 function refuse(): never {
   throw new CourseTaskError('TASK_FORBIDDEN');
-}
-
-/**
- * A scripted page must carry its own network-blocking CSP: any player's iframe
- * runs it. Exported for its unit test.
- */
-export function interactiveHtmlIssue(html: string): string | null {
-  return cspBlocksPageNetwork(html)
-    ? null
-    : "html must include a Content-Security-Policy meta tag in its head before any script, style or link element: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none' (no duplicate, permissive or reporting directives)";
 }
 
 /** One lease, one preallocated document. Even the underlying owner store normally
@@ -257,11 +246,6 @@ export async function unattendedCourse(
           !String((page.content as { html?: unknown }).html ?? '').trim()
         )
           issues.push(`${label}: an interactive page needs self-contained html and no url`);
-        else {
-          const html = String((page.content as { html?: unknown }).html);
-          const htmlIssue = interactiveHtmlIssue(html);
-          if (htmlIssue) issues.push(`${label}: ${htmlIssue}`);
-        }
       } else if (page.type !== 'slide') {
         issues.push(`${label}: page type ${page.type} is not supported`);
       }

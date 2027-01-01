@@ -48,7 +48,6 @@ import type {
   WidgetSetStateAction,
 } from '@openmaic/dsl';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
-import { interactivePageFrame } from '@/lib/interactive/scripted-page-fence';
 import {
   analyzeHtmlAssetInventory,
   applySourcePatches,
@@ -441,7 +440,6 @@ function prepareScene(
   media: StandaloneMediaResolution,
   resolver: MediaResolver,
   mediaId: string,
-  fenced: boolean,
 ): ManifestScene {
   const actions = prepareStandaloneActions(scene.actions, media.playback?.audio, resolver);
   const rest: ManifestScene = {
@@ -475,10 +473,7 @@ function prepareScene(
       content: html
         ? {
             ...interactive,
-            html: interactivePageFrame(
-              patchHtmlForIframe(html, undefined, { processed: true, mediaId }),
-              fenced,
-            ).srcDoc,
+            html: patchHtmlForIframe(html, undefined, { processed: true, mediaId }),
           }
         : { ...interactive, html: undefined },
     };
@@ -489,7 +484,6 @@ function prepareScene(
 export function prepareStandaloneManifest(
   manifest: ClassroomManifest,
   media: StandaloneMediaResolution,
-  fencedInteractive: ReadonlySet<number>,
 ): PreparedStandaloneManifest {
   const unresolved = new Set<string>();
   const playbackMedia = new Set<string>();
@@ -513,15 +507,8 @@ export function prepareStandaloneManifest(
     markUnresolved: (ref) => unresolved.add(ref),
     usePlaybackMedia: (path) => playbackMedia.add(path),
   };
-  const manifestIndex = new Map(manifest.scenes.map((scene, index) => [scene, index]));
   const scenes = orderManifestScenes(manifest.scenes).map((scene, index) =>
-    prepareScene(
-      scene,
-      media,
-      resolver,
-      `standalone-${index}`,
-      fencedInteractive.has(manifestIndex.get(scene) ?? -1),
-    ),
+    prepareScene(scene, media, resolver, `standalone-${index}`),
   );
   const { videoManifest: _videoManifest, ...stage } = manifest.stage;
   return {

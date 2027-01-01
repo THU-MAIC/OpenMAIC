@@ -13,7 +13,6 @@ import {
   mediaArchivePath,
 } from '@/lib/export/archive-media-files';
 import type { ClassroomManifest, MediaIndexEntry } from '@/lib/export/classroom-zip-types';
-import { isFencedScriptedPage } from '@/lib/interactive/scripted-page-fence';
 import { sniffAudioContainer } from '@/lib/media/sniff-audio-container';
 import type { SceneContent } from '@/lib/types/stage';
 import { mapWithConcurrency } from '@/lib/utils/concurrency';
@@ -30,10 +29,6 @@ export interface CourseSnapshot {
   files: Map<string, CourseFile>;
   /** References of the course whose file is not there any more. */
   missing: Set<string>;
-  /** Indices in `manifest.scenes` of interactive scenes whose authored HTML
-   * carries the fence. Decided before asset processing injects content ahead
-   * of the authored CSP meta. */
-  fencedInteractive: ReadonlySet<number>;
 }
 
 export interface SnapshotOptions {
@@ -126,15 +121,6 @@ export async function courseSnapshot(
   }
   signal.throwIfAborted();
 
-  const fencedInteractive = new Set(
-    scenes.flatMap((scene, index) =>
-      scene.content.type === 'interactive' &&
-      scene.content.html &&
-      isFencedScriptedPage(scene.content.html)
-        ? [index]
-        : [],
-    ),
-  );
   const manifest: ClassroomManifest = await createClassroomManifest<SceneContent>(stage, scenes, {
     appVersion: packageJson.version,
     audioIdToPath,
@@ -145,5 +131,5 @@ export async function courseSnapshot(
       return { ...content, html: await pages.inline(content.html, { skipMedia: !playback }) };
     },
   });
-  return { manifest, files, missing, fencedInteractive };
+  return { manifest, files, missing };
 }

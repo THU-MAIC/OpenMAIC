@@ -282,20 +282,9 @@ before.
 - The workbench runner uses direct page authoring and built-in skills.
   Personal skills, libraries, follow-ups and dynamic tools are unavailable.
   Images and synthesized narration require `authorizeMedia` and a configured
-  provider. Scripted interactive pages must carry a `Content-Security-Policy`
-  meta tag in their head, before any script, style or link element, that blocks
-  network access under browser CSP rules
-  (`default-src 'none'`, `form-action 'none'`, `base-uri 'none'`, plus e.g.
-  `style-src 'unsafe-inline'` for inline styles, no permissive
-  duplicate, element-specific or reporting directives); the page is rejected
-  otherwise, because any player renders it in an iframe. The workbench
-  player additionally loads pages that pass this check inside a wrapper whose
-  CSP restricts `frame-src` to inline documents and whose nested sandboxed
-  frame omits popups, so a page script cannot navigate the frame to the
-  network.
-  Only enable `authorizeScriptedInteractive` for isolated playback that runs
-  untrusted scripts in an opaque origin, blocks network access and navigation,
-  and offers no privileged bridge.
+  provider. Only enable `authorizeScriptedInteractive` for isolated playback
+  that runs untrusted scripts in an opaque origin, blocks network access and
+  navigation, and offers no privileged bridge.
 
 Handlers only see a transport-independent context (`server/handler.ts`), so
 another transport can be added without touching them. A stream operation

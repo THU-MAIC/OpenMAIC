@@ -271,13 +271,12 @@ describe('standalone HTML export', () => {
     expect(content.html).toContain('Light intensity lab');
   });
 
-  it('derives the standalone sandbox from the shared fence module', () => {
-    const scene = readFileSync(
-      path.join(process.cwd(), 'lib/standalone-player/scenes/InteractiveScene.tsx'),
+  it('uses the same sandbox flags as the classroom iframe host', () => {
+    const host = readFileSync(
+      path.join(process.cwd(), 'components/scene-renderers/InteractiveIframeHost.tsx'),
       'utf8',
     );
-    expect(scene).toContain('fencedPageSandbox(');
-    expect(scene).not.toContain('allow-scripts');
+    expect(host).toContain(`sandbox="${STANDALONE_INTERACTIVE_SANDBOX}"`);
     expect(STANDALONE_INTERACTIVE_SANDBOX).not.toContain('allow-same-origin');
   });
 
@@ -971,11 +970,9 @@ describe('prepareStandaloneManifest', () => {
         },
       ],
     } as unknown as ClassroomManifest;
-    const { manifest: prepared, unresolved } = prepareStandaloneManifest(
-      manifest,
-      { dataUris: new Map([['poster-1', 'data:image/jpeg;base64,AAAA']]) },
-      new Set(),
-    );
+    const { manifest: prepared, unresolved } = prepareStandaloneManifest(manifest, {
+      dataUris: new Map([['poster-1', 'data:image/jpeg;base64,AAAA']]),
+    });
     const scene = prepared.scenes[0];
     if (scene.content.type !== 'slide') throw new Error('expected slide');
     const [video, audio] = scene.content.canvas.elements;
@@ -1030,17 +1027,13 @@ describe('prepareStandaloneManifest', () => {
         },
       ],
     } as unknown as ClassroomManifest;
-    const { manifest: prepared, playbackMedia } = prepareStandaloneManifest(
-      manifest,
-      {
-        dataUris: new Map(),
-        playback: {
-          audio: new Set(['audio/audio-1.mp3']),
-          clips: new Map([['gen_vid_1', 'media/asset-1.mp4']]),
-        },
+    const { manifest: prepared, playbackMedia } = prepareStandaloneManifest(manifest, {
+      dataUris: new Map(),
+      playback: {
+        audio: new Set(['audio/audio-1.mp3']),
+        clips: new Map([['gen_vid_1', 'media/asset-1.mp4']]),
       },
-      new Set(),
-    );
+    });
     const scene = prepared.scenes[0];
     if (scene.content.type !== 'slide') throw new Error('expected slide');
     expect(scene.content.canvas.elements[0]).toMatchObject({
@@ -1049,36 +1042,6 @@ describe('prepareStandaloneManifest', () => {
     });
     expect(scene.actions).toHaveLength(2);
     expect(playbackMedia).toEqual(['audio/audio-1.mp3', 'media/asset-1.mp4']);
-  });
-
-  it('wraps a fenced interactive page even after asset processing hid its CSP meta', () => {
-    const policy =
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
-    const processed = `<!doctype html><html><head><link data-openmaic-katex="2" rel="stylesheet" href="katex.css"><meta http-equiv="Content-Security-Policy" content="${policy}"></head><body>\\(x\\)</body></html>`;
-    const manifest = {
-      formatVersion: 1,
-      exportedAt: '2026-01-01T00:00:00.000Z',
-      appVersion: '0.0.0',
-      stage: { name: 'Demo', createdAt: 0, updatedAt: 0 },
-      agents: [],
-      mediaIndex: {},
-      scenes: [
-        {
-          type: 'interactive',
-          title: 'Math',
-          order: 4,
-          content: { type: 'interactive', html: processed },
-        },
-      ],
-    } as unknown as ClassroomManifest;
-    const { manifest: prepared } = prepareStandaloneManifest(
-      manifest,
-      { dataUris: new Map() },
-      new Set([0]),
-    );
-    const content = prepared.scenes[0].content;
-    if (content.type !== 'interactive') throw new Error('expected interactive');
-    expect(content.html).toContain('data-maic-page');
   });
 });
 

@@ -23,13 +23,7 @@ let root: Root | null = null;
 async function renderHost() {
   useInteractiveIframePool.setState({
     entries: {
-      'scene-a': {
-        srcDoc: '<div>Tall</div>',
-        rect: SLOT,
-        clip: SLOT,
-        owner: 'o',
-        tick: 1,
-      },
+      'scene-a': { srcDoc: '<div>Tall</div>', rect: SLOT, clip: SLOT, owner: 'o', tick: 1 },
     },
     activeSceneId: 'scene-a',
     tick: 1,

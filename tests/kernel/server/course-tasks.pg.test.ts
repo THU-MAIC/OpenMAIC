@@ -127,7 +127,7 @@ const model = new MockLanguageModelV3({
 let driver = model;
 const insert = (
   stageId: string,
-  html = "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"></head><button onclick=\"publishState({})\">Try</button><script>publishState({})</script>",
+  html = '<button onclick="publishState({})">Try</button><script>publishState({})</script>',
 ) => ({
   name: 'edit_deck',
   input: {
@@ -265,8 +265,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
             {
               op: 'set',
               path: '/content/html',
-              value:
-                "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"></head><button>Updated</button><script>publishState({})</script>",
+              value: '<button>Updated</button><script>publishState({})</script>',
             },
           ],
         },
