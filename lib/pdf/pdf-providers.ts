@@ -157,6 +157,7 @@ import {
   MaterialSourceRefusedError,
   ServiceStatusError,
 } from '@/lib/server/material-extraction/errors';
+import { isServiceCallRefusedError } from '@/lib/server/service-calls/refusal';
 import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('PDFProviders');
@@ -764,8 +765,8 @@ async function requestMinerUDocument(
       selfHostedMinerUPolicy(config.managed),
     );
   } catch (error) {
-    // Refused, unresolvable, policy-blocked and redirecting targets all get
-    // the same message; the transport detail stays in the server log.
+    if (isServiceCallRefusedError(error)) throw error;
+    // Keep transport details, including blocked targets and redirects, in the server log.
     log.error('[MinerU] Request to the self-hosted server failed:', error);
     throw new Error(SELF_HOSTED_MINERU_CONNECTION_FAILED, { cause: error });
   }
