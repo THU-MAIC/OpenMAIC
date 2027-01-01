@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { applySchemaMigrations, type SchemaMigrationSet } from '../pg-migrations.js';
-import { encodeJson } from '../pg-json.js';
+import { encodeJson, sanitizeJsonString } from '../pg-json.js';
 import { sanitizePgText } from '../pg-text.js';
 import type { Queryable, WithTransaction } from '../runtime/pg.js';
 import {
@@ -1228,21 +1228,13 @@ export class PgAgentSessionStore
     tx: Queryable,
     sessionId: string,
     workerId: string | null,
-  ): Promise<{
-    owner_id: string;
-    status: AgentSessionMeta['status'];
-    attempt: number;
-    prompt: string;
-    execution_policy: unknown;
-  } | null> {
+  ): Promise<{ owner_id: string; status: AgentSessionMeta['status']; attempt: number } | null> {
     const result = await tx.query<{
       owner_id: string;
       status: AgentSessionMeta['status'];
       attempt: number;
-      prompt: string;
-      execution_policy: unknown;
     }>(
-      `SELECT owner_id, status, attempt, prompt, execution_policy FROM ${this.table('sessions')}
+      `SELECT owner_id, status, attempt FROM ${this.table('sessions')}
        WHERE id = $1 AND deleted_at IS NULL${workerId === null ? '' : ' AND lease_worker_id = $2'}
        FOR UPDATE`,
       workerId === null ? [sessionId] : [sessionId, workerId],
@@ -1504,7 +1496,12 @@ export class PgAgentSessionStore
       if (options.expectedOwnerId && parent.owner_id !== options.expectedOwnerId) {
         throw new AgentSessionAccessError(sessionId);
       }
-      if (parent.execution_policy !== null) {
+      const restricted = await tx.query<{ prompt: string }>(
+        `SELECT prompt FROM ${this.table('sessions')}
+         WHERE id = $1 AND execution_policy IS NOT NULL`,
+        [sessionId],
+      );
+      if (restricted.rows[0]) {
         const posted = await tx.query<{ posted: boolean }>(
           `SELECT EXISTS (
              SELECT 1 FROM ${this.table('events')}
@@ -1517,7 +1514,11 @@ export class PgAgentSessionStore
           (input.elementRefs?.length ?? 0) > 0 ||
           (input.courseRefs?.length ?? 0) > 0 ||
           input.questionAnswer !== undefined;
-        if (input.text !== parent.prompt || extra || posted.rows[0]?.posted) {
+        if (
+          sanitizeJsonString(input.text) !== restricted.rows[0].prompt ||
+          extra ||
+          posted.rows[0]?.posted
+        ) {
           throw new Error('@openmaic/storage: Only the opening text is allowed in a course task');
         }
       }
