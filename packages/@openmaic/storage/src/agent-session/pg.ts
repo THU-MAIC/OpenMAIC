@@ -382,8 +382,9 @@ ALTER TABLE agent_sessions
 `;
 
 /**
- * Version 7. NULL denotes a workbench session. The database enforces the
- * binding and single-turn rule even for clients started before the upgrade.
+ * Version 7. NULL denotes a workbench session. The check constraint and unique
+ * index keep the operation binding well-formed and unique; the application
+ * layer enforces the single-turn rule.
  */
 const AGENT_SESSION_PG_EXECUTION_POLICY_V7 = `
 ALTER TABLE agent_sessions
@@ -403,64 +404,6 @@ ALTER TABLE agent_sessions
 CREATE UNIQUE INDEX IF NOT EXISTS agent_sessions_operation_idx
   ON agent_sessions (owner_id, (execution_policy->>'operationId'))
   WHERE execution_policy IS NOT NULL;
-
-CREATE OR REPLACE FUNCTION openmaic_guard_course_task() RETURNS trigger AS $$
-BEGIN
-  IF NEW.execution_policy IS DISTINCT FROM OLD.execution_policy OR
-     (NEW.owner_id, NEW.stage_id, NEW.prompt) IS DISTINCT FROM
-     (OLD.owner_id, OLD.stage_id, OLD.prompt) THEN
-    RAISE EXCEPTION 'Immutable course task';
-  END IF;
-  IF NEW.deleted_at IS NOT NULL OR
-     (OLD.status IN ('succeeded','failed','cancelled') AND NEW.status <> OLD.status) THEN
-    RETURN NULL;
-  END IF;
-  -- Skip lease updates from workers that cannot enforce the binding,
-  -- including a takeover, even if the worker checked schema versions recently.
-  IF NEW.lease_worker_id IS NOT NULL AND NEW.lease_worker_id IS DISTINCT FROM OLD.lease_worker_id
-     AND current_setting('openmaic.course_task_claim', true) IS DISTINCT FROM NEW.id THEN
-    RETURN NULL;
-  END IF;
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS openmaic_course_task_guard ON agent_sessions;
-CREATE TRIGGER openmaic_course_task_guard
-  BEFORE UPDATE ON agent_sessions FOR EACH ROW
-  WHEN (OLD.execution_policy IS NOT NULL OR NEW.execution_policy IS NOT NULL)
-  EXECUTE FUNCTION openmaic_guard_course_task();
-
-CREATE OR REPLACE FUNCTION openmaic_guard_course_message() RETURNS trigger AS $$
-DECLARE
-  parent regclass;
-  opening text;
-  posted boolean;
-BEGIN
-  -- A custom event table can share its schema with the default store. Follow
-  -- its actual session foreign key rather than guessing the parent table name.
-  SELECT confrelid::regclass INTO STRICT parent FROM pg_constraint
-    WHERE conrelid = TG_RELID AND contype = 'f'
-      AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
-                         WHERE attrelid = TG_RELID AND attname = 'session_id')];
-  EXECUTE format('SELECT prompt FROM %s WHERE id = $1 AND execution_policy IS NOT NULL FOR UPDATE', parent)
-    INTO opening USING NEW.session_id;
-  IF opening IS NULL THEN RETURN NEW; END IF;
-  EXECUTE format('SELECT EXISTS (SELECT FROM %s WHERE session_id = $1 AND type = ''user_message'')',
-                 TG_RELID::regclass) INTO posted USING NEW.session_id;
-  IF NEW.type <> 'user_message' OR posted OR NEW.data->>'text' IS DISTINCT FROM opening
-     OR NEW.data ?| ARRAY['materials','elementRefs','courseRefs','questionAnswer'] THEN
-    RAISE EXCEPTION 'Only the opening text is allowed in a course task';
-  END IF;
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS openmaic_course_message_guard ON agent_session_events;
-CREATE TRIGGER openmaic_course_message_guard
-  BEFORE INSERT ON agent_session_events FOR EACH ROW
-  WHEN (NEW.type IN ('user_message','user_question'))
-  EXECUTE FUNCTION openmaic_guard_course_message();
 `;
 
 /**
@@ -1030,12 +973,11 @@ export class PgAgentSessionStore
     for (const candidate of candidates.rows) {
       const claimed = await this.transaction(async (tx) => {
         const locked = await tx.query<{
-          restricted: boolean;
           status: string;
           attempt: number;
           cancel_requested_at: number | string | Date | null;
         }>(
-          `SELECT status, attempt, cancel_requested_at, execution_policy IS NOT NULL AS restricted FROM ${this.table('sessions')} AS s
+          `SELECT status, attempt, cancel_requested_at FROM ${this.table('sessions')} AS s
            WHERE id = $1 AND deleted_at IS NULL
              AND (status = 'queued' OR
                   (status = 'running'
@@ -1056,12 +998,6 @@ export class PgAgentSessionStore
         if (previous.cancel_requested_at !== null && previous.cancel_requested_at !== undefined) {
           await this.settleCancelledAtClaim(tx, candidate.id, now, previous.attempt);
           return null;
-        }
-        if (previous.restricted) {
-          // A capability marker for the trigger, scoped to this transaction and row.
-          await tx.query(`SELECT set_config('openmaic.course_task_claim', $1, true)`, [
-            candidate.id,
-          ]);
         }
         // PostgreSQL evaluates every SET expression from the locked pre-update
         // row, so lease_worker_id still identifies the prior holder here.
