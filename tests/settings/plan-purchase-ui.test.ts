@@ -400,7 +400,11 @@ describe('buying extra credits', () => {
 });
 
 describe("Alipay's payment page", () => {
-  it('is put in a frame only when it is the one known', () => {
+  it('accepts only the known gateway even without URL.canParse', () => {
+    vi.stubGlobal(
+      'URL',
+      Object.defineProperty(class extends URL {}, 'canParse', { value: undefined }),
+    );
     expect(alipayForm(ALIPAY)).toEqual([
       ['charset', 'utf-8'],
       ['sign', 'a+b'],

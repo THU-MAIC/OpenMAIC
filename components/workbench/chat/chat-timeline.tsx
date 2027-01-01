@@ -319,7 +319,8 @@ export function finishedReplies(
 ): ReadonlySet<ChatNode> {
   const ends = new Set<ChatNode>();
   let open = !turnActive;
-  for (const node of chat.toReversed()) {
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const node = chat[i];
     if (node.kind === 'user') open = true;
     else if (open && node.kind === 'assistant' && node.messageId) {
       ends.add(node);
