@@ -22,7 +22,7 @@ describe('Legacy Pi chat flag build check', () => {
       await expect(build).rejects.toThrow(`NEXT_PUBLIC_PI_CHAT_ENABLED is set to "${flagValue}"`);
       await expect(build).rejects.toThrow('legacy director-graph classroom chat has been removed');
       await expect(build).rejects.toThrow('Remove NEXT_PUBLIC_PI_CHAT_ENABLED');
-      await expect(build).rejects.toThrow('Settings → Course Model Config');
+      await expect(build).rejects.toThrow('Settings → Models and services');
       await expect(build).rejects.toThrow('`classroom` slot in openmaic.yml');
       await expect(build).rejects.toThrow('native `google` preset');
       await expect(build).rejects.toThrow('administrator');

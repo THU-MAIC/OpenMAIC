@@ -70,15 +70,15 @@
      fallback fonts. */
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   /* Shared with workspace pages and their settings, including portals. */
-  --om-page-size: 1.625rem;
-  --om-page-weight: var(--font-weight-bold);
-  --om-section-weight: 650;
-  --om-nav-size: 0.84375rem;
-  --om-nav-radius: 0.5625rem;
-  --om-ink: var(--color-slate-900);
-  --om-ink-on-light: #334155;
-  --om-ink-soft: var(--om-ink-on-light);
-  --om-ink-mute: var(--color-slate-500);
+  --ui-page-size: 1.625rem;
+  --ui-page-weight: var(--font-weight-bold);
+  --ui-section-weight: 650;
+  --ui-nav-size: 0.84375rem;
+  --ui-nav-radius: 0.5625rem;
+  --ui-ink: var(--color-slate-900);
+  --ui-ink-on-light: #334155;
+  --ui-ink-soft: var(--ui-ink-on-light);
+  --ui-ink-mute: var(--color-slate-500);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -115,16 +115,16 @@
 
 /* The desktop shell uses a more compact page title and rail. */
 [data-desktop] {
-  --om-page-size: 1.3125rem;
-  --om-page-weight: var(--om-section-weight);
-  --om-nav-size: 0.8125rem;
-  --om-nav-radius: 0.4375rem;
+  --ui-page-size: 1.3125rem;
+  --ui-page-weight: var(--ui-section-weight);
+  --ui-nav-size: 0.8125rem;
+  --ui-nav-radius: 0.4375rem;
 }
 
 .dark {
-  --om-ink: var(--color-slate-50);
-  --om-ink-soft: var(--color-slate-300);
-  --om-ink-mute: var(--color-slate-400);
+  --ui-ink: var(--color-slate-50);
+  --ui-ink-soft: var(--color-slate-300);
+  --ui-ink-mute: var(--color-slate-400);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

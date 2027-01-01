@@ -178,7 +178,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
         setRequestedTab(undefined);
       }}
       className={cn(
-        'settings-focus settings-nav-link flex min-h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-[length:var(--om-nav-size)] font-medium leading-5 outline-none max-sm:whitespace-nowrap sm:w-full',
+        'settings-focus settings-nav-link flex min-h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-[length:var(--ui-nav-size)] font-medium leading-5 outline-none max-sm:whitespace-nowrap sm:w-full',
         active === id && 'font-semibold',
       )}
     >

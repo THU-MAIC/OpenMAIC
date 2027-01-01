@@ -39,7 +39,7 @@
   --settings-warn: #fff8eb;
   --settings-warn-line: #f3d9a4;
   --settings-warn-ink: #8a5300;
-  --settings-ink-card: var(--om-ink-on-light);
+  --settings-ink-card: var(--ui-ink-on-light);
   --settings-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --settings-switch-off: #cdd1dc;
   /* What a segmented control slides in, on the canvas and on a card alike. */
@@ -187,7 +187,7 @@
   opacity: 1;
 }
 .settings-nav-item {
-  font-size: var(--om-nav-size);
+  font-size: var(--ui-nav-size);
   border-radius: 0.5rem;
 }
 .settings-page-title {
