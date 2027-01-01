@@ -6,9 +6,8 @@
  * (multipart upload → disk → extraction) at once. Everything else waits
  * with its body unconsumed, so a burst of near-cap uploads can't stack in memory.
  *
- * We drive the real Hono app (`createApp`) with a fake coordinator/stores and a
- * `unzipProject` stub that parks — recording how many calls are simultaneously
- * "inside" — so we can assert the peak never exceeds the gate's permit count.
+ * We drive the real Hono app (`createApp`) with fake stores and track concurrent
+ * requests from project directory creation through extraction.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -189,21 +188,13 @@ describe('POST /owner-bound/render upload/extraction bound', () => {
 
     let inside = 0;
     let peak = 0;
-    const release: Array<() => void> = [];
-
-    // Each extraction parks until we release it, so all admitted requests pile
-    // up at the gate simultaneously — exposing any over-admission.
-    const unzipProject = () =>
-      new Promise<void>((resolve) => {
-        inside++;
-        peak = Math.max(peak, inside);
-        release.push(() => {
-          inside--;
-          resolve();
-        });
-      });
+    let extractions = 0;
+    const firstBatch = Promise.withResolvers<void>();
 
     const makeProjectDir = async () => {
+      // Count admission before any filesystem work can stagger the uploads.
+      inside++;
+      peak = Math.max(peak, inside);
       const dir = await mkdtemp(join(tmpdir(), 'render-admission-'));
       scratch.push(dir);
       return dir;
@@ -220,7 +211,11 @@ describe('POST /owner-bound/render upload/extraction bound', () => {
       coordinator,
       extractionGate: new Semaphore(PERMITS),
       extractSource: async () => {
-        await unzipProject();
+        // Hold the first batch until all permits reach extraction. Later
+        // arrivals can always proceed, even after a gap between uploads.
+        if (++extractions === PERMITS) firstBatch.resolve();
+        await firstBatch.promise;
+        inside--;
         return { options: { fps: 24, quality: 'draft', format: 'mp4' }, extension: 'mp4' };
       },
       compileSource: async () => 0,
@@ -232,22 +227,10 @@ describe('POST /owner-bound/render upload/extraction bound', () => {
       app.fetch(renderRequest(4096, `user-${i}`)),
     );
 
-    // Let the event loop settle so every request that CAN enter the gate has.
-    await new Promise((r) => setTimeout(r, 50));
-
-    // The invariant: at most PERMITS extractions are parked inside right now.
-    expect(inside).toBeLessThanOrEqual(PERMITS);
-    expect(peak).toBeLessThanOrEqual(PERMITS);
-
-    // Drain: release parked calls; each release frees a permit for a waiter.
-    while (release.length > 0) {
-      release.shift()!();
-      await new Promise((r) => setTimeout(r, 5));
-    }
-
     const responses = await Promise.all(inFlight);
     // Every request ultimately succeeds (202) once it passes through the gate.
     for (const res of responses) expect(res.status).toBe(202);
+    expect(extractions).toBe(REQUESTS);
     // Peak concurrency never exceeded the permit count across the whole run.
     expect(peak).toBe(PERMITS);
   });
