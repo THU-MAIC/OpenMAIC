@@ -49,16 +49,17 @@
 
 ## 🗞️ 动态
 
-- **2027-01-01** — [v1.8.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.1)：**默认直出页面创作、精简三栏设置与课堂/导出体验升级**。工作台 Agent 现默认启用直出页面创作（可通过 `OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING=false` 关闭），配合交互页 JS 语法预检与自定义/别名模型输出上限解析；设置页重构为「模型与服务」「通用」「技能」三栏，提供面向多能力服务商与 Token Plan（火山引擎方舟、MiniMax、Kimi、DeepSeek、Olive 等）的快捷接入区、2×3 分项配置（统一内联 `服务商 → 模型 → 思考` 选择器）、多模型池与参数浮层、全新用量仪表盘、更新的内置模型列表，支持在 `openmaic.yml` 中通过 `allowAccountPlans` 关闭账号类套餐，并在非回环明文 HTTP 场景提供 `409 COOKIES_NOT_KEPT` 诊断提示。同时带来统一课堂顶部工具栏与「更多（⋯）」菜单、按音频进度同步的分段字幕、ECMA-376 形状、原生视频时间线、可编辑 OMML 公式导出、1 GiB 视频导出上限对齐、`render-service` 有界 FIFO 预览排队，以及只读浏览、旧版浏览器兼容、TTS 重试、PBL 与文档解析等稳定性修复。
-- **2026-12-30** — [v1.8.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.0)：**独立 Runtime、`openmaic` 命令行与免装数据库开箱即用**。课程生成、工作台对话、课程增量保存、测验、跨设备学习进度、项目制学习（编程、引导式项目与角色扮演）、课堂对话、资料库及服务端导入导出统一迁入独立 Runtime 进程，对外提供 OpenAPI 与 TypeScript SDK；新增 `openmaic` CLI，源码部署在 macOS、Linux（glibc）和原生 Windows（x64）上安装依赖即可自动带起本地 PostgreSQL 16。同时新增 Olive Token Plan 账号登录与页内扫码购买、PPT 导入为可编辑课程、编辑器课程问题列表与「用 AI 修复」、统一本地化错误提示、`host/` 私有部署扩展目录，以及基于 Node.js 24 的 Debian slim Docker 镜像（升级前请阅读 **Breaking Changes** 与 **Behavior Changes**）。
-- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1)：**服务商传输层安全修复**。共享服务商传输层新增解压后响应体大小限制，基于 1.7.0 的补丁版本，无配置、数据库或 API 变动，建议所有部署升级。
-- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0)：**全新四环节 PBL 课堂，自己生成可运行的编程项目**——每个项目里程碑从七步改为四个环节（讨论与决策、审阅计划、编写并测试代码、复盘与测验），学生准备好就往下走；导师、规划师、程序员三位 AI 伙伴分工陪学，支持白板讲解与代码高亮、助手缩成头像、讲解可暂停续听或随时插话；工作台里 agent 可以生成可运行的编程项目，在离线沙箱中验证通过后才发布。另新增 PPTX 本地抽取、ElevenLabs 音色克隆、MiniMax-M4 与小米 MiMo Token Plan 预设，图片和视频参数按模型校验（升级前请阅读 **Breaking Changes**）。
-- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：**工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复**——新增工作台缩略图附件区与任意文件粘贴拖拽、对话触及上下文上限后的「新对话」恢复入口，以及 GLM-5.4 / MiniMax Flash 推理强度控制；移除已下线图片模型并为 Seedance 和 Kling 增加按模型视频参数校验（升级前请阅读 **Behavior Changes**），同时修复收起 Chat 时的失败提示、Pi Director 重复拒绝循环、agent-runtime 优雅停机、PBL 多副本沙箱维护与畸形表格渲染崩溃。
-- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板、持久化视频导出队列与纯组件化幻灯片渲染**——新增 PBL 导师陪伴与项目讲解白板、可选的 PostgreSQL 视频导出持久队列（`RENDER_DURABLE_QUEUE`）、Token Plan 额度展示、工作台语音听写与 MiniMax 音色管理；移除旧版内置幻灯片渲染器，并退役旧版 provider 环境变量与请求头（升级前请阅读 **Breaking Changes**）。
-- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新首页，体验全面升级**——首页就是工作台：课程在对话旁边长出来，一个全屏课堂里既能学也能改，手机上也能用。默认不开启（`NEXT_PUBLIC_WORKBENCH_ENABLED`）；启用 agent runtime 的部署升级不可回退。
+- **2027-01-01** — [v1.8.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.1)：**默认直出创作与三栏设置**——工作台默认直出页面，重构三栏设置页，升级课堂工具栏、字幕与导出体验。
+- **2026-12-30** — [v1.8.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.0)：**独立 Runtime 与免装数据库**——统一 `/api/v1` Runtime、新增 `openmaic` CLI 与内置 PostgreSQL 16，支持 PPT 导入及 Node 24 镜像。
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1)：**服务商传输层安全修复**——新增解压后响应体大小限制，无配置或数据变动，建议所有部署升级。
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0)：**四环节 PBL 与可生成编程项目**——三位 AI 伙伴陪学，工作台生成经沙箱校验的编程项目，新增 PPTX 本地抽取。
 
 <details>
 <summary>更早版本</summary>
+
+- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复。
+- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板**、持久化视频导出队列、语音听写与纯组件化幻灯片渲染。
+- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新工作台首页**——对话与课程并排、统一全屏课堂与移动端适配（默认关闭，升级不可回退）。
 
 - **2026-11-09** — [v1.4.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.2)：**课程级撤销**，覆盖手动编辑和 agent 修改；沙箱对所有准入用户开放。
 - **2026-11-05** — [v1.4.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.1)：后台同步不再丢失编辑和学习进度；慢速网络下课程打开更快。
