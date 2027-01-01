@@ -2,37 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetWorkbenchFlagDeprecationWarningForTests } from '@/lib/server/workbench-flag-deprecation';
 
-// registerNode() starts the background workers. Real ones keep polling the
-// database after the file's tests end and log into a closing worker.
-vi.mock('@/lib/server/generation/run/runner', () => ({
-  startGenerationRunner: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
-}));
-vi.mock('@/lib/server/materials/cleanup', () => ({
-  startMaterialCleanup: () => ({ stop: async () => {} }),
-}));
-vi.mock('@/lib/server/legacy-classroom-import', () => ({
-  startLegacyClassroomImport: () => ({ stop: async () => {} }),
-}));
-vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
-  startCheckpointCollector: () => ({ stop: async () => {} }),
-}));
-vi.mock('@/lib/server/guided-study/worker', () => ({
-  startGuidedRecovery: () => ({ stop: async () => {} }),
-}));
-vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
-  startLearningLifecycle: () => ({ stop: async () => {} }),
-}));
-vi.mock('@/lib/server/pbl-v3/execution-watchdog', () => ({
-  startTeachingExecutionWatchdog: () => ({ stop: async () => {} }),
-}));
+// Startup warnings must not include failures from background database scans.
+vi.mock('@/lib/server/runtime/workers', () => ({ startBackgroundWorkers: vi.fn() }));
 vi.mock('@/lib/persistence/asset-quota', () => ({ resolveAssetQuotaBytes: vi.fn() }));
 vi.mock('@/lib/persistence/asset-pending-ttl', () => ({ resolveAssetPendingTtlMs: vi.fn() }));
 vi.mock('@/lib/persistence/schema-boot-check', () => ({
   startSchemaBootCheck: vi.fn(),
   startRuntimeSchemaMonitor: () => ({ stop: () => {} }),
-}));
-vi.mock('@/lib/persistence/asset-collector-schedule', () => ({
-  startAssetCollectorSchedule: vi.fn(),
 }));
 // The deployment's own openmaic.yml must not decide whether these cases boot.
 vi.mock('@/lib/server/model-config/runtime', () => ({ deploymentConfig: vi.fn() }));
@@ -57,6 +33,9 @@ beforeEach(() => {
   vi.stubEnv('DATABASE_URL', 'postgres://workbench-flag-test/openmaic');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   // Avoid installing shutdown listeners in the test process.
+  vi.spyOn(process, 'on').mockReturnValue(process);
+  vi.spyOn(process.stdout, 'on').mockReturnValue(process.stdout);
+  vi.spyOn(process.stderr, 'on').mockReturnValue(process.stderr);
   vi.spyOn(process, 'once').mockReturnValue(process);
 });
 

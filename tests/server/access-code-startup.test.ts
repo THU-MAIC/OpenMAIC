@@ -6,34 +6,13 @@ import {
   warnIfAccessCodeIsUnset,
 } from '@/lib/server/access-code-warning';
 
-// registerNode() starts the background workers. Real ones keep polling the
-// database after the file's tests end and log into a closing worker.
-vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
-  startLearningLifecycle: vi.fn(),
-}));
-vi.mock('@/lib/server/pbl-v3/execution-watchdog', () => ({
-  startTeachingExecutionWatchdog: vi.fn(),
-}));
-vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
-  startCheckpointCollector: vi.fn(),
-}));
-vi.mock('@/lib/server/generation/run/runner', () => ({
-  startGenerationRunner: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
-}));
-vi.mock('@/lib/server/materials/cleanup', () => ({
-  startMaterialCleanup: () => ({ stop: async () => {} }),
-}));
-vi.mock('@/lib/server/legacy-classroom-import', () => ({
-  startLegacyClassroomImport: () => ({ stop: async () => {} }),
-}));
+// Startup warnings must not include failures from background database scans.
+vi.mock('@/lib/server/runtime/workers', () => ({ startBackgroundWorkers: vi.fn() }));
 vi.mock('@/lib/persistence/asset-quota', () => ({ resolveAssetQuotaBytes: vi.fn() }));
 vi.mock('@/lib/persistence/asset-pending-ttl', () => ({ resolveAssetPendingTtlMs: vi.fn() }));
 vi.mock('@/lib/persistence/schema-boot-check', () => ({
   startSchemaBootCheck: vi.fn(),
   startRuntimeSchemaMonitor: vi.fn(),
-}));
-vi.mock('@/lib/persistence/asset-collector-schedule', () => ({
-  startAssetCollectorSchedule: vi.fn(),
 }));
 vi.mock('@/lib/server/config-validation', () => ({ validateServerConfig: vi.fn() }));
 // Model notices are covered by model-config/boot; only the access-code warning is observed here.
@@ -51,6 +30,11 @@ beforeEach(() => {
   // registerNode() refuses to boot without a database; these cases start past it.
   vi.stubEnv('DATABASE_URL', 'postgres://access-code-test/openmaic');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+  // Avoid installing shutdown listeners in the test process.
+  vi.spyOn(process, 'on').mockReturnValue(process);
+  vi.spyOn(process.stdout, 'on').mockReturnValue(process.stdout);
+  vi.spyOn(process.stderr, 'on').mockReturnValue(process.stderr);
+  vi.spyOn(process, 'once').mockReturnValue(process);
 });
 
 afterEach(() => {
@@ -95,8 +79,6 @@ describe('missing access-code startup warning', () => {
     'warns during Node startup without relying on HOSTNAME=%j',
     async (hostname) => {
       vi.stubEnv('HOSTNAME', hostname);
-      // Avoid installing shutdown listeners in the test process.
-      vi.spyOn(process, 'once').mockReturnValue(process);
       const { registerNode } = await import('@/lib/server/instrumentation-node');
 
       await registerNode('standalone');
@@ -109,7 +91,6 @@ describe('missing access-code startup warning', () => {
 
   it('does not warn at startup when the code is configured', async () => {
     vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
-    vi.spyOn(process, 'once').mockReturnValue(process);
     const { registerNode } = await import('@/lib/server/instrumentation-node');
 
     await registerNode('standalone');

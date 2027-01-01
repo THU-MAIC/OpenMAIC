@@ -109,6 +109,9 @@ beforeEach(() => {
   vi.stubEnv('DATABASE_URL', 'postgres://runtime-monitor-test/openmaic');
   vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'false');
+  vi.spyOn(process, 'on').mockReturnValue(process);
+  vi.spyOn(process.stdout, 'on').mockReturnValue(process.stdout);
+  vi.spyOn(process.stderr, 'on').mockReturnValue(process.stderr);
   vi.spyOn(process, 'once').mockImplementation((event, listener) => {
     if (event === 'SIGTERM') runtime.terminate = listener;
     if (event === 'SIGINT') runtime.interrupt = listener;
