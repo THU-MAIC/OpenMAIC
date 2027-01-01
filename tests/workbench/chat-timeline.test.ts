@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   ChatTimeline,
   collapseAdjacentThinking,
+  finishedReplies,
   groupChat,
   rowsForRender,
 } from '@/components/workbench/chat/chat-timeline';
@@ -38,6 +39,25 @@ function kindsOf(rows: ReturnType<typeof groupChat>) {
         : [r.node?.kind],
   );
 }
+
+it('finds finished replies newest first without toReversed or changing the chat', ({
+  onTestFinished,
+}) => {
+  const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'toReversed');
+  if (descriptor) {
+    Reflect.deleteProperty(Array.prototype, 'toReversed');
+    onTestFinished(() => {
+      Object.defineProperty(Array.prototype, 'toReversed', descriptor);
+    });
+  }
+
+  const first: ChatNode = { key: 'a', kind: 'assistant', text: 'A', messageId: '1' };
+  const next: ChatNode = { key: 'u', kind: 'user', text: 'Next' };
+  const last: ChatNode = { key: 'b', kind: 'assistant', text: 'B', messageId: '2' };
+  const chat = Object.freeze([first, next, last]);
+  expect([...finishedReplies(chat, false)]).toEqual([last, first]);
+  expect([...finishedReplies(chat, true)]).toEqual([first]);
+});
 
 describe('groupChat', () => {
   it('does not render the retired finish tool card', () => {

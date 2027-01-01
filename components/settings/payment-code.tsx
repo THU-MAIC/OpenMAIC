@@ -12,10 +12,13 @@ const ALIPAY_GATEWAY = 'https://openapi.alipay.com/gateway.do';
 
 /** The payment page's address as the form Alipay takes in a frame; undefined for any other page. */
 export function alipayForm(address: string): [string, string][] | undefined {
-  const url = URL.canParse(address) ? new URL(address) : undefined;
-  return url && url.origin + url.pathname === ALIPAY_GATEWAY
-    ? [...url.searchParams.entries()]
-    : undefined;
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return undefined;
+  }
+  return url.origin + url.pathname === ALIPAY_GATEWAY ? [...url.searchParams.entries()] : undefined;
 }
 
 function WechatCode({ value, label }: { value: string; label: string }) {
