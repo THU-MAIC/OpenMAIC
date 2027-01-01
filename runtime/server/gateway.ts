@@ -45,6 +45,7 @@ const log = createLogger('Runtime');
 const NO_STORE = { headers: { 'cache-control': 'no-store' } };
 
 export interface GatewayOptions {
+  readonly recordingReadMs?: number;
   readonly uploadIdleMs?: number;
   readonly authenticator: Authenticator;
   readonly handlers: HandlerTable;

@@ -69,10 +69,16 @@ describe('OPENMAIC_RUNTIME_ROLE', () => {
   it('runs everything by default, under the name hosts know', async () => {
     const get = await start({});
     expect(startBackgroundWorkers).toHaveBeenCalledOnce();
+    expect(isStudyWorker()).toBe(true);
     expect(host.registerHost).toHaveBeenCalledExactlyOnceWith('standalone');
     expect((await get('/v1/capabilities', local())).status).toBe(200);
     // Serving browsers is something to ask for.
     expect((await get('/api/v1/capabilities')).status).toBe(401);
+  });
+
+  it('subscribes to study work with an explicit all role', async () => {
+    await start({ OPENMAIC_RUNTIME_ROLE: 'all' });
+    expect(isStudyWorker()).toBe(true);
   });
 
   it('api serves the contract and watches the schema, without any worker', async () => {

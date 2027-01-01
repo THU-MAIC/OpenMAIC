@@ -13,6 +13,7 @@ const startup = vi.hoisted(() => ({
 
 // The Runtime's boot starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: vi.fn(),
 }));

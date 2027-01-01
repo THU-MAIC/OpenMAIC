@@ -57,6 +57,7 @@ vi.mock('@/lib/persistence/asset-collector-schedule', () => ({
 vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
   startCheckpointCollector: () => ({ stop: runtime.checkpointStop }),
 }));
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: () => ({ stop: runtime.lifecycleStop }),
 }));

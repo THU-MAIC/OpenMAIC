@@ -77,8 +77,9 @@ export function webBody(req: IncomingMessage, idleMs = UPLOAD_IDLE_MS): Readable
           clearTimeout(deadline);
         }
       },
-      async cancel() {
+      async cancel(reason) {
         clearTimeout(deadline);
+        if (reason instanceof DOMException && reason.name === 'TimeoutError') req.destroy();
         await chunks?.return?.();
       },
     },

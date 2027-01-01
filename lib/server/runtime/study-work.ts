@@ -25,5 +25,5 @@ export async function dispatchStudyWork(
 }
 
 export function isStudyWorker() {
-  return role === 'worker';
+  return role !== 'api';
 }

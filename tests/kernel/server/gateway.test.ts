@@ -61,6 +61,7 @@ let base = '';
 let directory: string;
 
 interface Setup extends RuntimeWebExtensions {
+  recordingReadMs?: number;
   uploadIdleMs?: number;
   handlers?: HandlerTable;
   isPublic?: boolean;
@@ -69,12 +70,14 @@ interface Setup extends RuntimeWebExtensions {
 
 async function serve({
   uploadIdleMs,
+  recordingReadMs,
   handlers = {},
   isPublic = true,
   identity,
   ...extensions
 }: Setup = {}) {
   const factory = createGateway({
+    recordingReadMs,
     uploadIdleMs,
     authenticator: {
       localToken: isPublic ? undefined : LOCAL_TOKEN,
@@ -566,41 +569,55 @@ describe('/api/v1', () => {
     expect(createFolder).not.toHaveBeenCalled();
   });
 
-  it.each(['disconnect', 'timeout'])('frees the recording budget on %s', async (cause) => {
-    const transcribe = vi.fn(async () => json<'transcribe'>(200, { text: 'heard' }));
-    await serve({ uploadIdleMs: cause === 'timeout' ? 600 : undefined, handlers: { transcribe } });
-    // A body is read through this, from its first byte.
-    const read = vi.spyOn(Readable.prototype, 'iterator');
-    const target = '/api/v1/transcriptions';
-    const headers = { 'content-type': 'application/json' };
-    // Announced, and never sent whole.
-    const open = Array.from({ length: 4 }, () => {
-      const request = httpRequest(`${base}${target}`, {
-        method: 'POST',
-        headers: { ...headers, 'content-length': AUDIO_BODY_BYTES },
+  it.each(['disconnect', 'timeout', 'trickle'])(
+    'frees the recording budget on %s',
+    async (cause) => {
+      const transcribe = vi.fn(async () => json<'transcribe'>(200, { text: 'heard' }));
+      await serve({
+        uploadIdleMs: cause === 'timeout' ? 600 : undefined,
+        recordingReadMs: cause === 'trickle' ? 600 : undefined,
+        handlers: { transcribe },
       });
-      request.on('error', () => {});
-      request.flushHeaders();
-      return request;
-    });
-    try {
-      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4));
-      const body = JSON.stringify({ audio: 'AAAA', mimeType: 'audio/webm' });
-      const waiting = send(target, {
-        method: 'POST',
-        headers: { ...headers, 'content-length': String(body.length) },
-        body,
+      // A body is read through this, from its first byte.
+      const read = vi.spyOn(Readable.prototype, 'iterator');
+      const target = '/api/v1/transcriptions';
+      const headers = { 'content-type': 'application/json' };
+      // Announced, and never sent whole.
+      const open = Array.from({ length: 4 }, () => {
+        const request = httpRequest(`${base}${target}`, {
+          method: 'POST',
+          headers: { ...headers, 'content-length': AUDIO_BODY_BYTES },
+        });
+        request.on('error', () => {});
+        request.flushHeaders();
+        return request;
       });
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(read).toHaveBeenCalledTimes(4);
-      if (cause === 'disconnect') open.pop()!.destroy();
-      expect(JSON.parse((await waiting).text)).toEqual({ text: 'heard' });
-      expect(read).toHaveBeenCalledTimes(5);
-      expect(transcribe).toHaveBeenCalledOnce();
-    } finally {
-      for (const request of open) request.destroy();
-    }
-  });
+      const trickle =
+        cause === 'trickle'
+          ? setInterval(() => {
+              for (const request of open) if (!request.destroyed) request.write(' ');
+            }, 50)
+          : undefined;
+      try {
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+        const body = JSON.stringify({ audio: 'AAAA', mimeType: 'audio/webm' });
+        const waiting = send(target, {
+          method: 'POST',
+          headers: { ...headers, 'content-length': String(body.length) },
+          body,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(read).toHaveBeenCalledTimes(4);
+        if (cause === 'disconnect') open.pop()!.destroy();
+        expect(JSON.parse((await waiting).text)).toEqual({ text: 'heard' });
+        expect(read).toHaveBeenCalledTimes(5);
+        expect(transcribe).toHaveBeenCalledOnce();
+      } finally {
+        clearInterval(trickle);
+        for (const request of open) request.destroy();
+      }
+    },
+  );
 
   it('asks for the page’s own header on sandbox operations, and reads plans for this site only', async () => {
     await serve();

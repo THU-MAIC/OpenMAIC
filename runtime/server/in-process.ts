@@ -76,11 +76,15 @@ export interface InProcessRuntime {
 
 /** `streams` and `stopping` are the listener's: see `createRuntimeRequestListener()`. */
 export function createInProcessRuntime(
-  { authenticator, handlers }: { authenticator: Authenticator; handlers: HandlerTable },
+  {
+    authenticator,
+    handlers,
+    recordingReadMs,
+  }: { authenticator: Authenticator; handlers: HandlerTable; recordingReadMs?: number },
   streams: Set<AbortController>,
   stopping: () => boolean,
 ): InProcessRuntime {
-  const run = createOperationRunner(handlers);
+  const run = createOperationRunner(handlers, recordingReadMs);
 
   async function perform(request: OperationRequest): Promise<Response> {
     const abort = new AbortController();
@@ -150,7 +154,7 @@ export function createInProcessRuntime(
         searchParams,
         caller: auth.caller,
         headers: withoutCredentials(headers),
-        readBytes: (maxBytes) => readCappedStream(request, maxBytes),
+        readBytes: (maxBytes, deadline) => readCappedStream(request, maxBytes, deadline),
         signal: request.signal,
       });
     },

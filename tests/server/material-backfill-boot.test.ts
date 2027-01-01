@@ -6,6 +6,7 @@ const runtime = vi.hoisted(() => ({ configured: true }));
 const migrateOwnerMaterialsToPool = vi.hoisted(() => vi.fn());
 const removeDeletedOriginals = vi.hoisted(() => vi.fn());
 // The PBL and sandbox schedules belong to other boot tests and must not start here.
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: () => ({ stop: async () => undefined }),
 }));

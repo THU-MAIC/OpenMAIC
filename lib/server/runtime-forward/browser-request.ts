@@ -90,7 +90,7 @@ export async function answerBrowserRequest(req: Request, call: CallRuntime): Pro
       },
       caller: req.headers,
       ...((operation.body || operation.method === 'PUT') && {
-        readBytes: (maxBytes) => readCappedStream(req, maxBytes),
+        readBytes: (maxBytes, deadline) => readCappedStream(req, maxBytes, deadline),
       }),
       signal: req.signal,
     });

@@ -47,7 +47,10 @@ export type RunOperation = <T>(
   answer: (result: HandlerResult<OperationId>) => T | Promise<T>,
 ) => Promise<T>;
 
-export function createOperationRunner(handlers: HandlerTable): RunOperation {
+export function createOperationRunner(
+  handlers: HandlerTable,
+  recordingReadMs = 300_000,
+): RunOperation {
   const recordings = new BodyBudget(RECORDING_BUDGET_BYTES);
   return async (request, answer) => {
     const { method, pathname, searchParams, caller, headers, readBytes, signal } = request;
@@ -77,7 +80,17 @@ export function createOperationRunner(handlers: HandlerTable): RunOperation {
         const length = Number(headers['content-length'] ?? AUDIO_BODY_BYTES);
         if (length <= AUDIO_BODY_BYTES) release = await recordings.hold(length, signal);
       }
-      const body = await readBody(readBytes, operation);
+      // Start only after admission. Progress resets the idle timeout, never this one.
+      const deadline = release ? new AbortController() : undefined;
+      const timer =
+        deadline &&
+        setTimeout(
+          () => deadline.abort(new DOMException('Recording read timed out', 'TimeoutError')),
+          recordingReadMs,
+        ).unref();
+      const body = await readBody(readBytes, operation, deadline?.signal).finally(() =>
+        clearTimeout(timer),
+      );
       if ('refusal' in body) return await answer(body.refusal);
       // The service calls the operation makes while it answers are the caller's.
       return await withServiceCaller({ ownerId: caller.principal.ownerId }, async () =>

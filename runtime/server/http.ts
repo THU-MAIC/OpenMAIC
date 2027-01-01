@@ -128,7 +128,8 @@ export function createRuntimeRequestListener(
         searchParams: url.searchParams,
         caller: auth.caller,
         headers: withoutCredentials(headers),
-        readBytes: (maxBytes: number) => readCapped(req, maxBytes),
+        readBytes: (maxBytes: number, deadline?: AbortSignal) =>
+          readCapped(req, maxBytes, deadline),
         signal,
       };
       await run(request, async (result) => {
