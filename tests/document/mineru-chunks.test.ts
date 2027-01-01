@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pdfDocumentExtractorProviders } from '@/lib/document/extractors/pdf';
 import { mergeMinerUChunks } from '@/lib/pdf/mineru-chunks';
 import { parseWithMinerUDocument } from '@/lib/pdf/pdf-providers';
+import { ServiceCallRefusedError } from '@/lib/server/service-calls/refusal';
 import { providerFetch } from '@/lib/server/provider-fetch';
 import {
   isTransientExtractionError,
@@ -18,9 +19,9 @@ import {
 } from '@/lib/server/material-extraction/errors';
 
 vi.mock('@/lib/server/provider-fetch', () => ({ providerFetch: vi.fn() }));
-const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
+const { warn, logError } = vi.hoisted(() => ({ warn: vi.fn(), logError: vi.fn() }));
 vi.mock('@/lib/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() }),
+  createLogger: () => ({ info: vi.fn(), warn, error: logError, debug: vi.fn() }),
 }));
 
 const fetchMock = vi.mocked(providerFetch);
@@ -38,6 +39,7 @@ async function pdf(pages: number): Promise<Buffer> {
 
 beforeEach(() => {
   warn.mockClear();
+  logError.mockClear();
   fetchMock.mockReset().mockImplementation(async () => response());
   vi.stubEnv('PDF_MINERU_MAX_PAGES', '1000');
   vi.stubEnv('PDF_MINERU_CHUNK_PAGES', '2');
@@ -47,6 +49,30 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe('self-hosted MinerU request failures', () => {
+  it('propagates a host refusal without logging a connection failure', async () => {
+    const refusal = new ServiceCallRefusedError(429, 'QUOTA', 'Quota exceeded', new Headers());
+    fetchMock.mockRejectedValueOnce(refusal);
+
+    await expect(parseWithMinerUDocument(config, await pdf(1), options)).rejects.toBe(refusal);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fetch error as the cause of a connection failure', async () => {
+    const cause = new TypeError('fetch failed');
+    fetchMock.mockRejectedValueOnce(cause);
+
+    await expect(parseWithMinerUDocument(config, await pdf(1), options)).rejects.toMatchObject({
+      message: 'Cannot connect to the self-hosted MinerU server, please check the Base URL',
+      cause,
+    });
+    expect(logError).toHaveBeenCalledWith(
+      '[MinerU] Request to the self-hosted server failed:',
+      cause,
+    );
+  });
 });
 
 describe('self-hosted MinerU PDF chunks', () => {
