@@ -518,6 +518,10 @@ ALTER TABLE agent_sessions
   ALTER COLUMN activity_at SET DEFAULT now(),
   ALTER COLUMN activity_at SET NOT NULL;
 
+ALTER TABLE agent_runner_workers
+  ADD COLUMN IF NOT EXISTS claim_protocol INTEGER
+    CHECK (claim_protocol IS NULL OR claim_protocol >= 1);
+
 ALTER TABLE agent_sessions
   ADD COLUMN IF NOT EXISTS execution_policy JSONB
     CHECK (execution_policy IS NULL OR (

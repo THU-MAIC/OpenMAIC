@@ -5,6 +5,7 @@ import type { StoredRun } from '@/lib/server/generation/run/store';
 import type { GenerationRunMediaCheckpoint } from '@/lib/server/generation/run/types';
 import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { OwnerBusyError } from '@/lib/persistence/owner-merges';
+import { CourseTaskError } from '@/lib/server/sessions/course-task-types';
 
 import { startTestRuntime } from '../helpers/web-runtime';
 
@@ -916,6 +917,24 @@ describe('agent-loop mode', () => {
       success: false,
       errorCode: 'HOST_LIMIT',
       error: 'Too many courses today',
+    });
+  });
+
+  it('answers 503 while pre-upgrade agent workers are still live', async () => {
+    mocks.submitAgentLoopJob.mockRejectedValue(new CourseTaskError('TASK_WORKERS_UPGRADING'));
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(json).toMatchObject({
+      success: false,
+      errorCode: 'RUNTIME_UNAVAILABLE',
+      error: 'Course creation is waiting for agent workers to finish upgrading',
     });
   });
 

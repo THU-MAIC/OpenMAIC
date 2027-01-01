@@ -169,6 +169,7 @@ export {
 export { BrowserRuntimeStore, type BrowserRuntimeStoreOptions } from './runtime/browser.js';
 
 export {
+  AGENT_SESSION_CLAIM_PROTOCOL,
   AGENT_SESSION_LIFECYCLE,
   AGENT_SESSION_STATUSES,
   AGENT_SESSION_URL_SOURCES,

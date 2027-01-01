@@ -67,6 +67,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 2,
       draining: false,
+      claimProtocol: 1,
       at: 50_000,
     });
     await store.heartbeatWorker({
@@ -74,6 +75,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 4,
       activeCount: 1,
       draining: false,
+      claimProtocol: 1,
       at: 50_000,
     });
     // 4 instances × 2 cap would misread; the words say 6 slots, 3 busy.
@@ -91,6 +93,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 2,
       draining: false,
+      claimProtocol: 1,
       at: 50_000,
     });
     await store.heartbeatWorker({
@@ -98,6 +101,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 0,
       draining: false,
+      claimProtocol: 1,
       at: 52_000,
     });
     await expect(store.clusterCapacity(40_000)).resolves.toMatchObject({
@@ -113,6 +117,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 2,
       draining: false,
+      claimProtocol: 1,
       at: 50_000,
     });
     await store.heartbeatWorker({
@@ -120,6 +125,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 2,
       draining: false,
+      claimProtocol: 1,
       at: 20_000,
     });
     // w-dead's leases are expired too — its sessions are claimable again, so
@@ -138,6 +144,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 1,
       draining: false,
+      claimProtocol: 1,
       at: 50_000,
     });
     await store.heartbeatWorker({
@@ -145,6 +152,7 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
       maxConcurrent: 2,
       activeCount: 0,
       draining: true,
+      claimProtocol: 1,
       at: 50_000,
     });
     await expect(store.clusterCapacity(40_000)).resolves.toMatchObject({
@@ -164,12 +172,47 @@ describe.skipIf(!contractUrl)('runner capacity words in PostgreSQL', () => {
     });
   });
 
+  it('counts live non-draining runners below the required claim protocol', async () => {
+    await store.heartbeatWorker({
+      workerId: 'w-current',
+      maxConcurrent: 2,
+      activeCount: 0,
+      draining: false,
+      claimProtocol: 1,
+      at: 50_000,
+    });
+    await store.heartbeatWorker({
+      workerId: 'w-draining',
+      maxConcurrent: 2,
+      activeCount: 0,
+      draining: true,
+      claimProtocol: 1,
+      at: 50_000,
+    });
+    // Pre-upgrade workers wrote no protocol column at all.
+    for (const [workerId, at] of [
+      ['w-legacy', 50_000],
+      ['w-stale', 20_000],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO agent_runner_workers
+           (worker_id, max_concurrent, active_count, draining, heartbeat_at)
+         VALUES ($1, 2, 0, false, $2)`,
+        [workerId, at],
+      );
+    }
+    await expect(store.countWorkersBehindProtocol(40_000, 1)).resolves.toBe(1);
+    await expect(store.countWorkersBehindProtocol(20_000, 1)).resolves.toBe(2);
+    await expect(store.countWorkersBehindProtocol(40_000, 2)).resolves.toBe(2);
+  });
+
   it('retracts a word outright on a clean shutdown', async () => {
     await store.heartbeatWorker({
       workerId: 'w-a',
       maxConcurrent: 2,
       activeCount: 1,
       draining: false,
+      claimProtocol: 1,
       at: 50_000,
     });
     await store.removeRunnerWorker('w-a');

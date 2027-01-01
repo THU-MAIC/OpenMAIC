@@ -235,7 +235,11 @@ before.
   `MISSING_REQUIRED_FIELD` for a body it cannot accept, 403 `FORBIDDEN` when
   the host grant refuses the operation, 409 `CONFLICT` for a reused operation
   or course id, 503 `RUNTIME_UNAVAILABLE` when the runtime or the host
-  authorization check is unavailable.
+  authorization check is unavailable, or while a live non-draining runner from
+  an older release still exists. Every runner heartbeat records its claim
+  protocol; a new operation is refused with `TASK_WORKERS_UPGRADING` until all
+  live runners advertise the protocol that enforces the course-task binding, so
+  a pre-upgrade worker whose schema check is still cached cannot claim it.
 - `GET /api/generate-classroom/:jobId` polls either mode. A `run-…` id is a
   classic generation run. Any other id is looked up as an agent-loop operation
   of the request owner; a missing or foreign one is the same 404 as an unknown

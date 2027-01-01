@@ -13,7 +13,11 @@
  * again after a lost reply replays the accepted command.
  */
 import { randomUUID } from 'node:crypto';
-import { DocumentNotFoundError, type AgentSessionMeta } from '@openmaic/storage';
+import {
+  AGENT_SESSION_CLAIM_PROTOCOL,
+  DocumentNotFoundError,
+  type AgentSessionMeta,
+} from '@openmaic/storage';
 
 import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
 import { isStageIdTakenError } from '@/lib/persistence/owner-bound-document-store';
@@ -37,6 +41,7 @@ import {
   type CourseTaskReceipt,
   type Operation,
 } from '@/lib/server/sessions/course-task-types';
+import { agentRuntimeConfig } from './agent-runtime/config';
 import { CLASSROOM_JOB_POLL_INTERVAL_MS } from './generate-classroom-job';
 import type { ErrorCode } from '@/runtime/contract/schema/error-codes';
 
@@ -204,8 +209,15 @@ export async function submitAgentLoopJob(
   try {
     const previous = await findAcceptedCommand(db, ownerId, command);
     if (!previous) {
-      const grant = await selectCoursePolicy(principal, task);
       if (!isAgentRuntimeConfigured()) throw new CourseTaskError('TASK_DISABLED');
+      const behind = await (
+        await getAgentSessionStore()
+      ).countWorkersBehindProtocol(
+        Date.now() - agentRuntimeConfig.leaseTtlMs,
+        AGENT_SESSION_CLAIM_PROTOCOL,
+      );
+      if (behind > 0) throw new CourseTaskError('TASK_WORKERS_UPGRADING');
+      const grant = await selectCoursePolicy(principal, task);
       await assertWorkspaceModelsAuthorized(ownerId, ['agent']);
       const executionPolicy = {
         ...grant,
@@ -389,6 +401,11 @@ const REFUSAL: Record<string, { status: number; code: ErrorCode; message: string
     status: 503,
     code: 'RUNTIME_UNAVAILABLE',
     message: 'Course authorization could not be checked',
+  },
+  TASK_WORKERS_UPGRADING: {
+    status: 503,
+    code: 'RUNTIME_UNAVAILABLE',
+    message: 'Course creation is waiting for agent workers to finish upgrading',
   },
 };
 

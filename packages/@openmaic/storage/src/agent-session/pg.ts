@@ -384,9 +384,14 @@ ALTER TABLE agent_sessions
 /**
  * Version 7. NULL denotes a workbench session. The check constraint and unique
  * index keep the operation binding well-formed and unique; the application
- * layer enforces the single-turn rule.
+ * layer enforces the single-turn rule. Runners advertise the claim protocol so
+ * admission can wait until pre-upgrade workers have drained.
  */
 const AGENT_SESSION_PG_EXECUTION_POLICY_V7 = `
+ALTER TABLE agent_runner_workers
+  ADD COLUMN IF NOT EXISTS claim_protocol INTEGER
+    CHECK (claim_protocol IS NULL OR claim_protocol >= 1);
+
 ALTER TABLE agent_sessions
   ADD COLUMN IF NOT EXISTS execution_policy JSONB
     CHECK (execution_policy IS NULL OR (
@@ -1041,12 +1046,13 @@ export class PgAgentSessionStore
   async heartbeatWorker(heartbeat: RunnerWorkerHeartbeat): Promise<void> {
     await this.queryable.query(
       `INSERT INTO ${this.table('workers')}
-         (worker_id, max_concurrent, active_count, draining, heartbeat_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, now())
+         (worker_id, max_concurrent, active_count, draining, claim_protocol, heartbeat_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now())
        ON CONFLICT (worker_id) DO UPDATE SET
          max_concurrent = EXCLUDED.max_concurrent,
          active_count = EXCLUDED.active_count,
          draining = EXCLUDED.draining,
+         claim_protocol = EXCLUDED.claim_protocol,
          heartbeat_at = EXCLUDED.heartbeat_at,
          updated_at = now()`,
       [
@@ -1054,6 +1060,7 @@ export class PgAgentSessionStore
         heartbeat.maxConcurrent,
         heartbeat.activeCount,
         heartbeat.draining,
+        heartbeat.claimProtocol,
         heartbeat.at,
       ],
     );
@@ -1093,6 +1100,17 @@ export class PgAgentSessionStore
       freeSlots: Math.max(0, total - busy),
       liveWorkers: Number(result.rows[0]?.workers ?? 0),
     };
+  }
+
+  async countWorkersBehindProtocol(staleBefore: number, protocol: number): Promise<number> {
+    const result = await this.queryable.query<{ count: number | string }>(
+      `SELECT count(*) AS count
+       FROM ${this.table('workers')}
+       WHERE NOT draining AND heartbeat_at >= $1
+         AND (claim_protocol IS NULL OR claim_protocol < $2)`,
+      [staleBefore, protocol],
+    );
+    return Number(result.rows[0]?.count ?? 0);
   }
 
   /**

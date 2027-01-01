@@ -20,6 +20,7 @@ import {
   type AgentMessage,
 } from '@earendil-works/pi-agent-core';
 import {
+  AGENT_SESSION_CLAIM_PROTOCOL,
   AgentSessionLeaseLostError,
   type AgentSessionClaimReason,
   type AgentSessionMeta,
@@ -3234,6 +3235,7 @@ export function startAgentRunner(
           maxConcurrent: config.maxConcurrent,
           activeCount: ctx.running.size,
           draining,
+          claimProtocol: AGENT_SESSION_CLAIM_PROTOCOL,
           at: Date.now(),
         }),
       )

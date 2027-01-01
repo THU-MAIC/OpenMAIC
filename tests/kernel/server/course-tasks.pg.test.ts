@@ -219,6 +219,30 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     );
   });
 
+  it('refuses new course tasks while a pre-upgrade worker is live', async () => {
+    const input = task();
+    await kernel.pool.query(
+      `INSERT INTO agent_runner_workers
+         (worker_id, max_concurrent, active_count, draining, heartbeat_at)
+       VALUES ('legacy-worker', 1, 0, false, $1)`,
+      [Date.now()],
+    );
+    try {
+      await expect(submitAgentLoopJob(principal, input)).rejects.toMatchObject({
+        code: 'TASK_WORKERS_UPGRADING',
+      });
+      expect(await readAgentLoopJob(input)).toBeNull();
+      expect(selectPolicy).not.toHaveBeenCalled();
+      await kernel.pool.query(
+        `UPDATE agent_runner_workers SET draining = true WHERE worker_id = 'legacy-worker'`,
+      );
+      const started = await submit(input);
+      expect(await readAgentLoopJob(started)).toMatchObject({ state: 'queued' });
+    } finally {
+      await kernel.pool.query(`DELETE FROM agent_runner_workers WHERE worker_id = 'legacy-worker'`);
+    }
+  });
+
   it('fails closed on an unknown persisted policy before skill or model discovery', async () => {
     const store = await getAgentSessionStore();
     const session = await store.createSession({
