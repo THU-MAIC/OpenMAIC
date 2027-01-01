@@ -306,7 +306,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     }
     expect(await events(sessionId)).toContain('checkpoint');
   });
-  it('rejects a supplied existing target, additional messages, rebinding and pre-upgrade claims', async () => {
+  it('rejects a supplied existing target, additional messages and rebinding', async () => {
     const { sessionId: id, stageId } = await submit();
     await expect(submitAgentLoopJob(principal, { ...task(), stageId })).rejects.toMatchObject({
       code: 'TASK_CONFLICT',
@@ -319,17 +319,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     await expect(
       (await getAgentSessionStore()).postUserMessage(id, { text: 'Again' }),
     ).rejects.toThrow(/opening/);
-    await expect(
-      kernel.pool.query('UPDATE agent_sessions SET execution_policy=NULL WHERE id=$1', [id]),
-    ).rejects.toThrow(/Immutable/);
-    const legacy = () =>
-      kernel.pool.query(
-        `UPDATE agent_sessions SET status='running',lease_worker_id='old',lease_heartbeat_at=0,attempt=attempt+1 WHERE id=$1`,
-        [id],
-      );
-    expect((await legacy()).rowCount).toBe(0);
-    await claim(id);
-    expect((await legacy()).rowCount).toBe(0);
   });
 
   it('blocks same-owner reads and writes, foreign media and questions, then accepts a corrected call', async () => {

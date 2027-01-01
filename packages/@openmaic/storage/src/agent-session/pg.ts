@@ -1228,13 +1228,21 @@ export class PgAgentSessionStore
     tx: Queryable,
     sessionId: string,
     workerId: string | null,
-  ): Promise<{ owner_id: string; status: AgentSessionMeta['status']; attempt: number } | null> {
+  ): Promise<{
+    owner_id: string;
+    status: AgentSessionMeta['status'];
+    attempt: number;
+    prompt: string;
+    execution_policy: unknown;
+  } | null> {
     const result = await tx.query<{
       owner_id: string;
       status: AgentSessionMeta['status'];
       attempt: number;
+      prompt: string;
+      execution_policy: unknown;
     }>(
-      `SELECT owner_id, status, attempt FROM ${this.table('sessions')}
+      `SELECT owner_id, status, attempt, prompt, execution_policy FROM ${this.table('sessions')}
        WHERE id = $1 AND deleted_at IS NULL${workerId === null ? '' : ' AND lease_worker_id = $2'}
        FOR UPDATE`,
       workerId === null ? [sessionId] : [sessionId, workerId],
@@ -1496,6 +1504,23 @@ export class PgAgentSessionStore
       if (options.expectedOwnerId && parent.owner_id !== options.expectedOwnerId) {
         throw new AgentSessionAccessError(sessionId);
       }
+      if (parent.execution_policy !== null) {
+        const posted = await tx.query<{ posted: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM ${this.table('events')}
+             WHERE session_id = $1 AND type = $2
+           ) AS posted`,
+          [sessionId, AGENT_SESSION_LIFECYCLE.userMessage],
+        );
+        const extra =
+          (input.materials?.length ?? 0) > 0 ||
+          (input.elementRefs?.length ?? 0) > 0 ||
+          (input.courseRefs?.length ?? 0) > 0 ||
+          input.questionAnswer !== undefined;
+        if (input.text !== parent.prompt || extra || posted.rows[0]?.posted) {
+          throw new Error('@openmaic/storage: Only the opening text is allowed in a course task');
+        }
+      }
       const pendingAsk = await tx.query<{ seq: number | null }>(
         `SELECT max(question.seq) AS seq FROM ${this.table('events')} question
          WHERE question.session_id = $1
@@ -1709,7 +1734,7 @@ export class PgAgentSessionStore
       `UPDATE ${this.table('sessions')}
        SET status = 'queued', attempt = CASE WHEN $2::boolean THEN 0 ELSE attempt END,
            error = NULL, cancel_requested_at = NULL, updated_at = now(), activity_at = clock_timestamp()
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND deleted_at IS NULL AND execution_policy IS NULL
          AND status IN ('succeeded', 'failed', 'cancelled') RETURNING attempt`,
       [sessionId, reset],
     );
