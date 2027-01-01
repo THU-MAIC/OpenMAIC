@@ -7,7 +7,11 @@ import {
   MEDIA_CONTROL,
 } from '@/lib/interactive/media-bridge';
 import { createObservationSession } from '@/lib/interactive/observation-bridge';
-import { fencedPageDocument } from '@/lib/interactive/scripted-page-fence';
+import {
+  interactivePageFrame,
+  INTERACTIVE_PAGE_SANDBOX_WITH_POPUPS,
+  isFencedScriptedPage,
+} from '@/lib/interactive/scripted-page-fence';
 import { createPortal } from 'react-dom';
 import { useWidgetIframeStore } from '@/lib/store/widget-iframe';
 import {
@@ -266,6 +270,15 @@ function PooledIframe({
   // outlet answers `no-interface`. This reads the identity baked into that
   // document rather than minting a second, disagreeing one.
   const observation = { html: entry.srcDoc, identity: entry.observationIdentity };
+  // The one place the iframe's srcDoc and sandbox are decided: CSP-approved
+  // scripted pages mount inside the navigation fence without popups.
+  const frame = useMemo(
+    () =>
+      entry.srcDoc
+        ? interactivePageFrame(entry.srcDoc, isFencedScriptedPage(entry.sourceHtml ?? entry.srcDoc))
+        : null,
+    [entry.srcDoc, entry.sourceHtml],
+  );
   const observationSession = useRef<ReturnType<typeof createObservationSession> | null>(null);
   const registerObservation = useWidgetIframeStore((s) => s.registerObservation);
   useLayoutEffect(() => {
@@ -454,9 +467,7 @@ function PooledIframe({
     <div className="interactive-iframe-viewport" style={wrapStyle}>
       <iframe
         ref={iframeRef}
-        srcDoc={
-          entry.fenced && observation.html ? fencedPageDocument(observation.html) : observation.html
-        }
+        srcDoc={frame?.srcDoc ?? observation.html}
         onLoad={() => {
           observationSession.current?.dispose();
           observationSession.current =
@@ -468,9 +479,7 @@ function PooledIframe({
         src={entry.srcDoc ? undefined : entry.src}
         style={iframeStyle}
         title={`Interactive Scene ${sceneId}`}
-        sandbox={
-          entry.fenced ? 'allow-scripts allow-forms' : 'allow-scripts allow-forms allow-popups'
-        }
+        sandbox={frame?.sandbox ?? INTERACTIVE_PAGE_SANDBOX_WITH_POPUPS}
       />
       {shown && fit.showMoreCue && !playbackArmed ? (
         <InteractiveMoreBelowCue

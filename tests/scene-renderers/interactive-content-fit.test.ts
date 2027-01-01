@@ -25,7 +25,6 @@ async function renderHost() {
     entries: {
       'scene-a': {
         srcDoc: '<div>Tall</div>',
-        fenced: false,
         rect: SLOT,
         clip: SLOT,
         owner: 'o',

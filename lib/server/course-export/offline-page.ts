@@ -292,7 +292,11 @@ export async function* offlinePage(context: ExportContext): ExportFile {
     const media = await pageMedia(snapshot, course, playback);
     // With the images as files first: it says how large the single file would be.
     let images = await linkedImages(media, snapshot.manifest, false);
-    let prepared = prepareStandaloneManifest(snapshot.manifest, images.resolution);
+    let prepared = prepareStandaloneManifest(
+      snapshot.manifest,
+      images.resolution,
+      snapshot.fencedInteractive,
+    );
     const played = prepared.playbackMedia.flatMap((key) => {
       const file = media.playback?.files.get(key);
       return file ? [{ key, file }] : [];
@@ -314,7 +318,11 @@ export async function* offlinePage(context: ExportContext): ExportFile {
 
     const files = played.map(({ file }) => file);
     if (singleFileBytes(prepared.manifest, files, images.files) <= STANDALONE_HTML_MAX_BYTES) {
-      const single = prepareStandaloneManifest(snapshot.manifest, await embeddedImages(media));
+      const single = prepareStandaloneManifest(
+        snapshot.manifest,
+        await embeddedImages(media),
+        snapshot.fencedInteractive,
+      );
       const embeddedMedia = [];
       for (const { key, file } of played) {
         embeddedMedia.push({ key, mimeType: mimeOf(key), base64: await base64(file) });
@@ -330,7 +338,11 @@ export async function* offlinePage(context: ExportContext): ExportFile {
     }
 
     images = await linkedImages(media, snapshot.manifest, true);
-    prepared = prepareStandaloneManifest(snapshot.manifest, images.resolution);
+    prepared = prepareStandaloneManifest(
+      snapshot.manifest,
+      images.resolution,
+      snapshot.fencedInteractive,
+    );
     const parts = assembleStandaloneHtmlParts({
       ...(await pageOf(prepared.manifest, options)),
       linkedFiles: true,

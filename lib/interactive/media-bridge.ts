@@ -1,3 +1,5 @@
+import { unwrapFencedPageDocument } from './scripted-page-fence';
+
 /** Cooperative signals are not a security boundary; keep the opaque sandbox. */
 export const MEDIA_CONTROL = 'maic:media:control:v1';
 const MEDIA_PLAY = 'maic:media:play:v1';
@@ -23,7 +25,8 @@ export function mediaBridgeScript(documentId: string): string {
 }
 
 export function mediaDocumentId(html: string | undefined): string | undefined {
-  return html?.match(/<script data-maic-media-document="([a-zA-Z0-9_-]+)">/)?.[1];
+  const page = html === undefined ? undefined : unwrapFencedPageDocument(html);
+  return page?.match(/<script data-maic-media-document="([a-zA-Z0-9_-]+)">/)?.[1];
 }
 
 export function createInteractiveMediaSession(

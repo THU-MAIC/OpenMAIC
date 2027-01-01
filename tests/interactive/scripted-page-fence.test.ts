@@ -4,9 +4,12 @@ import { cspBlocksPageNetwork } from '@/lib/interactive/csp-policy';
 import {
   fencedPageDocument,
   FENCED_PAGE_FRAME_SELECTOR,
+  INTERACTIVE_PAGE_SANDBOX,
+  INTERACTIVE_PAGE_SANDBOX_WITH_POPUPS,
+  interactivePageFrame,
   isFencedScriptedPage,
+  unwrapFencedPageDocument,
 } from '@/lib/interactive/scripted-page-fence';
-import { useInteractiveIframePool } from '@/lib/store/interactive-iframe-pool';
 
 const restrictive =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
@@ -53,7 +56,11 @@ describe('fencedPageDocument', () => {
     const policy = meta?.getAttribute('content') ?? '';
     expect(policy).toContain('frame-src data: blob:');
     expect(policy).toContain("default-src 'none'");
-    expect(policy).toContain("script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'");
+    // Inline assets (KaTeX scripts and styles) arrive as data: URLs.
+    expect(policy).toContain("script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' data:");
+    expect(policy).toContain("style-src 'unsafe-inline' data:");
+    expect(policy).toContain("worker-src 'none'");
+    expect(policy).not.toContain('https:');
     expect(policy).not.toContain('report-');
   });
 
@@ -63,12 +70,26 @@ describe('fencedPageDocument', () => {
   });
 });
 
-describe('pool entry', () => {
-  test('marks CSP-approved pages as fenced', () => {
-    useInteractiveIframePool.getState().reset();
-    useInteractiveIframePool.getState().mount('s1', { sourceHtml: page(restrictive) });
-    useInteractiveIframePool.getState().mount('s2', { sourceHtml: '<p>plain</p>' });
-    expect(useInteractiveIframePool.getState().entries.s1.fenced).toBe(true);
-    expect(useInteractiveIframePool.getState().entries.s2.fenced).toBe(false);
+describe('interactivePageFrame', () => {
+  test('fences a CSP-approved page and drops popups', () => {
+    const html = page(restrictive);
+    const frame = interactivePageFrame(html, true);
+    expect(frame.srcDoc).toBe(fencedPageDocument(html));
+    expect(frame.sandbox).toBe(INTERACTIVE_PAGE_SANDBOX);
+    expect(frame.sandbox).not.toContain('allow-popups');
+  });
+
+  test('returns other pages unchanged', () => {
+    const html = '<p>plain</p>';
+    expect(interactivePageFrame(html, false)).toEqual({
+      srcDoc: html,
+      sandbox: INTERACTIVE_PAGE_SANDBOX_WITH_POPUPS,
+    });
+  });
+
+  test('unwraps the authored page from a fence wrapper', () => {
+    const html = page(restrictive);
+    expect(unwrapFencedPageDocument(fencedPageDocument(html))).toBe(html);
+    expect(unwrapFencedPageDocument(html)).toBe(html);
   });
 });

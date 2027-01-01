@@ -5,10 +5,8 @@ import {
   GENUI_FIT_SCROLL_REQUEST,
   useGenUiFit,
 } from '@/lib/interactive/use-genui-fit';
-import {
-  STANDALONE_INTERACTIVE_SANDBOX,
-  type StandalonePlayerStrings,
-} from '@/lib/export/standalone-html/contract';
+import type { StandalonePlayerStrings } from '@/lib/export/standalone-html/contract';
+import { fencedPageSandbox } from '@/lib/interactive/scripted-page-fence';
 import { useElementSize } from '../use-element-size';
 import type { WidgetChannel } from '../playback/media-ports';
 
@@ -51,6 +49,7 @@ export function InteractiveScene({
   const { width, height } = useElementSize(slotRef);
   const slot = useMemo(() => ({ left: 0, top: 0, width, height }), [width, height]);
   const { viewport, showMoreCue, handleMessage, fitKey } = useGenUiFit(slot, html);
+  const sandbox = useMemo(() => fencedPageSandbox(html), [html]);
   const { box, scale, width: frameWidth, height: frameHeight } = viewport!;
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -73,7 +72,7 @@ export function InteractiveScene({
             ref={attachFrame}
             onLoad={(event) => widgets.markLoaded(event.currentTarget)}
             srcDoc={html}
-            sandbox={STANDALONE_INTERACTIVE_SANDBOX}
+            sandbox={sandbox}
             title={title || strings.interactiveTitle}
             style={{
               position: 'absolute',
