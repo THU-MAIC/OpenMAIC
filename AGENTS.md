@@ -33,6 +33,14 @@ Guidance for coding agents working in this repository, including the automated C
 - Server-side requests to user-supplied URLs go through the existing URL guard.
 - User-facing errors: the UI chooses a translated sentence by error code (`lib/i18n/error-text.ts`) and falls back to the surface's own generic sentence. A server, provider or exception message is never the sentence; show it only under technical details, next to a settings test, or in the CLI.
 
+## Testing
+
+- **Do not add unit tests by default, including for bug fixes.** Verify changes by running the app, CLI, or a targeted script, and attach before/after screenshots or a short recording for UI changes.
+- Add or extend a unit test only when you can name the concrete regression it guards against: data loss, cross-owner data leak, auth/URL-guard bypass, storage migration, wire/export/protocol breakage, or a cross-platform path/process bug. Extend an existing test file before creating a new one; call real code with minimal mocks and confirm the test fails without the fix.
+- **Do not add new `.test.tsx` component tests** or tests for copy, styling, constants, or mock-call wiring. Critical user flows belong in `e2e/`.
+- If your change hits an existing low-value or heavily mocked test that no longer matches behavior, delete it instead of rewriting mocks to keep it green.
+- Code reviewers (including automated review) should not request new tests unless the change crosses one of the boundaries above.
+
 ## Windows
 
 New features must work on Windows as well as on macOS and Linux. For a change that touches processes, signals, paths or file permissions, say in the PR description how you checked it on Windows. What usually differs:
