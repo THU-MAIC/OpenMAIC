@@ -632,11 +632,15 @@ function quizQuestionListStatements(
   const coverId = `scene-${scene.index + 1}-visual-${coverIndex + 1}`;
   const start = sec(visual.startMs);
   const transition = sec(visual.transitionDurationMs);
+  // A native seek rewrites clip visibility, so bound both sides of the crossfade.
   const statements = [
     `tl.fromTo('#${id}',{autoAlpha:0},{autoAlpha:1,duration:${transition},ease:'none'},${start});`,
+    `tl.set('#${id}',{autoAlpha:0},${sec(visual.startMs + visual.durationMs)});`,
   ];
   if (coverIndex >= 0) {
     statements.push(
+      `tl.set('#${coverId}',{autoAlpha:0},0);`,
+      `tl.set('#${coverId}',{autoAlpha:1},${sec(scene.startMs)});`,
       `tl.to('#${coverId}',{autoAlpha:0,duration:${transition},ease:'none'},${start});`,
     );
   }
