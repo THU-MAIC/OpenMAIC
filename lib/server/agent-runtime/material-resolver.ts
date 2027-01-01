@@ -29,6 +29,10 @@ import {
   listLinkedOwnerMaterials,
   type OwnerMaterialEntry,
 } from '@/lib/persistence/session-material-links';
+import type { OwnerMaterialRecord } from '@/lib/persistence/owner-materials';
+import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
+import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { assertOriginalAllowed } from '@/lib/server/material-extraction/authorize';
 import {
   OwnerMaterialBytesUnavailableError,
   readOwnerMaterialBytes,
@@ -46,6 +50,20 @@ import {
   resolveSessionMaterialRawAsset,
   resolveSessionMaterialText,
 } from './session-materials';
+
+/** Use the same asset visibility as the course viewer, subject to upload authorization. */
+export async function readMaterialImageAsset(ownerId: string, assetId: string) {
+  const connectionString = process.env.DATABASE_URL ?? '';
+  const { pool } = await getServerPersistenceProvider(connectionString);
+  // Naming an upload by its pool id must not bypass the host's material decision.
+  const originals = await pool.query<Pick<OwnerMaterialRecord, 'kind' | 'extraction'>>(
+    `SELECT kind, extraction FROM owner_material
+     WHERE owner_id = $1 AND asset_id = $2 AND kind = 'source'`,
+    [ownerId, assetId],
+  );
+  for (const row of originals.rows) assertOriginalAllowed(row);
+  return resolveOwnedAsset(assetId, ownerId, connectionString, 50 * 1024 * 1024);
+}
 
 /** `session`: what the conversation attached or made. `library`: the owner's whole library. */
 export type MaterialScope = 'session' | 'library';
@@ -133,7 +151,11 @@ export function isImageMaterial(material: ResolvedMaterial): boolean {
   return rawAssetId !== null && rawObjectMime(rawAssetId).startsWith('image/');
 }
 
-/** A material's original bytes and their media type, or `null` when unreadable. */
+/**
+ * A material's original bytes and their media type, or `null` when unreadable.
+ * Every tool that takes the bytes of a library file reads them here, so here a
+ * file the host did not allow is refused (`MaterialWithheldError`).
+ */
 export async function readResolvedMaterialRaw(
   sessionId: string,
   material: ResolvedMaterial,
@@ -143,6 +165,7 @@ export async function readResolvedMaterialRaw(
     return rawAssetId ? resolveSessionMaterialRawAsset(sessionId, rawAssetId) : null;
   }
   const { entry } = material;
+  assertOriginalAllowed(entry);
   try {
     const bytes = await readOwnerMaterialBytes({
       id: entry.id,

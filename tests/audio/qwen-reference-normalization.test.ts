@@ -4,6 +4,7 @@ import {
   audioBufferToMonoWav,
   normalizeQwenReferenceAudio,
   preserveRecordedVoiceName,
+  validateVoxCPMReferenceAudio,
 } from '@/lib/audio/voxcpm-voices';
 import { validateReferenceAudio } from '@/lib/audio/wav-validate';
 
@@ -41,6 +42,24 @@ describe('Qwen reference audio normalization', () => {
       }
     },
   );
+
+  it.each([
+    ['VOICE_SAMPLE_UNREADABLE', 'a file it cannot decode', 1, undefined],
+    ['VOICE_SAMPLE_TOO_LARGE', 'a sample over a minute', 1, 60.5],
+    ['VOICE_SAMPLE_TOO_LARGE', 'a file over 10 MB', 10 * 1024 * 1024 + 1, 5],
+  ])('refuses with %s %s', async (code, _what, bytes, duration) => {
+    vi.stubGlobal('window', {
+      AudioContext: class {
+        async decodeAudioData() {
+          if (duration === undefined) throw new DOMException('Unable to decode', 'EncodingError');
+          return { duration };
+        }
+        async close() {}
+      },
+    });
+    const sample = new Blob([new Uint8Array(bytes)]);
+    await expect(validateVoxCPMReferenceAudio(sample)).rejects.toMatchObject({ code });
+  });
 
   it('truncates decoder padding at the 60-second boundary', () => {
     const sampleRate = 24_000;

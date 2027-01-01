@@ -1,5 +1,5 @@
 /**
- * The bodies of `POST /api/generation-runs` and its commands, read under a
+ * The bodies of a start and of the commands on a run, read under a
  * byte cap and checked into their typed shapes. A failure's message is
  * caller-facing.
  */
@@ -160,12 +160,12 @@ export function parseRunInput(raw: unknown): Parsed<GenerationRunInput> {
     if (!nickname.ok) return nickname;
     const bio = optionalText(value.bio, 'learnerProfile.bio', MAX_PROFILE_FIELD_CHARS);
     if (!bio.ok) return bio;
-    if (nickname.value || bio.value) {
-      learnerProfile = {
-        ...(nickname.value ? { nickname: nickname.value } : {}),
-        ...(bio.value ? { bio: bio.value } : {}),
-      };
-    }
+    // Kept when it is empty: the start then says that there is nothing to know,
+    // and the owner's stored profile does not take its place.
+    learnerProfile = {
+      ...(nickname.value ? { nickname: nickname.value } : {}),
+      ...(bio.value ? { bio: bio.value } : {}),
+    };
   }
 
   const releaseMaterials = optionalBoolean(body.releaseMaterials, 'releaseMaterials');
@@ -197,6 +197,7 @@ export function parseRunInput(raw: unknown): Parsed<GenerationRunInput> {
     voice = {
       providerId: value.providerId,
       voiceId: value.voiceId.trim(),
+      ...(typeof value.name === 'string' && value.name.trim() ? { name: value.name.trim() } : {}),
       ...(speed !== undefined ? { speed: speed as number } : {}),
     };
   }
@@ -265,14 +266,6 @@ export function parseConfirmOutline(raw: unknown): Parsed<ConfirmOutlineCommand>
     ok: true,
     value: { commandId: commandId.value, outlineRevision: revision, outlines: outlines.value },
   };
-}
-
-export function parseHoldOutline(raw: unknown): Parsed<{ commandId: string }> {
-  const body = record(raw);
-  if (!body) return { ok: false, message: 'The body must be a JSON object' };
-  const commandId = parseCommandId(body.commandId);
-  if (!commandId.ok) return commandId;
-  return { ok: true, value: { commandId: commandId.value } };
 }
 
 export interface RetryCommand {

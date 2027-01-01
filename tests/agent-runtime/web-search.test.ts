@@ -1,7 +1,7 @@
 /**
  * resolveWebSearchCapability — capability registration must follow the
  * resolver's own per-provider usability rules, including keyless providers
- * (brave/searxng carry no API key by definition) and the capability force-off
+ * (searxng carries no API key by definition) and the capability force-off
  * plumbing (a disabled-only config must count as not configured). An
  * extra non-empty-key check on top would silently unregister web_search on
  * exactly the keyless deployments.

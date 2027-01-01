@@ -7,6 +7,7 @@ import {
   estimateSpeechDurationMs,
 } from '@/lib/choreography/timing';
 import { SceneSequencer, type SequencerView } from '@/lib/standalone-player/playback/sequencer';
+import { splitCaptionChunks } from '@/lib/standalone-player/playback/captions';
 import {
   PlaybackController,
   SCENE_ADVANCE_DELAY_MS,
@@ -29,7 +30,10 @@ const actions = (list: unknown[]) => list as ManifestAction[];
 function fakePorts() {
   const log: string[] = [];
   const views: SequencerView[] = [];
-  const audio = new Map<string, Deferred<boolean> & { control: StepControl }>();
+  const audio = new Map<
+    string,
+    Deferred<boolean> & { control: StepControl; onProgress?: (fraction: number) => void }
+  >();
   const videos = new Map<string, Deferred<void> & { control: StepControl }>();
   const widgetMessages: Array<[string, Record<string, unknown>]> = [];
   return {
@@ -42,10 +46,10 @@ function fakePorts() {
       return views[views.length - 1] ?? { caption: null, effects: {}, discussion: null };
     },
     ports: {
-      playAudio: (ref: string, control: StepControl) => {
+      playAudio: (ref: string, control: StepControl, onProgress?: (fraction: number) => void) => {
         log.push(`audio:${ref}`);
         const d = deferred<boolean>();
-        audio.set(ref, { ...d, control });
+        audio.set(ref, { ...d, control, onProgress });
         control.signal.addEventListener('abort', () => d.resolve(true));
         return d.promise;
       },
@@ -309,6 +313,58 @@ describe('SceneSequencer', () => {
     expect(result).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(result).toBe('completed');
+  });
+
+  it('switches caption chunks according to audio playback progress', async () => {
+    const fake = fakePorts();
+    const sequencer = new SceneSequencer(fake.ports);
+    const text =
+      'First long sentence explains how data flows cleanly through the system before processing begins. ' +
+      'Second long sentence describes how results are verified and displayed to the learner.';
+    const chunks = splitCaptionChunks(text);
+    expect(chunks.length).toBe(2);
+
+    const done = sequencer.play(actions([{ id: '1', type: 'speech', text, audioRef: 'a' }]));
+    await flush();
+    expect(fake.view.caption).toBe(chunks[0]);
+
+    const entry = fake.audio.get('a')!;
+    entry.onProgress?.(0.2);
+    expect(fake.view.caption).toBe(chunks[0]);
+    entry.onProgress?.(0.9);
+    expect(fake.view.caption).toBe(chunks[1]);
+
+    entry.resolve(true);
+    await expect(done).resolves.toBe('completed');
+    expect(fake.view.caption).toBeNull();
+  });
+
+  it('paces each caption chunk with its own reading-time estimate when there is no audio', async () => {
+    const fake = fakePorts();
+    const sequencer = new SceneSequencer(fake.ports);
+    const text =
+      'First long sentence explains how data flows cleanly through the system before processing begins. ' +
+      'Second long sentence describes how results are verified and displayed to the learner.';
+    const chunks = splitCaptionChunks(text);
+    expect(chunks.length).toBe(2);
+
+    let result: string | undefined;
+    void sequencer.play(actions([{ id: '1', type: 'speech', text }])).then((r) => (result = r));
+    await flush();
+    expect(fake.view.caption).toBe(chunks[0]);
+
+    const firstMs = estimateSpeechDurationMs(chunks[0]);
+    const secondMs = estimateSpeechDurationMs(chunks[1]);
+    await vi.advanceTimersByTimeAsync(firstMs - 1);
+    expect(fake.view.caption).toBe(chunks[0]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.view.caption).toBe(chunks[1]);
+
+    await vi.advanceTimersByTimeAsync(secondMs - 1);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toBe('completed');
+    expect(fake.view.caption).toBeNull();
   });
 });
 

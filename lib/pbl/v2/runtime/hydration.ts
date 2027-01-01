@@ -3,7 +3,6 @@ import type { RuntimeRecord } from '@openmaic/dsl';
 import { isEqual } from 'lodash';
 
 import { getLearnerKey } from '@/lib/runtime/learner-key';
-import { getRuntimeStore } from '@/lib/runtime/store';
 import { withRuntimeStorageSharedLockUntilSettled } from '@/lib/utils/chat-storage-lock';
 import type { Scene } from '@/lib/types/stage';
 import { resolvePBLContent } from '@/lib/pbl/legacy/read';
@@ -30,7 +29,7 @@ export interface HydratePBLProjectArgs {
   stageId: string;
   sceneId: string;
   project: PBLProjectV2;
-  store?: RuntimeStore;
+  store: RuntimeStore;
   kv?: KVStore;
   learnerKey?: string;
 }
@@ -157,13 +156,14 @@ function preserveDocumentTransients(
   hydrated: PBLProjectV2,
   documentProject: PBLProjectV2,
 ): PBLProjectV2 {
-  return {
-    ...hydrated,
-    runtimeEvents: documentProject.runtimeEvents ? clone(documentProject.runtimeEvents) : undefined,
-    pendingOpenTaskPriorQuizResults: documentProject.pendingOpenTaskPriorQuizResults
-      ? clone(documentProject.pendingOpenTaskPriorQuizResults)
-      : undefined,
-  };
+  const result: PBLProjectV2 = { ...hydrated };
+  if (documentProject.runtimeEvents) {
+    result.runtimeEvents = clone(documentProject.runtimeEvents);
+  }
+  if (documentProject.pendingOpenTaskPriorQuizResults) {
+    result.pendingOpenTaskPriorQuizResults = clone(documentProject.pendingOpenTaskPriorQuizResults);
+  }
+  return result;
 }
 
 export function documentContainsLearnerState(project: unknown): boolean {
@@ -181,10 +181,11 @@ function hasWriteCutoverSnapshot(records: readonly RuntimeRecord[]): boolean {
 }
 
 export async function synchronizePBLProjectRuntime(args: HydratePBLProjectArgs): Promise<void> {
+  // Whose project this is, asked before waiting for the lock.
+  const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
   await withRuntimeStorageSharedLockUntilSettled(async () => {
     const kv = args.kv ?? getDefaultKv();
-    const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
-    const store = args.store ?? getRuntimeStore();
+    const { store } = args;
     const transactionKey = `${args.stageId}:${args.sceneId}:${learnerKey}`;
 
     await withPBLRuntimeTransaction(store, transactionKey, () =>
@@ -237,7 +238,7 @@ export async function hydratePBLProjectFromRuntime(
   return withRuntimeStorageSharedLockUntilSettled(async () => {
     const kv = args.kv ?? getDefaultKv();
     const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
-    const store = args.store ?? getRuntimeStore();
+    const { store } = args;
     const transactionKey = `${args.stageId}:${args.sceneId}:${learnerKey}`;
 
     return withPBLRuntimeTransaction(store, transactionKey, () =>
@@ -330,8 +331,11 @@ export async function hydratePBLProjectFromRuntime(
 export async function hydratePBLScenesFromRuntime(
   stageId: string,
   scenes: readonly Scene[],
-  options: Pick<HydratePBLProjectArgs, 'store' | 'kv' | 'learnerKey'> = {},
+  options?: Pick<HydratePBLProjectArgs, 'store' | 'kv' | 'learnerKey'>,
 ): Promise<Scene[]> {
+  // The classroom loads design only. Looking at a course must never drain,
+  // backfill or repair its learner log, even before a project is opened.
+  if (!options?.store) return [...scenes];
   return Promise.all(
     scenes.map(async (scene) => {
       const content = scene.content;

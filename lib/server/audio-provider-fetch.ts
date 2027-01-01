@@ -62,6 +62,7 @@ import {
   fetchWithRedirectValidation,
   type RedirectValidationFetch,
 } from '@/lib/server/fetch-with-redirect-validation';
+import { serviceFetch } from '@/lib/server/service-calls/fetch';
 
 /** Outbound address policy for one provider request. */
 export type AudioProviderFetchPolicy = Partial<SsrfValidationPolicy> & {
@@ -241,11 +242,22 @@ function assertIpLiteralHostAllowed(input: string | URL, allowLocalNetworks: boo
  * request origin is held to the same policy here (IP-literal hosts before the
  * request, hostnames by the pinned lookup), so the transport enforces it even
  * when a caller did not validate the URL first.
+ *
+ * Inside a service call the request passes the host's hook first
+ * (`lib/server/service-calls`); what the hook sends is held to the same policy.
  */
-export async function audioProviderFetch(
+export function audioProviderFetch(
   input: string | URL,
   init?: RequestInit,
   policy: AudioProviderFetchPolicy = {},
+): Promise<Response> {
+  return serviceFetch(input, init, (url, sent) => sendProviderRequest(url, sent, policy));
+}
+
+async function sendProviderRequest(
+  input: string | URL,
+  init: RequestInit | undefined,
+  policy: AudioProviderFetchPolicy,
 ): Promise<Response> {
   const allowLocalNetworks = resolveAllowLocalNetworks(policy.allowLocalNetworks);
   assertIpLiteralHostAllowed(input, allowLocalNetworks);

@@ -115,6 +115,7 @@ export function LearnerComposer({
   };
   const voiceButton = voice && (
     <SpeechButton
+      inCourse
       size="md"
       continuous
       className={classic ? undefined : 'rounded-full'}

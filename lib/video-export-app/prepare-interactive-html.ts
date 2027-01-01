@@ -1,5 +1,3 @@
-'use client';
-
 /**
  * Deep app-side module that turns authored interactive HTML into bounded,
  * self-contained pages ready for the pure video compiler and byte collector.
@@ -20,12 +18,12 @@ import { MAX_VIDEO_CAPTURE_ASSET_BYTES, prepareCaptureAssets } from './prepare-c
 // Pyodide 0.26 with NumPy needs about 33 MiB after base64 encoding.
 const DEFAULT_MAX_HTML_BYTES = 40 * 1024 * 1024;
 
-export interface PreparedInteractiveHtmlSet extends InteractiveHtmlSource {
+interface PreparedInteractiveHtmlSet extends InteractiveHtmlSource {
   /** Exact packaged HTML for an owning asset-plan entry. */
   content(assetId: string): string | undefined;
 }
 
-export interface PrepareInteractiveHtmlOptions {
+interface PrepareInteractiveHtmlOptions {
   /** Deployment origin when packaging outside a browser. */
   baseUrl?: string;
   fetcher?: FetchAsset;
@@ -451,25 +449,6 @@ function stripInvalidFontFallbacks(html: string): string {
   );
 }
 
-class PreparedInteractiveHtmlSetImpl implements PreparedInteractiveHtmlSet {
-  constructor(
-    private readonly bySceneId: ReadonlyMap<string, InteractiveHtmlMeta>,
-    private readonly byAssetId: ReadonlyMap<string, string>,
-  ) {}
-
-  html(scene: { id: string }): InteractiveHtmlMeta | null {
-    return this.bySceneId.get(scene.id) ?? null;
-  }
-
-  content(assetId: string): string | undefined {
-    return this.byAssetId.get(assetId);
-  }
-}
-
-export function emptyPreparedInteractiveHtmlSet(): PreparedInteractiveHtmlSet {
-  return new PreparedInteractiveHtmlSetImpl(new Map(), new Map());
-}
-
 export async function prepareInteractiveHtmlScenes(
   scenes: readonly Scene[],
   options: PrepareInteractiveHtmlOptions = {},
@@ -555,5 +534,8 @@ export async function prepareInteractiveHtmlScenes(
     }
   }
 
-  return new PreparedInteractiveHtmlSetImpl(bySceneId, byAssetId);
+  return {
+    html: ({ id }) => bySceneId.get(id) ?? null,
+    content: (assetId) => byAssetId.get(assetId),
+  };
 }

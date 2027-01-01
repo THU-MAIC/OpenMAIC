@@ -1,5 +1,5 @@
 /**
- * What `POST /api/generation-runs` and the commands accept, and how a run
+ * What a start and the commands on a run accept, and how a run
  * classifies a step failure for its retries (as the step's route would).
  */
 import { describe, expect, it, vi } from 'vitest';

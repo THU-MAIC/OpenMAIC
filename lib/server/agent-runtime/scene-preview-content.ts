@@ -12,21 +12,20 @@
  * a missing asset, or bytes over the request budget) gets a visible placeholder
  * of the same size, and the caller reports it to the agent as a note.
  */
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-
 import {
   isConcreteMediaAddress,
   slideMediaSlotDescriptors,
   type SlideMediaSlotKind,
 } from '@openmaic/dsl';
-import {
-  INTERACTIVE_ASSET_PATH,
-  interactiveAssetBaseUrl,
-  isHostedInteractiveLibraryDirectory,
-} from '@openmaic/generation/browser';
 
-import { inlineHtmlAssets, type FetchAsset } from '@/lib/export/inline-assets';
+import { inlineHtmlAssets } from '@/lib/export/inline-assets';
+import {
+  hostedLibraryFetcher,
+  LIBRARY_ORIGIN,
+  readHostedInteractiveLibraryFile,
+  untilAborted,
+  type InteractiveLibraryFileReader,
+} from '@/lib/server/interactive-library-files';
 import type { Scene } from '@/lib/types/stage';
 
 /**
@@ -49,13 +48,6 @@ export type PreviewAssetReader = (
   signal?: AbortSignal,
 ) => Promise<PreviewAssetResolution>;
 
-/** Read one file of a deployment-hosted interactive library (`<package>@<version>`, file). */
-export type InteractiveLibraryFileReader = (
-  libraryDirectory: string,
-  file: string,
-  signal?: AbortSignal,
-) => Promise<Uint8Array | null>;
-
 export interface PreparePreviewOptions {
   readAsset: PreviewAssetReader;
   readLibraryFile?: InteractiveLibraryFileReader;
@@ -68,35 +60,9 @@ export interface PreparePreviewOptions {
   signal?: AbortSignal;
 }
 
-/** Settle with `work`, or reject with the signal's reason as soon as it aborts. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return work;
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener('abort', onAbort, { once: true });
-    work.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
 export type PreparedPreviewScene =
   | { ok: true; scene: Scene; notes: string[] }
   | { ok: false; reason: string };
-
-/**
- * Origin the hosted library URLs are resolved against while inlining. It is
- * never fetched: {@link libraryFetcher} answers hosted-library URLs from disk.
- */
-const PREVIEW_ASSET_ORIGIN = 'https://openmaic-preview.invalid';
 
 const PLACEHOLDER_LABEL = 'Media not shown in preview';
 
@@ -139,70 +105,6 @@ function jsonBytes(value: unknown): number {
 function shortRef(ref: string): string {
   const trimmed = ref.trim();
   return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
-}
-
-/** The deployment's `public/vendor/interactive`, as the app serves it. */
-export const readHostedInteractiveLibraryFile: InteractiveLibraryFileReader = async (
-  libraryDirectory,
-  file,
-  signal,
-) => {
-  const root = path.join(process.cwd(), 'public', 'vendor', 'interactive', libraryDirectory);
-  const target = path.resolve(root, file);
-  if (!target.startsWith(`${root}${path.sep}`)) return null;
-  try {
-    return new Uint8Array(await readFile(target, { signal }));
-  } catch {
-    return null;
-  }
-};
-
-const LIBRARY_CONTENT_TYPES: Record<string, string> = {
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.css': 'text/css',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf',
-};
-
-/**
- * Serve the hosted interactive libraries from disk and nothing else: every
- * other URL is a miss, so the preview never fetches over the network.
- */
-function libraryFetcher(read: InteractiveLibraryFileReader, signal?: AbortSignal): FetchAsset {
-  // Relative bases are resolved against the preview origin; a configured
-  // absolute base (a CDN mirror of the same files) is served from disk too.
-  const bases = [
-    ...new Set(
-      [INTERACTIVE_ASSET_PATH, interactiveAssetBaseUrl()].map(
-        (base) => new URL(`${base.replace(/\/$/, '')}/`, PREVIEW_ASSET_ORIGIN).href,
-      ),
-    ),
-  ];
-  return async (url) => {
-    // Once aborted, every remaining fetch the inliner makes ends at once.
-    if (signal?.aborted) return null;
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return null;
-    }
-    if (parsed.search || parsed.hash) return null;
-    const href = parsed.href;
-    const base = bases.find((candidate) => href.startsWith(candidate));
-    if (!base) return null;
-    const match = /^((?:@[^/]+\/)?[^/@]+@[^/]+)\/(.+)$/.exec(
-      decodeURIComponent(href.slice(base.length)),
-    );
-    if (!match || !isHostedInteractiveLibraryDirectory(match[1]!)) return null;
-    const bytes = await untilAborted(read(match[1]!, match[2]!, signal), signal).catch(() => null);
-    if (!bytes) return null;
-    const contentType =
-      LIBRARY_CONTENT_TYPES[path.extname(match[2]!).toLowerCase()] ?? 'application/octet-stream';
-    return { bytes, contentType };
-  };
 }
 
 /**
@@ -351,8 +253,8 @@ export async function prepareInteractiveScenePreview(
     report,
     unresolved,
   } = await inlineHtmlAssets(html, {
-    baseUrl: PREVIEW_ASSET_ORIGIN,
-    fetcher: libraryFetcher(
+    baseUrl: LIBRARY_ORIGIN,
+    fetcher: hostedLibraryFetcher(
       options.readLibraryFile ?? readHostedInteractiveLibraryFile,
       options.signal,
     ),

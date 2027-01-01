@@ -234,9 +234,12 @@ export function SlideThumbnail({
   // Beside a Retry and nowhere else: a thumbnail has never explained a failure
   // it offers no action for, and a permanent refusal must keep painting what it
   // painted before this branch, which changes nothing in browser-only mode.
-  const thumbnailFailureMessage = (media: ResolvedSlideMediaEntry | undefined) => {
+  const thumbnailFailureMessage = (
+    media: ResolvedSlideMediaEntry | undefined,
+    type: 'image' | 'video',
+  ) => {
     if (!mediaResolutionCanRetry(media?.resolution)) return undefined;
-    return mediaFailureNotice(t, media?.task?.errorCode);
+    return mediaFailureNotice(t, media?.task?.errorCode, type);
   };
 
   const containerClass = autoSize
@@ -269,7 +272,7 @@ export function SlideThumbnail({
             defaultContent,
             resolved.byElementId[element.id],
             t('settings.mediaGenerationDisabled'),
-            thumbnailFailureMessage(resolved.byElementId[element.id]),
+            thumbnailFailureMessage(resolved.byElementId[element.id], 'image'),
             t('settings.mediaRetry'),
             () => {
               const media = resolved.byElementId[element.id];
@@ -284,7 +287,7 @@ export function SlideThumbnail({
             element,
             resolved.byElementId[element.id],
             t('settings.mediaGenerationDisabled'),
-            thumbnailFailureMessage(resolved.byElementId[element.id]),
+            thumbnailFailureMessage(resolved.byElementId[element.id], 'video'),
             t('settings.mediaRetry'),
             () => {
               const media = resolved.byElementId[element.id];

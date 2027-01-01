@@ -27,7 +27,9 @@ export function modelIdsMatch(providerId: string, left: string, right: string): 
  */
 const CATALOG_MODEL_ALIASES: ReadonlyMap<string, string> = new Map([
   ['doubao:deepseek-v4-pro', 'deepseek-v4-pro'],
+  ['doubao:glm-5.4', 'glm-5.4'],
   ['doubao:glm-5.3', 'glm-5.3'],
+  ['doubao:kimi-k3.1-pro', 'kimi-k3.1-pro'],
   ['doubao:kimi-k3', 'kimi-k3'],
   ['doubao:kimi-k2.7-code', 'kimi-k2.7-code'],
   // Coding Plan `k3` is Kimi K3. Kept out of MODEL_ID_ALIASES so thinking
@@ -48,15 +50,31 @@ export function getCatalogAliasModelId(providerId: string, modelId: string): str
   return canonical !== modelId ? canonical : undefined;
 }
 
+const DATED_MODEL_SUFFIX = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+/** Strip trailing YYYYMMDD or YYYY-MM-DD snapshot date suffixes for catalog lookup. */
+export function stripDatedModelSuffix(modelId: string): string {
+  return modelId.replace(DATED_MODEL_SUFFIX, '');
+}
+
 /** Find a model using canonical IDs without changing the model ID sent on the wire. */
 export function findModelById<T extends { id: string }>(
   providerId: string,
   models: readonly T[] | undefined,
   modelId: string,
 ): T | undefined {
+  if (!models?.length) return undefined;
   const canonicalModelId = getCanonicalModelId(providerId, modelId);
+  const exact =
+    models.find((model) => model.id === canonicalModelId) ??
+    models.find((model) => modelIdsMatch(providerId, model.id, modelId));
+  if (exact) return exact;
+
+  const undated = stripDatedModelSuffix(canonicalModelId);
+  if (undated === canonicalModelId) return undefined;
+  const canonicalUndated = getCanonicalModelId(providerId, undated);
   return (
-    models?.find((model) => model.id === canonicalModelId) ??
-    models?.find((model) => modelIdsMatch(providerId, model.id, modelId))
+    models.find((model) => model.id === canonicalUndated) ??
+    models.find((model) => modelIdsMatch(providerId, model.id, undated))
   );
 }

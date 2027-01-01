@@ -711,6 +711,18 @@ describe('applyModelSettingsChange', () => {
     expect(config.providers?.mine).toEqual({ preset: 'openai', apiKey: 'sk-1' });
   });
 
+  it('keeps a custom name when editing the provider', async () => {
+    const provider = { kind: 'provider', id: 'qa', preset: 'openai-compatible' } as const;
+    const saved = await applyModelSettingsChange(null, {
+      ...provider,
+      name: 'QA Service',
+      baseUrl: 'https://1.1.1.1/v1',
+    });
+    const config = await applyModelSettingsChange(saved, { ...provider, models: ['large'] });
+    const view = modelSettingsView({ config, revision: 2, unreadableSecrets: [] });
+    expect(view.providers.find((p) => p.id === 'qa')?.name).toBe('QA Service');
+  });
+
   it('stores declared vision flags with the model list, pruned to it, and keeps catalogue precedence in view', async () => {
     let config = await applyModelSettingsChange(null, {
       kind: 'provider',
@@ -942,7 +954,7 @@ describe('applyModelSettingsChange', () => {
       'course.content.interactive': 'tokendance:cogevol-interactive-0828',
       agent: 'tokendance:deepseek-v4.1-flash',
       tts: 'tokendance:minimax-speech-2.8-turbo',
-      image: 'tokendance:seedream-5.0-lite',
+      image: 'tokendance:seedream-5.0-flash',
       webSearch: 'tokendance',
     });
     // The server's default on llm is a current choice too: the user is asked about it.
@@ -964,7 +976,7 @@ describe('applyModelSettingsChange', () => {
       },
       agent: 'tokendance:deepseek-v4.1-flash',
       tts: 'tokendance:minimax-speech-2.8-turbo',
-      image: 'tokendance:seedream-5.0-lite',
+      image: 'tokendance:seedream-5.0-flash',
       webSearch: 'tokendance',
     });
     const filled = await applyModelSettingsChange(config, { kind: 'slots', set });
@@ -990,7 +1002,7 @@ describe('applyModelSettingsChange', () => {
     expect(tokenPlanAssignments(view, recommendation, 'keep')).toEqual({
       agent: 'tokendance:deepseek-v4.1-flash',
       tts: 'tokendance:minimax-speech-2.8-turbo',
-      image: 'tokendance:seedream-5.0-lite',
+      image: 'tokendance:seedream-5.0-flash',
     });
 
     // Disconnecting frees the slots that named the plan: they follow their parents again.
@@ -1247,5 +1259,59 @@ describe('capabilities the account behind a key does not have', () => {
       apiKey: 'sk-cp-max',
     });
     expect(rekeyed.providers?.go?.unsupportedCapabilities).toBeUndefined();
+  });
+});
+
+describe('allowAccountPlans: false', () => {
+  it('hides built-in account-based plans while keeping BYOK providers and slots usable', async () => {
+    deployment({ allowUserKeys: true, allowAccountPlans: false });
+    const stored = {
+      config: {
+        providers: {
+          olive: { preset: 'olive', apiKey: 'olive-token' },
+          mine: { preset: 'openai', apiKey: 'sk-own-key' },
+        },
+        slots: { llm: 'olive:olive-chat', classroom: 'mine:gpt-5.5' },
+      },
+      revision: 1,
+      unreadableSecrets: [],
+    };
+    const view = modelSettingsView(stored);
+    expect(view.allowUserKeys).toBe(true);
+    expect(view.presets.some((preset) => preset.id === 'olive')).toBe(false);
+    expect(view.presets.some((preset) => preset.id === 'chatgpt-plan')).toBe(false);
+    expect(view.presets.some((preset) => preset.id === 'openai')).toBe(true);
+    // Dormant workspace account plan is excluded while BYOK provider stays active.
+    expect(view.providers.some((provider) => provider.id === 'olive')).toBe(false);
+    expect(view.providers.some((provider) => provider.id === 'mine')).toBe(true);
+    expect(view.slots.find((slot) => slot.slot === 'llm')?.effective.status).toBe('unassigned');
+    expect(view.slots.find((slot) => slot.slot === 'classroom')?.effective).toMatchObject({
+      status: 'assigned',
+      providerId: 'mine',
+      modelId: 'gpt-5.5',
+    });
+    // Refuses adding Olive or assigning a slot to the dormant Olive provider.
+    await expect(
+      applyModelSettingsChange(null, {
+        kind: 'provider',
+        id: 'olive',
+        preset: 'olive',
+        apiKey: 'olive-token',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_PROVIDER' });
+    await expect(
+      applyModelSettingsChange(stored.config, {
+        kind: 'slots',
+        set: { llm: 'olive:olive-chat' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNMENT' });
+    // BYOK provider writes still succeed.
+    const next = await applyModelSettingsChange(null, {
+      kind: 'provider',
+      id: 'ds',
+      preset: 'deepseek',
+      apiKey: 'sk-ds-key',
+    });
+    expect(next.providers?.ds?.preset).toBe('deepseek');
   });
 });

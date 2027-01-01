@@ -5,8 +5,9 @@ and license to accompany every redistributed copy).
 
 Copyright © 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name "Source Han Sans".
 Copyright © 2017-2021 Adobe (http://www.adobe.com/), with Reserved Font Name "Source Han Serif".
-Copyright (c) 2021, The LXGW WenKai Project Authors (https://github.com/lxgw/LxgwWenKai).
+Copyright 2021-2026 LXGW (https://github.com/lxgw/LxgwWenKai), with Reserved Font Name '霞鹜', '霞鶩', '落霞孤鹜', '落霞孤鶩' and 'LXGW'; Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee). See also LXGWWenKai-OFL.txt.
 Copyright (c) 2023, Zhejiang JadeFoci Techonology Co. LTD (https://www.jadefoci.com/)  [ZhuQueFangSong / 朱雀仿宋].
+Copyright 2018 The Long Cang Project Authors (https://github.com/googlefonts/longcang). See also LongCang-OFL.txt.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

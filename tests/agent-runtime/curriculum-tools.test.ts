@@ -385,17 +385,23 @@ describe('folder organization and rename tools', () => {
     expect(created.details).toMatchObject({ folderId: firstFolderId, archived: true });
 
     const renamed = await runTool(deps, 'rename_stage', { stageId, name: 'Day 1 revised' });
-    expect(renamed.details).toMatchObject({ stageId, title: 'Day 1 revised' });
+    const url = `/classroom/${stageId}`;
+    expect(renamed.details).toMatchObject({ stageId, title: 'Day 1 revised', url });
 
     const secondFolder = await runTool(deps, 'create_folder', { name: 'Week Two' });
     const secondFolderId = secondFolder.details?.folderId as string;
     const moved = await runTool(deps, 'move_to_folder', { stageId, folderId: secondFolderId });
-    expect(moved.details).toEqual({ stageId, folderId: secondFolderId });
+    expect(moved.details).toEqual({ stageId, folderId: secondFolderId, url });
 
     const listed = await runTool(deps, 'list_folder_stages', { folderId: secondFolderId });
     expect(listed.details?.courses).toEqual([
-      expect.objectContaining({ stageId, title: 'Day 1 revised', folderId: secondFolderId }),
+      expect.objectContaining({ stageId, title: 'Day 1 revised', folderId: secondFolderId, url }),
     ]);
+    // The agent copies the address from the text of a result, so each one has it.
+    const outline = await runTool(deps, 'read_stage_outline', { stageId });
+    for (const result of [created, renamed, moved, listed, outline]) {
+      expect(result.content[0].text).toContain(url);
+    }
   });
 
   it('reuses folders by case-insensitive name and move_to_folder is idempotent', async () => {
@@ -501,15 +507,16 @@ describe('folder tool cross-owner isolation through the bound PostgreSQL store',
       allow: false as const,
       message: 'internal policy note: account 42 is frozen',
     }));
-    const alice = ownerTools('anon:alice', 'session-alice', { name: 'host', authorizeCreate });
+    const alice = ownerTools('anon:alice', 'session-alice', {
+      name: 'host',
+      courses: { authorizeCreate },
+    });
 
     const result = await execute(alice.tools, 'create_stage', 'stage-refused', { title: 'Nope' });
 
     expect(authorizeCreate).toHaveBeenCalledOnce();
     expect(authorizeCreate.mock.calls[0]).toEqual([
-      expect.anything(),
-      { source: 'background', ownerId: 'anon:alice' },
-      expect.any(String),
+      { actor: { source: 'background', ownerId: 'anon:alice' }, courseId: expect.any(String) },
     ]);
     expect(result).toMatchObject({
       isError: true,

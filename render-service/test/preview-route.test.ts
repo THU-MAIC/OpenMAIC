@@ -102,6 +102,7 @@ function appWith(
     extractionGate?: Semaphore;
     previewExecutionGate?: Semaphore;
     previewDeadlineMs?: number;
+    previewWaitMs?: number;
     previewMaxJsonBytes?: number;
     resourceMode?: boolean;
     interactiveRuntimeCheck?: AppDeps['interactiveRuntimeCheck'];
@@ -123,6 +124,7 @@ function appWith(
     interactiveRuntimeCheck: options.interactiveRuntimeCheck,
     interactiveRuntimeWaitMs: options.interactiveRuntimeWaitMs,
     previewDeadlineMs: options.previewDeadlineMs,
+    previewWaitMs: options.previewWaitMs,
     previewMaxJsonBytes: options.previewMaxJsonBytes,
     resourceMode: options.resourceMode,
     onEvent: options.onEvent,
@@ -198,6 +200,7 @@ describe('POST /interactive-runtime-check', () => {
     const app = appWith({ render }, undefined, {
       interactiveRuntimeCheck,
       previewExecutionGate: new Semaphore(1),
+      previewWaitMs: 0,
       onEvent,
     });
     const check = app.fetch(runtimeRequest());
@@ -342,7 +345,10 @@ describe('POST /preview', () => {
         .mockImplementationOnce(() => launching.promise)
         .mockRejectedValue(new Error('unexpected parallel Chromium launch'));
       const renderer = new ChromiumPreviewRenderer({ browserLauncher: { launch } });
-      const app = appWith(renderer, new PreviewGate(8, 0), { previewDeadlineMs: 60_000 });
+      const app = appWith(renderer, new PreviewGate(8, 0), {
+        previewDeadlineMs: 60_000,
+        previewWaitMs: 0,
+      });
       const abort = new AbortController();
       const first = app.fetch(new Request(previewRequest(), { signal: abort.signal }));
 
@@ -668,6 +674,7 @@ describe('POST /preview', () => {
     const app = appWith(
       { render: async () => (await parked, new Uint8Array([1])) },
       new PreviewGate(8, 1),
+      { previewWaitMs: 0 },
     );
 
     const first = app.fetch(previewRequest(previewPayload(), 'alice'));
@@ -766,16 +773,20 @@ describe('POST /preview', () => {
     expect(next.status).toBe(200);
   });
 
-  it('releases the extraction permit after parsing and never queues for execution', async () => {
+  it('releases the extraction permit after parsing before waiting on execution', async () => {
     const finishFirst = deferred();
     let renderCalls = 0;
-    const app = appWith({
-      render: async () => {
-        renderCalls += 1;
-        if (renderCalls === 1) await finishFirst.promise;
-        return new Uint8Array([1]);
+    const app = appWith(
+      {
+        render: async () => {
+          renderCalls += 1;
+          if (renderCalls === 1) await finishFirst.promise;
+          return new Uint8Array([1]);
+        },
       },
-    });
+      undefined,
+      { previewWaitMs: 0 },
+    );
 
     const first = app.fetch(previewRequest(previewPayload(), 'first'));
     await waitFor(() => renderCalls === 1);
@@ -883,6 +894,7 @@ describe('POST /preview', () => {
       artifacts,
       coordinator,
       extractionGate: new Semaphore(1),
+      previewWaitMs: 0,
       previewRenderer: {
         async render() {
           previewStarted.resolve();
@@ -937,7 +949,7 @@ describe('POST /preview', () => {
         },
       },
       undefined,
-      { previewExecutionGate: new Semaphore(2) },
+      { previewExecutionGate: new Semaphore(2), previewWaitMs: 0 },
     );
     const first = app.fetch(previewRequest(previewPayload(), 'first'));
     const second = app.fetch(previewRequest(previewPayload(), 'second'));
@@ -954,6 +966,132 @@ describe('POST /preview', () => {
     expect((await first).status).toBe(200);
     expect((await second).status).toBe(200);
     expect((await app.fetch(previewRequest())).status).toBe(200);
+  });
+
+  function setupWaitingPreview(previewDeadlineMs = 5_000, previewWaitMs = 2_000) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const previewExecutionGate = new Semaphore(1);
+    const release = previewExecutionGate.tryAcquire()!;
+    const waitForExecution = vi.spyOn(previewExecutionGate, 'run');
+    const render = vi.fn<PreviewRenderer['render']>(async () => new Uint8Array([137, 80, 78, 71]));
+    const onEvent = vi.fn();
+    const app = appWith({ render }, new PreviewGate(8, 0), {
+      previewExecutionGate,
+      previewWaitMs,
+      previewDeadlineMs,
+      onEvent,
+    });
+    const abort = new AbortController();
+    const preview = app.fetch(new Request(previewRequest(), { signal: abort.signal }));
+    return {
+      app,
+      preview,
+      release,
+      abort,
+      previewExecutionGate,
+      waitForExecution,
+      render,
+      onEvent,
+    };
+  }
+
+  it('waits in FIFO order for a slot and renders with the remaining deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const previewExecutionGate = new Semaphore(1);
+    const releaseInitial = previewExecutionGate.tryAcquire()!;
+    const rendered: Array<{ id: string; deadlineMs: number }> = [];
+    const render = vi.fn<PreviewRenderer['render']>(async (request) => {
+      rendered.push({ id: request.scene.id, deadlineMs: request.deadlineMs });
+      return new Uint8Array([137, 80, 78, 71]);
+    });
+    const app = appWith({ render }, new PreviewGate(8, 0), {
+      previewExecutionGate,
+      previewWaitMs: 2_000,
+      previewDeadlineMs: 5_000,
+    });
+
+    const firstPayload = previewPayload();
+    const secondPayload = {
+      ...previewPayload(),
+      scene: { ...previewPayload().scene, id: 'scene-2' },
+    };
+    const first = app.fetch(previewRequest(firstPayload, 'user-1'));
+    await vi.advanceTimersByTimeAsync(100);
+    const second = app.fetch(previewRequest(secondPayload, 'user-2'));
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(render).not.toHaveBeenCalled();
+
+    releaseInitial();
+    const [firstResponse, secondResponse] = await Promise.all([first, second]);
+    expect(firstResponse.status).toBe(200);
+    expect(secondResponse.status).toBe(200);
+    expect(rendered).toEqual([
+      { id: 'scene-1', deadlineMs: 3_500 },
+      { id: 'scene-2', deadlineMs: 3_600 },
+    ]);
+  });
+
+  it.each([
+    { result: 'busy_timeout', deadline: 5_000, elapsed: 2_000, status: 429 },
+    { result: 'deadline', deadline: 1_000, elapsed: 1_000, status: 504 },
+    { result: 'aborted', deadline: 5_000, elapsed: 500, status: 500 },
+  ])('removes a waiting preview on $result without releasing the held slot', async (test) => {
+    const { preview, release, abort, previewExecutionGate, waitForExecution, render, onEvent } =
+      setupWaitingPreview(test.deadline);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(waitForExecution).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(test.elapsed);
+    if (test.result === 'aborted') abort.abort();
+
+    const response = await preview;
+    expect(response.status).toBe(test.status);
+    if (test.result === 'busy_timeout') {
+      await expect(response.json()).resolves.toEqual({
+        error: 'Timed out waiting for preview capacity; retry shortly.',
+        reason: 'capacity_busy',
+      });
+      expect(onEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'render_admission_rejected',
+          route: '/preview',
+          reason: 'capacity_busy',
+          status: 429,
+        }),
+      );
+    }
+    expect(previewExecutionGate.tryAcquire()).toBeUndefined();
+    release();
+    const nextRelease = previewExecutionGate.tryAcquire();
+    expect(nextRelease).toBeTypeOf('function');
+    expect(previewExecutionGate.tryAcquire()).toBeUndefined();
+    nextRelease?.();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it('disables waiting when previewWaitMs is 0 while still rendering when a slot is free', async () => {
+    const previewExecutionGate = new Semaphore(1);
+    const render = vi.fn<PreviewRenderer['render']>(async () => new Uint8Array([137, 80, 78, 71]));
+    const app = appWith({ render }, new PreviewGate(8, 0), {
+      previewExecutionGate,
+      previewWaitMs: 0,
+    });
+
+    const free = await app.fetch(previewRequest());
+    expect(free.status).toBe(200);
+    expect(render).toHaveBeenCalledOnce();
+
+    const release = previewExecutionGate.tryAcquire()!;
+    try {
+      const busy = await app.fetch(previewRequest());
+      expect(busy.status).toBe(429);
+      await expect(busy.json()).resolves.toEqual({
+        error: 'Timed out waiting for preview capacity; retry shortly.',
+        reason: 'capacity_busy',
+      });
+      expect(render).toHaveBeenCalledOnce();
+    } finally {
+      release();
+    }
   });
 
   it('aborts rendering and releases admission when the client disconnects', async () => {
@@ -1008,21 +1146,34 @@ describe('POST /preview', () => {
   );
 });
 
-it('only opts into table measurement for v1 and keeps the original PNG response body', async () => {
-  const key = 'x-openmaic-table-bounds';
-  const header = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 74]] });
+it('only opts into requested table/text measurements and keeps the original PNG response body', async () => {
+  const tableKey = 'x-openmaic-table-bounds';
+  const textKey = 'x-openmaic-text-bounds';
+  const tableHeader = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 74]] });
+  const textHeader = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 174]] });
   const app = appWith({
     async render(request) {
-      request.onTableBounds?.(header);
+      request.onTableBounds?.(tableHeader);
+      request.onTextBounds?.(textHeader);
       return new Uint8Array([137, 80, 78, 71]);
     },
   });
-  for (const version of [undefined, 'v1', 'unknown']) {
+  for (const mode of ['none', 'table', 'text', 'both', 'unknown']) {
     const req = previewRequest();
-    if (version) req.headers.set(key, version);
+    if (mode === 'table' || mode === 'both') req.headers.set(tableKey, 'v1');
+    if (mode === 'text' || mode === 'both') req.headers.set(textKey, 'v1');
+    if (mode === 'unknown') {
+      req.headers.set(textKey, 'unknown');
+      req.headers.set(tableKey, 'unknown');
+    }
     const response = await app.fetch(req);
     expect(response.status).toBe(200);
-    expect(response.headers.get(key)).toBe(version === 'v1' ? header : null);
+    expect(response.headers.get(tableKey)).toBe(
+      mode === 'table' || mode === 'both' ? tableHeader : null,
+    );
+    expect(response.headers.get(textKey)).toBe(
+      mode === 'text' || mode === 'both' ? textHeader : null,
+    );
     expect(response.headers.get('content-type')).toBe('image/png');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
   }

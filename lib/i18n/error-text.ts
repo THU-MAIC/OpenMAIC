@@ -16,10 +16,18 @@ export const HOST_ERRORS_NAMESPACE = 'hostErrors';
  * screen's own sentence is then in the reader's language, which i18next's
  * fallback to another locale would not be.
  */
-function sentenceOf(t: Translate, group: string, code: string | undefined): string | undefined {
+export function sentenceOf(
+  t: Translate,
+  group: string,
+  code: string | undefined,
+): string | undefined {
   if (!code || !/^[A-Z][A-Z0-9_]*$/.test(code)) return undefined;
   return t(`${group}${code}`, { defaultValue: '', fallbackLng: false }) || undefined;
 }
+
+/** Whether the server refused because it does not know who asks: a sign-in that ended. */
+export const isSignedOut = (code: string | null | undefined): boolean =>
+  code === 'INVALID_CREDENTIAL' || code === 'UNAUTHENTICATED';
 
 /** The sentence the host of this installation gave for `code`, if any. */
 export function hostErrorText(t: Translate, code: string | undefined): string | undefined {
@@ -40,5 +48,8 @@ export function errorText(
   fallbackKey: string,
   fallbackValues?: Record<string, string | number>,
 ): string {
-  return hostErrorText(t, code) ?? sentenceOf(t, 'errors.', code) ?? t(fallbackKey, fallbackValues);
+  const known = isSignedOut(code) ? 'UNAUTHENTICATED' : code;
+  return (
+    hostErrorText(t, code) ?? sentenceOf(t, 'errors.', known) ?? t(fallbackKey, fallbackValues)
+  );
 }

@@ -115,8 +115,8 @@ export function LatexEditorDialog({
           </div>
 
           {/*
-            Temporarily hide the sample palette while the complete PPTist catalog
-            is migrated and checked against the KaTeX HTML rendering contract.
+            Temporarily hide the sample palette while the complete formula catalog
+            is verified against the KaTeX HTML rendering contract.
             Keep the labels and catalog module for the planned restoration.
           */}
         </div>

@@ -3,29 +3,32 @@
  * workers (`lib/server/instrumentation-node.ts`), then the HTTP listener, and
  * writes the connection file.
  *
- * A host passes its own extension points here; anything it leaves out uses
- * the open-source default (`./extensions.ts`).
+ * A host passes its own identity here (`./extensions.ts`); without one the
+ * service key identifies remote callers.
  */
 import { CONTRACT_VERSION } from '@/runtime/contract';
-import {
-  defaultAdmission,
-  defaultEvents,
-  defaultModels,
-  type RuntimeAdmission,
-  type RuntimeEvents,
-  type RuntimeIdentity,
-  type RuntimeModels,
-} from '@/runtime/extensions';
+import type { RuntimeIdentity } from '@/runtime/extensions';
+import { createAgent, deleteAgent, listAgents, updateAgent } from '@/runtime/handlers/agents';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
 import {
   createCourse,
   deleteCourse,
+  getCourseProgress,
   getCourseScenes,
   getCourseSnapshot,
   listCourses,
+  addCourse,
+  editCourse,
   moveCourse,
+  putCourseProgress,
   renameCourse,
 } from '@/runtime/handlers/courses';
+import {
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizGrading,
+  putQuizSubmission,
+} from '@/runtime/handlers/quizzes';
 import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
 import {
   cancelGeneration,
@@ -35,6 +38,7 @@ import {
   listGenerations,
   retryGeneration,
   startGeneration,
+  startMediaGeneration,
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
 import {
@@ -54,10 +58,44 @@ import {
   renameMaterialFolder,
   stopMaterialProcessing,
 } from '@/runtime/handlers/materials';
+import {
+  checkProvider,
+  getModelSettings,
+  getProviderQuota,
+  listProviderModels,
+  updateModelSettings,
+} from '@/runtime/handlers/model-settings';
 import { pblReportHandlers } from '@/runtime/handlers/pbl-report';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
+import { profileHandlers } from '@/runtime/handlers/profile';
+import {
+  cancelExport,
+  getExportContent,
+  getExportSnapshot,
+  listExports,
+  startExport,
+} from '@/runtime/handlers/exports';
+import {
+  cancelImport,
+  completeImport,
+  getImportSnapshot,
+  listImports,
+  putImportPart,
+  registerImport,
+} from '@/runtime/handlers/imports';
+import {
+  acknowledgePlanNotice,
+  cancelPlanSignIn,
+  checkPlanSignIn,
+  completePlanSignIn,
+  disconnectPlan,
+  forgetPlanRegistration,
+  getPlanConnection,
+  listPlanModels,
+  startPlanSignIn,
+} from '@/runtime/handlers/plans';
 import {
   answerSessionQuestion,
   cancelSession,
@@ -69,6 +107,22 @@ import {
   sendSessionMessage,
   streamSessionEvents,
 } from '@/runtime/handlers/sessions';
+import { getSandboxSettings, updateSandboxSettings } from '@/runtime/handlers/sandbox-settings';
+import {
+  addSkill,
+  deleteSkill,
+  downloadSkill,
+  getSkill,
+  listSkills,
+} from '@/runtime/handlers/skills';
+import {
+  deleteVoice,
+  listVoices,
+  registerVoice,
+  synthesizeSpeech,
+  transcribe,
+} from '@/runtime/handlers/speech';
+import { getGenerationOptions, getUsage } from '@/runtime/handlers/usage';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -92,16 +146,15 @@ import {
   InvalidBootConfigurationError,
   runConfigurationCheck,
 } from '@/lib/server/boot-configuration-error';
+import { createClassroomHost } from '@/lib/server/native-chat/classroom-host';
 import { createLogger } from '@/lib/logger';
+import { closeBeforeDatabase } from '@/lib/server/request-drain';
 
 const log = createLogger('Runtime');
 
 export interface StartRuntimeOptions {
   /** Who a request comes from when it does not carry the local token. Default: the service key. */
   identity?: RuntimeIdentity;
-  admission?: RuntimeAdmission;
-  models?: RuntimeModels;
-  events?: RuntimeEvents;
   /**
    * Start the background workers in this process (the default). Off only
    * where they already run, such as a test that drives the HTTP listener.
@@ -126,18 +179,17 @@ export interface RuntimeHandle {
 
 export interface RuntimeExtensions {
   readonly identity: RuntimeIdentity;
-  readonly admission: RuntimeAdmission;
-  readonly models: RuntimeModels;
-  readonly events: RuntimeEvents;
 }
 
 const handlers: HandlerTable = {
   ...pblReportHandlers,
   ...pblStudyHandlers,
   ...pblWorkspaceHandlers,
+  ...profileHandlers,
   getCapabilities,
   listGenerations,
   startGeneration,
+  startMediaGeneration,
   confirmGenerationOutline,
   holdGenerationOutline,
   retryGeneration,
@@ -148,7 +200,15 @@ const handlers: HandlerTable = {
   createCourse,
   getCourseSnapshot,
   getCourseScenes,
+  getCourseProgress,
+  putCourseProgress,
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizSubmission,
+  putQuizGrading,
   renameCourse,
+  addCourse,
+  editCourse,
   moveCourse,
   deleteCourse,
   listFolders,
@@ -179,7 +239,50 @@ const handlers: HandlerTable = {
   createMaterialFolder,
   renameMaterialFolder,
   deleteMaterialFolder,
+  listImports,
+  registerImport,
+  putImportPart,
+  completeImport,
+  cancelImport,
+  getImportSnapshot,
+  startExport,
+  listExports,
+  getExportSnapshot,
+  getExportContent,
+  cancelExport,
+  listSkills,
+  addSkill,
+  getSkill,
+  downloadSkill,
+  deleteSkill,
+  listAgents,
+  createAgent,
+  updateAgent,
+  deleteAgent,
+  getUsage,
+  getGenerationOptions,
   streamNotifications,
+  getModelSettings,
+  updateModelSettings,
+  listProviderModels,
+  checkProvider,
+  getProviderQuota,
+  getSandboxSettings,
+  updateSandboxSettings,
+  synthesizeSpeech,
+  transcribe,
+  listVoices,
+  registerVoice,
+  deleteVoice,
+  getPlanConnection,
+  listPlanModels,
+  startPlanSignIn,
+  checkPlanSignIn,
+  cancelPlanSignIn,
+  completePlanSignIn,
+  acknowledgePlanNotice,
+  forgetPlanRegistration,
+  disconnectPlan,
 };
 
 /**
@@ -205,12 +308,7 @@ export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): 
   });
   return {
     listen,
-    extensions: {
-      identity,
-      admission: options.admission ?? defaultAdmission,
-      models: options.models ?? defaultModels,
-      events: options.events ?? defaultEvents,
-    },
+    extensions: { identity },
   };
 }
 
@@ -284,6 +382,9 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   // The launcher gives the web server this address.
   if (launched) process.send?.({ url });
 
+  // No command handler admits classroom work yet. Keep its lifetime local
+  // to this listener, independent of any reader or agent worker.
+  const classrooms = createClassroomHost(5_000);
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> =>
     (closing ??= (async () => {
@@ -291,10 +392,12 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       process.off('SIGINT', onSignal);
       connectionFile.release();
       process.off('exit', connectionFile.release);
-      await listener.close();
+      await Promise.all([listener.close(), classrooms.close()]);
     })());
-  // The workers drain on the same signals (instrumentation-node.ts); stop
-  // taking requests and end the open streams at once.
+  // The workers drain on the same signals (instrumentation-node.ts), and the
+  // database is closed after both; stop taking requests and end the open
+  // streams at once.
+  closeBeforeDatabase(close);
   const onSignal = () => void close();
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);

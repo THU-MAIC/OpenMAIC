@@ -1,35 +1,29 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ExternalLink, Loader2, RefreshCw, UserRound } from 'lucide-react';
+import { ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  CHATGPT_PLAN_API,
   chatGPTPlanFailureKey,
+  chatGPTPlanOutcomeKey,
   CHATGPT_USAGE_SETTINGS_URL,
-  type ChatGPTPlanModel,
-  type ChatGPTPlanSignInStart,
-  type ChatGPTPlanAttemptOutcome,
 } from '@/lib/chatgpt-plan/shared';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 
 import type { ProviderFields } from './server-settings';
+import { ConfirmButton, SettingsNote } from './settings-layout';
 
-import { callChatGPTPlan, useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
+import {
+  askChatGPTPlan,
+  useChatGPTPlanStatus,
+  type ChatGPTPlanFailure,
+} from '@/lib/chatgpt-plan/client';
 import { modelSettingsClient } from '@/lib/model-settings/client';
+import type { PlanSignIn, PlanSignInOutcome } from '@/runtime/contract/generated/sdk';
 
 /**
  * The ChatGPT plan provider's account, in place of a key and an endpoint:
@@ -41,9 +35,9 @@ export function ChatGPTPlanAccount({
 }: {
   save?: (fields: ProviderFields) => Promise<unknown>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { status, statusFailed, loadStatus } = useChatGPTPlanStatus(true);
-  const [pending, setPending] = useState<ChatGPTPlanSignInStart | null>(null);
+  const [pending, setPending] = useState<PlanSignIn | null>(null);
   const [pasting, setPasting] = useState(false);
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState<
@@ -51,18 +45,20 @@ export function ChatGPTPlanAccount({
   >(null);
   const [error, setError] = useState('');
   const [welcome, setWelcome] = useState<'open' | 'saving' | 'failed' | 'dismissed'>('open');
-  const [confirm, setConfirm] = useState<'disconnect' | 'forget' | null>(null);
 
   const failed = useCallback(
-    (answer: { reason?: string; error?: string; messageKey?: string }) => {
-      const connectionKey = chatGPTPlanFailureKey(answer.reason);
-      const key = answer.messageKey ?? (connectionKey && `settings.chatgptPlan.${connectionKey}`);
-      setError(
-        key
-          ? t(key, { defaultValue: answer.error })
-          : (answer.error ?? t('settings.chatgptPlan.errorFailed')),
-      );
+    ({ code, reason, messageKey }: ChatGPTPlanFailure) => {
+      const fallback = 'settings.chatgptPlan.errorFailed';
+      const connectionKey = chatGPTPlanFailureKey(reason);
+      const key = messageKey ?? (connectionKey && `settings.chatgptPlan.${connectionKey}`);
+      setError(key ? t(key, { defaultValue: t(fallback) }) : errorText(t, code, fallback));
     },
+    [t],
+  );
+
+  const notConnected = useCallback(
+    (outcome: PlanSignInOutcome['outcome']) =>
+      setError(t(`settings.chatgptPlan.${chatGPTPlanOutcomeKey(outcome) ?? 'errorFailed'}`)),
     [t],
   );
 
@@ -71,8 +67,8 @@ export function ChatGPTPlanAccount({
     async (refresh = false) => {
       setError('');
       setBusy('models');
-      const answer = await callChatGPTPlan<{ models: ChatGPTPlanModel[] }>(
-        refresh ? `${CHATGPT_PLAN_API.models}?refresh=1` : CHATGPT_PLAN_API.models,
+      const answer = await askChatGPTPlan((runtime, plan) =>
+        runtime.listPlanModels(refresh ? { plan, refresh } : { plan }),
       );
       setBusy(null);
       if (!answer.ok) {
@@ -105,7 +101,7 @@ export function ChatGPTPlanAccount({
   }, [loadStatus, syncModels]);
 
   const finishAttempt = useCallback(
-    async (outcome: ChatGPTPlanAttemptOutcome) => {
+    async (outcome: PlanSignInOutcome['outcome']) => {
       if (outcome === 'pending') return;
       if (outcome === 'connected' || outcome === 'sharing-disabled') {
         await connected();
@@ -114,27 +110,26 @@ export function ChatGPTPlanAccount({
       setPending(null);
       setAddress('');
       // A cancelled attempt needs no message; one that ended first says how.
-      if (outcome !== 'cancelled') failed({ reason: outcome });
+      if (outcome !== 'cancelled') notConnected(outcome);
     },
-    [connected, failed],
+    [connected, notConnected],
   );
 
   // Poll this attempt, even when a refused retry leaves the account in the same state.
   useEffect(() => {
-    if (!pending || pending.flow !== 'loopback') return;
+    if (!pending || pending.flow !== 'browser') return;
     const { attemptId, expiresAt } = pending;
     let active = true;
     let timer = setTimeout(check, 2000);
     async function check() {
-      const answer = await callChatGPTPlan<{ outcome: ChatGPTPlanAttemptOutcome }>(
-        CHATGPT_PLAN_API.attempt,
-        { attemptId },
+      const answer = await askChatGPTPlan((runtime, plan) =>
+        runtime.checkPlanSignIn({ plan, attemptId }),
       );
       if (!active) return;
       if (answer.ok && answer.data.outcome !== 'pending') {
         await finishAttempt(answer.data.outcome);
       } else if (Date.now() >= expiresAt) {
-        await finishAttempt('sign-in-expired');
+        await finishAttempt('expired');
       } else {
         if (!answer.ok) failed(answer);
         timer = setTimeout(check, 2000);
@@ -150,9 +145,9 @@ export function ChatGPTPlanAccount({
     if (!pending) return;
     setError('');
     setBusy('cancel');
-    const answer = await callChatGPTPlan<{ outcome: ChatGPTPlanAttemptOutcome }>(
-      CHATGPT_PLAN_API.attempt,
-      { attemptId: pending.attemptId, cancel: true },
+    const { attemptId } = pending;
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.cancelPlanSignIn({ plan, attemptId }),
     );
     setBusy(null);
     if (!answer.ok) return failed(answer);
@@ -161,7 +156,7 @@ export function ChatGPTPlanAccount({
 
   const acceptNotice = async () => {
     setWelcome('saving');
-    const answer = await callChatGPTPlan(CHATGPT_PLAN_API.notice, {});
+    const answer = await askChatGPTPlan((runtime, plan) => runtime.acknowledgePlanNotice({ plan }));
     if (!answer.ok) return setWelcome('failed');
     setWelcome('dismissed');
     await loadStatus();
@@ -172,19 +167,18 @@ export function ChatGPTPlanAccount({
     setBusy('sign-in');
     // Opened within the click, so the browser lets it through; filled in below.
     const tab = window.open('', '_blank');
-    const answer = await callChatGPTPlan<{ signIn: ChatGPTPlanSignInStart }>(
-      CHATGPT_PLAN_API.signIn,
-      {},
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.startPlanSignIn({ plan, body: { origin: window.location.origin, locale } }),
     );
     setBusy(null);
     if (!answer.ok) {
       tab?.close();
       return failed(answer);
     }
-    const start = answer.data.signIn;
+    const start = answer.data;
     if (tab) {
       tab.opener = null;
-      tab.location.href = start.authorizationUrl;
+      tab.location.href = start.url;
     }
     setPending(start);
     setPasting(start.flow === 'paste');
@@ -195,25 +189,24 @@ export function ChatGPTPlanAccount({
     setError('');
     setBusy('paste');
     const { attemptId } = pending;
-    const answer = await callChatGPTPlan(CHATGPT_PLAN_API.callback, { address, attemptId });
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.completePlanSignIn({ plan, body: { address, attemptId } }),
+    );
     setBusy(null);
-    if (!answer.ok) {
-      // A mistyped URL can be corrected; a consumed authorization needs a new sign-in.
-      const attempt = await callChatGPTPlan<{ outcome: ChatGPTPlanAttemptOutcome }>(
-        CHATGPT_PLAN_API.attempt,
-        { attemptId },
-      );
-      if (attempt.ok && attempt.data.outcome !== 'pending')
-        await finishAttempt(attempt.data.outcome);
-      else failed(answer);
-      return;
-    }
-    await connected();
+    const outcome = answer.ok ? answer.data.outcome : undefined;
+    if (outcome === 'connected' || outcome === 'sharing-disabled') return connected();
+    // A mistyped URL can be corrected; a consumed authorization needs a new sign-in.
+    const attempt = await askChatGPTPlan((runtime, plan) =>
+      runtime.checkPlanSignIn({ plan, attemptId }),
+    );
+    if (attempt.ok && attempt.data.outcome !== 'pending') await finishAttempt(attempt.data.outcome);
+    else if (!answer.ok) failed(answer);
+    else notConnected(answer.data.outcome);
   };
 
   const disconnect = async () => {
     setBusy('disconnect');
-    const answer = await callChatGPTPlan<{ revoked: boolean }>(CHATGPT_PLAN_API.disconnect, {});
+    const answer = await askChatGPTPlan((runtime, plan) => runtime.disconnectPlan({ plan }));
     setBusy(null);
     if (!answer.ok) return failed(answer);
     if (!answer.data.revoked) toast.warning(t('settings.chatgptPlan.notRevoked'));
@@ -224,7 +217,9 @@ export function ChatGPTPlanAccount({
   const forgetRegistration = async () => {
     setError('');
     setBusy('forget');
-    const answer = await callChatGPTPlan(CHATGPT_PLAN_API.forget, {});
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.forgetPlanRegistration({ plan }),
+    );
     setBusy(null);
     if (!answer.ok) return failed(answer);
     setWelcome('open');
@@ -235,12 +230,12 @@ export function ChatGPTPlanAccount({
     return statusFailed || error ? (
       <p className="text-sm text-destructive">{error || t('settings.chatgptPlan.errorFailed')}</p>
     ) : (
-      <Loader2 className="size-4 animate-spin text-muted-foreground" />
+      <Loader2 className="size-4 animate-spin" />
     );
   }
   if (!status.available) {
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm font-medium leading-6">
         {t(
           status.reason === 'disabled'
             ? 'settings.chatgptPlan.unavailableDisabled'
@@ -251,10 +246,10 @@ export function ChatGPTPlanAccount({
   }
 
   const usageLink = (
-    <Button variant="outline" size="sm" className="text-xs" asChild>
+    <Button size="sm" variant="outline" asChild>
       <a href={CHATGPT_USAGE_SETTINGS_URL} target="_blank" rel="noopener noreferrer">
         {t('settings.modelServices.manageUsage')}
-        <ExternalLink className="size-3.5" aria-hidden="true" />
+        <ExternalLink className="size-4" aria-hidden="true" />
       </a>
     </Button>
   );
@@ -267,7 +262,7 @@ export function ChatGPTPlanAccount({
       disabled={busy !== null}
     >
       {busy === 'sign-in' ? (
-        <Loader2 className="size-3.5 animate-spin" />
+        <Loader2 className="size-4 animate-spin" />
       ) : (
         <img src="/logos/openai.svg" alt="" className="size-4 invert dark:invert-0" />
       )}
@@ -275,41 +270,40 @@ export function ChatGPTPlanAccount({
     </Button>
   );
   const disconnectButton = (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="text-xs"
-      onClick={() => setConfirm('disconnect')}
+    <ConfirmButton
+      label={t('settings.tokenPlan.disconnect')}
+      confirmLabel={t('settings.quickAccess.confirmDisconnect')}
+      onConfirm={() => void disconnect()}
       disabled={busy !== null}
-    >
-      {t('settings.tokenPlan.disconnect')}
-    </Button>
+    />
   );
+  const welcoming =
+    status.state === 'connected' && !status.noticeAcknowledged && welcome !== 'dismissed';
 
   let body: ReactNode;
   if (pending) {
     body = (
       <div className="space-y-3">
-        {pending.flow === 'loopback' && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        {pending.flow === 'browser' && (
+          <p className="flex items-center gap-2 text-sm font-medium leading-6">
             <Loader2 className="size-4 shrink-0 animate-spin" />
             {t('settings.chatgptPlan.waiting')}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <a
-            href={pending.authorizationUrl}
+            href={pending.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-(--settings-accent) underline-offset-4 hover:underline"
           >
             {t('settings.chatgptPlan.openSignIn')}
-            <ExternalLink className="size-3" aria-hidden="true" />
+            <ExternalLink className="size-3.5" aria-hidden="true" />
           </a>
           {!pasting && (
             <button
               type="button"
-              className="text-muted-foreground underline-offset-2 hover:underline"
+              className="font-semibold underline-offset-4 hover:underline"
               onClick={() => setPasting(true)}
             >
               {t('settings.chatgptPlan.pasteToggle')}
@@ -317,7 +311,7 @@ export function ChatGPTPlanAccount({
           )}
           <button
             type="button"
-            className="text-muted-foreground underline-offset-2 hover:underline"
+            className="font-semibold underline-offset-4 hover:underline"
             onClick={cancelSignIn}
             disabled={busy !== null}
           >
@@ -332,7 +326,7 @@ export function ChatGPTPlanAccount({
               if (address.trim()) void submitAddress();
             }}
           >
-            <p className="text-sm text-muted-foreground">{t('settings.chatgptPlan.pasteHint')}</p>
+            <p className="text-sm font-medium leading-6">{t('settings.chatgptPlan.pasteHint')}</p>
             <div className="flex gap-2">
               <Input
                 name="chatgpt-plan-callback"
@@ -343,8 +337,8 @@ export function ChatGPTPlanAccount({
                 value={address}
                 onChange={(event) => setAddress(event.target.value)}
               />
-              <Button type="submit" size="sm" disabled={busy !== null || !address.trim()}>
-                {busy === 'paste' && <Loader2 className="size-3.5 animate-spin" />}
+              <Button type="submit" disabled={busy !== null || !address.trim()}>
+                {busy === 'paste' && <Loader2 className="size-4 animate-spin" />}
                 {t('settings.chatgptPlan.pasteSubmit')}
               </Button>
             </div>
@@ -355,22 +349,21 @@ export function ChatGPTPlanAccount({
   } else if (status.state === 'connected') {
     body = (
       <div className="space-y-3">
-        {status.email && (
-          <p className="flex min-w-0 items-center gap-2 text-sm">
-            <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="break-all">{status.email}</span>
-          </p>
-        )}
+        <p className="flex min-w-0 items-center gap-2 text-[13.5px] font-medium">
+          <i className="size-1.5 shrink-0 rounded-full bg-(--settings-ok)" />
+          <span className="min-w-0 break-all">
+            {status.email ?? t('settings.tokenPlan.statusConnected')}
+          </span>
+        </p>
         <div className="flex flex-wrap gap-2">
           {usageLink}
           <Button
-            variant="outline"
             size="sm"
-            className="text-xs"
+            variant="outline"
             onClick={() => void syncModels(true)}
             disabled={busy !== null}
           >
-            <RefreshCw className={busy === 'models' ? 'size-3.5 animate-spin' : 'size-3.5'} />
+            <RefreshCw className={busy === 'models' ? 'size-4 animate-spin' : 'size-4'} />
             {t('settings.chatgptPlan.refreshModels')}
           </Button>
           {disconnectButton}
@@ -380,13 +373,13 @@ export function ChatGPTPlanAccount({
   } else if (status.state === 'sharing-disabled' || status.state === 'reauth-required') {
     body = (
       <div className="space-y-3">
-        <p className="text-sm text-amber-700 dark:text-amber-400">
+        <SettingsNote warn>
           {t(
             status.state === 'sharing-disabled'
               ? 'settings.chatgptPlan.sharingDisabled'
               : 'settings.chatgptPlan.reauthRequired',
           )}
-        </p>
+        </SettingsNote>
         <div className="flex flex-wrap gap-2">
           {signInButton(t('settings.chatgptPlan.signInAgain'))}
           {disconnectButton}
@@ -396,7 +389,7 @@ export function ChatGPTPlanAccount({
   } else {
     body = (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm font-medium leading-6">
           {t(
             status.canForgetRegistration
               ? 'settings.chatgptPlan.reconnectHint'
@@ -407,10 +400,10 @@ export function ChatGPTPlanAccount({
           {signInButton(t('settings.chatgptPlan.signIn'))}
           {status.canForgetRegistration && (
             <Button
-              variant="ghost"
               size="sm"
-              className="text-xs"
-              onClick={() => setConfirm('forget')}
+              variant="outline"
+              title={t('settings.chatgptPlan.forgetConfirm')}
+              onClick={() => void forgetRegistration()}
               disabled={busy !== null}
             >
               {t('settings.chatgptPlan.differentAccount')}
@@ -422,69 +415,39 @@ export function ChatGPTPlanAccount({
   }
 
   return (
-    <>
-      {body}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <AlertDialog
-        open={status.state === 'connected' && !status.noticeAcknowledged && welcome !== 'dismissed'}
-        onOpenChange={(open) => {
-          if (!open && welcome === 'failed') setWelcome('dismissed');
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('settings.chatgptPlan.usingPlan')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('settings.chatgptPlan.noticeBody')}</AlertDialogDescription>
-          </AlertDialogHeader>
+    <div className="space-y-3">
+      {welcoming && (
+        <div
+          role="group"
+          aria-label={t('settings.chatgptPlan.usingPlan')}
+          data-testid="chatgpt-plan-notice"
+          className="space-y-2.5 rounded-lg bg-(--settings-tint) p-3.5"
+        >
+          <p className="text-[13px] font-semibold leading-5">
+            {t('settings.chatgptPlan.usingPlan')}
+          </p>
+          <p className="text-[13px] leading-5 text-(--settings-soft)">
+            {t('settings.chatgptPlan.noticeBody')}
+          </p>
           {welcome === 'failed' && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-[13px] text-destructive">
               {t('settings.chatgptPlan.errorFailed')}
             </p>
           )}
-          <AlertDialogFooter>
-            {usageLink}
-            {welcome === 'failed' && <AlertDialogCancel>{t('common.close')}</AlertDialogCancel>}
-            <Button onClick={acceptNotice} disabled={welcome === 'saving'}>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={acceptNotice} disabled={welcome === 'saving'}>
               {t('settings.chatgptPlan.noticeAccept')}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog
-        open={confirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(
-                confirm === 'forget'
-                  ? 'settings.chatgptPlan.differentAccount'
-                  : 'settings.tokenPlan.disconnectTitle',
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                confirm === 'forget'
-                  ? 'settings.chatgptPlan.forgetConfirm'
-                  : 'settings.chatgptPlan.disconnectConfirm',
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={confirm === 'forget' ? forgetRegistration : disconnect}>
-              {t(
-                confirm === 'forget'
-                  ? 'settings.chatgptPlan.differentAccount'
-                  : 'settings.tokenPlan.disconnect',
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+            {welcome === 'failed' && (
+              <Button size="sm" variant="ghost" onClick={() => setWelcome('dismissed')}>
+                {t('common.close')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {body}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
   );
 }

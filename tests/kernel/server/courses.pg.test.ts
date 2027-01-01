@@ -5,11 +5,12 @@
  * in parts.
  */
 import { Value } from 'typebox/value';
-import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { CourseList, CourseScenes, CourseSnapshot, FolderList } from '@/runtime/contract';
 import { RuntimeApiError, type RuntimeClient } from '@/runtime/contract/generated/sdk';
+import { upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { readResourceRevisions } from '@/lib/persistence/resource-revisions';
 import {
@@ -17,13 +18,13 @@ import {
   getOwnerScopedDocumentStore,
   withOwnerDocuments,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
-import { createGenerationRun } from '@/lib/server/generation/run/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
 import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import type { PersistenceHooks } from '@/lib/server/persistence-hooks/types';
 import type { AppScene } from '@/lib/types/stage';
 
+import { createGenerationRun } from '../../helpers/create-generation-run';
 import { bootKernel, type Kernel } from './_kernel';
 
 const NOT_FOUND = { status: 404, code: 'NOT_FOUND' };
@@ -201,35 +202,21 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       );
     }
 
-    it('is raised by the web routes and by an agent too', async () => {
-      const cookie = `anonymous_id=${crypto.randomUUID()}`;
-      const ownerId = cookie.replace('anonymous_id=', 'anon:');
-      const call = async (
-        handler: (req: NextRequest, context: never) => Promise<Response>,
-        method: string,
-        id = '',
-        body?: object,
-      ) => {
-        const request = new NextRequest(`http://localhost/api/folders/${id}`, {
-          method,
-          headers: { cookie },
-          body: body && JSON.stringify(body),
-        });
-        const response = await handler(request, { params: Promise.resolve({ id }) } as never);
-        return { status: response.status, body: await response.json() };
-      };
-      const collection = await import('@/app/api/folders/route');
-      const item = await import('@/app/api/folders/[id]/route');
-      const { id } = (await call(collection.POST, 'POST', '', { name: 'Science' })).body.folder;
+    it('is raised by a command that applies and by an agent, not by a refused one', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      const id = await createFolder(client, 'Science');
       expect(await seqOf(ownerId, id)).toBe(1);
-      expect((await call(collection.POST, 'POST', '', { name: 'science' })).status).toBe(409);
+      expect((await refusal(createFolder(client, 'science'))).status).toBe(409);
       expect(await seqOf(ownerId, id)).toBe(1);
-      await call(item.PATCH, 'PATCH', id, { name: 'Biology' });
+      await client.renameFolder({ id, idempotencyKey: newKey(), body: { name: 'Biology' } });
       expect(await seqOf(ownerId, id)).toBe(2);
-      expect((await kernel.as(ownerId).listFolders()).folders).toMatchObject([{ id, seq: 2 }]);
-      await call(item.DELETE, 'DELETE', id);
+      expect((await client.listFolders()).folders).toMatchObject([{ id, seq: 2 }]);
+      await client.deleteFolder({ id, idempotencyKey: newKey() });
       expect(await seqOf(ownerId, id)).toBe(3);
-      expect((await call(item.DELETE, 'DELETE', id)).status).toBe(404);
+      expect(await refusal(client.deleteFolder({ id, idempotencyKey: newKey() }))).toEqual(
+        NOT_FOUND,
+      );
       expect(await seqOf(ownerId, id)).toBe(3);
 
       const agent = await getBackgroundDocumentStore(ownerId);
@@ -419,7 +406,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       expect((await kernel.as(theirs).getCourseSnapshot({ id })).name).toBe('Saved');
     });
 
-    it('anyone else gets the answer of a missing course', async () => {
+    it('whoever knows its id may read it, unlisted, as the document route lets them', async () => {
       const [theirs, stranger] = [owner(), owner()];
       const [id, deleted, unowned] = [await course(theirs), await course(theirs), newKey()];
       await kernel.as(theirs).deleteCourse({ id: deleted, idempotencyKey: newKey() });
@@ -430,7 +417,15 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
         [unowned],
       );
       const client = kernel.as(stranger);
-      for (const missing of [id, deleted, unowned, 'course-missing', 'nul \u0000']) {
+      const reader = { ...none, snapshot: 'yes', scenes: 'yes' };
+      expect(await access(client, id)).toEqual(reader);
+      const snapshot = await client.getCourseSnapshot({ id });
+      expect(snapshot).toMatchObject({ owned: false });
+      expect(snapshot).not.toHaveProperty('folderId');
+      // What the host lists says nothing about reading.
+      hostLists(() => []);
+      expect(await access(client, id)).toEqual(reader);
+      for (const missing of [deleted, unowned, 'course-missing', 'nul \u0000']) {
         expect(await access(client, missing)).toEqual(none);
       }
       expect(await access(kernel.as(theirs), deleted)).toEqual(none);
@@ -440,11 +435,83 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
         expect(await access(client, missing)).toEqual(none);
       }
       const bodies = await Promise.all(
-        [id, deleted, 'course-missing'].map(async (missing) =>
+        [unowned, deleted, 'course-missing'].map(async (missing) =>
           (await kernel.fetch(stranger, `/v1/courses/${missing}/snapshot`)).text(),
         ),
       );
       expect(new Set(bodies).size).toBe(1);
+    });
+  });
+
+  describe('where a learner left a course', () => {
+    const rows = (stageId: string) =>
+      kernel.pool
+        .query(
+          `SELECT s.learner_key, r.scene_id FROM runtime_sessions s
+             JOIN runtime_records r ON r.session_id = s.id
+            WHERE s.stage_id = $1 AND s.kind = 'playback' ORDER BY 1`,
+          [stageId],
+        )
+        .then((result) => result.rows);
+    const at = (sceneId: string, actionIndex = 0) => ({ sceneId, actionIndex });
+
+    it('is one position each, the last saved, and wakes no notification stream', async () => {
+      const [author, reader] = [owner(), visitor()];
+      const [theirs, client] = [kernel.as(author), kernel.as(reader)];
+      const id = await create(theirs);
+      const seq = (await theirs.getCourseSnapshot({ id })).seq;
+      expect(await client.getCourseProgress({ id })).toEqual({ position: null });
+      const before = Date.now();
+      const { position } = await client.putCourseProgress({ id, body: at('p2', 3) });
+      expect(position).toEqual({ ...at('p2', 3), updatedAt: expect.any(Number) });
+      expect(position!.updatedAt).toBeGreaterThanOrEqual(before);
+      expect(await client.getCourseProgress({ id })).toEqual({ position });
+      expect(await theirs.getCourseProgress({ id })).toEqual({ position: null });
+      await Promise.all(
+        Array.from({ length: 8 }, (_, n) => client.putCourseProgress({ id, body: at(`t${n}`) })),
+      );
+      await client.putCourseProgress({ id, body: at('p1') });
+      await theirs.putCourseProgress({ id, body: at('p9') });
+      expect((await client.getCourseProgress({ id })).position).toMatchObject(at('p1'));
+      expect(await rows(id)).toEqual([
+        { learner_key: reader, scene_id: 'p1' },
+        { learner_key: author, scene_id: 'p9' },
+      ]);
+      expect((await theirs.getCourseSnapshot({ id })).seq).toBe(seq);
+      expect(await recorded(reader)).toEqual([]);
+    });
+
+    it('moves with a claim, the newer of two standing until the next one is saved', async () => {
+      const [anonymous, account] = [visitor(), owner()];
+      const [from, to] = [kernel.as(anonymous), kernel.as(account)];
+      const id = await create(kernel.as(owner()));
+      await to.putCourseProgress({ id, body: at('account') });
+      await from.putCourseProgress({ id, body: at('visitor', 4) });
+      await claimOwner(anonymous, account, { toKind: 'user' });
+      expect((await to.getCourseProgress({ id })).position).toMatchObject(at('visitor', 4));
+      expect(await refusal(from.putCourseProgress({ id, body: at('late') }))).toEqual({
+        status: 403,
+        code: 'OWNER_RETIRED',
+      });
+      await to.putCourseProgress({ id, body: at('next') });
+      expect(await rows(id)).toEqual([{ learner_key: account, scene_id: 'next' }]);
+    });
+
+    it('is refused for a course nobody can open, and for text that cannot be stored', async () => {
+      const client = kernel.as(owner());
+      const id = await create(client);
+      expect(await refusal(client.putCourseProgress({ id, body: at('nul \u0000') }))).toEqual({
+        status: 400,
+        code: 'INVALID_REQUEST',
+      });
+      await client.putCourseProgress({ id, body: at('p1') });
+      await client.deleteCourse({ id, idempotencyKey: newKey() });
+      for (const gone of [id, 'course-missing']) {
+        expect(await refusal(client.getCourseProgress({ id: gone }))).toEqual(NOT_FOUND);
+        expect(await refusal(client.putCourseProgress({ id: gone, body: at('p1') }))).toEqual(
+          NOT_FOUND,
+        );
+      }
     });
   });
 
@@ -494,8 +561,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       const client = kernel.as(ownerId);
       let allow = false;
       host({
-        authorizeCreate: async () =>
-          allow ? { allow: true } : { allow: false, message: 'No more courses' },
+        courses: {
+          authorizeCreate: async () =>
+            allow ? { allow: true } : { allow: false, message: 'No more courses' },
+        },
       });
       const command = { idempotencyKey: 'retry', body: { name: 'Later' } };
       expect(await refusal(client.createCourse(command))).toEqual({
@@ -683,6 +752,71 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
     const read = (client: RuntimeClient, id: string, ...ids: string[]) =>
       client.getCourseScenes({ id, ids: ids.join(',') });
 
+    it('shares the project design without embedded work on document, scene and Runtime reads', async () => {
+      const [author, reader] = [owner(), visitor()];
+      const id = newKey();
+      const legacy = { ...structuredClone(legacyPBLSceneFixture), stageId: id };
+      if (legacy.type !== 'pbl' || !legacy.content.projectConfig) throw new Error('fixture');
+      const projectV2 = upgradeLegacyPBLConfigToProjectV2(legacy.content.projectConfig);
+      projectV2.submissions.push({
+        id: 'sub',
+        microtaskId: 'legacy_mt_issue-1',
+        kind: 'text',
+        content: 'Private answer',
+        createdAt: projectV2.createdAt,
+      });
+      projectV2.evaluations.push({
+        id: 'eval',
+        kind: 'task',
+        feedback: 'Private review',
+        strengths: [],
+        improvements: [],
+        createdAt: projectV2.createdAt,
+      });
+      const hybrid = {
+        ...legacy,
+        id: 'hybrid',
+        order: 1,
+        content: { ...legacy.content, projectV2 },
+      };
+      const owned = await save(author, id, [legacy, hybrid]);
+      const original = await owned.loadDocument(id);
+      expect(original?.scenes[0]).toHaveProperty('content.projectConfig.chat.messages.1');
+      expect(original?.scenes[1]).toHaveProperty(
+        'content.projectV2.submissions.0.content',
+        'Private answer',
+      );
+      const guest = await getOwnerScopedDocumentStore(reader);
+      const document = await guest.loadDocument(id);
+      const single = await guest.getScene(id, hybrid.id);
+      const batch = await read(kernel.as(reader), id, legacy.id, hybrid.id);
+      expect(document?.scenes).toHaveLength(2);
+      expect(batch.scenes).toHaveLength(2);
+      for (const page of [
+        ...document!.scenes,
+        single,
+        ...batch.scenes.map((entry) => entry.content),
+      ]) {
+        expect(page).toMatchObject({
+          content: {
+            projectV2: {
+              title: projectV2.title,
+              uiPhase: 'hero',
+              submissions: [],
+              evaluations: [],
+              threads: [{ messages: [] }],
+            },
+          },
+        });
+        expect(page).not.toHaveProperty('content.projectConfig');
+      }
+      // No projection changes what the author can recover.
+      expect(await owned.loadDocument(id)).toEqual(original);
+      expect((await read(kernel.as(author), id, hybrid.id)).scenes[0]?.content).toEqual(
+        original!.scenes[1],
+      );
+    });
+
     it('are named by the snapshot with a seq that only their own changes raise', async () => {
       const ownerId = owner();
       const client = kernel.as(ownerId);
@@ -796,6 +930,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       expect(await refusal(client.createCourse(command))).toEqual(invalid);
       expect(await refusal(client.renameCourse({ ...command, id }))).toEqual(invalid);
     }
+    await client.renameCourse({ id, idempotencyKey: newKey(), body: { name: 'x'.repeat(120) } });
   });
 
   it('does not rename a course a newer release wrote', async () => {

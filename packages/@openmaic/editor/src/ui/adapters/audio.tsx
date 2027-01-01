@@ -10,6 +10,7 @@ export function createAudioAdapter(
   context: ElementAdapterContext,
   selected: PPTAudioElement | null,
 ): ElementEditorAdapter<PPTAudioElement> {
+  const rendered = selected && context.renderedSlide.elements.find((el) => el.id === selected.id);
   const labels = context.labels;
   const common = labels.element;
   return {
@@ -38,7 +39,7 @@ export function createAudioAdapter(
     },
     overlay: selected ? (
       <AudioToolbarOverlay
-        element={selected}
+        element={{ ...selected, src: rendered?.type === 'audio' ? rendered.src : '' }}
         elementIdPrefix={context.elementIdPrefix}
         labels={{
           toolbar: labels.audio.toolbar,

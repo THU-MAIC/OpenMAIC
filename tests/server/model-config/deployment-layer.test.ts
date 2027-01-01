@@ -241,6 +241,36 @@ describe('loadDeploymentLayer', () => {
     });
   });
 
+  it.each([
+    ['baidu', 'webSearch', 'baidu'],
+    ['brave', 'webSearch', 'brave'],
+    ['grok-image', 'image', 'grok-image:grok-imagine-image'],
+    ['grok-video', 'video', 'grok-video:grok-imagine-video'],
+    ['happyhorse', 'video', 'happyhorse:happyhorse-1.0-t2v'],
+  ] as const)(
+    'degrades retired %s provider safely instead of refusing openmaic.yml',
+    (preset, slot, assignment) => {
+      fs.writeFileSync(
+        path.join(dir, 'openmaic.yml'),
+        [
+          'providers:',
+          `  ${preset}:`,
+          `    preset: ${preset}`,
+          '    apiKey: k',
+          'slots:',
+          `  ${slot}: ${assignment}`,
+          '',
+        ].join('\n'),
+      );
+      const { layer, notices } = loadDeploymentLayer();
+      expect(layer?.config.providers).toHaveProperty(preset);
+      expect(layer?.config.slots).toEqual({});
+      expect(notices).toContainEqual(
+        expect.stringMatching(new RegExp(`^providers\\.${preset} is not used:`)),
+      );
+    },
+  );
+
   it('does not mention the legacy configuration when there is none', () => {
     fs.writeFileSync(path.join(dir, 'custom.yml'), 'slots:\n  video: null\n');
     vi.stubEnv('OPENMAIC_CONFIG', 'custom.yml');

@@ -148,7 +148,7 @@ const TOKEN_PLAN_CAPABILITY: Record<TokenPlanModality, SlotCapability> = {
 const PROVIDER_ONLY: ReadonlySet<ServiceCapability> = new Set(['document']);
 
 /**
- * Search services that need no key (Brave): selecting one and turning research
+ * Search services that need no key: selecting one and turning research
  * on is a choice, with nothing to key. Self-hosted ones (SearXNG) need an
  * endpoint only the deployment may set, so they are not proposed.
  */

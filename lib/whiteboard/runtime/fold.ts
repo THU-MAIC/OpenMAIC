@@ -53,6 +53,15 @@ export async function applyWhiteboardRuntimeOperation(
   current: Whiteboard | null,
   operation: WhiteboardRuntimeOperationV1,
 ): Promise<Whiteboard> {
+  return applyOperation(sessionId, current, operation, false);
+}
+
+async function applyOperation(
+  sessionId: string,
+  current: Whiteboard | null,
+  operation: WhiteboardRuntimeOperationV1,
+  internal: boolean,
+): Promise<Whiteboard> {
   const snapshot = immutableClone(operation);
   if (snapshot.kind === 'legacy_snapshot_imported') {
     if (current !== null) throw new Error('WHITEBOARD_RUNTIME_IMPORT_AFTER_STATE');
@@ -79,13 +88,16 @@ export async function applyWhiteboardRuntimeOperation(
         animations: [],
       });
     }
-    return immutableClone({
-      ...current,
-      elements:
-        snapshot.kind === 'page_started'
-          ? [snapshot.element]
-          : [...current.elements, snapshot.element],
-    });
+    const elements =
+      snapshot.kind === 'page_started'
+        ? [snapshot.element]
+        : [...current.elements, snapshot.element];
+    if (internal) {
+      // Only replay owns the deeply frozen prior frame and element.
+      Object.freeze(elements);
+      return Object.freeze({ ...current, elements });
+    }
+    return immutableClone({ ...current, elements });
   }
 
   if (snapshot.kind === 'elements_cleared') {
@@ -247,7 +259,7 @@ async function foldRecords(
     }
     operations[payload.operationId] = Object.freeze({ digest, seq: record.seq });
     const previousBoard = whiteboard;
-    whiteboard = await applyWhiteboardRuntimeOperation(sessionId, whiteboard, payload.operation);
+    whiteboard = await applyOperation(sessionId, whiteboard, payload.operation, true);
     onChange?.(record.seq, payload.operation, whiteboard);
     if (
       (payload.operation.kind === 'elements_cleared' ||

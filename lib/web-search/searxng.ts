@@ -9,6 +9,7 @@ import { createLogger } from '@/lib/logger';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import { normalizeWebSearchQuery } from './utils';
+import { searchRefusal } from './errors';
 
 const log = createLogger('SearXNG');
 
@@ -71,7 +72,11 @@ export async function searchWithSearxng(params: {
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => '');
-    throw new Error(`SearXNG error (${res.status}): ${errorText || res.statusText}`);
+    throw searchRefusal(
+      'SearXNG',
+      res.status,
+      `SearXNG error (${res.status}): ${errorText || res.statusText}`,
+    );
   }
 
   const rawText = await res.text();

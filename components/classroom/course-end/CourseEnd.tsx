@@ -8,7 +8,7 @@
  * Under two seconds and never in the way: its buttons work from the first frame, and a
  * click or Esc during the sequence skips to its end.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ListChecks, ListX, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { CompleteSummary } from '@/lib/classroom/complete-summary';
@@ -31,6 +31,7 @@ export function CourseEnd({
   courseName,
   pageCount,
   blurBehind,
+  section,
   onAction,
   onDismiss,
 }: {
@@ -39,6 +40,8 @@ export function CourseEnd({
   readonly pageCount: number;
   /** Blur what is behind. A live iframe is costly to blur, so it is only dimmed. */
   readonly blurBehind: boolean;
+  /** What the host adds above the buttons. */
+  readonly section?: ReactNode;
   readonly onAction: (action: CourseEndAction) => void;
   readonly onDismiss: () => void;
 }) {
@@ -47,6 +50,7 @@ export function CourseEnd({
   const tiltRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
   const settledRef = useRef(false);
   const dismissRef = useRef(onDismiss);
   useEffect(() => {
@@ -61,6 +65,12 @@ export function CourseEnd({
   useEffect(() => {
     const timer = window.setTimeout(settle, SEQUENCE_MS);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  // Focus the first action without scrolling the layer: on a stage too short
+  // for the card, scrolling to the buttons would cut off the medal and close.
+  useEffect(() => {
+    primaryRef.current?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -189,14 +199,23 @@ export function CourseEnd({
             </>
           ) : null}
         </div>
+        {section ? (
+          <div
+            className="ce-up relative mt-4"
+            style={{ '--ce-d': '.5s' } as React.CSSProperties}
+            data-testid="course-end-host-section"
+          >
+            {section}
+          </div>
+        ) : null}
         <div className="ce-actions ce-up" style={{ '--ce-d': '.34s' } as React.CSSProperties}>
           {actions.map((action, index) => {
             const Icon = ACTION_ICON[action];
             return (
               <button
                 key={action}
+                ref={index === 0 ? primaryRef : undefined}
                 type="button"
-                autoFocus={index === 0}
                 data-testid={`course-end-${action}`}
                 className={cn('ce-btn', index === 0 && action !== 'restart' && 'ce-btn-primary')}
                 onClick={() => onAction(action)}

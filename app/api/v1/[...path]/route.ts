@@ -7,6 +7,8 @@
  *     (`lib/server/runtime-forward`). Anything the contract does not define
  *     stays here (404 or 405).
  *
+ *     A stream ends once the browser is signed out or signed in as someone else.
+ *
  *     503 `RUNTIME_UNAVAILABLE` while the Runtime cannot be reached.
  */
 import {
@@ -25,6 +27,7 @@ import {
   callRuntime,
   RuntimeUnavailableError,
 } from '@/lib/server/runtime-forward/forward';
+import { whileOwnedBy } from '@/lib/server/runtime-forward/stream-owner';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,7 +38,7 @@ function refuse(status: number, code: ErrorCode, message: string, headers: Heade
 }
 
 /**
- * Whether a command can come from another site's page. A form cannot declare
+ * Whether a `POST` can come from another site's page. A form cannot declare
  * JSON, and a script of another origin needs a CORS preflight for it, which
  * this app does not grant; `Sec-Fetch-Site` says so where the browser sends it.
  * A `PUT` needs that preflight whatever it carries.
@@ -69,14 +72,16 @@ async function forward(req: Request): Promise<Response> {
       return refuse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', ownerHeaders);
     }
     const operation: OperationDefinition = operations[route.operationId];
-    // Project files and terminal streams require a deliberate same-origin
-    // browser client even for reads. Native SDK callers authenticate directly.
-    if (operation.tag === 'pbl-studies') {
+    // Project files, terminal streams and the sandbox's settings require a
+    // deliberate same-origin browser client even for reads. Native SDK callers
+    // authenticate directly.
+    if (operation.tag === 'pbl-studies' || operation.tag === 'sandbox-settings') {
       const site = req.headers.get('sec-fetch-site');
       if (
         req.headers.get('x-openmaic-sandbox') !== '1' ||
         (site !== null && site !== 'same-origin') ||
-        (operation.command && !isSameOriginJsonRequest(req))
+        ((operation.command || (operation.tag === 'sandbox-settings' && req.method !== 'GET')) &&
+          !isSameOriginJsonRequest(req))
       ) {
         return refuse(
           403,
@@ -86,8 +91,13 @@ async function forward(req: Request): Promise<Response> {
         );
       }
     }
-    if (operation.command && isFromAnotherSite(req.headers)) {
-      return refuse(403, 'FORBIDDEN', 'Commands are accepted from this site only', ownerHeaders);
+    if (operation.method === 'POST' && isFromAnotherSite(req.headers)) {
+      return refuse(403, 'FORBIDDEN', 'Changes are accepted from this site only', ownerHeaders);
+    }
+    // Reading a plan asks its provider with the owner's credential.
+    const site = req.headers.get('sec-fetch-site');
+    if (operation.tag === 'plans' && site !== null && site !== 'same-origin') {
+      return refuse(403, 'FORBIDDEN', 'Plans are read from this site only', ownerHeaders);
     }
     let body: ArrayBuffer | undefined;
     if (operation.body || operation.method === 'PUT') {
@@ -114,6 +124,8 @@ async function forward(req: Request): Promise<Response> {
           ...(route.operationId.startsWith('pblApplication') && { origin: sent('origin') }),
           [IDEMPOTENCY_KEY_HEADER]: sent(IDEMPOTENCY_KEY_HEADER),
           'last-event-id': sent('last-event-id'),
+          range: sent('range'),
+          'if-range': sent('if-range'),
         },
         caller: req.headers,
         body,
@@ -126,7 +138,10 @@ async function forward(req: Request): Promise<Response> {
     }
     const headers = answerHeaders(answer);
     for (const cookie of ownerHeaders.getSetCookie()) headers.append('set-cookie', cookie);
-    return new Response(answer.body, {
+    const streamed = headers.get('content-type')?.startsWith('text/event-stream');
+    const content =
+      streamed && answer.body ? whileOwnedBy(principal, req, answer.body) : answer.body;
+    return new Response(content, {
       status: answer.status,
       headers: resolveSetCookies(headers),
     });

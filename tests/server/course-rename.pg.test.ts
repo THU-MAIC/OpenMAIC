@@ -1,16 +1,13 @@
 /**
- * Renaming and deleting one course on a real PostgreSQL, through the route and
- * the agent tool that do it. A rename writes the course's name (and the
+ * Renaming and deleting one course on a real PostgreSQL, through the Runtime
+ * and the agent tool that do it. A rename writes the course's name (and the
  * description the agent gives) and nothing else, so what another writer
  * commits meanwhile -- a page, a roster -- stays.
  */
 import { randomUUID } from 'node:crypto';
-import { NextRequest } from 'next/server';
 import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { DELETE, PATCH } from '@/app/api/stages/[id]/route';
-import { GET as LIST } from '@/app/api/stages/route';
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import {
@@ -23,6 +20,8 @@ import {
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { Scene, Stage } from '@/lib/types/stage';
 
+import { startTestRuntime, v1 } from '../helpers/web-runtime';
+
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_course_rename_test';
 /** This suite's connections, told apart from other suites' in `pg_stat_activity`. */
@@ -30,6 +29,7 @@ const POOL_NAME = 'course-rename-suite';
 const ALICE = '11111111-1111-4111-8111-111111111111';
 const BOB = '22222222-2222-4222-8222-222222222222';
 const owner = (visitor: string) => `anon:${visitor}`;
+const NOT_FOUND = { error: { code: 'NOT_FOUND', message: expect.any(String) } };
 
 const scene = (stageId: string, id: string, order: number) =>
   ({
@@ -44,6 +44,7 @@ const scene = (stageId: string, id: string, order: number) =>
 describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -63,9 +64,11 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
     process.env.ASSET_S3_BUCKET = '';
     await getServerPersistenceProvider(databaseUrl, () => pool);
     await ensureGenerationRunSchema(pool);
+    runtime = await startTestRuntime();
   });
 
   afterAll(async () => {
+    await runtime?.close();
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -86,23 +89,16 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
     return id;
   }
 
-  async function call(
-    handler: typeof PATCH,
-    method: 'PATCH' | 'DELETE',
-    id: string,
-    visitor: string,
-    body?: unknown,
-  ) {
-    const request = new NextRequest(`http://localhost/api/stages/${encodeURIComponent(id)}`, {
-      method,
-      headers: { cookie: `anonymous_id=${visitor}`, 'content-type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    return handler(request, { params: Promise.resolve({ id }) });
-  }
+  const command = (id: string, action: string, visitor: string, body?: object) =>
+    v1(
+      'POST',
+      `/courses/${encodeURIComponent(id)}/${action}`,
+      { cookie: `anonymous_id=${visitor}` },
+      body,
+    );
   const rename = (id: string, name: string, visitor = ALICE) =>
-    call(PATCH, 'PATCH', id, visitor, { name });
-  const remove = (id: string, visitor = ALICE) => call(DELETE, 'DELETE', id, visitor);
+    command(id, 'rename', visitor, { name });
+  const remove = (id: string, visitor = ALICE) => command(id, 'delete', visitor);
 
   async function agentRename(id: string, args: { name: string; description?: string }) {
     const tool = buildCurriculumTools({
@@ -179,7 +175,7 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
     );
 
   const RENAMES: [string, (id: string) => Promise<unknown>][] = [
-    ['PATCH /api/stages/[id]', (id) => rename(id, 'After')],
+    ['POST /v1/courses/{id}/rename', (id) => rename(id, 'After')],
     ['the rename_stage tool', (id) => agentRename(id, { name: 'After' })],
   ];
 
@@ -207,7 +203,7 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
         rename(id, `Name ${index}`),
         store.putScene(id, scene(id, page, 10 + index)),
       ]);
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(202);
     }
     const kept = await pagesOf(id);
     expect(added.filter((page) => !kept.includes(page))).toEqual([]);
@@ -218,8 +214,8 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
     const before = await load(id);
     const startedAt = Date.now();
     const response = await rename(id, '  After "quoted"  ');
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ success: true, name: 'After "quoted"' });
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ resource: { type: 'course', id } });
 
     const after = await load(id);
     expect(after).toEqual({
@@ -264,15 +260,11 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
       await listener.end();
     }
 
-    const response = await LIST(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${ALICE}` },
-      }),
-    );
-    const { stages } = (await response.json()) as {
-      stages: { id: string; name: string; updatedAt: number }[];
+    const response = await v1('GET', '/courses', { cookie: `anonymous_id=${ALICE}` });
+    const { courses } = (await response.json()) as {
+      courses: { id: string; name: string; updatedAt: number }[];
     };
-    const listed = (stageId: string) => stages.find((course) => course.id === stageId)!;
+    const listed = (stageId: string) => courses.find((course) => course.id === stageId)!;
     expect(listed(id).name).toBe('After');
     expect(listed(id).updatedAt).toBeGreaterThan(listed(newer).updatedAt);
   });
@@ -294,10 +286,10 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
   it('answers a foreign, a missing and a deleted course alike when renaming', async () => {
     const foreign = await createCourse();
     const deleted = await createCourse(BOB);
-    expect((await remove(deleted, BOB)).status).toBe(200);
+    expect((await remove(deleted, BOB)).status).toBe(202);
     for (const id of [foreign, deleted, 'no-such-course', 'nul-\u0000']) {
       const response = await rename(id, 'Stolen', BOB);
-      expect([id, response.status, await response.text()]).toEqual([id, 404, 'Not found']);
+      expect([id, response.status, await response.json()]).toEqual([id, 404, NOT_FOUND]);
     }
     expect((await load(foreign)).stage.name).toBe('Before');
   });
@@ -319,7 +311,7 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
   it('renames a course stored by an older version, and refuses one stored by a newer', async () => {
     const id = await createCourse();
     await pool.query(`UPDATE document_stages SET data = data - 'dslVersion' WHERE id = $1`, [id]);
-    expect((await rename(id, 'After')).status).toBe(200);
+    expect((await rename(id, 'After')).status).toBe(202);
     expect((await load(id)).stage.name).toBe('After');
     expect(await pagesOf(id)).toEqual(['page-1', 'page-2']);
 
@@ -328,8 +320,10 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
       [id],
     );
     const response = await rename(id, 'Again');
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({ errorCode: 'INVALID_REQUEST' });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'COURSE_VERSION_UNSUPPORTED' },
+    });
   });
 
   it('refuses a name PostgreSQL cannot store', async () => {
@@ -344,12 +338,12 @@ describe.skipIf(!contractUrl)('renaming and deleting a course on PostgreSQL', ()
     const id = await createCourse();
     for (const target of [id, 'no-such-course', 'nul-\u0000']) {
       const response = await remove(target, BOB);
-      expect([target, response.status, await response.text()]).toEqual([target, 404, 'Not found']);
+      expect([target, response.status, await response.json()]).toEqual([target, 404, NOT_FOUND]);
     }
     expect(await pagesOf(id)).toEqual(['page-1', 'page-2']);
 
-    // The owner's own delete, and a repeat of it, still succeed.
-    expect((await remove(id)).status).toBe(200);
-    expect((await remove(id)).status).toBe(200);
+    // The owner's own delete still succeeds; after it the course is missing too.
+    expect((await remove(id)).status).toBe(202);
+    expect((await remove(id)).status).toBe(404);
   });
 });

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
@@ -21,6 +20,8 @@ class PGlitePool {
       release() {},
     };
   }
+
+  on() {}
 
   async end() {
     await this.db.close();
@@ -131,26 +132,59 @@ describe('reference-fidelity stage access', () => {
       }),
       { poolFactory: () => pool as never },
     );
-    expect(foreignWrite.status).toBe(403);
-    await expect(foreignWrite.json()).resolves.toMatchObject({
-      error: { code: 'FORBIDDEN_DOCUMENTS' },
+    expect(foreignWrite.status).toBe(405);
+    await expect(owner.loadDocument(stageId)).resolves.toMatchObject({
+      stage: { name: courseDocument(stageId).stage.name },
     });
 
-    const { GET: listStages } = await import('@/app/api/stages/route');
-    const ownerList = await listStages(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${ownerCookie}` },
-      }),
-    );
-    const visitorList = await listStages(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${visitorCookie}` },
-      }),
-    );
-    await expect(ownerList.json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
+    const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
+    const runtime = await startTestRuntime();
+    try {
+      const list = async (visitor: string) =>
+        (await v1('GET', '/courses', { cookie: `anonymous_id=${visitor}` })).json();
+      await expect(list(ownerCookie)).resolves.toMatchObject({
+        courses: [expect.objectContaining({ id: stageId })],
+      });
+      await expect(list(visitorCookie)).resolves.toEqual({ courses: [] });
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
+
+  it('answers no write of a course, however it is addressed', async () => {
+    const connectionString = process.env.DATABASE_URL!;
+    const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
+    await getServerPersistenceProvider(connectionString, () => pool as never);
+    const stageId = 'stage-read-only';
+    const owner = ownerStore(pool, `anon:${ownerCookie}`);
+    await owner.saveDocument(courseDocument(stageId));
+    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const write = async (method: string, path: string, body?: unknown) =>
+      (
+        await handlePersistenceRequest(
+          new Request(`http://localhost/api/persistence/${path}`, {
+            method,
+            headers: { cookie: `anonymous_id=${ownerCookie}`, 'content-type': 'application/json' },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          }),
+          { poolFactory: () => pool as never },
+        )
+      ).status;
+    const changed = courseDocument(stageId, 'Overwritten');
+
+    expect(await write('PUT', `documents/${stageId}`, changed)).toBe(405);
+    expect(await write('PUT', `documents/${stageId}/stage`, changed.stage)).toBe(405);
+    expect(await write('DELETE', `documents/${stageId}/scenes/a`)).toBe(405);
+    expect(await write('DELETE', `documents/${stageId}`)).toBe(405);
+    // Another spelling of the path reaches the storage handler, and nothing there.
+    expect(await write('PUT', `%64ocuments/${stageId}`, changed)).toBe(404);
+    expect(await write('DELETE', `%64ocuments/${stageId}`)).toBe(404);
+    expect(await write('PUT', 'documents/stage-new', courseDocument('stage-new'))).toBe(405);
+
+    await expect(owner.loadDocument(stageId)).resolves.toMatchObject({
+      stage: { name: courseDocument(stageId).stage.name },
     });
-    await expect(visitorList.json()).resolves.toEqual({ stages: [] });
+    await expect(owner.loadDocument('stage-new')).resolves.toBeNull();
   });
 
   it('loadStage reads the stage row alone, behind the same gate as loadDocument', async () => {

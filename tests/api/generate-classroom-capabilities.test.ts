@@ -7,6 +7,7 @@ import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 import { WORKBENCH_MATERIAL_MIME_TYPES } from '@/lib/workbench/material-upload-policy';
 import { proxy } from '@/proxy';
+import type { Principal } from '@/runtime/contract/generated/sdk';
 
 const config = vi.hoisted(() => ({
   pdf: {} as Record<string, object>,
@@ -30,7 +31,22 @@ vi.mock('@/lib/server/provider-config', async (importOriginal) => ({
   resolveServerASRProviderId: () => undefined,
 }));
 
+/** The Runtime's handler in this process, as the forward would reach it. */
+const forward = vi.hoisted(() => ({ asked: [] as Principal[] }));
+vi.mock('@/lib/server/runtime-forward/forward', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/runtime-forward/forward')>()),
+  callRuntime: vi.fn(async ({ principal }: { principal: Principal }) => {
+    forward.asked.push(principal);
+    const { getGenerationOptions } = await import('@/runtime/handlers/usage');
+    const result = await getGenerationOptions({ caller: { principal } } as never);
+    if (result.kind === 'json') return Response.json(result.body, { status: result.status });
+    if (result.kind !== 'error') throw new Error(`unexpected ${result.kind}`);
+    return Response.json({ error: result.error }, { status: result.status });
+  }),
+}));
+
 afterEach(() => {
+  forward.asked.length = 0;
   vi.unstubAllEnvs();
   config.pdf = {};
   config.mediaProviders = [];
@@ -171,12 +187,14 @@ describe('GET /api/generate-classroom/capabilities', () => {
 
   it('answers a refused credential or workspace service as the owner routes do, not 500', async () => {
     const runtime = await import('@/lib/server/model-config/runtime');
-    const { InvalidOwnerCredentialError } = await import('@/lib/server/identity/resolve');
+    const identity = await import('@/lib/server/identity/resolve');
     await configureSlots({});
-    const spy = vi.spyOn(runtime, 'requestWorkspaceId');
+    const spy = vi.spyOn(identity, 'resolveRequestOwner');
     try {
-      spy.mockRejectedValueOnce(new InvalidOwnerCredentialError());
-      expect((await getCapabilities(capabilitiesRequest())).status).toBe(401);
+      spy.mockResolvedValueOnce({ ok: false, reason: 'invalid' } as never);
+      const refused = await getCapabilities(capabilitiesRequest());
+      expect(refused.status).toBe(401);
+      expect(forward.asked).toEqual([]);
 
       vi.stubEnv('DATABASE_URL', 'postgres://test');
       runtime.setWorkspaceLayerLoaderForTests(async () => ({
@@ -186,11 +204,47 @@ describe('GET /api/generate-classroom/capabilities', () => {
           slots: { document: 'mc' },
         },
       }));
-      spy.mockResolvedValueOnce('user:alice');
-      expect((await getCapabilities(capabilitiesRequest())).status).toBe(403);
+      spy.mockResolvedValueOnce(ownerOutcome('user:alice', 'verified'));
+      const forbidden = await getCapabilities(capabilitiesRequest());
+      expect(forbidden.status).toBe(403);
+      await expect(forbidden.json()).resolves.toMatchObject({ success: false });
     } finally {
       runtime.setWorkspaceLayerLoaderForTests();
       spy.mockRestore();
     }
   });
+
+  it('answers an identity that was claimed like a new one, with what the deployment can do', async () => {
+    await configureSlots({ webSearch: 'tv' });
+    const identity = await import('@/lib/server/identity/resolve');
+    const retirement = await import('@/lib/server/identity/retirement');
+    const owner = vi
+      .spyOn(identity, 'resolveRequestOwner')
+      .mockResolvedValueOnce(ownerOutcome('anon:old', 'unverified-legacy'));
+    const retired = vi.spyOn(retirement, 'isOwnerKnownRetired').mockResolvedValue(true);
+    try {
+      const response = await getCapabilities(capabilitiesRequest());
+      expect(response.status).toBe(200);
+      expect((await response.json()).capabilities.webSearch).toBe(true);
+      expect(forward.asked).toMatchObject([{ ownerId: 'anon:old', assurance: 'minted' }]);
+    } finally {
+      retired.mockRestore();
+      owner.mockRestore();
+    }
+  });
+
+  it('says to try again while the Runtime is away', async () => {
+    const { callRuntime, RuntimeUnavailableError } =
+      await import('@/lib/server/runtime-forward/forward');
+    vi.mocked(callRuntime).mockRejectedValueOnce(new RuntimeUnavailableError());
+    const response = await getCapabilities(capabilitiesRequest());
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('5');
+    await expect(response.json()).resolves.toMatchObject({ errorCode: 'RUNTIME_UNAVAILABLE' });
+  });
 });
+
+function ownerOutcome(ownerId: string, assurance: 'verified' | 'unverified-legacy') {
+  const kind = ownerId.startsWith('anon:') ? ('anonymous' as const) : ('user' as const);
+  return { ok: true as const, principal: { ownerId, kind, roles: new Set<string>(), assurance } };
+}

@@ -9,11 +9,17 @@
  */
 import { attachModelFallback } from '@/lib/ai/model-fallbacks';
 import { getProviderPreset } from '@/lib/config/provider-presets';
-import { getModel, getProvider, isProviderKeyRequired } from '@/lib/ai/providers';
+import {
+  clampOutputWindow,
+  getModel,
+  getProvider,
+  isProviderKeyRequired,
+} from '@/lib/ai/providers';
 import { fetchWithRedirectValidation } from '@/lib/server/fetch-with-redirect-validation';
 import { clientBaseUrlLlmFetch } from '@/lib/server/llm-provider-fetch';
 import type { LlmStage } from '@/lib/server/model-routes';
 import type { ResolvedModel } from '@/lib/server/resolve-model';
+import { serviceFetch } from '@/lib/server/service-calls/fetch';
 import { validateClientBaseUrl } from '@/lib/server/ssrf-guard';
 import type { ProviderId, ThinkingConfig } from '@/lib/types/provider';
 
@@ -117,7 +123,14 @@ export async function languageModelFor(
     ...(keyOptional ? { requiresApiKey: false } : {}),
     baseUrl: target.baseUrl,
     proxy: target.proxy,
-    fetchImpl: userEndpoint ? clientBaseUrlLlmFetch : fetchWithRedirectValidation,
+    // A user's endpoint is reached through the provider transport, which passes
+    // the host's service call hook itself.
+    ...(userEndpoint
+      ? { fetchImpl: clientBaseUrlLlmFetch }
+      : {
+          fetchImpl: fetchWithRedirectValidation,
+          wrapFetch: (send) => (input, init) => serviceFetch<RequestInfo | URL>(input, init, send),
+        }),
   });
   // Per-model overrides declared for models the catalogue may not describe.
   // The catalogue still wins where it has a value; declarations fill gaps when
@@ -130,7 +143,13 @@ export async function languageModelFor(
     if (resolvedInfo === null) {
       resolvedInfo = { id: modelId, name: modelId, contextWindow: declaredWindow };
     } else if (target.catalogue === false || resolvedInfo.contextWindow === undefined) {
-      resolvedInfo = { ...resolvedInfo, contextWindow: declaredWindow };
+      resolvedInfo = {
+        ...resolvedInfo,
+        contextWindow: declaredWindow,
+        ...(resolvedInfo.outputWindow !== undefined
+          ? { outputWindow: clampOutputWindow(resolvedInfo.outputWindow, declaredWindow) }
+          : {}),
+      };
     }
   }
   if (declaredVision !== undefined) {

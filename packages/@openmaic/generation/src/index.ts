@@ -38,7 +38,12 @@ export {
 } from './generation-retry.js';
 export type { GenerationRetryEvent, GenerationRetryOptions } from './generation-retry.js';
 export { parseActionsFromStructuredOutput } from './action-parser.js';
+export { installInteractivePublisher } from './interactive-publisher.js';
 export { postProcessInteractiveHtml } from './interactive-post-processor.js';
+export {
+  findInteractiveScriptSyntaxFailure,
+  type InteractiveScriptSyntaxFailure,
+} from './interactive-script-validator.js';
 export { generatePBLV2ProjectSingleCall } from './pbl/planner-single-call.js';
 export type { PlannerSingleCallFn } from './pbl/planner-single-call.js';
 export type { PBLPlannerV2Input, PriorQuizResult } from './pbl/types.js';

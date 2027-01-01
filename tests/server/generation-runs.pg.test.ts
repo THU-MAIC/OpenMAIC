@@ -3,7 +3,7 @@
  * services replaced by fakes (so every step's input can be checked against
  * what the browser sends its route), and everything else real: the run store,
  * its leases and event log, the owner-bound document store, the asset pool
- * and the run API routes.
+ * and the Runtime behind `/api/v1/generations`.
  */
 import { AudioProviderError, TTSVoiceUnavailableError } from '@/lib/audio/provider-error';
 import { QwenVoiceCloneError } from '@/lib/audio/qwen-voice-clone';
@@ -12,7 +12,6 @@ import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 import { createHash } from 'node:crypto';
 
 import { createOpenAI } from '@ai-sdk/openai';
-import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +41,8 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { stopAgentEventNotifyBus } from '@/lib/server/agent-runtime/event-notify-bus';
+import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
+import { startChatVideo } from '@/lib/server/generation/run/media-start';
 import { appendRunScene } from '@/lib/server/generation/run/document';
 import { executeGenerationRun } from '@/lib/server/generation/run/engine';
 import { runClaimedGenerationRun, startGenerationRunner } from '@/lib/server/generation/run/runner';
@@ -52,12 +53,14 @@ import {
   commitGenerationRun,
   confirmDueGenerationRunOutlines,
   confirmGenerationRunOutline,
-  createGenerationRun,
   discardGenerationRun,
+  finishMediaOnlyRun,
   GenerationRunLeaseLostError,
   holdGenerationRunOutline,
   keepGenerationRunAssetsAlive,
   listActiveGenerationRuns,
+  listCourseMediaRuns,
+  readChatVideos,
   readGenerationRun,
   readGenerationRunEvents,
   readGenerationRunSteps,
@@ -83,7 +86,15 @@ import { MaterialExtractionError } from '@/lib/server/material-extraction/errors
 import { runNextOwnerExtraction } from '@/lib/server/material-extraction/owner-extraction';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
+import {
+  readFrames,
+  type CommandReceipt,
+  type GenerationList,
+  type GenerationSnapshot,
+  type NotificationFrame,
+} from '@/runtime/contract/generated/sdk';
 
+import { createGenerationRun } from '../helpers/create-generation-run';
 import { startTestRuntime } from '../helpers/web-runtime';
 import { finalizeOwnerMaterial, registerOwnerMaterial } from '../persistence/_owner-materials';
 
@@ -326,6 +337,52 @@ function cookie(value: string) {
   return { cookie: `anonymous_id=${value}` };
 }
 
+/** A request of the browser with this cookie to `/api/v1/*`. */
+async function v1(who: string, method: 'GET' | 'POST', path: string, body?: unknown, key?: string) {
+  const route = await import('@/app/api/v1/[...path]/route');
+  return route[method](
+    new Request(`http://localhost/api/v1${path}`, {
+      method,
+      headers: {
+        ...cookie(who),
+        ...(method === 'POST'
+          ? { 'content-type': 'application/json', 'idempotency-key': key ?? crypto.randomUUID() }
+          : {}),
+      },
+      ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
+    }),
+  );
+}
+
+async function snapshotOf(who: string, runId: string) {
+  const response = await v1(who, 'GET', `/generations/${runId}/snapshot`);
+  expect(response.status).toBe(200);
+  return (await response.json()) as GenerationSnapshot;
+}
+
+/** The frames of a run's event stream up to `caught_up`, as they are on the wire. */
+async function backlogOf(who: string, runId: string, afterSeq: number) {
+  const response = await v1(who, 'GET', `/generations/${runId}/events?afterSeq=${afterSeq}`);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('text/event-stream');
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  while (!/event: caught_up\ndata: .*\n\n/.test(text)) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel();
+  return text
+    .split('\n\n')
+    .filter((frame) => frame.startsWith('event:') || frame.startsWith('id:'))
+    .map((frame) => {
+      const [, id, event, data] = /^(?:id: (\d+)\n)?event: (\w+)\ndata: (.*)$/.exec(frame)!;
+      return { ...(id ? { id: Number(id) } : {}), event, data: JSON.parse(data!) };
+    });
+}
+
 describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
@@ -377,10 +434,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   }
 
   async function start(input = runInput(), ownerId = OWNER) {
-    return createGenerationRun(ownerId, input, {
-      maxActiveRunsPerOwner: 50,
-      maxWaitingRunsPerOwner: 50,
-    });
+    return createGenerationRun(ownerId, input);
   }
 
   async function eventTypes(runId: string) {
@@ -805,14 +859,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       images: { total: 30, max: 20 },
     });
     // A reloaded page reads both from the run's snapshot.
-    const route = await import('@/app/api/generation-runs/[id]/route');
-    const read = await route.GET(
-      new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-        headers: cookie(OWNER_COOKIE),
-      }),
-      { params: Promise.resolve({ id: run.id }) },
-    );
-    expect((await read.json()).run).toMatchObject({
+    expect(await snapshotOf(OWNER_COOKIE, run.id)).toMatchObject({
       materialKinds: ['media'],
       materialTruncated: { textChars: 50000, images: { total: 30, max: 20 } },
     });
@@ -863,7 +910,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     );
     expect(await drive(waiting.id, services)).toBe('waiting');
     expect(await deletedAt(waitingMaterial)).toBeNull();
-    await discardGenerationRun(waiting.id, OWNER);
+    await discardGenerationRun(waiting.id, OWNER, { commandId: crypto.randomUUID() });
     expect(await deletedAt(waitingMaterial)).toBeNull();
 
     // A material another run still works from is kept until that run is over.
@@ -906,7 +953,8 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       outlineRevision: 1,
       outlines: OUTLINES.slice(0, 2),
     });
-    expect(again).toEqual(first);
+    expect(first?.duplicate).toBe(false);
+    expect(again).toEqual({ ...first, duplicate: true });
     expect(await readGenerationRunEvents(run.id, 0)).toEqual(eventsAfterFirst);
     expect((await readGenerationRun(run.id, OWNER))!.outline!.revision).toBe(2);
 
@@ -1053,14 +1101,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     ).toHaveLength(5);
     // The run's own snapshot names the failure by the seq of its event.
     const failed = events.filter((event) => event.type === 'step_failed').at(-1)!;
-    const snapshotRoute = await import('@/app/api/generation-runs/[id]/route');
-    const read = await snapshotRoute.GET(
-      new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-        headers: cookie(OWNER_COOKIE),
-      }),
-      { params: Promise.resolve({ id: run.id }) },
-    );
-    expect((await read.json()).run.error).toMatchObject({
+    expect((await snapshotOf(OWNER_COOKIE, run.id)).error).toMatchObject({
       step: 'scene:1:actions',
       failureSeq: failed.seq,
     });
@@ -1194,6 +1235,92 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect((await eventTypes(run.id)).slice(-2)).toEqual(['ended', 'state']);
   });
 
+  describe('scene concurrency', () => {
+    function plan(count: number) {
+      return Array.from({ length: count }, (_, index) => ({
+        ...OUTLINES[0],
+        id: 'item' + index,
+        order: index + 1,
+      }));
+    }
+    it.each([
+      [0, 5],
+      [1, 5],
+      [3, 2],
+    ])(
+      'processes content and actions in sequence with limit %i and %i scenes',
+      async (limit, count) => {
+        const outlines = plan(count);
+        const order: string[] = [];
+        const base = fakeServices().services;
+        const { services } = fakeServices({
+          parallelSceneConcurrency: () => limit,
+          outline: async (...args) => ({ ...(await base.outline(...args)), outlines }),
+          sceneContent: async (...args) => {
+            order.push('content ' + args[1].outline.id);
+            return base.sceneContent(...args);
+          },
+          sceneActions: async (...args) => {
+            order.push('actions ' + args[1].outline.id);
+            return base.sceneActions(...args);
+          },
+        });
+        const run = await start(runInput({ outlineReview: 'auto' }));
+        expect(await drive(run.id, services)).toBe('completed');
+        expect(order).toEqual(outlines.flatMap(({ id }) => ['content ' + id, 'actions ' + id]));
+      },
+    );
+
+    it('waits for parallel allocations before releasing clips after a refusal', async () => {
+      const base = fakeServices().services;
+      let started = 0;
+      const allocated: string[] = [];
+      const { services, calls } = fakeServices({
+        parallelSceneConcurrency: () => 3,
+        sceneActions: async (...args) => {
+          const result = await base.sceneActions(...args);
+          result.scene.actions = Array.from({ length: 4 }, (_, i) => ({
+            id: 'line' + i,
+            type: 'speech' as const,
+            text: 'Clip ' + i,
+          }));
+          return result;
+        },
+        narrateClip: async (...args) => {
+          if (++started === 2) throw new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409);
+          const id = await base.narrateClip(...args);
+          if (id) allocated.push(id);
+          return id;
+        },
+      });
+      const run = await start(runInput({ outlineReview: 'auto' }));
+      expect(await drive(run.id, services)).toBe('paused');
+      expect(allocated).toHaveLength(3);
+      expect(calls.releasedClips.sort()).toEqual(allocated.sort());
+    });
+
+    it('drains queued scenes without starting them on abort', async () => {
+      const base = fakeServices().services;
+      const controller = new AbortController();
+      const started: string[] = [];
+      const { services } = fakeServices({
+        parallelSceneConcurrency: () => 3,
+        outline: async (...args) => ({ ...(await base.outline(...args)), outlines: plan(6) }),
+        sceneContent: async (...args) => {
+          started.push(args[1].outline.id);
+          if (started.length === 4) controller.abort();
+          return base.sceneContent(...args);
+        },
+      });
+      const run = await start(runInput({ outlineReview: 'auto' }));
+      const claimed = await claim(run.id);
+      expect(await executeGenerationRun(claimed!, { services, signal: controller.signal })).toBe(
+        'interrupted',
+      );
+      expect(started).toEqual(['item0', 'item1', 'item2', 'item3']);
+    });
+  });
+
   it('generates later scenes ahead with a parallel concurrency, and consumes them in order', async () => {
     const order: string[] = [];
     const base = fakeServices({ research: async () => null });
@@ -1225,42 +1352,34 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(document!.scenes.map((scene) => scene.id)).toEqual(['scene-o1', 'scene-o2', 'scene-o3']);
   });
 
-  it("streams the owner's run changes for course lists", async () => {
+  it("names the owner's run changes to a course list", async () => {
     const streamCookie = '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a';
     const streamOwner = `anon:${streamCookie}`;
     const waiting = await start(runInput(), streamOwner);
-    const { GET } = await import('@/app/api/generation-runs/events/route');
-    const response = await GET(
-      new NextRequest('http://localhost/api/generation-runs/events', {
-        headers: cookie(streamCookie),
-      }),
-    );
+    const response = await v1(streamCookie, 'GET', '/notifications?tail=true');
     expect(response.status).toBe(200);
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    const readUntil = async (needle: RegExp) => {
-      while (!needle.test(text)) {
-        const { value, done } = await reader.read();
-        if (done) throw new Error('stream ended');
-        text += decoder.decode(value, { stream: true });
-      }
-    };
-    await readUntil(/event: runs\n/);
-    expect(text).toContain(`"id":"${waiting.id}"`);
-
-    // A state change wakes the stream (NOTIFY) and arrives as a `run` frame.
     const { services } = fakeServices({ research: async () => null });
-    expect(await drive(waiting.id, services)).toBe('waiting');
-    await readUntil(/"state":"awaiting_outline_confirmation"/);
-    await reader.cancel();
-    const frame = text
-      .split('\n\n')
-      .find((chunk) => chunk.includes('"state":"awaiting_outline_confirmation"'))!;
-    expect(frame.startsWith('event: run\ndata: ')).toBe(true);
-    expect(JSON.parse(frame.slice('event: run\ndata: '.length))).toMatchObject({
-      type: 'run',
-      run: { id: waiting.id, outline: { revision: 1 } },
+    const named: NotificationFrame[] = [];
+    let seq = Infinity;
+    for await (const frame of readFrames<NotificationFrame>(response)) {
+      if (frame.type === 'caught_up') {
+        // A state change wakes the stream (NOTIFY).
+        expect(named).toEqual([]);
+        expect(await drive(waiting.id, services)).toBe('waiting');
+        const snapshot = await snapshotOf(streamCookie, waiting.id);
+        expect(snapshot).toMatchObject({
+          state: 'awaiting_outline_confirmation',
+          outline: { revision: 1 },
+        });
+        seq = snapshot.seq;
+      } else if (frame.type === 'resource_changed') {
+        named.push(frame);
+        if (frame.resourceSeq >= seq) break;
+      }
+    }
+    expect(named.at(-1)).toMatchObject({
+      resource: { type: 'generation', id: waiting.id },
+      resourceSeq: seq,
     });
   });
 
@@ -1274,108 +1393,53 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       all.slice(5).map((event) => event.seq),
     );
 
-    const { GET } = await import('@/app/api/generation-runs/[id]/events/route');
-    const response = await GET(
-      new NextRequest(`http://localhost/api/generation-runs/${run.id}/events?after=5`, {
-        headers: cookie(OWNER_COOKIE),
-      }),
-      { params: Promise.resolve({ id: run.id }) },
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('text/event-stream');
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    while (!text.includes('event: caught_up')) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-    }
-    await reader.cancel();
-    const frames = text.split('\n\n').filter(Boolean);
-    const dataFrames = frames.filter((frame) => frame.startsWith('id: '));
-    expect(dataFrames.map((frame) => Number(/^id: (\d+)/.exec(frame)![1]))).toEqual(
-      all.slice(5).map((event) => event.seq),
-    );
-    expect(dataFrames[0]).toBe(
-      `id: ${all[5]!.seq}\nevent: ${all[5]!.type}\ndata: ${JSON.stringify({ ...all[5], phase: 'backlog' })}`,
-    );
-    expect(frames.at(-1)).toBe(
-      `event: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', from: 5, seq: all.at(-1)!.seq })}`,
-    );
+    const frames = await backlogOf(OWNER_COOKIE, run.id, 5);
+    expect(frames).toEqual([
+      ...all.slice(5).map(({ runId, ...event }) => ({
+        id: event.seq,
+        event: event.type,
+        data: { generationId: runId, ...event, phase: 'backlog' },
+      })),
+      { event: 'caught_up', data: { type: 'caught_up', from: 5, seq: all.at(-1)!.seq } },
+    ]);
   });
 
   it('answers another owner the same 404 as an unknown run', async () => {
     const run = await start();
-    const snapshot = await import('@/app/api/generation-runs/[id]/route');
-    const events = await import('@/app/api/generation-runs/[id]/events/route');
-    const confirm = await import('@/app/api/generation-runs/[id]/confirm-outline/route');
-    const retry = await import('@/app/api/generation-runs/[id]/retry/route');
-    const unknown = 'run-AAAAAAAAAAAAAAAA';
-    const read = (id: string, who: string) =>
-      snapshot.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${id}`, { headers: cookie(who) }),
-        { params: Promise.resolve({ id }) },
-      );
+    expect(await snapshotOf(OWNER_COOKIE, run.id)).toMatchObject({ id: run.id, seq: run.seq });
 
-    const own = await read(run.id, OWNER_COOKIE);
-    expect(own.status).toBe(200);
-    expect(await own.json()).toMatchObject({ success: true, run: { id: run.id, seq: run.seq } });
-
-    for (const id of [run.id, unknown]) {
-      const response = await read(id, OTHER_COOKIE);
-      expect(response.status).toBe(404);
-      expect(await response.text()).toBe('Not found');
-      const stream = await events.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${id}/events`, {
-          headers: cookie(OTHER_COOKIE),
+    for (const id of [run.id, 'run-AAAAAAAAAAAAAAAA']) {
+      for (const answer of [
+        await v1(OTHER_COOKIE, 'GET', `/generations/${id}/snapshot`),
+        await v1(OTHER_COOKIE, 'GET', `/generations/${id}/events`),
+        await v1(OTHER_COOKIE, 'POST', `/generations/${id}/confirm-outline`, {
+          outlineRevision: 1,
         }),
-        { params: Promise.resolve({ id }) },
-      );
-      expect(stream.status).toBe(404);
-      const command = (route: typeof confirm | typeof retry, body: unknown) =>
-        route.POST(
-          new NextRequest(`http://localhost/api/generation-runs/${id}/x`, {
-            method: 'POST',
-            headers: { ...cookie(OTHER_COOKIE), 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          }),
-          { params: Promise.resolve({ id }) },
-        );
-      expect((await command(confirm, { commandId: 'c', outlineRevision: 1 })).status).toBe(404);
-      expect((await command(retry, { commandId: 'c' })).status).toBe(404);
+        await v1(OTHER_COOKIE, 'POST', `/generations/${id}/retry`),
+      ]) {
+        expect(answer.status).toBe(404);
+        expect(await answer.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      }
     }
 
-    const list = await import('@/app/api/generation-runs/route');
-    const listed = await list.GET(
-      new NextRequest('http://localhost/api/generation-runs?active=1', {
-        headers: cookie(OTHER_COOKIE),
-      }),
-    );
-    expect(await listed.json()).toMatchObject({ success: true, runs: [] });
+    const listed = await v1(OTHER_COOKIE, 'GET', '/generations');
+    expect(await listed.json()).toMatchObject({ generations: [] });
   });
 
   it('refuses a start beyond the per-owner limit on active runs', async () => {
     process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = '2';
     const limitedCookie = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
-    const { POST, GET } = await import('@/app/api/generation-runs/route');
-    const post = (body: unknown) =>
-      POST(
-        new NextRequest('http://localhost/api/generation-runs', {
-          method: 'POST',
-          headers: { ...cookie(limitedCookie), 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        }),
-      );
+    const post = (body: unknown) => v1(limitedCookie, 'POST', '/generations', body);
     const one = await post({ requirement: 'One' });
     const two = await post({ requirement: 'Two' });
     expect([one.status, two.status]).toEqual([202, 202]);
-    const runOne = ((await one.json()) as { run: { id: string; state: string } }).run;
-    expect(runOne.state).toBe('preparing');
+    const receipt = (await one.json()) as CommandReceipt;
+    expect(receipt.state).toBe('preparing');
+    const runOne = receipt.resource;
 
     const three = await post({ requirement: 'Three' });
     expect(three.status).toBe(429);
-    expect(await three.json()).toMatchObject({ errorCode: 'ACTIVE_RUN_LIMIT' });
+    expect(await three.json()).toMatchObject({ error: { code: 'ACTIVE_RUN_LIMIT' } });
 
     // A completed (or ended) run no longer counts.
     const { services } = fakeServices({ research: async () => null });
@@ -1386,18 +1450,11 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(await drive(runOne.id, services)).toBe('completed');
     expect((await post({ requirement: 'Three' })).status).toBe(202);
 
-    const listed = await GET(
-      new NextRequest('http://localhost/api/generation-runs?active=1', {
-        headers: cookie(limitedCookie),
-      }),
-    );
-    const body = (await listed.json()) as {
-      runs: Array<{ input: { requirement: string } }>;
-      limits: { maxActive: number; maxWaiting: number };
-    };
+    const listed = await v1(limitedCookie, 'GET', '/generations');
+    const body = (await listed.json()) as GenerationList;
     expect(body.limits).toEqual({ maxActive: 2, maxWaiting: 10 });
     // Listed by creation time, which a test cannot rely on to the microsecond.
-    expect(body.runs.map((run) => run.input.requirement).sort()).toEqual(['Three', 'Two']);
+    expect(body.generations.map((run) => run.input.requirement).sort()).toEqual(['Three', 'Two']);
 
     expect(
       (await post({ requirement: 'x', agents: { mode: 'preset', agentIds: ['nope'] } })).status,
@@ -1425,32 +1482,26 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
 
   it('discards a run that has no course yet (waiting for its outline), and only such a run', async () => {
     const { services } = fakeServices({ research: async () => null });
-    const { DELETE } = await import('@/app/api/generation-runs/[id]/route');
     const discard = (id: string, who = OWNER_COOKIE) =>
-      DELETE(
-        new NextRequest(`http://localhost/api/generation-runs/${id}`, {
-          method: 'DELETE',
-          headers: cookie(who),
-        }),
-        { params: Promise.resolve({ id }) },
-      );
+      v1(who, 'POST', `/generations/${id}/cancel`);
     const waiting = await start();
     expect(await drive(waiting.id, services)).toBe('waiting');
     expect((await discard(waiting.id, OTHER_COOKIE)).status).toBe(404);
     const first = await discard(waiting.id);
-    expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ success: true, state: 'ended' });
-    expect((await discard(waiting.id)).status).toBe(200);
+    expect(first.status).toBe(202);
+    expect(await first.json()).toMatchObject({ state: 'ended' });
+    // Again, under another key.
+    expect((await discard(waiting.id)).status).toBe(202);
     expect(await readGenerationRun(waiting.id, OWNER)).toMatchObject({ state: 'ended' });
     await expect(
-      confirm(waiting.id, OWNER, { commandId: 'c', outlineRevision: 1 }),
+      confirm(waiting.id, OWNER, { commandId: 'confirm-discarded', outlineRevision: 1 }),
     ).rejects.toMatchObject({ reason: 'state' });
 
     const withCourse = await start(runInput({ outlineReview: 'auto' }));
     expect(await drive(withCourse.id, services)).toBe('completed');
     const refused = await discard(withCourse.id);
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ errorCode: 'RUN_STATE_CONFLICT' });
+    expect(await refused.json()).toMatchObject({ error: { code: 'RUN_STATE_CONFLICT' } });
   });
 
   it('does not count runs waiting for outline confirmation toward the limit', async () => {
@@ -1756,6 +1807,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       narrationUnvoiced: 1,
       progress: { scenesTotal: 3, scenesCompleted: 3 },
     });
+    expect((await snapshotOf(OWNER_COOKIE, run.id)).narrationUnvoiced).toBe(1);
     const document = (await documentStore(OWNER).loadDocument(stored.stageId!))!;
     const firstSpeeches = (document.scenes[0]!.actions ?? []).filter(
       (action) => action.type === 'speech',
@@ -1768,31 +1820,18 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     process.env.OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER = '1';
     try {
       const run = await start();
-      const events = await import('@/app/api/generation-runs/[id]/events/route');
-      const owner = await import('@/app/api/generation-runs/events/route');
-      const open = () =>
-        events.GET(
-          new NextRequest(`http://localhost/api/generation-runs/${run.id}/events`, {
-            headers: cookie(OWNER_COOKIE),
-          }),
-          { params: Promise.resolve({ id: run.id }) },
-        );
+      const open = () => v1(OWNER_COOKIE, 'GET', `/generations/${run.id}/events`);
       const first = await open();
       expect(first.status).toBe(200);
       expect((await open()).status).toBe(429);
-      expect(
-        (
-          await owner.GET(
-            new NextRequest('http://localhost/api/generation-runs/events', {
-              headers: cookie(OWNER_COOKIE),
-            }),
-          )
-        ).status,
-      ).toBe(429);
+      expect((await v1(OWNER_COOKIE, 'GET', '/notifications')).status).toBe(429);
       await first.body!.cancel();
-      const again = await open();
-      expect(again.status).toBe(200);
-      await again.body!.cancel();
+      // The Runtime frees the slot once it sees the stream closed.
+      await vi.waitFor(async () => {
+        const again = await open();
+        await again.body!.cancel();
+        expect(again.status).toBe(200);
+      });
     } finally {
       delete process.env.OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER;
     }
@@ -1812,18 +1851,16 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     await expect(
       confirm(waiting.id, owner, { commandId: 'c1', outlineRevision: 1 }, 1),
     ).rejects.toThrow(/do not count/);
-    const { POST } = await import('@/app/api/generation-runs/[id]/confirm-outline/route');
     process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = '1';
-    const refused = await POST(
-      new NextRequest(`http://localhost/api/generation-runs/${waiting.id}/confirm-outline`, {
-        method: 'POST',
-        headers: { ...cookie(ownerCookie), 'content-type': 'application/json' },
-        body: JSON.stringify({ commandId: 'c1', outlineRevision: 1 }),
-      }),
-      { params: Promise.resolve({ id: waiting.id }) },
+    const refused = await v1(
+      ownerCookie,
+      'POST',
+      `/generations/${waiting.id}/confirm-outline`,
+      { outlineRevision: 1 },
+      'c1',
     );
     expect(refused.status).toBe(429);
-    expect(await refused.json()).toMatchObject({ errorCode: 'ACTIVE_RUN_LIMIT' });
+    expect(await refused.json()).toMatchObject({ error: { code: 'ACTIVE_RUN_LIMIT' } });
     expect((await readGenerationRun(waiting.id, owner))!.state).toBe(
       'awaiting_outline_confirmation',
     );
@@ -1885,7 +1922,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     // The outline as the run holds it goes back through confirm as is.
     const { parseConfirmOutline } = await import('@/lib/server/generation/run/input');
     const parsed = parseConfirmOutline({
-      commandId: 'same',
+      commandId: 'round-trip',
       outlineRevision: 1,
       outlines: stored.outline!.outlines,
     });
@@ -1905,43 +1942,21 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect((await readGenerationRunSteps(run.id)).size).toBe(0);
     const kept = await readGenerationRunEvents(run.id, 0);
     expect(kept.map((event) => event.type)).toEqual(['completed', 'state']);
-    const { GET } = await import('@/app/api/generation-runs/[id]/events/route');
-    const read = async (after: number) => {
-      const response = await GET(
-        new NextRequest(`http://localhost/api/generation-runs/${run.id}/events?after=${after}`, {
-          headers: cookie(OWNER_COOKIE),
-        }),
-        { params: Promise.resolve({ id: run.id }) },
-      );
-      const reader = response.body!.getReader();
-      const decoder = new TextDecoder();
-      let text = '';
-      while (!text.includes('event: caught_up')) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value, { stream: true });
-      }
-      await reader.cancel();
-      return text
-        .split('\n\n')
-        .filter((frame) => frame.startsWith('event:') || frame.startsWith('id:'));
-    };
-    const behind = await read(0);
-    expect(behind[0]).toBe(
-      `event: resync\ndata: ${JSON.stringify({
+    const behind = await backlogOf(OWNER_COOKIE, run.id, 0);
+    expect(behind[0]).toEqual({
+      event: 'resync',
+      data: {
         type: 'resync',
         reason: 'compacted',
         from: 0,
-        snapshot: `/api/generation-runs/${run.id}`,
+        snapshot: `/v1/generations/${run.id}/snapshot`,
         oldestSeq: kept[0]!.seq,
-      })}`,
-    );
-    expect(behind.slice(1, 3).map((frame) => /^id: (\d+)/.exec(frame)![1])).toEqual(
-      kept.map((event) => String(event.seq)),
-    );
+      },
+    });
+    expect(behind.slice(1, 3).map((frame) => frame.id)).toEqual(kept.map((event) => event.seq));
     // A reader already at the kept events gets no resync.
-    const current = await read(kept[0]!.seq - 1);
-    expect(current[0]!.startsWith(`id: ${kept[0]!.seq}`)).toBe(true);
+    const current = await backlogOf(OWNER_COOKIE, run.id, kept[0]!.seq - 1);
+    expect(current[0]).toMatchObject({ id: kept[0]!.seq });
   });
 
   it('writes the course for the owner a run belongs to now, across two claims mid-run', async () => {
@@ -1961,10 +1976,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         return base.services.sceneContent(owner, input, ctx);
       },
     });
-    const run = await createGenerationRun(anonymous, runInput({ outlineReview: 'auto' }), {
-      maxActiveRunsPerOwner: 50,
-      maxWaitingRunsPerOwner: 50,
-    });
+    const run = await createGenerationRun(anonymous, runInput({ outlineReview: 'auto' }));
     const execution = drive(run.id, services);
     await reached.promise;
     const stageId = (await readGenerationRun(run.id, anonymous))!.stageId!;
@@ -2127,7 +2139,6 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     const run = await createGenerationRun(
       owner,
       runInput({ agents: { mode: 'preset', agentIds: ['custom-teacher'] }, outlineReview: 'auto' }),
-      { maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
     );
     expect(await drive(run.id, services)).toBe('completed');
     expect(calls.sceneContent[0]!.agents).toEqual([
@@ -2420,14 +2431,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         'gen_vid_1:done',
       ]);
 
-      const route = await import('@/app/api/generation-runs/[id]/route');
-      const snapshot = await route.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-          headers: cookie(OWNER_COOKIE),
-        }),
-        { params: Promise.resolve({ id: run.id }) },
-      );
-      expect((await snapshot.json()).run.media).toEqual({
+      expect((await snapshotOf(OWNER_COOKIE, run.id)).media).toEqual({
         gen_img_1: { mediaType: 'image', status: 'done', assetId: image.src },
         gen_vid_1: {
           mediaType: 'video',
@@ -2454,14 +2458,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
           event.data.elementId === 'gen_vid_1' &&
           event.data.status === 'disabled',
       )!;
-      const route = await import('@/app/api/generation-runs/[id]/route');
-      const snapshot = await route.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-          headers: cookie(OWNER_COOKIE),
-        }),
-        { params: Promise.resolve({ id: run.id }) },
-      );
-      expect((await snapshot.json()).run.media.gen_vid_1).toEqual({
+      expect((await snapshotOf(OWNER_COOKIE, run.id)).media.gen_vid_1).toEqual({
         mediaType: 'video',
         status: 'disabled',
         failureSeq: skipEvent.seq,
@@ -2494,6 +2491,9 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       expect(
         elementsOf(document.scenes[1]).find((element) => element.type === 'video')!.mediaRef,
       ).toBe((await mediaOf(run.id)).gen_vid_1!.assetId);
+      const { media: listed, ...whole } = await snapshotOf(OWNER_COOKIE, run.id);
+      expect(whole).not.toHaveProperty('mediaSummary');
+      expect(whole).not.toHaveProperty('narrationUnvoiced');
       // With every item answered for good, the run is compacted as usual.
       await pool.query(
         "UPDATE generation_runs SET updated_at = now() - interval '2 days' WHERE id = $1",
@@ -2501,6 +2501,11 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       );
       await compactFinishedGenerationRuns(1000);
       expect(await mediaOf(run.id)).toEqual({});
+      // The snapshot keeps their count.
+      expect(await snapshotOf(OWNER_COOKIE, run.id)).toMatchObject({
+        media: {},
+        mediaSummary: { total: Object.keys(listed).length, failed: 0 },
+      });
     });
 
     it('a media failure leaves its placeholder without pausing, and Retry regenerates only it', async () => {
@@ -2558,7 +2563,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
           commandId: 'm1',
           media: { elementId: 'gen_img_1' },
         }),
-      ).toEqual(retried);
+      ).toEqual({ ...retried, duplicate: true });
       stored = (await readGenerationRun(run.id, OWNER))!;
       expect(stored).toMatchObject({ state: 'completed', mediaPending: true });
       // A Retry after completion does not lock the course: the author keeps
@@ -2693,7 +2698,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       await commitMediaFailure(run.id, 'gen_img_1', 'image');
       expect(
         await retryGenerationRun(run.id, OWNER, {
-          commandId: 'p1',
+          commandId: 'retry-paused-media',
           media: { elementId: 'gen_img_1' },
         }),
       ).toMatchObject({ state: 'paused' });
@@ -2727,6 +2732,183 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         ],
       );
     }
+
+    async function chatVideo(ref: string, ownerId = OWNER) {
+      const run = await start(runInput({ outlineReview: 'auto' }), ownerId);
+      expect(await drive(run.id, mediaServices().services)).toBe('completed');
+      const stageId = (await readGenerationRun(run.id, ownerId))!.stageId!;
+      const sessions = await getAgentSessionStore();
+      const session = await sessions.createSession({
+        ownerId,
+        stageId,
+        existingCourse: true,
+        prompt: 'Show sunlight',
+      });
+      const options = { stageId, prompt: 'Sunlight', duration: 5, resolution: '720p' as const };
+      await startChatVideo(ownerId, { ref, sessionId: session.id, attempt: 1, options }, {});
+      const frames = async () =>
+        (await sessions.readEventsAfter(session.id, 0)).filter((e) => e.type === 'media_ready');
+      return { stageId, frames, options };
+    }
+
+    it('only one replica resumes a chat video, committing one page change and one session event', async () => {
+      const ref = 'gen_vid_chat_resume';
+      const { stageId, frames, options } = await chatVideo(ref);
+      expect(await listCourseMediaRuns(OWNER, stageId)).toEqual([]);
+      expect((await readChatVideos(OWNER, stageId, [ref])).get(ref)).toBe('generating');
+      expect((await readChatVideos('another-owner', stageId, [ref])).size).toBe(0);
+      // Older runners skip ended runs. Their compactor skips media_pending.
+      expect(
+        (await pool.query('SELECT state,media_pending FROM generation_runs WHERE id=$1', [ref]))
+          .rows,
+      ).toEqual([{ state: 'ended', media_pending: true }]);
+      const task = { ...TASK, callId: 'accepted-video-call' };
+      const polled = gate();
+      const dying = mediaServices({
+        generateVideo: async (_owner, input, ctx) => {
+          expect(input.options).toEqual(options);
+          await input.onProviderTask(task);
+          polled.release();
+          await new Promise<void>((resolve) =>
+            ctx.signal!.addEventListener('abort', () => resolve(), { once: true }),
+          );
+          throw ctx.signal!.reason;
+        },
+      });
+      const abort = new AbortController();
+      const first = executeGenerationRun((await claim(ref))!, {
+        services: dying.services,
+        signal: abort.signal,
+      });
+      await polled.promise;
+      const scene = mediaScene(stageId, {
+        ...OUTLINES[1]!,
+        mediaGenerations: [{ type: 'video', elementId: ref, prompt: 'Sunlight' }],
+      });
+      if (scene.type !== 'slide') throw new Error('Expected a slide');
+      await documentStore(OWNER).putScene(stageId, scene);
+      abort.abort();
+      expect(await first).toBe('interrupted');
+      expect(await frames()).toEqual([]);
+      await pool.query('UPDATE generation_runs SET lease_heartbeat_at=0 WHERE id=$1', [ref]);
+      const claims = (await Promise.all(['b', 'c'].map((worker) => claim(ref, worker)))).filter(
+        (c) => c !== null,
+      );
+      expect(claims).toHaveLength(1);
+      const resumed = mediaServices();
+      const writes = vi.fn(async () => {});
+      completionHooks.beforeMutate = writes;
+      try {
+        expect(
+          await executeGenerationRun(claims[0]!, {
+            services: resumed.services,
+            signal: new AbortController().signal,
+          }),
+        ).toBe('ended');
+      } finally {
+        completionHooks.beforeMutate = undefined;
+      }
+      expect(resumed.media.video).toEqual([{ resume: task }]);
+      expect(writes).toHaveBeenCalledOnce();
+      expect(await claim(ref)).toBeNull();
+      const completed = await frames();
+      expect(completed).toHaveLength(1);
+      const src = (completed[0]!.data as { src: string }).src;
+      expect(src).toMatch(/^ast_/);
+      expect(
+        elementsOf(
+          (await documentStore(OWNER).loadDocument(stageId))!.scenes.find(
+            (s) => s.id === scene.id,
+          ) as Scene,
+        )[0],
+      ).toMatchObject({ src, mediaRef: src });
+    });
+
+    it('keeps a course slot available and retires the chat video with its course', async () => {
+      const owner = 'user:chat-video-limit';
+      const ref = 'gen_vid_deleted_course';
+      const { stageId, frames } = await chatVideo(ref, owner);
+      const ordinary = await createGenerationRun(owner, runInput({ outlineReview: 'auto' }), {
+        maxActiveRunsPerOwner: 1,
+        maxWaitingRunsPerOwner: 50,
+      });
+      await drive(ordinary.id, mediaServices().services);
+      await documentStore(owner).deleteDocument(stageId);
+      expect(await claim(ref)).toBeNull();
+      expect(await frames()).toEqual([]);
+    });
+
+    it('keeps stored chat video bytes alive until placement or the takeover limit', async () => {
+      const ref = 'gen_vid_stored_limit';
+      const { stageId, frames } = await chatVideo(ref);
+      const { lease } = (await claim(ref))!;
+      const stored = await storeGeneratedAsset({
+        ownerId: OWNER,
+        stageId,
+        bytes: VIDEO_BYTES,
+        mimeType: 'video/mp4',
+        kind: 'video',
+      });
+      if (stored.status !== 'stored') throw new Error('Expected video storage');
+      const { assetId } = stored;
+      const released = await finishMediaOnlyRun(
+        lease,
+        [
+          {
+            id: `media:${ref}`,
+            output: { mediaType: 'video', status: 'stored', assetId },
+          },
+        ],
+        [],
+      );
+      expect(released).toMatchObject({ state: 'ended', mediaPending: true });
+      await pool.query(
+        "UPDATE asset_entries SET expires_at = now() + interval '1 minute' WHERE id = $1",
+        [assetId],
+      );
+      await keepGenerationRunAssetsAlive(3600_000);
+      const expiry = await pool.query<{ expires_at: Date }>(
+        'SELECT expires_at FROM asset_entries WHERE id = $1',
+        [assetId],
+      );
+      expect(expiry.rows[0]!.expires_at.getTime()).toBeGreaterThan(Date.now() + 3500_000);
+      expect(await claim(ref)).not.toBeNull();
+      await pool.query('UPDATE generation_runs SET lease_heartbeat_at = 0 WHERE id = $1', [ref]);
+      expect(
+        await claimNextGenerationRun('last-worker', { leaseTtlMs: 1, maxTakeovers: 0, runId: ref }),
+      ).toBeNull();
+      expect(await readGenerationRun(ref, OWNER)).toMatchObject({
+        state: 'ended',
+        mediaPending: false,
+        leaseWorkerId: null,
+      });
+      expect(await frames()).toMatchObject([{ data: { status: 'failed', ref } }]);
+      expect(await claim(ref)).toBeNull();
+    });
+
+    it('retains an early result for a later insertion', async () => {
+      const ref = 'gen_vid_chat_early';
+      const { stageId, frames } = await chatVideo(ref);
+      expect(await drive(ref, mediaServices().services)).toBe('ended');
+      expect((await readChatVideos(OWNER, stageId, [ref])).get(ref)).toMatchObject({
+        src: expect.stringMatching(/^ast_/),
+        poster: expect.any(String),
+      });
+      expect(await frames()).toHaveLength(1);
+    });
+
+    it('never repeats an uncertain submission', async () => {
+      const interrupted = 'gen_vid_uncertain';
+      const failed = await chatVideo(interrupted);
+      await pool.query(
+        "UPDATE generation_run_steps SET output=jsonb_set(output,'{status}',to_jsonb('generating'::text)) WHERE run_id=$1",
+        [interrupted],
+      );
+      const next = mediaServices();
+      await drive(interrupted, next.services);
+      expect(next.media.video).toEqual([]);
+      expect(await failed.frames()).toMatchObject([{ data: { status: 'failed' } }]);
+    });
 
     it('a takeover waits on the submitted video task instead of submitting it again', async () => {
       const submitted = gate();
@@ -3458,10 +3640,14 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
               AND state NOT IN ('completed', 'ended') LIMIT 1`,
           // The deletion's.
           `SELECT id FROM generation_runs WHERE stage_id = $1
-              AND (state NOT IN ('completed', 'ended') OR (state = 'completed' AND media_pending))`,
+              AND (state NOT IN ('completed', 'ended') OR media_pending)`,
+          // Chat video claims scan only the active subset.
+          `SELECT id FROM generation_runs WHERE state = 'ended' AND media_pending AND input ? 'chatVideo'
+              AND (lease_worker_id IS NULL OR lease_heartbeat_at IS NULL OR lease_heartbeat_at < $1)
+              ORDER BY updated_at LIMIT 5`,
         ]) {
           const plan = await client.query<{ 'QUERY PLAN': string }>(`EXPLAIN ${sql}`, [
-            'stage-explain',
+            sql.includes('lease_heartbeat_at') ? Date.now() : 'stage-explain',
             ...(sql.includes('$2') ? [null] : []),
           ]);
           expect(plan.rows.map((row) => row['QUERY PLAN']).join('\n')).toContain(
@@ -3744,7 +3930,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       expect(await keepGenerationRunAssetsAlive(48 * 60 * 60 * 1000)).toBeGreaterThanOrEqual(1);
       expect((await expiry())!.getTime()).toBeGreaterThan(Date.now() + 47 * 60 * 60 * 1000);
       // Discarding the run releases what it held.
-      await discardGenerationRun(run.id, OWNER);
+      await discardGenerationRun(run.id, OWNER, { commandId: crypto.randomUUID() });
       expect((await expiry())!.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
     });
 
@@ -3792,40 +3978,6 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       });
     });
 
-    it('generation-complete answers 409 while the run produces the course', async () => {
-      const blocked = gate();
-      const reached = gate();
-      const { services } = mediaServices({
-        mediaConnections: async () => ({ image: OFF, video: OFF }),
-        sceneContent: async (owner, input, ctx) => {
-          if (input.outline.id === 'o3') {
-            reached.release();
-            await blocked.promise;
-          }
-          return fakeServices().services.sceneContent(owner, input, ctx);
-        },
-      });
-      const run = await start(runInput({ outlineReview: 'auto' }));
-      const execution = drive(run.id, services);
-      await reached.promise;
-      const stageId = (await readGenerationRun(run.id, OWNER))!.stageId!;
-      const route = await import('@/app/api/stages/[id]/generation-complete/route');
-      const mark = () =>
-        route.POST(
-          new NextRequest(`http://localhost/api/stages/${stageId}/generation-complete`, {
-            method: 'POST',
-            headers: cookie(OWNER_COOKIE),
-          }),
-          { params: Promise.resolve({ id: stageId }) },
-        );
-      const refused = await mark();
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({ error: { code: 'COURSE_GENERATING' } });
-      blocked.release();
-      expect(await execution).toBe('completed');
-      expect((await mark()).status).toBe(200);
-    });
-
     it('keeps the course read-only to every other writer until its run completes', async () => {
       const blocked = gate();
       const reached = gate();
@@ -3846,20 +3998,11 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       const editor = documentStore(OWNER);
       const document = (await editor.loadDocument(stageId))!;
 
-      // The classroom editor's whole-document save, through the route.
-      const stages = await import('@/app/api/stages/[id]/route');
-      const save = () =>
-        stages.PUT(
-          new NextRequest(`http://localhost/api/stages/${stageId}`, {
-            method: 'PUT',
-            headers: { ...cookie(OWNER_COOKIE), 'content-type': 'application/json' },
-            body: JSON.stringify(document),
-          }),
-          { params: Promise.resolve({ id: stageId }) },
-        );
-      const refused = await save();
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({ error: { code: 'COURSE_GENERATING' } });
+      // It cannot mark the course's generation complete either.
+      const outline = { ...document.outline!, generationComplete: true };
+      await expect(editor.saveDocument({ ...document, outline })).rejects.toMatchObject({
+        code: 'COURSE_GENERATING',
+      });
       // Every content write of the store, and the Pro agent's background store.
       await expect(editor.putScene(stageId, document.scenes[0]!)).rejects.toMatchObject({
         code: 'COURSE_GENERATING',
@@ -3883,7 +4026,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
 
       blocked.release();
       expect(await execution).toBe('completed');
-      expect((await save()).status).toBe(200);
+      await editor.saveDocument({ ...document, outline });
       await agent.putScene(stageId, (await editor.loadDocument(stageId))!.scenes[0]!);
     });
   });
@@ -3969,7 +4112,9 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         const execution = runClaimedGenerationRun(claimed, services, new AbortController(), 20);
         await started.promise;
         // Discarding the pending course ends the run and takes its lease.
-        expect(await discardGenerationRun(run.id, OWNER)).toMatchObject({ state: 'ended' });
+        expect(
+          await discardGenerationRun(run.id, OWNER, { commandId: crypto.randomUUID() }),
+        ).toMatchObject({ state: 'ended' });
         await aborted.promise;
         expect(await execution).toBe('interrupted');
         await new Promise((resolve) => setTimeout(resolve, 50));

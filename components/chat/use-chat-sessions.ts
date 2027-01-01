@@ -31,6 +31,7 @@ import { useSettingsStore } from '@/lib/store/settings';
 import { useUserProfileStore } from '@/lib/store/user-profile';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { classroomChatUsable, loadModelCapabilities } from '@/lib/model-settings/capabilities';
 import { USER_AVATAR } from '@/lib/types/roundtable';
 import { StreamBuffer } from '@/lib/buffer/stream-buffer';
@@ -47,10 +48,31 @@ import type { CleanupSource } from '@/lib/playback/auto-resume';
 import { nanoid } from 'nanoid';
 import { isWhiteboardReferenceAvailable } from '@/lib/whiteboard/element-reference';
 import { refreshWhiteboardRuntimeProjection } from '@/lib/whiteboard/runtime/browser-projection';
+import { courseHeader } from '@/lib/service-course';
 import { withAbort } from '@/lib/web-fetch/abort';
 
 const log = createLogger('ChatSessions');
 const SOFT_CLOSE_TIMEOUT_MS = 15_000;
+
+/** A failure whose message is already the sentence for the learner. */
+class ChatNotice extends Error {}
+
+/** A request the server refused; its message is for the console. */
+class ChatRequestError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/** What the chat says of a failed turn; the error itself goes to the console. */
+export function chatFailureText(error: unknown, t: (key: string) => string): string {
+  if (error instanceof ChatNotice) return error.message;
+  const code = error instanceof ChatRequestError ? error.code : undefined;
+  return errorText(t, code, 'chat.error.teacherNoResponse');
+}
 
 export interface SoftCloseRegistration {
   token: string;
@@ -436,12 +458,15 @@ export async function runPiSingleRequest(
         canvas.runtimeWhiteboardProjection,
       )
     ) {
-      throw new Error(t('chat.elementReference.whiteboardChanged'));
+      throw new ChatNotice(t('chat.elementReference.whiteboardChanged'));
     }
   }
   const response = await fetch('/api/chat/pi', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...courseHeader((requestTemplate.storeState.stage as Stage | null)?.id),
+    },
     body: JSON.stringify({ ...requestTemplate, ...(interactiveState ? { interactiveState } : {}) }),
     signal: controller.signal,
   });
@@ -457,15 +482,18 @@ export async function runPiSingleRequest(
       reference?.kind === 'whiteboard_element' &&
       errorBody?.reason === 'whiteboard_reference_changed'
     ) {
-      throw new Error(t('chat.elementReference.whiteboardChanged'));
+      throw new ChatNotice(t('chat.elementReference.whiteboardChanged'));
     }
     if (response.status === 400 && errorBody?.reason === 'gemini_native_required') {
-      throw new Error(t('chat.error.geminiNativeRequired'));
+      throw new ChatNotice(t('chat.error.geminiNativeRequired'));
     }
     if (response.status === 400 && errorBody?.reason === 'tool_calling_required') {
-      throw new Error(t('chat.error.toolCallingRequired'));
+      throw new ChatNotice(t('chat.error.toolCallingRequired'));
     }
-    throw new Error(`Pi chat request failed: ${response.status}`);
+    throw new ChatRequestError(
+      `Pi chat request failed: ${response.status}`,
+      typeof errorBody?.errorCode === 'string' ? errorBody.errorCode : undefined,
+    );
   }
   if (!response.body) {
     throw new Error('Pi chat response body is empty');
@@ -495,15 +523,21 @@ export async function runPiSingleRequest(
       // Handle an error immediately, even while a drawing is loading.
       if (event.type === 'error') {
         const provider = providerFailureText(event.data);
-        const guidance = provider && translateFailureText(provider, t);
+        const { errorCode } = event.data;
+        const told = provider
+          ? translateFailureText(provider, t, errorCode)
+          : errorText(
+              t,
+              errorCode,
+              sawAgentOutput ? 'chat.error.streamInterrupted' : 'chat.error.teacherNoResponse',
+            );
+        log.error('[ChatArea] The server ended the turn:', event.data);
         if (!sawAgentOutput) {
-          endWithError(guidance ?? t('chat.error.teacherNoResponse'));
+          endWithError(told);
           void reader.cancel().catch(() => {});
           return;
         }
-        consumer.onEvent(
-          guidance ? { ...event, data: { ...event.data, message: guidance } } : event,
-        );
+        consumer.onEvent({ ...event, data: { ...event.data, message: told } });
         continue;
       }
       if (isVisibleAgentOutput(event)) sawAgentOutput = true;
@@ -1298,7 +1332,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
             break;
           case 'error':
             currentBuffer.pushError(event.data.message);
-            throw new Error(event.data.message);
+            throw new ChatNotice(event.data.message);
         }
       };
 
@@ -1738,10 +1772,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           return;
         }
         log.error('[ChatArea] Resume error:', error);
-        clearLiveSessionAfterError(
-          sessionId,
-          `Error: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        clearLiveSessionAfterError(sessionId, chatFailureText(error, t));
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
@@ -1750,7 +1781,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
         }
       }
     },
-    [clearLiveSessionAfterError, runAgentLoopFn],
+    [clearLiveSessionAfterError, runAgentLoopFn, t],
   );
 
   /**
@@ -1941,10 +1972,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
         }
 
         log.error('[ChatArea] Error:', error);
-        clearLiveSessionAfterError(
-          sessionId!,
-          `Error: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        clearLiveSessionAfterError(sessionId!, chatFailureText(error, t));
       } finally {
         // Only clean up if this is still the active controller (avoid race with interrupt)
         if (abortControllerRef.current === controller) {
@@ -2062,10 +2090,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
         }
 
         log.error('[ChatArea] Discussion error:', error);
-        clearLiveSessionAfterError(
-          sessionId,
-          `Error starting discussion: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        clearLiveSessionAfterError(sessionId, chatFailureText(error, t));
       } finally {
         // Only clean up if this is still the active controller (avoid race with interrupt)
         if (abortControllerRef.current === controller) {

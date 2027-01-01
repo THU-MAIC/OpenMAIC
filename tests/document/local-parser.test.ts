@@ -232,6 +232,16 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
     expect(storeMedia).toHaveBeenCalledTimes(2);
   });
 
+  it('refuses a longer PPTX before it stores any media, where asked to', async () => {
+    const storeMedia = vi.fn(async () => 'asset');
+    const pptx = await pptxWithBitmaps(3, 100);
+
+    await expect(
+      importPptxLocally(pptx, { maxSlides: 2, refuseMore: true, storeMedia }),
+    ).rejects.toMatchObject(TOO_COMPLEX);
+    expect(storeMedia).not.toHaveBeenCalled();
+  });
+
   it('answers a PPTX that is much larger unpacked, one media file at a time', async () => {
     const pptx = await pptxWithBitmaps(8, 20 * 1024 * 1024);
     const sizes: number[] = [];

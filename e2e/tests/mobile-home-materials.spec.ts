@@ -220,7 +220,7 @@ test.describe('transient course material feedback', () => {
       });
       const notice = options.getByTestId('course-material-notice');
       await expect(notice).toBeVisible();
-      await expect(notice).toContainText("unpdf can't read this file type");
+      await expect(notice).toContainText("The built-in parser can't read unsupported.docx");
       await expect(page.locator('.home-error')).toHaveCount(0);
       if (dismissal === 'back') {
         await options.getByRole('button', { name: 'Back to course options', exact: true }).click();
@@ -247,7 +247,7 @@ test('parser changes while settings is open notify once and leave a transient ma
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('locale', 'en-US'));
   await mockApi.mockMaterials({ pollsUntilReady: 1 });
-  await page.route('**/api/generate-classroom/capabilities', (route) =>
+  await page.route('**/api/v1/generation-options', (route) =>
     route.fulfill({
       json: {
         success: true,
@@ -269,7 +269,7 @@ test('parser changes while settings is open notify once and leave a transient ma
     }),
   );
   let parser = 'mineru-cloud';
-  await page.route('**/api/model-config', (route) =>
+  await page.route('**/api/v1/model-settings', (route) =>
     route.fulfill({
       json: createModelSettingsView({ ...DEFAULT_MODEL_SETTINGS, media: { document: parser } }),
     }),
@@ -291,12 +291,12 @@ test('parser changes while settings is open notify once and leave a transient ma
     page.locator('[data-testid="course-material-chip"][data-status="ready"]'),
   ).toHaveCount(3);
   await options.getByRole('button', { name: 'Done', exact: true }).click();
-  // Settings reads the updated server view when its model section mounts.
-  parser = 'unpdf';
   await options.getByRole('button', { name: 'All settings', exact: true }).click();
+  // Changed in another tab: the page reads the settings when it is told so.
+  parser = 'unpdf';
   const toast = page.locator('[data-sonner-toast]');
   await expect(toast).toHaveCount(1);
-  await expect(toast).toContainText("unpdf can't read this file type");
+  await expect(toast).toContainText("unpdf can't read lesson.docx");
   await expect(toast).toBeVisible();
   await expect(page.locator('.home-error')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -307,7 +307,7 @@ test('parser changes while settings is open notify once and leave a transient ma
     options.getByTestId('course-material-chip').filter({ hasText: 'lesson.docx' }),
   ).toHaveCount(0);
   await expect(options.getByTestId('course-material-notice')).toContainText(
-    "unpdf can't read this file type",
+    "unpdf can't read lesson.docx",
   );
   await options.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByTestId('course-material-pill').click();
@@ -344,7 +344,7 @@ test('a late policy refusal does not restore a notice after returning from mater
   const responseGate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/api/generate-classroom/capabilities', async (route) => {
+  await page.route('**/api/v1/generation-options', async (route) => {
     await responseGate;
     await route.fulfill({ status: 503, json: { error: 'Late policy refusal' } });
   });
@@ -353,7 +353,7 @@ test('a late policy refusal does not restore a notice after returning from mater
   await page.getByTestId('home-options-open').click();
   await page.getByTestId('course-material-button').click();
   const options = page.getByTestId('home-mobile-options');
-  const request = page.waitForRequest('**/api/generate-classroom/capabilities');
+  const request = page.waitForRequest('**/api/v1/generation-options');
   await options
     .locator('input[type="file"][multiple]')
     .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') });
@@ -366,18 +366,19 @@ test('a late policy refusal does not restore a notice after returning from mater
   await expect(page.locator('.home-error')).toHaveCount(0);
 });
 
-test('desktop material feedback clears when its popover closes', async ({ page }) => {
+test('desktop material feedback clears when its popover closes', async ({ page, mockApi }) => {
+  await mockApi.mockMaterials({ pollsUntilReady: 1 });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await page.getByTestId('course-material-button').click();
-  await page.locator('input[type="file"][multiple]').setInputFiles({
-    name: 'bad.docx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    buffer: Buffer.from('bad'),
-  });
-  await expect(page.getByTestId('course-material-notice')).toBeVisible();
+  await page.locator('input[type="file"][multiple]').setInputFiles([
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') },
+    { name: 'refused.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('bad') },
+  ]);
+  await expect(page.getByTestId('course-material-chip')).toHaveAttribute('data-status', 'ready');
+  await expect(page.getByTestId('course-material-notice')).toContainText('refused.bin');
   await expect(page.locator('.home-error')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.getByTestId('course-material-button').click();
+  await page.getByTestId('course-material-pill').click();
   await expect(page.getByTestId('course-material-notice')).toHaveCount(0);
 });

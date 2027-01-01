@@ -163,6 +163,11 @@ export interface ModelInfo {
     thinking?: ThinkingCapability;
   };
   /**
+   * An older model the vendor still serves or a saved configuration may name:
+   * calls resolve it as before, but the settings no longer offer it.
+   */
+  legacy?: true;
+  /**
    * Where this model entry came from. `'probed'` marks entries auto-discovered
    * by fetching the provider's /models endpoint — these are replaced wholesale
    * on a re-fetch (after a base-URL/key change) instead of accumulating stale
@@ -229,4 +234,9 @@ export interface ModelConfig {
    * global fetch is used. Never set by client-side consumers.
    */
   fetchImpl?: typeof fetch;
+  /**
+   * Put around whatever sends the model's requests: `fetchImpl`, the global
+   * fetch or a provider's proxy. Never set by client-side consumers.
+   */
+  wrapFetch?: (send: typeof fetch) => typeof fetch;
 }

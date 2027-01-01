@@ -6,6 +6,7 @@
  */
 import { isOfficialWebSearchBaseUrl } from '@/lib/web-search/constants';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { pdfProviderName } from '@/lib/pdf/constants';
 
 import {
   isLlmConfigured,
@@ -451,7 +452,7 @@ export function slotKey(slot: string): string {
 }
 
 /**
- * A provider's name for display: its preset's name when the provider is named
+ * Without a custom name, show the preset's name when the provider is named
  * after the preset, else its own id (two providers of one preset stay apart).
  */
 export function providerLabel(
@@ -460,6 +461,7 @@ export function providerLabel(
   t?: (key: string) => string,
 ): string {
   const provider = view.providers.find((entry) => entry.id === providerId);
+  if (provider?.name) return provider.name;
   if (provider && provider.preset === providerId && t) {
     const metadata = view.webFetchProviders?.find(
       (entry) => entry.id === provider.capabilities.webFetch?.registryId,
@@ -468,6 +470,8 @@ export function providerLabel(
       const name = t(metadata.nameKey);
       if (name !== metadata.nameKey) return name;
     }
+    const parser = provider.capabilities.document?.registryId;
+    if (parser && provider.presetKind === 'single') return pdfProviderName(parser, t);
   }
   return provider && provider.preset === providerId ? provider.presetName : providerId;
 }
@@ -484,7 +488,7 @@ type Apply = (
 export type FirstRunResult =
   | { status: 'done'; providerId: string; assigned: string[] }
   /** The provider could not be added. */
-  | { status: 'failed'; reason: string; message: string }
+  | { status: 'failed'; reason: string; code?: string; message: string }
   /**
    * The provider was added but the slots could not be filled: the server
    * refused them (`reason`, `message`), or the provider offers no chat model
@@ -497,7 +501,7 @@ export type FirstRunResult =
    * known (its answer was lost and the settings could not be read again);
    * {@link resumeFirstRun} finds out.
    */
-  | { status: 'partial'; providerId: string; reason?: string; message?: string };
+  | { status: 'partial'; providerId: string; reason?: string; code?: string; message?: string };
 
 /**
  * Fill the slots still empty with a provider's recommendations, against the

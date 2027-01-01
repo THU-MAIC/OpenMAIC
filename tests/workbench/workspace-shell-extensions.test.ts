@@ -22,6 +22,7 @@ import { AVATAR_OPTIONS, useUserProfileStore } from '@/lib/store/user-profile';
 import { PROFILE_BIO_SAVE_DELAY_MS } from '@/components/user-profile';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
+  I18nOverridesProvider: ({ children }: { children: React.ReactNode }) => children,
   useI18n: () => ({ t: (key: string) => key, locale: 'en-US', setLocale: vi.fn() }),
 }));
 vi.mock('@/lib/hooks/use-theme', () => ({
@@ -93,6 +94,7 @@ async function renderRail({
     onRenameSession: vi.fn(async () => null),
     onOpenSearch,
     onOpenSettings: vi.fn(),
+    onOpenGuide: vi.fn(),
     activeView,
     onOpenView,
     resizeHandle: null as ReactNode,
@@ -204,6 +206,32 @@ describe('the host extension slots', () => {
     accountBadge: true,
   };
 
+  it.each([false, true])('leaves out the entries it hides, collapsed=%s', async (collapsed) => {
+    // Two features of a host, each hiding its own.
+    const extensions = mergeWorkbenchShellExtensions(
+      { hidden: ['library', 'docs'] },
+      { hidden: ['settings', 'github'] },
+    );
+    await renderRail({ extensions, collapsed });
+    expect(byTestId('pro-nav-my-courses')).not.toBeNull();
+    expect(byTestId('pro-nav-library')).toBeNull();
+    await openAccountMenu();
+    for (const entry of ['settings', 'docs', 'github']) {
+      expect(byTestId(`workspace-account-${entry}`), entry).toBeNull();
+    }
+    expect(byTestId('workspace-account-language')).not.toBeNull();
+    expect(byTestId('workspace-account-about')).not.toBeNull();
+  });
+
+  it('leaves no empty group when the last entries of the account menu are hidden', async () => {
+    const extensions = { hidden: ['guide', 'about', 'docs', 'github'] } as const;
+    await renderRail({ extensions });
+    const menu = await openAccountMenu();
+    expect(byTestId('workspace-account-onboarding')).toBeNull();
+    expect(byTestId('workspace-account-about')).toBeNull();
+    expect(menu.querySelector('[role="separator"]')).toBeNull();
+  });
+
   it('renders nothing extra upstream', async () => {
     await renderRail();
     expect(document.querySelector('[data-testid^="pro-nav-host-"]')).toBeNull();
@@ -212,6 +240,9 @@ describe('the host extension slots', () => {
     const menu = await openAccountMenu();
     expect(menu.querySelector('[data-testid="workspace-account-host-items"]')).toBeNull();
     expect(menu.querySelector('[data-testid="workspace-account-sign-out"]')).toBeNull();
+    for (const entry of ['settings', 'docs', 'github']) {
+      expect(byTestId(`workspace-account-${entry}`), entry).not.toBeNull();
+    }
   });
 
   it('adds the host’s rail entries after the built-ins, as pages or links', async () => {
@@ -381,6 +412,22 @@ describe('the host extension slots', () => {
     expect(menu.querySelector('[data-testid="workspace-account-profile"]')).toBeNull();
   });
 
+  it('keeps the profile editor where the host leaves the profile to the learner', async () => {
+    await act(async () => useUserProfileStore.getState().setNickname('Grace'));
+    const identity = { signedIn: true, detail: 'ada@example.com', profileEditable: true };
+    await renderRail({ extensions: { identity } });
+    expect(byTestId('workspace-account')?.textContent).toContain('Grace');
+    const menu = await openAccountMenu();
+    const profile = menu.querySelector('[data-testid="workspace-account-profile"]');
+    expect(profile?.textContent).toContain('ada@example.com');
+  });
+
+  it.each([false, true])('shows the rail footer, collapsed=%s', async (collapsed) => {
+    const railFooter = (mini: boolean) => createElement('i', null, mini ? 'icon' : 'Upgrade');
+    await renderRail({ extensions: { railFooter }, collapsed });
+    expect(document.querySelector('i')?.textContent).toBe(collapsed ? 'icon' : 'Upgrade');
+  });
+
   it('shows a sign-in entry for a signed-out user, and sign-out for a signed-in one', async () => {
     const onSelect = vi.fn();
     await renderRail({
@@ -469,5 +516,94 @@ describe('merging nested providers', () => {
     );
     const latest = seen.mock.calls.at(-1)![0] as WorkbenchShellExtensions;
     expect(latest.accountMenuItems?.map((item) => item.id)).toEqual(['x', 'y']);
+  });
+});
+
+describe('the phone’s My page', () => {
+  async function renderMy(extensions: WorkbenchShellExtensions = {}) {
+    const { WorkspaceMobileMy } =
+      await import('@/components/workbench/workspace/WorkspaceMobileMy');
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const props = { onOpenCourses: vi.fn(), onOpenSettings: vi.fn() };
+    await act(async () =>
+      root.render(
+        createElement(
+          WorkbenchShellExtensionsProvider,
+          { value: extensions },
+          createElement(WorkspaceMobileMy, props),
+        ),
+      ),
+    );
+    return props;
+  }
+
+  it('without a host: the learner profile, my courses and the preferences', async () => {
+    const props = await renderMy();
+    expect(document.querySelector('[data-profile-bio]')).not.toBeNull();
+    expect(byTestId('workspace-mobile-my-sign-in')).toBeNull();
+    expect(byTestId('workspace-mobile-my-sign-out')).toBeNull();
+    expect(byTestId('workspace-mobile-my-language')).not.toBeNull();
+    expect(byTestId('workspace-mobile-my-theme')).not.toBeNull();
+    await act(async () => byTestId('workspace-mobile-my-courses')!.click());
+    expect(props.onOpenCourses).toHaveBeenCalledOnce();
+    await act(async () => byTestId('workspace-mobile-my-settings')!.click());
+    expect(props.onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it('leaves out the settings a host hides, and keeps language and theme', async () => {
+    await renderMy({ hidden: ['settings'] });
+    expect(byTestId('workspace-mobile-my-settings')).toBeNull();
+    expect(byTestId('workspace-mobile-my-language')).not.toBeNull();
+    expect(byTestId('workspace-mobile-my-theme')).not.toBeNull();
+  });
+
+  it('with a host: its identity, summary, entries and sign-out', async () => {
+    const onSignOut = vi.fn();
+    const onSelect = vi.fn();
+    await renderMy({
+      identity: { signedIn: true, name: 'Lin', detail: 'lin@example.com', onSignOut },
+      accountSummary: '120 left',
+      accountMenuItems: [
+        { id: 'usage', label: 'Usage', icon: Receipt, onSelect },
+        { id: 'help', label: 'Help', href: 'https://example.com/help', external: true },
+      ],
+    });
+    expect(document.querySelector('[data-profile-bio]')).toBeNull();
+    expect(byTestId('workspace-mobile-my')?.textContent).toContain('lin@example.com');
+    expect(byTestId('workspace-mobile-my-summary')?.textContent).toBe('120 left');
+    await act(async () => byTestId('workspace-mobile-my-item-usage')!.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(byTestId('workspace-mobile-my-item-help')?.getAttribute('href')).toBe(
+      'https://example.com/help',
+    );
+    await act(async () => byTestId('workspace-mobile-my-sign-out')!.click());
+    expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the detail the host gives', { detail: 'lin@example.com' }, 'lin@example.com'],
+    ['nothing where it gives none', {}, undefined],
+  ])('with an editable profile: the editor, and under it %s', async (_, given, shown) => {
+    await renderMy({ identity: { signedIn: true, profileEditable: true, ...given } });
+    const editor = document.querySelector('[data-profile-bio]')!;
+    const detail = byTestId('workspace-mobile-my-detail');
+    expect(editor).not.toBeNull();
+    expect(detail?.textContent).toBe(shown);
+    if (detail) {
+      expect(editor.compareDocumentPosition(detail)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  });
+
+  it('signed out: the host’s sign-in, and no way to sign out', async () => {
+    const onSelect = vi.fn();
+    await renderMy({
+      identity: { signedIn: false, signIn: { label: 'Log in', onSelect }, onSignOut: vi.fn() },
+    });
+    await act(async () => byTestId('workspace-mobile-my-sign-in')!.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(byTestId('workspace-mobile-my-sign-out')).toBeNull();
   });
 });

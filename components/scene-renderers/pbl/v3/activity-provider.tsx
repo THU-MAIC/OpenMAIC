@@ -1,4 +1,5 @@
 'use client';
+import { studyClient } from '@/lib/pbl/study-client';
 import {
   createContext,
   useContext,
@@ -47,15 +48,11 @@ export function PblActivityProvider({
     }
     let nextWake = 0;
     const current = createPblActivity(
-      async () => {
-        const response = await fetch('/api/pbl/v3/activity', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' },
-          body: JSON.stringify({ stageId: classroomId, sceneId }),
-          signal: AbortSignal.timeout(10_000),
-        });
-        return response.ok && (await response.json()).recorded === true;
-      },
+      (idempotencyKey) =>
+        studyClient.recordPblActivity(
+          { idempotencyKey, body: { courseId: classroomId, sceneId } },
+          { signal: AbortSignal.timeout(10_000) },
+        ),
       () => {
         if (Date.now() < nextWake) return;
         nextWake = Date.now() + 1000;

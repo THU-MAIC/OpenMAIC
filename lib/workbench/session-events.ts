@@ -6,11 +6,12 @@
  * A dropped connection is opened again by the source itself, from the last
  * event it had. A refusal closes the source for good, though it may well pass
  * (too many streams, a Runtime that restarts), so this opens a new one after a
- * backoff, from the last event as well. Only a conversation that is not, or no
- * longer, this owner's ends it.
+ * backoff, from the last event as well. What ends it is a conversation that is
+ * not, or no longer, this owner's, and a sign-in that ended.
  */
 import type { RunEventSource } from '@/lib/generation-run-client/follower';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
+import { isSignedOut } from '@/lib/i18n/error-text';
+import { FetchEventSource, type FetchEventSourceOptions } from '@/lib/utils/fetch-event-source';
 import {
   operationUrl,
   type CaughtUpFrame,
@@ -30,6 +31,8 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 
 export interface SessionEventHandlers {
+  /** Whether to go on listening in a hidden page (see `FetchEventSourceOptions`). */
+  readonly keepWhenHidden?: () => boolean;
   /**
    * An event, in order and never twice. Whether it is `live` is the server's
    * word: after a reconnection, what was missed comes as `backlog` again.
@@ -46,7 +49,7 @@ export interface SessionEventHandlers {
 }
 
 export interface SessionEventsDeps {
-  readonly open?: (url: string) => RunEventSource;
+  readonly open?: (url: string, options: FetchEventSourceOptions) => RunEventSource;
   /** A [0, 1) source for the backoff's jitter (tests fix it). */
   readonly random?: () => number;
 }
@@ -64,7 +67,10 @@ export function followSessionEvents(
   after: number,
   types: readonly string[],
   handlers: SessionEventHandlers,
-  { open = (url) => new FetchEventSource(url), random = Math.random }: SessionEventsDeps = {},
+  {
+    open = (url, options) => new FetchEventSource(url, options),
+    random = Math.random,
+  }: SessionEventsDeps = {},
 ): () => void {
   let seen = after;
   let failures = 0;
@@ -73,7 +79,9 @@ export function followSessionEvents(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const connect = () => {
-    const current = open(sessionEventsUrl(id, seen));
+    const current = open(sessionEventsUrl(id, seen), {
+      keepWhenHidden: handlers.keepWhenHidden,
+    });
     source = current;
     /** The frame, or undefined for one that is malformed or of a source left behind. */
     const read = <Frame>({ data }: MessageEvent<string>): Frame | undefined => {
@@ -112,7 +120,7 @@ export function followSessionEvents(
       }
       source = null;
       const code = current.refusalCode ?? null;
-      if (FINAL_REFUSALS.has(code ?? '')) {
+      if (FINAL_REFUSALS.has(code ?? '') || isSignedOut(code)) {
         closed = true;
         handlers.onRefused(code, true);
         return;

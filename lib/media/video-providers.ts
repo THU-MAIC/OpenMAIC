@@ -77,42 +77,11 @@ const MINIMAX_H3_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] as const
 /** MiniMax documents no H3 defaults (all three fields are required); these are ours. */
 const MINIMAX_H3_DEFAULTS = { resolution: '768p', aspectRatio: '16:9', duration: 6 } as const;
 
-/**
- * Grok Imagine Video text-to-video values, from the REST reference and the
- * video generation guide:
- * https://docs.grok.com/developers/rest-api-reference/inference/videos
- * https://docs.grok.com/developers/model-capabilities/video/generation
- * The request accepts 1080p, but grok-imagine-video renders up to 720p.
- * An unset duration stays 6 s, the length this app has always requested,
- * rather than Grok's own default of 8 s; 8 s is still accepted when asked for.
- */
-const GROK_IMAGINE_VIDEO: VideoCapabilities = {
-  resolutions: ['480p', '720p'],
-  aspectRatios: ['16:9', '1:1', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'],
-  durations: { min: 1, max: 15 },
-  defaults: { resolution: '480p', aspectRatio: '16:9', duration: 6 },
-};
-
-/**
- * HappyHorse text-to-video values, from Model Studio's API reference:
- * https://www.alibabacloud.com/help/en/model-studio/happyhorse-text-to-video-api-reference
- * The reference lists 480P with no model restriction; the 1.0 price page
- * names only 720P and 1080P. An unset resolution stays 720p, the tier this
- * app has always requested, rather than HappyHorse's own default of 1080P;
- * 1080p is still accepted when asked for.
- */
-const HAPPYHORSE_1_0: VideoCapabilities = {
-  resolutions: ['480p', '720p', '1080p'],
-  aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
-  durations: { min: 3, max: 15 },
-  defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
-};
-
-/** Whole seconds 4–15; one quality tier. An unset field is what the service itself uses. */
+/** Whole seconds 4–12; one quality tier. An unset field is what the service itself uses. */
 const OLIVE_VIDEO: VideoCapabilities = {
   resolutions: ['720p'],
   aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  durations: { min: 4, max: 15 },
+  durations: { min: 4, max: 12 },
   defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
 };
 
@@ -199,36 +168,6 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     ],
     // Any other model id: the Hailuo 2.3 values.
     videoCapabilities: MINIMAX_HAILUO,
-  },
-  'grok-video': {
-    id: 'grok-video',
-    name: 'Grok Video (xAI)',
-    requiresApiKey: true,
-    defaultBaseUrl: 'https://api.x.ai/v1',
-    models: [
-      {
-        id: 'grok-imagine-video',
-        name: 'Grok Imagine Video',
-        videoCapabilities: GROK_IMAGINE_VIDEO,
-      },
-    ],
-    // Any other model id: the grok-imagine-video values.
-    videoCapabilities: GROK_IMAGINE_VIDEO,
-  },
-  happyhorse: {
-    id: 'happyhorse',
-    name: 'HappyHorse',
-    requiresApiKey: true,
-    defaultBaseUrl: 'https://dashscope.aliyuncs.com',
-    models: [
-      {
-        id: 'happyhorse-1.0-t2v',
-        name: 'HappyHorse 1.0 T2V',
-        videoCapabilities: HAPPYHORSE_1_0,
-      },
-    ],
-    // Any other model id: the 1.0 values.
-    videoCapabilities: HAPPYHORSE_1_0,
   },
   'olive-video': {
     id: 'olive-video',

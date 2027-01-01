@@ -61,7 +61,8 @@ export class TokenEndpointError extends Error {
     readonly status: number,
     readonly oauthError: string | undefined,
   ) {
-    super(`ChatGPT token endpoint answered HTTP ${status}${oauthError ? ` (${oauthError})` : ''}`);
+    const code = /^[a-z_]{1,64}$/.test(oauthError ?? '') ? ` (${oauthError})` : '';
+    super(`ChatGPT token endpoint answered HTTP ${status}${code}`);
     this.name = 'TokenEndpointError';
   }
 

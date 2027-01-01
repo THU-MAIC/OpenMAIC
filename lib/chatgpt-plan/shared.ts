@@ -18,17 +18,6 @@ export const CHATGPT_USAGE_SETTINGS_URL = 'https://chatgpt.com/settings/usage';
  */
 export const CHATGPT_PLAN_CALLBACK_PATH = '/auth/callback';
 
-export const CHATGPT_PLAN_API = {
-  status: '/api/chatgpt-plan/status',
-  signIn: '/api/chatgpt-plan/sign-in',
-  callback: '/api/chatgpt-plan/callback',
-  notice: '/api/chatgpt-plan/notice',
-  attempt: '/api/chatgpt-plan/attempt',
-  forget: '/api/chatgpt-plan/forget-registration',
-  disconnect: '/api/chatgpt-plan/disconnect',
-  models: '/api/chatgpt-plan/models',
-} as const;
-
 /** Why the provider cannot be offered here. */
 export type ChatGPTPlanUnavailableReason = 'disabled' | 'not-personal-installation';
 
@@ -74,7 +63,7 @@ export type ChatGPTPlanAttemptOutcome =
 
 export type ChatGPTPlanMessageKey = keyof typeof en.settings.chatgptPlan;
 
-/** Failures of the ChatGPT connection itself; routes report the code as `reason`. */
+/** Failures of the ChatGPT connection itself; the Runtime reports the code as `reason`. */
 export type ChatGPTPlanErrorCode =
   /** The provider is off here, or the caller does not own this personal installation. */
   | 'unavailable'
@@ -97,7 +86,7 @@ export type ChatGPTPlanErrorCode =
   | 'upstream';
 
 /**
- * What each connection failure answers: the status of the route and the
+ * What each connection failure answers: the status of the operation and the
  * message under `settings.chatgptPlan`, whose en-US entry is also the English
  * text the server sends with it.
  */
@@ -115,13 +104,18 @@ export const CHATGPT_PLAN_FAILURES = {
   upstream: { status: 502, key: 'errorFailed' },
 } as const satisfies Record<ChatGPTPlanErrorCode, { status: number; key: ChatGPTPlanMessageKey }>;
 
-/** The message key for a failure code a route reported, if it is a connection failure. */
+/** The message key for a failure code the Runtime reported, if it is a connection failure. */
 export function chatGPTPlanFailureKey(
   reason: string | undefined,
 ): ChatGPTPlanMessageKey | undefined {
   return reason !== undefined && Object.hasOwn(CHATGPT_PLAN_FAILURES, reason)
     ? CHATGPT_PLAN_FAILURES[reason as ChatGPTPlanErrorCode].key
     : undefined;
+}
+
+/** The message key for the end of a sign-in, as the Runtime names it, that did not connect. */
+export function chatGPTPlanOutcomeKey(outcome: string): ChatGPTPlanMessageKey | undefined {
+  return chatGPTPlanFailureKey(outcome) ?? chatGPTPlanFailureKey(`sign-in-${outcome}`);
 }
 
 /**

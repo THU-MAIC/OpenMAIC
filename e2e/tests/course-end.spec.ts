@@ -73,7 +73,11 @@ const pblProject: PBLProjectV2 = {
   updatedAt: '2026-07-14T00:00:00.000Z',
 };
 
-async function openCourse(page: Page, lastPage: 'slide' | 'interactive' | 'pbl' | 'quiz') {
+async function openCourse(
+  page: Page,
+  lastPage: 'slide' | 'interactive' | 'pbl' | 'quiz',
+  stageName = 'Course end e2e',
+) {
   const stageId = uniqueStageId('course-end-e2e');
   const scenes = [0, 1, 2].map((order) => {
     const type = order === 2 ? lastPage : 'slide';
@@ -132,7 +136,7 @@ async function openCourse(page: Page, lastPage: 'slide' | 'interactive' | 'pbl' 
   await seedServerDocument(page, {
     stage: {
       id: stageId,
-      name: 'Course end e2e',
+      name: stageName,
       description: 'Course end spec fixture',
       createdAt: 1785900000000,
       updatedAt: 1785900000000,
@@ -199,6 +203,72 @@ test.describe('Course end', () => {
     await nextScene.click();
     await page.getByTestId('course-end-restart').click();
     await expect(page.getByText('1/3', { exact: true })).toBeVisible();
+  });
+
+  test('keeps a long course name from pushing the card out of a short stage', async ({ page }) => {
+    const longName =
+      '请为高中生设计一门关于二次函数的课程，要求如下：\n\n| 项目 | 要求 |\n| --- | --- |\n' +
+      '| 学段 | 高中一年级 |\n| 课时 | 2 课时 |\n'.repeat(8);
+    await openCourse(page, 'slide', longName);
+
+    const nextScene = page.getByRole('button', { name: 'Next scene' });
+    await nextScene.click();
+    await nextScene.click();
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await nextScene.click();
+    await expect(page.getByTestId('course-end')).toBeVisible();
+
+    const bounds = await page.evaluate(() => {
+      const rootEl = document.querySelector<HTMLElement>('[data-testid="course-end"]')!;
+      const root = rootEl.getBoundingClientRect();
+      const card = document
+        .querySelector('[data-testid="course-end-card"]')!
+        .getBoundingClientRect();
+      const medal = document.querySelector('.ce-medal')!.getBoundingClientRect();
+      const close = document
+        .querySelector('[data-testid="course-end-close"]')!
+        .getBoundingClientRect();
+      const topVisible = {
+        cardTop: card.top >= root.top - 1,
+        medalTop: medal.top >= root.top - 1,
+        closeTop: close.top >= root.top - 1,
+      };
+      const scrollTop = rootEl.scrollTop;
+      rootEl.scrollTop = rootEl.scrollHeight;
+      const actions = document.querySelector('.ce-actions')!.getBoundingClientRect();
+      return {
+        topVisible,
+        scrollTop,
+        scrolled: rootEl.scrollTop > 0,
+        actionsBottom: actions.bottom <= root.bottom + 1,
+      };
+    });
+    expect(bounds.topVisible).toEqual({ cardTop: true, medalTop: true, closeTop: true });
+    expect(bounds.scrollTop).toBe(0);
+    expect(bounds.scrolled).toBe(true);
+    expect(bounds.actionsBottom).toBe(true);
+
+    // On a normal stage the clamped title leaves the whole card in view.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const fitted = await page.evaluate(() => {
+      const rootEl = document.querySelector<HTMLElement>('[data-testid="course-end"]')!;
+      const root = rootEl.getBoundingClientRect();
+      const card = document
+        .querySelector('[data-testid="course-end-card"]')!
+        .getBoundingClientRect();
+      const title = document.querySelector('.ce-title')!.getBoundingClientRect();
+      const lineHeight = parseFloat(
+        getComputedStyle(document.querySelector('.ce-title')!).lineHeight,
+      );
+      return {
+        cardInside: card.top >= root.top - 1 && card.bottom <= root.bottom + 1,
+        titleLines: Math.round(title.height / lineHeight),
+        scrollTop: rootEl.scrollTop,
+      };
+    });
+    expect(fitted.cardInside).toBe(true);
+    expect(fitted.titleLines).toBeLessThanOrEqual(3);
+    expect(fitted.scrollTop).toBe(0);
   });
 
   test('one Escape closes a settled interactive completion card after toggling fullscreen', async ({

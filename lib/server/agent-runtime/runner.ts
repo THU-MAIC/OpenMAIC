@@ -116,12 +116,14 @@ import { findDeletedUserSkill } from './user-skills';
 import { AgentMessageLogReader, listAgentUserMessages } from './user-messages';
 import { subscribeAgentEventWakeup } from './event-notify-bus';
 import { getBackgroundDocumentStore } from './owner-scoped-documents';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
 import { readSessionTurnAttributes } from '@/lib/persistence/session-turn-attributes';
 import type { GenerationExecutionContext } from '@/lib/server/generation-run-hooks';
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import {
   classifyHostFailure,
+  hostNeedsCurrentOwner,
   runGenerationExecution,
 } from '@/lib/server/generation-run-hooks/runtime';
 import { connectionsOf } from '@/lib/server/connection-text';
@@ -132,6 +134,7 @@ import {
   withCourseGenerationNotice,
   type CourseGeneration,
 } from './course-generation';
+import { courseUrl } from './course-stage';
 import { assertCurrentStageMutationActive } from './mutation-fence';
 import { inventorySlide } from './course-edit/apply';
 import {
@@ -169,7 +172,13 @@ export const MINIMAL_AGENT_TOOL_NAMES = new Set(['ask_user']);
  * when fetching is enabled, and untrusted-content policy always, and
  * the materials block always — static guidance, independent of the material set.
  */
+/**
+ * Whether this worker cannot go on with the session: it lost its lease, or the
+ * database. Without the database nothing more of the run can be recorded, so it
+ * stops as after a lost lease, and the next claim resumes from what is stored.
+ */
 function isLeaseLostError(error: unknown): boolean {
+  if (isDatabaseConnectionError(error)) return true;
   let current = error;
   const visited = new Set<unknown>();
   while (current && typeof current === 'object' && !visited.has(current)) {
@@ -895,7 +904,9 @@ export function composeCourseRefsText(
 ): string {
   if (refs.length === 0) return text;
   const label = refs.length === 1 ? 'classroom' : 'classrooms';
-  const list = refs.map((ref) => `"${ref.title}" (${ref.stageId})`).join(', ');
+  const list = refs
+    .map((ref) => `"${ref.title}" (${ref.stageId}, ${courseUrl(ref.stageId)})`)
+    .join(', ');
   const notices = refs.flatMap((ref) => {
     const generation = generations[ref.stageId];
     return generation ? [` "${ref.title}": ${courseGenerationNotice(generation)}`] : [];
@@ -908,9 +919,9 @@ export function composeFollowUpText(message: FollowUpMessage): string {
   if (message.materials?.length) {
     const list = message.materials
       .map((material) => {
-        const id = material.materialId ?? 'attached material';
+        const id = material.materialId ? ` [materialId: ${material.materialId}]` : '';
         const mime = material.mime ?? 'unknown mime';
-        return `"${material.originalName ?? id}" (${mime}, ${material.bytes ?? 0} bytes)`;
+        return `"${material.originalName ?? 'attached material'}" (${mime}, ${material.bytes ?? 0} bytes)${id}`;
       })
       .join(', ');
     blocks.push(
@@ -1224,13 +1235,17 @@ function turnFailure(message: string, cause: unknown) {
 }
 
 /** What a host's `wrapExecution` is told of the claimed run. */
-async function agentRunContext(meta: ClaimedAgentSession): Promise<GenerationExecutionContext> {
+type AgentRunContext = Extract<GenerationExecutionContext, { kind: 'agent-session' }>;
+
+async function agentRunContext(meta: ClaimedAgentSession): Promise<AgentRunContext> {
   const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
   return {
     kind: 'agent-session',
     sessionId: meta.id,
     ownerId: meta.ownerId,
-    currentOwnerId: wrapped ? await canonicalizeStoredOwner(meta.ownerId) : meta.ownerId,
+    currentOwnerId: hostNeedsCurrentOwner()
+      ? await canonicalizeStoredOwner(meta.ownerId)
+      : meta.ownerId,
     stageId: meta.stageId,
     attributes: wrapped ? await readSessionTurnAttributes(meta.id) : {},
     attempt: meta.attempt,
@@ -1556,7 +1571,9 @@ async function executeSession(
           markLeaseLost();
         }
       })
-      .catch((error) => log.warn(`session ${id}: heartbeat failed`, error));
+      .catch((error) => {
+        if (!isDatabaseConnectionError(error)) log.warn(`session ${id}: heartbeat failed`, error);
+      });
   }, config.heartbeatIntervalMs);
   heartbeatTimer.unref?.();
 
@@ -1636,7 +1653,7 @@ async function executeSession(
     modelFailure = error;
   };
 
-  const work = async (): Promise<void> => {
+  const work = async (attributes: AgentRunContext['attributes']): Promise<void> => {
     const recovery = await loadEntryHistory();
     const historyMessages = recovery.messages;
     const plan = planResume(historyMessages);
@@ -1933,19 +1950,10 @@ async function executeSession(
       meta.ownerId,
       mutationFence,
     )) as CourseStore;
-    // The detached media jobs' document store: same owner binding and write
-    // boundary as the run's store, but fenced only by the stage-mutation
-    // discipline, NOT by the run lease. A background generate_video job
-    // legitimately patches the document minutes after its run ended, when
-    // the lease is already released; wiring the run's store there would make
-    // every post-run patch throw AgentSessionLeaseLostError.
     // The owner the run's courses belong to now. A claim can move the run's
     // owner to an account mid-run; the probe then sees the moved courses as
     // the run's own, as the forwarding stores above do.
     const currentOwner = () => canonicalizeStoredOwner(meta.ownerId);
-    const mediaJobStore = (await getBackgroundDocumentStore(meta.ownerId, async () => {
-      assertCurrentStageMutationActive();
-    })) as CourseStore;
     const resolveFollowUpElementContext = async (
       message: FollowUpMessage,
     ): Promise<FollowUpMessage> => {
@@ -2062,10 +2070,23 @@ async function executeSession(
           const supportsVision = driver.connection.modelInfo?.capabilities?.vision === true;
           const courseDeps: Parameters<typeof buildDslCourseToolset>[0] = {
             projectFence: mutationFence,
+            currentOwner,
             supportsVision,
             locale: () => runLocale,
             store: ownerScopedStore,
-            backgroundStore: mediaJobStore,
+            startVideo: async (ref, options) => {
+              const { startChatVideo } = await import('@/lib/server/generation/run/media-start');
+              await startChatVideo(
+                await currentOwner(),
+                { sessionId: id, attempt, ref, options },
+                attributes,
+              );
+            },
+            readVideos: async (stageId, refs) => {
+              if (!refs.length) return new Map();
+              const { readChatVideos } = await import('@/lib/server/generation/run/store');
+              return readChatVideos(await currentOwner(), stageId, refs);
+            },
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,
             videoOptions: capabilities.videoOptions,
@@ -2133,6 +2154,7 @@ async function executeSession(
               }),
           });
           const materialTools = buildMaterialTools({
+            imageAssetOwnerId: supportsVision ? meta.ownerId : undefined,
             sessionId: id,
             onLibraryChanged: onMaterialLibraryChanged,
             extractionWatcher,
@@ -2388,6 +2410,7 @@ async function executeSession(
             contextWindow: trace.contextWindow,
             targetTokens: trace.targetTokens,
             reservedOutputTokens: trace.effectiveOutputTokens,
+            ...(trace.lastToolGroupCut ? { toolGroupCut: trace.lastToolGroupCut } : {}),
             ...((reason === 'summary_failed' || reason === 'summary_input_too_large') &&
             trace.lastSummaryFailure
               ? { summaryFailure: trace.lastSummaryFailure }
@@ -3074,7 +3097,7 @@ async function executeSession(
   // before the run started fails it as a setup failure does, and the message
   // stays for the next one.
   const execution = await agentRunContext(meta).then(
-    (context) => runGenerationExecution(context, () => runToEnd(work)),
+    (context) => runGenerationExecution(context, () => runToEnd(() => work(context.attributes))),
     (error: unknown) => ({ ran: false as const, error }),
   );
   if (!execution.ran) await runToEnd(() => Promise.reject(execution.error));
@@ -3110,7 +3133,10 @@ export function startAgentRunner(
           at: Date.now(),
         }),
       )
-      .catch((error) => log.warn(`runner ${PROCESS_WORKER_ID}: capacity heartbeat failed`, error));
+      .catch((error) => {
+        if (isDatabaseConnectionError(error)) return;
+        log.warn(`runner ${PROCESS_WORKER_ID}: capacity heartbeat failed`, error);
+      });
   };
   speakCapacity();
   const capacityTimer = setInterval(() => speakCapacity(), config.heartbeatIntervalMs);
@@ -3160,7 +3186,9 @@ export function startAgentRunner(
         if (!claimed) break;
       }
     } catch (error) {
-      if (!retireIncompatibleRunner(ctx, error)) log.error('claim scan failed', error);
+      if (!retireIncompatibleRunner(ctx, error) && !isDatabaseConnectionError(error)) {
+        log.error('claim scan failed', error);
+      }
     } finally {
       scanning = false;
     }

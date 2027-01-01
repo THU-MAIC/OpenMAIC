@@ -428,4 +428,93 @@ describe('narrateScene degradation in executeGenerationRun', () => {
       expect.anything(),
     );
   });
+
+  it('counts skipped speech actions as narrationUnvoiced when no server TTS target is available', async () => {
+    const claim = seedRun();
+    const narrateClip = vi.fn();
+    const services = makeServices({
+      narrationTarget: vi.fn(async () => null),
+      narrateClip,
+    });
+
+    const outcome = await executeGenerationRun(claim, {
+      services,
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome).toBe('completed');
+    expect(narrateClip).not.toHaveBeenCalled();
+    expect(fakeState.run?.narrationUnvoiced).toBe(3);
+
+    const sceneCommits = fakeState.commits.filter((commit) =>
+      commit.step?.id.endsWith(':narration'),
+    );
+    expect(sceneCommits.map((commit) => commit.patch?.narrationUnvoiced)).toEqual([2, 1]);
+    for (const scene of fakeState.savedScenes) {
+      for (const speech of speechActionsOf(scene)) {
+        expect(speech).not.toHaveProperty('audioId');
+      }
+    }
+  });
+
+  it('counts only non-blank unvoiced speech actions when no server TTS target is available', async () => {
+    const claim = seedRun();
+    const scene0 = makeScene(OUTLINES[0]!, []);
+    scene0.actions = [
+      { id: 's1-voiced', type: 'speech', text: 'Already voiced', audioId: 'asset-existing' },
+      { id: 's1-blank', type: 'speech', text: '   ' },
+      { id: 's1-missing', type: 'speech', text: 'Needs audio' },
+    ];
+    const scene1 = makeScene(OUTLINES[1]!, []);
+    scene1.actions = [{ id: 's2-voiced', type: 'speech', text: 'Has audio', audioId: 'asset-2' }];
+    fakeState.steps.set('scene:0:actions', { scene: scene0, previousSpeeches: [] });
+    fakeState.steps.set('scene:1:actions', { scene: scene1, previousSpeeches: [] });
+
+    const services = makeServices({
+      narrationTarget: vi.fn(async () => null),
+      narrateClip: vi.fn(),
+    });
+
+    const outcome = await executeGenerationRun(claim, {
+      services,
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome).toBe('completed');
+    expect(fakeState.run?.narrationUnvoiced).toBe(1);
+
+    const sceneCommits = fakeState.commits.filter((commit) =>
+      commit.step?.id.endsWith(':narration'),
+    );
+    expect(sceneCommits[0]?.patch?.narrationUnvoiced).toBe(1);
+    expect(sceneCommits[1]?.patch).not.toHaveProperty('narrationUnvoiced');
+  });
+
+  it('does not count skipped speech actions as narrationUnvoiced when browser-native TTS is selected', async () => {
+    const claim = seedRun();
+    const narrateClip = vi.fn();
+    const isBrowserNativeNarration = vi.fn(async () => true);
+    const services = makeServices({
+      narrationTarget: vi.fn(async () => null),
+      isBrowserNativeNarration,
+      narrateClip,
+    });
+
+    const outcome = await executeGenerationRun(claim, {
+      services,
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome).toBe('completed');
+    expect(isBrowserNativeNarration).toHaveBeenCalledTimes(2);
+    expect(narrateClip).not.toHaveBeenCalled();
+    expect(fakeState.run?.narrationUnvoiced).toBe(0);
+
+    const sceneCommits = fakeState.commits.filter((commit) =>
+      commit.step?.id.endsWith(':narration'),
+    );
+    for (const commit of sceneCommits) {
+      expect(commit.patch).not.toHaveProperty('narrationUnvoiced');
+    }
+  });
 });

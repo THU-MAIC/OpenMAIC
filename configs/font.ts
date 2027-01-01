@@ -32,7 +32,7 @@ export const FONTS: readonly FontEntry[] = [
   { label: '思源黑体', value: 'Noto Sans SC' },
   { label: '思源宋体', value: 'Noto Serif SC' },
   { label: '霞鹜文楷', value: 'LXGW WenKai' },
-  { label: '站酷快乐体', value: 'ZCOOL KuaiLe' },
+  { label: '龙藏体', value: 'Long Cang' },
   // Latin
   { label: 'Inter', value: 'Inter' },
   { label: 'Roboto', value: 'Roboto' },

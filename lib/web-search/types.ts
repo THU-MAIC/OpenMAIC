@@ -11,8 +11,6 @@ export type WebSearchProviderId =
   | 'firecrawl'
   | 'jina'
   | 'bocha'
-  | 'brave'
-  | 'baidu'
   | 'claude'
   | 'deepseek'
   | 'kimi'
@@ -20,15 +18,6 @@ export type WebSearchProviderId =
   | 'doubao'
   | 'searxng'
   | 'olive';
-
-/**
- * Baidu sub-source toggles
- */
-export interface BaiduSubSources {
-  webSearch: boolean;
-  baike: boolean;
-  scholar: boolean;
-}
 
 /**
  * Web Search Provider Configuration

@@ -1,6 +1,7 @@
 import 'server-only';
 import { applicationLaunchCommand } from '../application-command';
 import type { VerificationInputs } from './author';
+import { PROJECT_COMPLETION_TOKENS } from './model-client';
 
 // Two JPEGs including base64 expansion fit a 256 KiB tool result.
 const MAX_IMAGE_BYTES = 80 * 1024;
@@ -75,7 +76,7 @@ class Model(BaseHTTPRequestHandler):
                 return self.send_error(400)
             body = json.loads(self.rfile.read(length))
             system, user = body['messages']
-            if (body['model'] != 'project' or body['stream'] is not False or body['max_tokens'] != 768
+            if (body['model'] != 'project' or body['stream'] is not False or body['max_tokens'] != ${PROJECT_COMPLETION_TOKENS}
                     or system['role'] != 'system' or not system['content'].strip() or user['role'] != 'user'):
                 return self.send_error(400)
             calls[0] = json.loads(user['content'])

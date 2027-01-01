@@ -104,7 +104,6 @@ const HOSTILE = {
   authorization: 'Bearer stolen-token',
   'proxy-authorization': 'Basic c3RvbGVu',
   'x-openmaic-principal': forgedPrincipal,
-  'x-openmaic-key-scope': 'resource',
   connection: 'keep-alive, x-hop, cookie',
   'x-hop': 'one connection only',
   'keep-alive': 'timeout=5',
@@ -184,7 +183,6 @@ describe('what a browser can send to the Runtime', () => {
     });
     for (const name of [
       'proxy-authorization',
-      'x-openmaic-key-scope',
       'x-hop',
       'te',
       'trailer',
@@ -197,18 +195,27 @@ describe('what a browser can send to the Runtime', () => {
     expect(JSON.stringify(request)).not.toMatch(/stolen|c3RvbGVu|admin|evil/);
   });
 
-  it('gives a start the page’s other headers, for the host’s hook, and any other call none', async () => {
-    const headers = {
-      cookie: `${cookie}; host_session=abc`,
+  it('gives admitted commands the page’s non-credential headers without cookies, and other calls none', async () => {
+    const forwarded = {
       'x-host-tenant': 'school-7',
       'accept-language': 'de',
       'user-agent': 'browser/1',
     };
+    const headers = {
+      cookie: `${cookie}; host_session=abc`,
+      ...forwarded,
+    };
     await command('/generations', { requirement: 'x' }, headers);
+    await command(`/generations/${RUN}/confirm-outline`, { outlineRevision: 1 }, headers);
+    await command(`/generations/${RUN}/retry`, {}, headers);
+    await command('/courses/course-1/exports', { format: 'course-package' }, headers);
     await command(`/generations/${RUN}/cancel`, {}, headers);
     await browser('/generations', { headers });
-    const [start, cancel, list] = received;
-    expect(start!.headers).toMatchObject(headers);
+    const [start, confirm, retry, exported, cancel, list] = received;
+    for (const asked of [start!, confirm!, retry!, exported!]) {
+      expect(asked.headers).toMatchObject(forwarded);
+      expect(asked.headers).not.toHaveProperty('cookie');
+    }
     for (const other of [cancel!, list!]) {
       expect(other.headers).not.toHaveProperty('cookie');
       expect(other.headers).not.toHaveProperty('x-host-tenant');
@@ -239,7 +246,7 @@ describe('what a browser can send to the Runtime', () => {
     expect(received).toHaveLength(1);
   });
 
-  it('no command from another site’s page', async () => {
+  it('no change from another site’s page, with or without a key', async () => {
     const form = await browser('/generations', {
       method: 'POST',
       headers: { 'content-type': 'text/plain', 'idempotency-key': 'k' },
@@ -249,11 +256,30 @@ describe('what a browser can send to the Runtime', () => {
     for (const site of ['cross-site', 'same-site', 'none']) {
       const response = await command(`/generations/${RUN}/cancel`, {}, { 'sec-fetch-site': site });
       expect(response.status).toBe(403);
+      const call = await browser('/speech', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': site },
+        body: '{}',
+      });
+      expect(call.status).toBe(403);
     }
+    const textCall = await browser('/speech', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{}',
+    });
+    expect(textCall.status).toBe(403);
     expect(received).toHaveLength(0);
     respond = (_req, res) => json(res, 202, {});
     const own = await command('/generations', {}, { 'sec-fetch-site': 'same-origin' });
     expect(own.status).toBe(202);
+    const ownCall = await browser('/speech', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: '{}',
+    });
+    expect(ownCall.status).toBe(202);
+    expect(received.at(-1)!.headers).not.toHaveProperty('idempotency-key');
   });
 
   it('the bytes of a part as they are, up to its size, and nothing else of the request', async () => {
@@ -274,6 +300,20 @@ describe('what a browser can send to the Runtime', () => {
     expect(request!.headers).not.toHaveProperty('x-hop');
     expect((await part(new Uint8Array(MATERIAL_PART_BYTES + 1))).status).toBe(413);
     expect(received).toHaveLength(1);
+  });
+
+  it('the JSON of a PUT that takes JSON, as JSON', async () => {
+    respond = (_req, res) => json(res, 200, { position: null });
+    const body = JSON.stringify({ sceneId: 'p1', actionIndex: 0 });
+    const response = await browser('/courses/c1/progress', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(response.status).toBe(200);
+    expect(received[0]).toMatchObject({ method: 'PUT', url: '/v1/courses/c1/progress' });
+    expect(received[0]!.headers['content-type']).toBe('application/json');
+    expect(received[0]!.bytes.toString()).toBe(body);
   });
 
   it('no body beyond the operation’s limit, declared or not', async () => {
@@ -336,6 +376,24 @@ describe('what comes back', () => {
     expect(JSON.stringify([...response.headers])).not.toContain(SERVICE_KEY);
   });
 
+  it.each([
+    ['a start', '/generations'],
+    ['a start of media', '/generations/media'],
+    ['a confirmation', `/generations/${RUN}/confirm-outline`],
+    ['a Retry', `/generations/${RUN}/retry`],
+    ['an export', '/courses/course-1/exports'],
+  ])('a host’s 401 for %s, with the cookies that renew the sign-in', async (_name, path) => {
+    const error = { code: 'SIGN_IN_AGAIN', message: 'Your session ended' };
+    respond = (_req, res) =>
+      json(res, 401, { error }, { 'set-cookie': ['host_session=; Path=/; Max-Age=0', 'b=2'] });
+    const response = await command(path);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error });
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining(['host_session=; Path=/; Max-Age=0', 'b=2']),
+    );
+  });
+
   it('503 while the Runtime is away or refuses the key, and its answers again after that', async () => {
     const unavailable = { error: { code: 'RUNTIME_UNAVAILABLE', message: expect.any(String) } };
     const previous = port;
@@ -346,15 +404,62 @@ describe('what comes back', () => {
     expect(await away.json()).toEqual(unavailable);
 
     await listen(previous);
-    respond = (_req, res) =>
-      json(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
-    const refused = await browser('/generations');
-    expect(refused.status).toBe(503);
-    expect(refused.headers.get('www-authenticate')).toBeNull();
-    expect(await refused.json()).toEqual(unavailable);
+    // The Runtime's own refusal, and that of a proxy in front of it.
+    for (const refuse of [
+      (res: ServerResponse) =>
+        json(
+          res,
+          401,
+          { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } },
+          { 'www-authenticate': 'Bearer' },
+        ),
+      (res: ServerResponse) => {
+        res.writeHead(401, { 'www-authenticate': 'Basic', 'content-type': 'text/html' });
+        res.end('<p>Log in</p>');
+      },
+    ]) {
+      respond = (_req, res) => refuse(res);
+      for (const send of [
+        () => browser('/generations'),
+        () => command(`/generations/${RUN}/retry`),
+      ]) {
+        const refused = await send();
+        expect(refused.status).toBe(503);
+        expect(refused.headers.get('www-authenticate')).toBeNull();
+        expect(await refused.json()).toEqual(unavailable);
+      }
+    }
 
     respond = (_req, res) => json(res, 200, { generations: [] });
     expect((await browser('/generations')).status).toBe(200);
+  });
+
+  it('a 401 of the operation itself, such as an account that has to sign in', async () => {
+    const error = {
+      code: 'PROVIDER_ACTION_REQUIRED',
+      message: 'Sign in',
+      reason: 'not-connected',
+      messageKey: 'settings.chatgptPlan.connectInSettings',
+    };
+    respond = (_req, res) => json(res, 401, { error });
+    const response = await browser('/plans/chatgpt-plan/models');
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error });
+  });
+
+  it('nothing about a plan to a page of another site', async () => {
+    for (const site of ['cross-site', 'same-site', 'none']) {
+      const refused = await browser('/plans/olive', {
+        headers: { 'sec-fetch-site': site },
+      });
+      expect(refused.status).toBe(403);
+    }
+    expect(received).toEqual([]);
+    const own = { headers: { 'sec-fetch-site': 'same-origin' } };
+    expect((await browser('/plans/olive', own)).status).toBe(200);
+    // Only plans are asked for with a credential of the owner.
+    const linked = { headers: { 'sec-fetch-site': 'same-site' } };
+    expect((await browser('/generations', linked)).status).toBe(200);
   });
 
   it('nothing from another address the Runtime redirects to', async () => {
@@ -402,6 +507,7 @@ describe('what comes back', () => {
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache, no-transform',
+          'x-accel-buffering': 'no',
         });
         res.write('id: 1\nevent: a\ndata: {}\n\n');
       };
@@ -414,6 +520,7 @@ describe('what comes back', () => {
     expect(received[0]!.headers['last-event-id']).toBe('41');
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(response.headers.get('cache-control')).toContain('no-transform');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
     // Each frame arrives while the stream is open, not when it ends.
@@ -464,6 +571,31 @@ it('keeps project reads and commands behind the same-origin browser boundary', a
   expect(received[0]?.url).toBe('/v1' + path);
 });
 
+it('forwards caller headers without cookies only for project commands that can start teaching', async () => {
+  const path = '/pbl-studies/' + BROWSER_ID;
+  const headers = { 'x-openmaic-sandbox': '1', 'x-client-channel': 'browser' };
+  for (const action of [
+    'launch',
+    'message',
+    'submit',
+    'confirm-task',
+    'continue-milestone',
+    'enter-scenario',
+    'finish-act',
+    'resume-step',
+  ]) {
+    await command(`${path}/${action}`, { revision: 1 }, headers);
+    const sent = received.at(-1)!;
+    expect(sent.url).toBe(`/v1${path}/${action}`);
+    expect(sent.headers['x-client-channel']).toBe('browser');
+    expect(sent.headers.cookie).toBeUndefined();
+  }
+  for (const action of ['restart', 'prepare']) {
+    await command(`${path}/${action}`, { revision: 1 }, headers);
+    expect(received.at(-1)!.headers['x-client-channel']).toBeUndefined();
+  }
+});
+
 it('passes the checked page origin to application previews without the browser cookie', async () => {
   const origin = 'http://web.example';
   const response = await command(
@@ -477,4 +609,47 @@ it('passes the checked page origin to application previews without the browser c
   expect(response.status).toBe(200);
   expect(received[0]?.headers.origin).toBe(origin);
   expect(received[0]?.headers.cookie).toBeUndefined();
+});
+
+describe('the sandbox settings', () => {
+  const change = (headers: Record<string, string>, body = '{"revision":0,"reset":true}') =>
+    browser('/sandbox-settings/update', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1', ...headers },
+      body,
+    });
+  const read = (headers: Record<string, string>) => browser('/sandbox-settings', { headers });
+
+  it.each([
+    ['a read without the header of the page', () => read({})],
+    [
+      'a read of another site',
+      () => read({ 'x-openmaic-sandbox': '1', 'sec-fetch-site': 'cross-site' }),
+    ],
+    ['a change without the header', () => change({ 'x-openmaic-sandbox': '' })],
+    ['a change of another origin', () => change({ origin: 'https://other.example' })],
+    ['a change of another site', () => change({ 'sec-fetch-site': 'cross-site' })],
+    ['a change that a form can send', () => change({ 'content-type': 'text/plain' })],
+  ])('refuse %s, and send nothing on', async (_, send) => {
+    const response = await send();
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe('SANDBOX_CSRF');
+    expect(received).toEqual([]);
+  });
+
+  it('go through for the page itself', async () => {
+    const page = { 'x-openmaic-sandbox': '1', 'sec-fetch-site': 'same-origin' };
+    expect((await read(page)).status).toBe(200);
+    expect((await change(page)).status).toBe(200);
+    expect(received.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      'GET /v1/sandbox-settings',
+      'POST /v1/sandbox-settings/update',
+    ]);
+  });
+
+  it('cap what a change may hold', async () => {
+    const body = JSON.stringify({ revision: 0, x: 'x'.repeat(70_000) });
+    expect((await change({}, body)).status).toBe(413);
+    expect(received).toEqual([]);
+  });
 });

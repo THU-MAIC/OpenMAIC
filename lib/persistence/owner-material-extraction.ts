@@ -17,6 +17,9 @@ import type { MaterialChapter } from '@/lib/types/material-chapters';
  *
  * The status lives where the public view already shows it, in the
  * `extraction` JSONB (`{ status }`): idle, pending, running, done or failed.
+ * Its private `startedAt` records the first claim since the last explicit
+ * start. A server can hand back even the first claim, resetting the count
+ * to zero without starting a new extraction.
  * The rest is private (`./owner-materials.ts` lists the columns):
  *
  * - `extraction_token`: the current claim. Every claim mints a fresh one and
@@ -103,6 +106,8 @@ export interface OwnerExtractionClaim {
   assetId: string | null;
   sha256: string | null;
   bytes: number;
+  /** What a host attached to the upload; empty when nothing was. */
+  attributes: Readonly<Record<string, string>>;
 }
 
 /** A media derivative of a source: an owner material of its own. */
@@ -195,6 +200,7 @@ interface ClaimRow extends Record<string, unknown> {
   asset_id: string | null;
   sha256: string | null;
   bytes: number | string;
+  host_attributes: Record<string, string> | null;
 }
 
 /** What a failure tells a host besides its reason, as the public view answers it. */
@@ -204,6 +210,8 @@ export interface OwnerExtractionFailureDetails {
   retryable?: boolean;
   /** Only a host's own message; a parser's or a service's text stays private. */
   error?: string;
+  /** See {@link OwnerMaterialExtraction.originalAllowed}. */
+  originalAllowed?: true;
 }
 
 export function statusJson(
@@ -349,7 +357,9 @@ export async function claimNextOwnerMaterialExtraction(
        )
        UPDATE owner_material AS material
           SET extraction = CASE WHEN material.extraction_claims < $4::int
-                THEN $5::jsonb ELSE $6::jsonb END,
+                THEN $5::jsonb || jsonb_build_object('startedAt',
+                  COALESCE(material.extraction->'startedAt', to_jsonb($3::double precision)))
+                ELSE material.extraction || $6::jsonb END,
               extraction_token = CASE WHEN material.extraction_claims < $4::int
                 THEN $2::text ELSE NULL END,
               extraction_claims = CASE WHEN material.extraction_claims < $4::int
@@ -363,7 +373,7 @@ export async function claimNextOwnerMaterialExtraction(
         RETURNING material.id, material.owner_id, (material.extraction->>'status') AS status,
                   material.extraction_token, material.extraction_claims, material.mime,
                   material.original_name, material.oss_key, material.asset_id, material.sha256,
-                  material.bytes`,
+                  material.bytes, material.host_attributes`,
       [
         staleBefore,
         token,
@@ -388,6 +398,7 @@ export async function claimNextOwnerMaterialExtraction(
       assetId: row.asset_id,
       sha256: row.sha256,
       bytes: Number(row.bytes),
+      attributes: row.host_attributes ?? {},
     };
   }
 }
@@ -420,7 +431,7 @@ export async function releaseOwnerMaterialExtractionClaim(
 ): Promise<void> {
   await queryable.query(
     `UPDATE owner_material
-        SET extraction = $3::jsonb, extraction_token = NULL, extraction_lease_at = NULL,
+        SET extraction = extraction || $3::jsonb, extraction_token = NULL, extraction_lease_at = NULL,
             extraction_claims = GREATEST(extraction_claims - 1, 0)
       WHERE ${CURRENT_CLAIM}`,
     [claim.materialId, claim.token, statusJson('pending')],
@@ -453,7 +464,7 @@ export async function settleOwnerMaterialExtractionFailure(
     ];
   const result = await queryable.query<{ status: string }>(
     `UPDATE owner_material
-        SET extraction = CASE WHEN $4::boolean AND extraction_claims < $5::int
+        SET extraction = extraction || CASE WHEN $4::boolean AND extraction_claims < $5::int
               THEN $6::jsonb ELSE $7::jsonb END,
             extraction_error = $3::text, extraction_token = NULL,
             extraction_lease_at = CASE WHEN $4::boolean AND extraction_claims < $5::int
@@ -631,7 +642,8 @@ export async function publishOwnerMaterialExtraction(
     };
     await tx.query(
       `UPDATE owner_material
-          SET extraction = $2::jsonb, extraction_result = $3::jsonb, extraction_cache_key = $4,
+          SET extraction = extraction || $2::jsonb, extraction_result = $3::jsonb,
+              extraction_cache_key = $4,
               extraction_token = NULL, extraction_lease_at = NULL, extraction_error = NULL
         WHERE id = $1`,
       [

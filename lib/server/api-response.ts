@@ -17,7 +17,6 @@ export const API_ERROR_CODES = {
   ASSET_QUOTA_EXCEEDED: 'ASSET_QUOTA_EXCEEDED',
   PROVIDER_ACTION_REQUIRED: 'PROVIDER_ACTION_REQUIRED',
   PROVIDER_DISABLED: 'PROVIDER_DISABLED',
-  VOXCPM_AUTO_VOICE_REQUIRES_CONTEXT: 'VOXCPM_AUTO_VOICE_REQUIRES_CONTEXT',
   INVALID_URL: 'INVALID_URL',
   REDIRECT_NOT_ALLOWED: 'REDIRECT_NOT_ALLOWED',
   TOO_MANY_REDIRECTS: 'TOO_MANY_REDIRECTS',
@@ -79,41 +78,28 @@ export function apiError(
   reason?: string,
   messageKey?: string,
 ): NextResponse<ApiErrorBody> {
-  return NextResponse.json(
-    {
-      success: false as const,
-      errorCode: code,
-      error,
-      ...(details ? { details } : {}),
-      ...(reason ? { reason } : {}),
-      ...(messageKey ? { messageKey } : {}),
-    },
-    { status },
-  );
+  const body: ApiErrorBody = { success: false, errorCode: code, error };
+  if (details) body.details = details;
+  if (reason) body.reason = reason;
+  if (messageKey) body.messageKey = messageKey;
+  return NextResponse.json(body, { status });
 }
 
 export function apiSuccess<T extends Record<string, unknown>>(data: T, status = 200): NextResponse {
-  return NextResponse.json({ success: true, ...data }, { status });
+  const body = { success: true, ...data };
+  return NextResponse.json(body, { status });
 }
 
-/** A stable response for a model refused before provider access. */
 export function modelAuthorizationResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
-  if (error instanceof ModelAuthorizationError) {
-    return apiError(error.code, error.httpStatus, error.message);
-  }
-  return undefined;
+  return error instanceof ModelAuthorizationError
+    ? apiError(error.code, error.httpStatus, error.message)
+    : undefined;
 }
 
-/** The response for a provider failure the user can act on (`ProviderActionRequiredError`). */
 export function providerActionResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
-  const failure = providerActionRequired(error);
-  if (failure)
-    return apiError(
-      'PROVIDER_ACTION_REQUIRED',
-      failure.statusCode,
-      failure.message,
-      undefined,
-      failure.reason,
-      failure.messageKey,
-    );
+  const action = providerActionRequired(error);
+  if (action) {
+    const { statusCode, message, reason, messageKey } = action;
+    return apiError('PROVIDER_ACTION_REQUIRED', statusCode, message, undefined, reason, messageKey);
+  }
 }

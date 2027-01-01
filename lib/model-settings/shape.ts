@@ -4,13 +4,7 @@
  * render it only if using it can change something. Users never see slots,
  * locks or policies as concepts; the settings take one of three shapes:
  *
- * - `yourself` (set it up yourself): users may add keys (`allowUserKeys`), so
- *   Token Plan, Model Services and the course model map, each where it can
- *   still change a slot;
- * - `choose` (choose a model): no keys of their own, so the course model
- *   map, choosing among the deployment's providers;
- * - `admin` (configured by the administrator): nothing a user may set, so
- *   the course model map with every card read-only.
+ * Users can provide keys, choose from deployed models, or see a read-only default.
  * A personal owner can also manage the account a deployment provider uses.
  *
  * Pure functions over the view; every component asks these instead of
@@ -25,7 +19,7 @@ import { isServerAccount, personalAccountPlan } from './server-accounts';
 
 export type SettingsShape = 'yourself' | 'choose' | 'admin';
 
-/** The capabilities Model Services has a tab for, in its order. */
+/** The capabilities Models and services lists, in its order. */
 export const SERVICE_CAPABILITIES: readonly SlotCapability[] = [
   'chat',
   'image',
@@ -71,15 +65,15 @@ export function canAddService(view: ModelSettingsView, capability: SlotCapabilit
   );
 }
 
-/** The personal account that this workspace can connect or manage in Token Plan. */
+/** The personal account that this workspace can connect or manage in Subscriptions. */
 export function accountPlanEntry(view: ModelSettingsView) {
   return personalAccountPlan(view, capabilityEditable(view, 'chat'));
 }
 
-/** Where this workspace can set up a chat service. */
+/** Where this workspace can set up a chat service: the Models and services page. */
 export function chatSetupSection(view: ModelSettingsView): ProviderSettingsSection | undefined {
   if (canAddService(view, 'chat')) return 'model-services';
-  if (accountPlanEntry(view)) return 'token-plan';
+  if (accountPlanEntry(view)) return 'model-services';
 }
 
 /**
@@ -97,7 +91,7 @@ function planSlots(preset: PresetView): string[] {
  * touches a locked one).
  */
 /**
- * Whether Token Plan lists a plan: connecting it can change something, or
+ * Whether Subscriptions lists a plan: connecting it can change something, or
  * the workspace connected it already (its key can still be replaced or the
  * plan disconnected, whatever is locked since).
  */
@@ -138,12 +132,12 @@ export function settingsShape(view: ModelSettingsView): SettingsShape {
 export interface SettingsSections {
   shape: SettingsShape;
   /**
-   * Token Plan: some plan can still fill a slot, or one the workspace connected
+   * Subscriptions: some plan can still fill a slot, or one the workspace connected
    * is there to manage. The personal owner can also manage a deployed account.
    */
   tokenPlan: boolean;
   /**
-   * Model Services, with the capabilities whose tab is shown: adding a service
+   * Models and services, with the capabilities listed: adding a service
    * there can change something, or (Text-to-Speech) the narration in use has
    * voices of the user's own to manage.
    */

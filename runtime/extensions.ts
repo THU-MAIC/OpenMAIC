@@ -1,11 +1,7 @@
 /**
- * The extension points a host registers through `startRuntime()`.
- *
- * A host runs the unmodified kernel and adds behavior only through these. The
- * open-source defaults ship here. `identity` is in use; `admission`, `models`
- * and `events` are typed placeholders. Handlers that need them will define
- * their methods, so a host can register them already without having to change
- * its call later.
+ * The extension point a host registers through `startRuntime()`: who a request
+ * comes from. Everything else a host adds goes through the hooks it registers
+ * at startup (`lib/server/persistence-hooks`, `lib/server/generation-run-hooks`).
  */
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -51,16 +47,3 @@ export interface RuntimeIdentity {
   readonly authenticatesRemoteCallers: boolean;
   authenticate(credentials: RuntimeCredentials): Promise<RuntimeIdentityResult>;
 }
-
-/** Admission and settlement of work (prepare → bind → finish). Not consulted yet. */
-export type RuntimeAdmission = Record<never, never>;
-
-/** Where models come from. Not consulted yet. */
-export type RuntimeModels = Record<never, never>;
-
-/** Where the runtime's events go besides its own streams. Not consulted yet. */
-export type RuntimeEvents = Record<never, never>;
-
-export const defaultAdmission: RuntimeAdmission = Object.freeze({});
-export const defaultModels: RuntimeModels = Object.freeze({});
-export const defaultEvents: RuntimeEvents = Object.freeze({});

@@ -199,3 +199,14 @@ describe('every timeline row starts on that column edge', () => {
     }
   });
 });
+
+describe('the jump to the latest message', () => {
+  it('stays below the composer, whose menus open over it', () => {
+    const layer = (classes: string) => Number(/(?:^|[\s'])z-(\d+)/.exec(classes)![1]);
+    const footer = openingTag(
+      read('components/workbench/WorkbenchChat.tsx'),
+      'data-testid="workbench-composer-footer"',
+    );
+    expect(layer(styles.scrollToBottom)).toBeLessThan(layer(footer));
+  });
+});

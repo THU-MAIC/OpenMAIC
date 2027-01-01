@@ -1,6 +1,6 @@
 /**
  * What the workspace's model settings let the client do, read from the
- * server's view (`/api/model-config`): whether a language model is set up,
+ * server's view (`/api/v1/model-settings`): whether a language model is set up,
  * and which provider each media capability resolves to. The browser keeps no
  * provider state of its own (RFC #1701); every request resolves its models on
  * the server, so the client only needs these facts to decide what to show and

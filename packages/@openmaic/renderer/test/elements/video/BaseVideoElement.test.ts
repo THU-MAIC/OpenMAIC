@@ -47,4 +47,32 @@ describe('BaseVideoElement', () => {
     expect(markup).toContain('pointer-events:none');
     expect(markup).toContain('<button>Retry</button>');
   });
+
+  it('renders a poster-only video without controls and a play placeholder when empty', () => {
+    const posterOnly = renderToStaticMarkup(
+      React.createElement(BaseVideoElement, {
+        elementInfo: {
+          ...video,
+          src: '',
+          poster: 'https://example.com/poster.png',
+        },
+      }),
+    );
+    expect(posterOnly).toContain('<video');
+    expect(posterOnly).toContain('poster="https://example.com/poster.png"');
+    expect(posterOnly).not.toContain('controls=""');
+    expect(posterOnly).not.toContain('src="');
+
+    const empty = renderToStaticMarkup(
+      React.createElement(BaseVideoElement, {
+        elementInfo: {
+          ...video,
+          src: '',
+          poster: undefined,
+        },
+      }),
+    );
+    expect(empty).not.toContain('<video');
+    expect(empty).toContain('<polygon points="5 3 19 12 5 21 5 3"');
+  });
 });

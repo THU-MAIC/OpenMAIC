@@ -1,6 +1,6 @@
 import { resolveRelTarget } from '../parser/RelParser';
 import { getMimeType } from '../utils/media';
-import { formatExcelSerialDate } from '../utils/excelDate';
+import { formatExcelSerialDate, usesDate1904 } from '../utils/excelDate';
 import { arrayBufferToBase64 } from '../utils/mediaWebConvert';
 /**
  * Serializes ChartNodeData to pptxtojson CommonChart or ScatterChart.
@@ -81,13 +81,14 @@ function extractStringValues(refNode: SafeXmlNode): string[] {
 function extractNumCacheAsStrings(cache: SafeXmlNode): string[] {
   const ptCount = cache.child('ptCount').numAttr('val') ?? 0;
   const defaultFormatCode = cache.child('formatCode').text();
+  const date1904 = usesDate1904(cache);
   const values: string[] = new Array(ptCount).fill('');
   for (const pt of cache.children('pt')) {
     const idx = pt.numAttr('idx');
     if (idx !== undefined) {
       const raw = pt.child('v').text();
       const formatCode = pt.attr('formatCode') ?? pt.attr('c:formatCode') ?? defaultFormatCode;
-      values[idx] = formatExcelSerialDate(raw, formatCode);
+      values[idx] = formatExcelSerialDate(raw, formatCode, date1904);
     }
   }
   return values;

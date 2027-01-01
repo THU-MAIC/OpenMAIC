@@ -55,9 +55,9 @@ function coursesText(courses: readonly CourseListItem[], folders: readonly Folde
 
 function courseText(course: CourseSnapshot, folders: readonly Folder[]): string {
   const { description, scenes } = course;
-  const pages = scenes.map(({ title, type }, index) => [
+  const pages = scenes.map(({ id, title, type }, index) => [
     `${index + 1}.`,
-    `${plain(title)} (${plain(type)})`,
+    `${plain(title)} (${plain(type)})` + (type === 'pbl' ? `  scene: ${plain(id)}` : ''),
   ]);
   return [
     plain(course.name) + nameSuffix(course),

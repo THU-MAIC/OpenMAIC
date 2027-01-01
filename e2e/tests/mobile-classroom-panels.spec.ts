@@ -116,13 +116,6 @@ test.describe('Phone canvas chrome inside the workspace', () => {
     const mask = (await chrome.boundingBox())!;
     expect(Math.abs(mask.y - region.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(mask.height - region.height)).toBeLessThanOrEqual(1);
-    const centerPlay = (await page.locator('.mobile-canvas-play').boundingBox())!;
-    expect(
-      Math.abs(centerPlay.x + centerPlay.width / 2 - (region.x + region.width / 2)),
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(centerPlay.y + centerPlay.height / 2 - (region.y + region.height / 2)),
-    ).toBeLessThanOrEqual(1);
     await expect(page.locator('.mobile-canvas-header').getByRole('button')).toHaveCount(1);
     const footer = page.locator('.mobile-canvas-footer');
     await expect(footer.getByRole('button')).toHaveCount(2);
@@ -134,14 +127,15 @@ test.describe('Phone canvas chrome inside the workspace', () => {
     expect(cc.x).toBeLessThan(fullscreen.x);
     expect(cc.y + cc.height).toBeGreaterThan(region.y + region.height - 12);
     await page.screenshot({ path: testInfo.outputPath('canvas-mask-390.png') });
-    await canvas.click({ position: { x: 10, y: 100 } });
-    await expect(chrome).toHaveAttribute('data-visible', 'false');
-    await canvas.click({ position: { x: 10, y: 100 } });
-    await page.locator('.mobile-canvas-play').click();
-    await expect(page.locator('.mobile-canvas-play')).toHaveAttribute('aria-label', 'Pause');
-    await page.locator('.mobile-canvas-play').click();
-    await expect(chrome).toHaveAttribute('data-visible', 'true');
-    await expect(chrome).toHaveAttribute('data-visible', 'false', { timeout: 3500 });
+    // A tap plays or pauses, and shows the controls for a moment either way.
+    const toggle = page.locator('[data-toolbar-control="play"]');
+    const before = await toggle.getAttribute('aria-label');
+    for (const name of before === 'Play' ? ['Pause', 'Play'] : ['Play', 'Pause']) {
+      await canvas.click({ position: { x: 10, y: 100 } });
+      await expect(toggle).toHaveAttribute('aria-label', name);
+      await expect(chrome).toHaveAttribute('data-visible', 'true');
+      await expect(chrome).toHaveAttribute('data-visible', 'false', { timeout: 3500 });
+    }
     await page.getByRole('button', { name: 'Open Whiteboard', exact: true }).click();
     const board = page.getByTestId('mobile-whiteboard');
     await expect(board).toBeVisible();
@@ -562,7 +556,6 @@ test.describe('Phone classroom return contracts', () => {
       await expect(chrome).toHaveAttribute('data-visible', 'false', { timeout: 4000 });
       await page.getByTestId('mobile-nav-classroom').click();
       await expect(chrome).toHaveAttribute('data-visible', 'true');
-      await expect(page.locator('.mobile-canvas-play')).toHaveAttribute('aria-label', 'Play');
       await expect(page.getByRole('button', { name: 'Captions', exact: true })).toBeVisible();
       await page
         .locator('.mobile-canvas-header')

@@ -2,6 +2,10 @@ import { validateScene, type Slide } from '@openmaic/dsl';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { exportClassroomZip, exportPptx } from '@openmaic/exporter';
+import {
+  assertPptxMediaReferenceParity,
+  derivePptxMediaReferenceSet,
+} from '@openmaic/exporter/pptx';
 import { importPptxLocally } from '@/lib/document/local-parser/run';
 
 async function importPptx(blob: Blob): Promise<Slide[]> {
@@ -73,6 +77,50 @@ describe('standalone exporter', () => {
     }
   });
 
+  it('keeps chart legends paired with their series through PowerPoint export and reimport', async () => {
+    const data = {
+      labels: ['Q1', 'Q2'],
+      legends: ['R&D', '销售额\u000b📈', 'X-Axis Cost', '\u0001'],
+      series: [
+        [12, 18],
+        [40, 37],
+        [4, 9],
+        [7, 3],
+      ],
+    };
+    const chartSlide: Slide = {
+      ...slide,
+      elements: [
+        {
+          id: 'chart-1',
+          type: 'chart',
+          chartType: 'bar',
+          left: 80,
+          top: 40,
+          width: 600,
+          height: 300,
+          rotate: 0,
+          themeColors: ['#1875bc'],
+          data,
+        },
+      ],
+    };
+
+    const file = await exportPptx([chartSlide]);
+    const deck = await JSZip.loadAsync(await file.arrayBuffer());
+    const [workbook] = deck.file(/^ppt\/embeddings\/.*\.xlsx$/);
+    const sheet = await JSZip.loadAsync(await workbook.async('uint8array'));
+    const headers = await sheet.file('xl/sharedStrings.xml')!.async('string');
+    expect(headers).toContain('<t>X-Axis Cost</t>');
+    expect(headers).toContain('<t>销售额 📈</t>');
+
+    const [result] = await importPptx(file);
+    expect(result.elements.find((element) => element.type === 'chart')?.data).toMatchObject({
+      legends: ['R&D', '销售额 📈', 'X-Axis Cost', 'Series 4'],
+      series: data.series,
+    });
+  });
+
   it('archives a portable manifest and its supplied media bytes in Node', async () => {
     const manifest = {
       formatVersion: 1,
@@ -93,7 +141,10 @@ describe('standalone exporter', () => {
     );
   });
 
-  it('keeps a fetched JPEG background under the correct PPTX media type', async () => {
+  it.each([
+    ['bg.jpg', 'application/octet-stream'],
+    ['cover', 'image/jpeg'],
+  ])('embeds %s as a JPEG background', async (path, type) => {
     const bytes = Uint8Array.of(0xff, 0xd8, 0xff, 0xd9);
     const pptx = await exportPptx(
       [
@@ -101,11 +152,11 @@ describe('standalone exporter', () => {
           ...slide,
           background: {
             type: 'image',
-            image: { src: 'https://example.test/bg.jpg', size: 'cover' },
+            image: { src: `https://example.test/${path}`, size: 'cover' },
           },
         },
       ],
-      { fetchAsset: async () => new Blob([bytes], { type: 'application/octet-stream' }) },
+      { fetchAsset: async () => new Blob([bytes], { type }) },
     );
     const zip = await JSZip.loadAsync(await pptx.arrayBuffer());
     const entry = zip.file(/^ppt\/media\/.*\.jpeg$/)[0];
@@ -126,5 +177,51 @@ describe('standalone exporter', () => {
 
     expect(preview.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
     expect(await vector.async('string')).toBe(svg);
+  });
+
+  it('puts the PNG the host draws next to an SVG, and survives one it cannot draw', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+    const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+    const slides: Slide[] = [
+      { ...slide, background: { type: 'image', image: { src, size: 'cover' } } },
+    ];
+    const drawn = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 1);
+    const asked: string[] = [];
+    const preview = async (rasterizeSvg: () => Promise<Uint8Array>) => {
+      const pptx = await exportPptx(slides, {
+        rasterizeSvg: (bytes) => {
+          asked.push(new TextDecoder().decode(bytes));
+          return rasterizeSvg();
+        },
+      });
+      const zip = await JSZip.loadAsync(await pptx.arrayBuffer());
+      return zip.file(/^ppt\/media\/.*\.png$/)[0].async('uint8array');
+    };
+
+    expect(await preview(async () => drawn)).toEqual(drawn);
+    const fallback = await preview(async () => {
+      throw new Error('not an SVG');
+    });
+    expect(fallback.slice(0, 8)).toEqual(drawn.slice(0, 8));
+    expect(fallback.length).toBeGreaterThan(drawn.length);
+    expect(asked).toEqual([svg, svg]);
+  });
+
+  it('asks for every media reference of a slide', () => {
+    const withMedia = {
+      ...slide,
+      background: { type: 'image', image: { src: 'background' } },
+      elements: [
+        { id: 'image', type: 'image', src: 'image' },
+        { id: 'video', type: 'video', src: 'video-src', mediaRef: 'video-ref', poster: 'poster' },
+        { id: 'audio', type: 'audio', src: 'audio' },
+      ],
+    } as unknown as Slide;
+    const refs = derivePptxMediaReferenceSet([withMedia]);
+    expect([...refs]).toEqual(['background', 'image', 'video-src', 'video-ref', 'poster', 'audio']);
+    expect(() => assertPptxMediaReferenceParity([withMedia], refs)).not.toThrow();
+    expect(() =>
+      assertPptxMediaReferenceParity([withMedia], new Set([...refs, 'manifest-only'])),
+    ).toThrow(/manifest-only/);
   });
 });

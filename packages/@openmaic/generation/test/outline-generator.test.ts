@@ -216,9 +216,7 @@ describe('sanitizeProceduralSkillOutline', () => {
     );
   });
 
-  test('retains procedural-skill only when explicitly allowed', () => {
-    expect(applyOutlineFallbacks(procedural, true, { allowProceduralSkill: true }).widgetType).toBe(
-      'procedural-skill',
-    );
+  test('always downgrades procedural-skill outlines to diagram', () => {
+    expect(applyOutlineFallbacks(procedural, true).widgetType).toBe('diagram');
   });
 });

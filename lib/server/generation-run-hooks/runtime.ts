@@ -6,73 +6,77 @@
 import { createLogger } from '@/lib/logger';
 import { isPlainObject, validHostAttributes } from '@/lib/server/host-hook-attributes';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
+import { getServiceCallHooks } from '@/lib/server/service-calls/registry';
+import { withServiceCaller } from '@/lib/server/service-calls/scope';
+import type { ServiceCaller } from '@/lib/server/service-calls/types';
 
+import { askHostDecision, withoutCredentials } from './admission';
 import { getGenerationRunHooks } from './registry';
 import type {
   GenerationExecutionContext,
   GenerationFailureClassification,
   GenerationRunAttributes,
   GenerationRunHookEvent,
+  GenerationRunLimits,
   GenerationStartContext,
   UnresolvedGenerationRunHookEvent,
 } from './types';
 
 const log = createLogger('GenerationRunHooks');
 
-/** A start the host's `authorizeStart` refused; the route answers with it. */
-export class GenerationStartRefusedError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly headers: Headers,
-  ) {
-    super(message);
-    this.name = 'GenerationStartRefusedError';
-  }
+/** What the host said when it admitted a run or a command on one. */
+export interface GenerationAdmission {
+  readonly attributes?: GenerationRunAttributes;
+  readonly limits: GenerationRunLimits;
 }
 
 /**
- * Ask the host whether a start may create its run. Answers the attributes to
- * store with the run (`undefined` without the hook); throws
- * {@link GenerationStartRefusedError} for a refusal, and a plain error for an
- * answer that is neither (a fault: the start fails with a `500`).
+ * Ask the host whether a start may create its run, or a command put it to work
+ * again. Answers what the host attached (`undefined` without the hook); throws
+ * `HostRefusedError` for a refusal, and with a `500 START_CHECK_FAILED` for a
+ * host that failed to answer.
  */
 export async function authorizeGenerationStart(
   context: GenerationStartContext,
-): Promise<GenerationRunAttributes | undefined> {
+): Promise<GenerationAdmission | undefined> {
   const { authorizeStart, name } = getGenerationRunHooks();
   if (!authorizeStart) return undefined;
   const hook = `authorizeStart (${name})`;
-  const decision: unknown = await authorizeStart(context);
-  if (!isPlainObject(decision) || typeof decision.allow !== 'boolean') {
-    throw new Error(`${hook} answered something other than { allow: boolean }`);
-  }
-  if (decision.allow) return validHostAttributes(decision.attributes, hook);
-  const { status, code, message, headers } = refusalOf(decision, hook);
-  throw new GenerationStartRefusedError(status, code, message, headers);
+  const asked = { ...context, headers: withoutCredentials(context.headers) };
+  return askHostDecision(
+    hook,
+    async () => authorizeStart(asked),
+    (decision) => ({
+      // Left out, a run keeps the ones it has; an empty object clears them.
+      attributes:
+        decision.attributes === undefined
+          ? undefined
+          : validHostAttributes(decision.attributes, hook),
+      limits: validLimits(decision.limits, hook),
+    }),
+    {
+      code: 'START_CHECK_FAILED',
+      message:
+        context.action === 'start'
+          ? 'The server could not check whether this course may be started. Nothing was started. Try again.'
+          : 'The server could not check whether this course may go on. Nothing was changed. Try again.',
+    },
+  );
 }
 
-/** The refusal `hook` answered; throws when it is not one a caller can be answered with. */
-export function refusalOf(
-  { status, code, message, headers }: Record<string, unknown>,
-  hook: string,
-): { status: number; code: string; message: string; headers: Headers } {
-  if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) {
-    throw new Error(`${hook} refused with a status that is not 400-599`);
+/** The limits `hook` answered; throws for one that is no limit. */
+function validLimits(limits: unknown, hook: string): GenerationRunLimits {
+  if (limits === undefined) return {};
+  if (!isPlainObject(limits)) throw new Error(`${hook} answered limits that are not an object`);
+  const { maxActive, maxWaiting } = limits;
+  for (const limit of [maxActive, maxWaiting]) {
+    if (limit === undefined || limit === null) continue;
+    if (!Number.isSafeInteger(limit) || (limit as number) < 1) {
+      throw new Error(`${hook} answered a limit that is neither a whole number from 1 nor null`);
+    }
   }
-  if (typeof code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) {
-    throw new Error(`${hook} refused with a code that is not upper-case letters, digits and _`);
-  }
-  if (typeof message !== 'string' || !message) {
-    throw new Error(`${hook} refused without a message`);
-  }
-  return {
-    status,
-    code,
-    message,
-    headers: new Headers((headers as HeadersInit | undefined) ?? undefined),
-  };
+  return { maxActive, maxWaiting } as GenerationRunLimits;
 }
 
 /** How {@link runGenerationExecution} ended. */
@@ -81,19 +85,45 @@ export type GenerationExecutionResult<T> =
   /** The host's `wrapExecution` threw (or settled) without running the execution. */
   | { readonly ran: false; readonly error: unknown };
 
+/** Whether a hook is told `currentOwnerId`; without one, resolving it is a wasted lookup. */
+export function hostNeedsCurrentOwner(): boolean {
+  return getGenerationRunHooks().wrapExecution !== undefined || getServiceCallHooks() !== undefined;
+}
+
+/** Whom the service calls of an execution are for. */
+function serviceCallerOf(context: GenerationExecutionContext): ServiceCaller {
+  const ownerId = context.currentOwnerId;
+  switch (context.kind) {
+    case 'generation-run':
+      return {
+        ownerId,
+        runId: context.runId,
+        ...(context.stageId ? { courseId: context.stageId } : {}),
+      };
+    case 'material-extraction':
+      return { ownerId, materialId: context.materialId };
+    case 'agent-session':
+      return { ownerId, sessionId: context.sessionId, courseId: context.stageId };
+    case 'session-title':
+      return { ownerId, sessionId: context.sessionId };
+  }
+}
+
 /**
  * Run one claimed execution inside the host's `wrapExecution`, or directly
  * without it. The execution's own outcome is authoritative: its value is
  * answered and its failure thrown whatever the wrapper does around it. A
  * wrapper that never ran it answers `{ ran: false }` for the caller to
- * refuse the execution with.
+ * refuse the execution with. The service calls made on the way are attributed
+ * to the execution (`lib/server/service-calls`).
  */
 export async function runGenerationExecution<T>(
   context: GenerationExecutionContext,
   execute: () => Promise<T>,
 ): Promise<GenerationExecutionResult<T>> {
   const { wrapExecution, name } = getGenerationRunHooks();
-  if (!wrapExecution) return { ran: true, value: await execute() };
+  const attributed = () => withServiceCaller(serviceCallerOf(context), execute);
+  if (!wrapExecution) return { ran: true, value: await attributed() };
   let running: Promise<T> | undefined;
   let wrapperFailure: { error: unknown } | undefined;
   try {
@@ -101,7 +131,7 @@ export async function runGenerationExecution<T>(
       if (running) {
         return Promise.reject(new Error(`wrapExecution (${name}) ran the execution twice`));
       }
-      running = execute();
+      running = attributed();
       return running;
     });
   } catch (error) {
@@ -153,12 +183,17 @@ function wrapped(error: unknown): unknown[] {
 }
 
 /**
- * The host's classification of a failure, or `undefined` when there is no
- * `classifyFailure` or it does not know the failure. The errors the failure
+ * The host's classification of a failure, or `undefined` when there is none:
+ * a service call the host refused is what the refusal says, and anything else
+ * is for `classifyFailure`, when registered, to know. The errors the failure
  * wraps are asked too, outermost first (a provider SDK wraps what a fetch
  * threw). A classifier that throws or answers malformed is logged and ignored.
  */
 export function classifyHostFailure(error: unknown): GenerationFailureClassification | undefined {
+  const refusal = serviceCallRefusal(error);
+  if (refusal) {
+    return { errorCode: refusal.code, retryable: false, statusCode: refusal.status };
+  }
   const { classifyFailure, name } = getGenerationRunHooks();
   if (!classifyFailure) return undefined;
   const seen = new Set<unknown>();

@@ -49,6 +49,7 @@
  *    through the markdown renderer and never through `dangerouslySetInnerHTML`.
  *    (Assistant TEXT is markdown; tool output is not.)
  */
+import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { isPageInsert } from '@/lib/workbench/page-insert';
 import {
   AudioLines,
@@ -313,7 +314,24 @@ export function presentTool(
     // Material operations are intentionally one quiet, non-expandable row.
     // Their wire payload is full of internal mat_* ids and model-facing
     // guidance; the user only needs the operation and its state.
-    case 'list_materials':
+    case 'list_materials': {
+      if (Array.isArray(d.materials) && !failed) {
+        // The files themselves, not the pictures and frames taken out of them.
+        // A conversation lists those after all files, so a page with one has the
+        // last file. The knowledge base lists everything by date.
+        const files = d.materials.filter((item) => !asRecord(item).derivedFrom).length;
+        const morePages = !!str(d.nextBefore);
+        const moreFiles = morePages && (d.scope === 'library' || files === d.materials.length);
+        const count = moreFiles ? `${files}+` : files;
+        if (files > 0 || (!args.before && !morePages)) {
+          chips.push({
+            label: t(
+              count === 1 ? 'workbench.tool.chip.material' : 'workbench.tool.chip.materials',
+              { count },
+            ),
+          });
+        }
+      }
       return {
         icon: FileSearch,
         label: t('workbench.tool.label.listMaterials'),
@@ -321,6 +339,7 @@ export function presentTool(
         hidePayload: true,
         ...(failed ? { errorText: t('workbench.tool.error.listMaterials') } : {}),
       };
+    }
 
     case 'extract_material': {
       // Whether THIS call started it, from the tool's own `started`: a source
@@ -342,7 +361,15 @@ export function presentTool(
         label: t('workbench.tool.label.extractMaterial'),
         chips,
         hidePayload: true,
-        ...(failed ? { errorText: t('workbench.tool.error.materialExtraction') } : {}),
+        ...(failed
+          ? {
+              errorText: t(
+                d.status === 'not_found'
+                  ? 'workbench.tool.error.materialNotFound'
+                  : 'workbench.tool.error.materialExtraction',
+              ),
+            }
+          : {}),
       };
     }
 
@@ -452,6 +479,14 @@ export function presentTool(
       };
 
     case 'read_material':
+      if (mayNameAPoolAsset(str(args.materialId)))
+        return {
+          icon: ImageIcon,
+          label: t('workbench.tool.label.viewImage'),
+          chips,
+          hidePayload: true,
+          ...(failed ? { errorText: t('workbench.tool.error.viewImage') } : {}),
+        };
       return {
         icon: BookOpen,
         label: t('workbench.tool.label.readMaterial'),

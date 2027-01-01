@@ -8,6 +8,7 @@ import {
   handlePlaybackInteractivePickerMessage,
   resolveInteractivePickerMode,
 } from '@/components/scene-renderers/InteractiveIframeHost';
+import { mediaBridgeScript, MEDIA_CONTROL } from '@/lib/interactive/media-bridge';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useElementRefsStore } from '@/lib/store/element-refs';
 import { useInteractiveIframePool } from '@/lib/store/interactive-iframe-pool';
@@ -368,5 +369,78 @@ describe('InteractiveIframeHost picker messages', () => {
       ),
     ).toBe(true);
     expect(useCanvasStore.getState().pickTarget).toBeNull();
+  });
+
+  it('pauses kept-alive iframe media when leaving a scene and silences play callbacks while hidden', async () => {
+    const srcDoc = `<!doctype html><html><head>${mediaBridgeScript('doc-1')}</head><body><video></video></body></html>`;
+    useInteractiveIframePool.setState({
+      entries: {
+        'scene-media': {
+          srcDoc,
+          rect: { left: 0, top: 0, width: 960, height: 540 },
+          clip: { left: 0, top: 0, width: 960, height: 540 },
+          owner: 'test-owner',
+          tick: 1,
+        },
+      },
+      activeSceneId: 'scene-media',
+      tick: 1,
+    });
+
+    const onMediaPlay = vi.fn();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(createElement(InteractiveIframeHost, { onMediaPlay }));
+        await Promise.resolve();
+      });
+
+      const iframe = document.querySelector<HTMLIFrameElement>(
+        'iframe[title="Interactive Scene scene-media"]',
+      )!;
+      expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-popups');
+      const postMessage = vi.spyOn(iframe.contentWindow!, 'postMessage');
+
+      // Active iframe forwards play notifications to the host.
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: { type: 'maic:media:play:v1', documentId: 'doc-1' },
+        }),
+      );
+      expect(onMediaPlay).toHaveBeenCalledTimes(1);
+
+      // Explicit MEDIA_CONTROL command pauses active iframe media.
+      useWidgetIframeStore.getState().sendMessageByScene['scene-media']?.(MEDIA_CONTROL, {});
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: MEDIA_CONTROL, documentId: 'doc-1', action: 'pause' },
+        '*',
+      );
+      postMessage.mockClear();
+
+      // Leaving the scene keeps the iframe mounted but pauses its media and ignores further plays.
+      await act(async () => {
+        useInteractiveIframePool.setState({ activeSceneId: 'scene-other' });
+        await Promise.resolve();
+      });
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: MEDIA_CONTROL, documentId: 'doc-1', action: 'pause' },
+        '*',
+      );
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: { type: 'maic:media:play:v1', documentId: 'doc-1' },
+        }),
+      );
+      expect(onMediaPlay).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

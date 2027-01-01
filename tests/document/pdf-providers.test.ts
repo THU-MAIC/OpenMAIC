@@ -102,6 +102,17 @@ describe('a MinerU gateway refusal', () => {
     );
   });
 
+  it.each([429, 500, 502, 503, 504])('is tried again after a %i', (status) => {
+    const error = selfHostedMinerUFailure(status, 'busy');
+    expect(error.message).toBe(`MinerU API error (${status})`);
+    expect(isTransientExtractionError(error)).toBe(true);
+  });
+
+  it('is not tried again when the installation lacks its parsing dependencies', () => {
+    const error = selfHostedMinerUFailure(500, "No module named 'mineru.backend.pipeline'");
+    expect(isTransientExtractionError(error)).toBe(false);
+  });
+
   it('parses OpenAI-style, FastAPI and plain-text bodies', () => {
     expect(parseMinerUErrorBody(GATEWAY_BODY)).toMatchObject({ code: 'pdf_too_many_pages' });
     expect(parseMinerUErrorBody('{"detail":"bad backend"}')).toEqual({ message: 'bad backend' });

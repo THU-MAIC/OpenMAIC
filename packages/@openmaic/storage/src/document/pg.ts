@@ -1081,13 +1081,17 @@ export class PgDocumentStore<TScene extends SceneLike = Scene, TStage extends St
         [stageId],
       );
       const incomingIds = new Set(sceneRows.map((scene) => scene.id));
+      // A scene saved as it is stored keeps its row, and so its revision: the
+      // other windows on this course read again only the scenes that changed.
       for (const scene of sceneRows) {
         await queryable.query(
           `INSERT INTO document_scenes (stage_id, id, scene_order, data)
            VALUES ($1, $2, $3, $4::jsonb)
            ON CONFLICT (stage_id, id) DO UPDATE
              SET scene_order = EXCLUDED.scene_order,
-                 data = EXCLUDED.data`,
+                 data = EXCLUDED.data
+             WHERE document_scenes.scene_order IS DISTINCT FROM EXCLUDED.scene_order
+                OR document_scenes.data IS DISTINCT FROM EXCLUDED.data`,
           [
             stageId,
             scene.id,

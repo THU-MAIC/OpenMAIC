@@ -198,9 +198,6 @@ const EXPECTED: Record<ImageProviderId, Record<string, Expected>> = {
     },
   },
   'minimax-image': { 'image-01': MINIMAX, 'image-01-live': MINIMAX },
-  'grok-image': {
-    'grok-imagine-image': { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] },
-  },
   'glm-image': { 'cogview-3-flash': COGVIEW, 'cogview-4': COGVIEW },
   'comfyui-image': {
     // No catalog models: every workflow gets the provider's rules.

@@ -202,9 +202,9 @@ IMAGE_COMFYUI_ENABLED=false
 | --- | --- |
 | TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_LOKUTOR_ENABLED` (lokutor-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_LOKUTOR_ENABLED` (lokutor-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
-| الصور | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
-| الفيديو | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| البحث على الويب | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (المعرّفات نفسها بأحرف صغيرة), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| الصور | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| الفيديو | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| البحث على الويب | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `SEARXNG_ENABLED` (المعرّفات نفسها بأحرف صغيرة), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### القيم الافتراضية والأقفال وإعدادات النماذج
 
@@ -279,19 +279,12 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # اختياري: مسار آخر �
 
 ### عملاء API وحقول الطلب المهملة
 
-بدءًا من 1.7.0 تعيد حقول الاتصال التالية HTTP 400 مع تعليمات الانتقال بغض النظر عن `allowUserKeys`. استخدم الخانات للاستدعاءات العادية، و`provider` لاختبار مزود محفوظ، و`previewProvider` / `previewModel` للمعاينة. لا يزال بإمكان طلب PDF اختيار محلّل محلي مثل `unpdf`. يتم تجاهل إعدادات التفكير ومصادر Baidu الفرعية في الطلب.
+بدءًا من 1.7.0 تعيد حقول الاتصال التالية HTTP 400 مع تعليمات الانتقال بغض النظر عن `allowUserKeys`. استخدم الخانات للاستدعاءات العادية، و`provider` لاختبار مزود محفوظ. لا يزال بإمكان طلب PDF اختيار محلّل محلي مثل `unpdf`. يتم تجاهل إعدادات التفكير ومصادر Baidu الفرعية في الطلب.
 
 | المسار | الحقول المتقاعدة |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (عند عدم تحديد مزود محفوظ) |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (للمزود البعيد فقط) |
-| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
-| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
-| `POST /api/azure-voices` | مسار POST بالكامل |
 
 لم تعد طلبات التوليد بحاجة إلى حمل مفاتيح أو اختيارات نماذج: استدعاءات API التي تعمل بلا متصفح، مثل `/api/generate-classroom`، تُحل عبر الخانات نفسها التي يستخدمها تطبيق الويب، لمساحة عمل المستدعي.
 
@@ -500,17 +493,8 @@ NEXT_PUBLIC_MAIC_EDITOR_ENABLED=true
 # مراجع مواد PPT والمشاهد التفاعلية أثناء تشغيل Pi (علامة وقت البناء؛ لا تؤثر في مراجع وضع التحرير)
 NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED=true
 
-# محرك مهام التعليم المهني (مفتاح خادم)
-OPENMAIC_ENABLE_VOCATIONAL=true
-
-# عرض مفتاح تجربة التعليم المهني
-NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
-
 # عرض مدخل تصدير الفيديو
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
-
-# عرض مدخل استيراد PPTX التجريبي
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
 
 # موقع التوثيق الذي يفتحه عنصر «التوثيق» في قائمة الحساب (الافتراضي /docs على النطاق نفسه)
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
@@ -520,7 +504,7 @@ NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 
 أُزيلت محادثة الصف القديمة المبنية على director-graph، ولم يعد `NEXT_PUBLIC_PI_CHAT_ENABLED` يختار مسار المحادثة. احذف هذا المتغير من إعداداتك: لا يقبل بناء production إلا ترك المتغير غير مضبوط، أو سلسلة فارغة، أو `true`، أو `1` (مطابقة تامة)، ويفشل مع إرشادات الانتقال عند أي قيمة أخرى. في Docker Compose، يوفّر `env_file` الخاص بالخدمة (`.env.local`) قيم وقت التشغيل، لا وسائط البناء.
 
-استيراد PPTX لا يزال تجريبيًا، والنتائج لم تُدمج بالكامل في تدفق بيانات الصف. جميع متغيرات `NEXT_PUBLIC_*` هي مفاتيح بناء؛ عند نشر Docker، يجب تمريرها كـ build args، لا يمكن فقط تعيينها في بيئة الحاوية.
+جميع متغيرات `NEXT_PUBLIC_*` هي مفاتيح بناء؛ عند نشر Docker، يجب تمريرها كـ build args، لا يمكن فقط تعيينها في بيئة الحاوية.
 
 ## خيارات خادم أخرى
 
@@ -697,7 +681,7 @@ slots:
 
 يستخدم موفرو الصور متغيرات `IMAGE_<PROVIDER>_API_KEY`، مع خيار `IMAGE_<PROVIDER>_BASE_URL`. البادئات المدعومة تشمل:
 
-`IMAGE_OPENAI_`، `IMAGE_SEEDREAM_`، `IMAGE_QWEN_IMAGE_`، `IMAGE_NANO_BANANA_`، `IMAGE_MINIMAX_`، `IMAGE_GROK_`، `IMAGE_GLM_` و `IMAGE_LEMONADE_`.
+`IMAGE_OPENAI_`، `IMAGE_SEEDREAM_`، `IMAGE_QWEN_IMAGE_`، `IMAGE_NANO_BANANA_`، `IMAGE_MINIMAX_`، `IMAGE_GLM_` و `IMAGE_LEMONADE_`.
 
 يولّد GLM Image (Zhipu CogView) الصور بنماذج CogView (`cogview-3-flash` و`cogview-4`):
 
@@ -745,7 +729,7 @@ slots:
 
 يستخدم موفرو الفيديو متغيرات `VIDEO_<PROVIDER>_API_KEY`، مع خيار `VIDEO_<PROVIDER>_BASE_URL`. البادئات المدعومة تشمل:
 
-`VIDEO_SEEDANCE_`، `VIDEO_KLING_`، `VIDEO_SORA_`، `VIDEO_MINIMAX_`، `VIDEO_GROK_` و `VIDEO_HAPPYHORSE_`.
+`VIDEO_SEEDANCE_`، `VIDEO_KLING_`، `VIDEO_SORA_` و `VIDEO_MINIMAX_`.
 
 ### تحليل المستندات والوسائط
 
@@ -787,7 +771,7 @@ PDF_DEEPSEEK_OCR_BASE_URL=https://api.deepseek.com/v1
 
 ### البحث عبر الإنترنت
 
-اضبط موفري البحث Tavily، Exa، Firecrawl، Jina AI، Bocha، Brave، Baidu، SearXNG أو MiniMax:
+اضبط موفري البحث Tavily، Exa، Firecrawl، Jina AI، Bocha، SearXNG أو MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -805,9 +789,6 @@ JINA_BASE_URL=https://s.jina.ai  # تجاوز اختياري
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # تجاوز اختياري
 
-BAIDU_API_KEY=
-BAIDU_BASE_URL=https://qianfan.baidubce.com  # تجاوز اختياري
-
 # SearXNG ذاتي الاستضافة، لا يحتاج إلى مفتاح API
 SEARXNG_BASE_URL=
 
@@ -815,12 +796,11 @@ WEB_SEARCH_MINIMAX_API_KEY=
 WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # تجاوز اختياري
 ```
 
-لا يحتاج Brave وSearXNG إلى مفتاح API. لا يوجد مفتاح للبحث على الويب في كل عملية توليد: يعمل متى حُلت خانة `webSearch` لمساحة العمل، وإيقافه (`webSearch: null` في `openmaic.yml`، أو بمفتاح البحث في **الإعدادات ← إعدادات نماذج الدورة**) يؤثر في عمليات التوليد اللاحقة لتلك المساحة. يُقدَّم البحث على الويب في Grok عبر أداة البحث في Grok LLM، وليس مزود بحث مستقلًا.
+لا يحتاج SearXNG إلى مفتاح API. لا يوجد مفتاح للبحث على الويب في كل عملية توليد: يعمل متى حُلت خانة `webSearch` لمساحة العمل، وإيقافه (`webSearch: null` في `openmaic.yml`، أو بمفتاح البحث في **الإعدادات ← إعدادات نماذج الدورة**) يؤثر في عمليات التوليد اللاحقة لتلك المساحة. يُقدَّم البحث على الويب في Grok عبر أداة البحث في Grok LLM، وليس مزود بحث مستقلًا.
 
 ### server-providers.yml
 
 متقاعد. انتقل المزودون إلى `openmaic.yml` في 1.6.0، وفي 1.7.0 تقاعدت إدخالات `enabled: false` أيضًا: استبدل كل إدخال بمتغيره في [إيقاف مزود](#إيقاف-مزود) ثم احذف الملف. حتى ذلك الحين تظل الإدخالات سارية، ويُسجَّل كل منها بمستوى error عند بدء التشغيل. يوضّح المثال أدناه التنسيق القديم للرجوع إليه أثناء الانتقال.
-
 
 ```yaml title="server-providers.yml"
 providers:
@@ -867,7 +847,6 @@ web-search:
   searxng:
     baseUrl: http://localhost:8080
 ```
-
 
 ## تفويض النماذج لدى المزودين المدارين من الخادم
 
@@ -923,7 +902,6 @@ slots:
 ```
 
 لمفتاح Coding Plan، استخدم `preset: kimi-coding-plan` و`llm: kimi:kimi-for-coding`؛ عنوانه الأساسي الافتراضي هو `https://api.kimi.com/coding/v1`. عرّف المزوّد في `openmaic.yml` وأسنده إلى `llm` / `webSearch`. `WEB_SEARCH_KIMI_ENABLED=false` يبقى خيارًا لتعطيل البحث.
-
 
 يعتمد اختيار نقطة النهاية على المسار الأساسي: بعد إزالة الشرطات المائلة الختامية، يستخدم المسار المنتهي بـ `/coding/v1` نقطة `/search`، وتستخدم المسارات الأخرى `/tools/search_pro`. يجب أن تحافظ الوكلاء المخصصة المضبوطة في النشر على بنية المسار هذه. يوصي المعالج بالبحث لعناوين الحسابات الرسمية فقط، لذلك لا يحصل وكيل المحادثة المخصص لمساحة العمل على تعيين بحث تلقائيًا.
 

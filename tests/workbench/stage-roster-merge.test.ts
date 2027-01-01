@@ -243,6 +243,25 @@ describe('roster merge with stage edits pending', () => {
     expect(serverRosterBaseOf('stage-a')).toMatchObject({ generatedAgentConfigs: mine });
   });
 
+  it('saves no seat for an agent that was removed here', async () => {
+    await openCourse();
+    const teacher = agent('t0', 'Default teacher');
+    const assistant: GeneratedAgentConfig = { ...agent('a1', 'Assistant'), role: 'assistant' };
+
+    useStageStore.setState((state) => ({
+      stage: {
+        ...state.stage!,
+        agentIds: ['t0', 'a1'],
+        generatedAgentConfigs: [teacher, assistant],
+      },
+    }));
+
+    useStageStore.getState().setStageAgents([teacher]);
+    const saved = await flushedStage();
+    expect(saved.agentIds).toEqual(['t0']);
+    expect(saved.generatedAgentConfigs).toEqual([teacher]);
+  });
+
   it('with no stage edit pending, the agent roster is applied without any save', async () => {
     const source = await openCourse();
     agentSetsRoster();

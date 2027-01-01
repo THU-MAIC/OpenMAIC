@@ -35,6 +35,7 @@ import { NativeChatContext } from './native-chat-context';
 import { useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
+import { learnerTurn } from '@/lib/runtime/learner-key';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
@@ -48,7 +49,9 @@ import {
 } from '@/lib/classroom/progressive-load-policy';
 import { useClassroomSession } from '@/lib/classroom/use-classroom-session';
 import { useEditModeFreshness } from '@/lib/classroom/use-edit-mode-freshness';
+import { useProducerConversation } from '@/lib/classroom/use-producer-conversation';
 import { applySceneDeepLink } from '@/lib/classroom/scene-deep-link';
+import { useCourseMediaRuns } from '@/lib/generation-run-client/use-course-media-runs';
 import { useRunCourse } from '@/lib/generation-run-client/use-run-course';
 import {
   pendingSceneFailureText,
@@ -60,12 +63,18 @@ const log = createLogger('Classroom');
 
 type ClassroomLoadOutcome = 'loaded' | 'unavailable' | 'absent' | 'failed' | 'cancelled';
 
-// stage_link can become visible shortly before its document. Probe only that
-// explicit availability gap, with a small bounded backoff; media conversion
-// and ordinary failures never enter this schedule.
+// The pane asks a few more times for a course that is not there; media
+// conversion and ordinary failures never enter this schedule.
 export function ClassroomSurface(props: { classroomId: string; variant?: 'page' | 'pane' }) {
+  // Somebody signed in or out on this page: open the course again, for them.
+  const [turn, setTurn] = useState(learnerTurn);
+  useEffect(() => {
+    const change = () => setTurn(learnerTurn());
+    window.addEventListener('auth-change', change);
+    return () => window.removeEventListener('auth-change', change);
+  }, []);
   return (
-    <PblActivityProvider classroomId={props.classroomId}>
+    <PblActivityProvider key={turn} classroomId={props.classroomId}>
       <ClassroomSurfaceContent {...props} />
     </PblActivityProvider>
   );
@@ -99,7 +108,11 @@ function ClassroomSurfaceContent({
   const activeClassroomIdRef = useRef<string | null>(null);
   const loadEpochRef = useRef(0);
 
-  const { mayGenerate, refreshOwnership } = useClassroomSession({ classroomId, variant });
+  const { checkingAccess, mayGenerate, refreshOwnership } = useClassroomSession({
+    classroomId,
+    variant,
+  });
+  useProducerConversation({ classroomId, enabled: variant === 'page' && mayGenerate });
   useEditModeFreshness(classroomId, variant);
 
   const loadClassroom = useCallback(
@@ -147,8 +160,7 @@ function ClassroomSurfaceContent({
           if (variant === 'page') {
             setNotFound(true);
           }
-          // Inside the workspace the pane treats a miss as the bounded
-          // availability gap (stage_link can land before the document).
+          // Inside the workspace the pane asks a few more times before it says so.
           return 'absent';
         }
 
@@ -289,6 +301,8 @@ function ClassroomSurfaceContent({
   // A course a server-side generation run produces: the classroom follows the
   // run (its scenes, media and pauses) and sends it Retry.
   const runCourse = useRunCourse({ classroomId, ready: !loading && !error });
+  // Any other course gets failed media from runs of its own.
+  useCourseMediaRuns({ classroomId, ready: !loading && !error });
   // The pending scene's failure card shows the first outline not yet produced;
   // the run's guidance belongs there only when that is the scene it stopped at.
   const pendingOutlineId = useStageStore((s) => s.generatingOutlines[0]?.id);
@@ -296,7 +310,7 @@ function ClassroomSurfaceContent({
 
   const view = resolveClassroomSurfaceView({
     variant,
-    loading,
+    loading: loading || (checkingAccess && !error && !notFound),
     error,
     notFound,
     loadedClassroomId,

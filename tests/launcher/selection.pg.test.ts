@@ -147,7 +147,9 @@ it.skipIf(!bin)(
       const { resource } = await response.json();
       expect(await command(next('dev')).done).toMatchObject({
         code: 1,
-        stderr: expect.stringContaining('already in use'),
+        stderr: expect.stringMatching(
+          /already in use.*Ctrl-C.*wait a few seconds.*exit.*start again/,
+        ),
       });
       interrupt(dev.child, 'SIGINT');
       expect(await dev.done).toMatchObject({

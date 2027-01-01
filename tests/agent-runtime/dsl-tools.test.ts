@@ -27,6 +27,7 @@ import {
 import { buildRunnerCoursePrompt } from '@/lib/server/agent-runtime/runner-contract';
 import { withPlainJsonDocumentWrites } from '@/lib/document-store/plain-json-store';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
+import { ensurePBLProjectSchema } from '@/lib/persistence/pbl-projects';
 import { ensureStageMetaSchema } from '@/lib/persistence/stage-meta';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { validateSlideCanvas } from '@/lib/server/agent-runtime/course-edit/element-schema';
@@ -341,6 +342,25 @@ describe('read_stage', () => {
     });
   });
 
+  it('keeps image asset ids in slide and quiz source for read_material', async () => {
+    const doc = course();
+    const canvas = (doc.scenes[0]!.content as SlideContent).canvas;
+    Object.assign(canvas, {
+      background: { type: 'image', image: { src: 'ast_background' } },
+      elements: [
+        { type: 'image', id: 'figure', src: 'ast_figure' },
+        { type: 'shape', id: 'shape', pattern: 'ast_pattern' },
+      ],
+    });
+    (doc.scenes[1]!.content as QuizContent).questions[0]!.question = 'Identify ![figure](ast_quiz)';
+    const read = tool(dslTools(state(doc).store), 'read_stage');
+    const source = async (order: number) =>
+      textOf(await read.execute('read', { path: `/scenes/${order}`, detail: 'source' }));
+    const slide = await source(1);
+    for (const id of ['ast_figure', 'ast_background', 'ast_pattern']) expect(slide).toContain(id);
+    expect(await source(2)).toContain('ast_quiz');
+  });
+
   it('leaves untruncated results free of the pagination hint', async () => {
     const current = state();
     const read = tool(dslTools(current.store), 'read_stage');
@@ -387,6 +407,40 @@ describe('patch_stage', () => {
     expect(await edit('/content/projectV3/assetId', 'ast_other')).toMatchObject({ isError: true });
     expect(current.get().scenes[0]!.content).toEqual(scene.content);
   });
+  it('fills a requested publisher before checking and saving a replacement exactly once', async () => {
+    const current = state();
+    const checkInteractiveRuntime = vi.fn(async (_scene: Scene) => []);
+    const patch = tool(
+      buildDslCourseTools({
+        store: current.store,
+        stageAccess: async () => OWNED,
+        onCheckpoint: vi.fn(),
+        checkInteractiveRuntime,
+      }),
+      'patch_stage',
+    );
+    const params = {
+      target: '/scenes/scene_widget',
+      intent: 'Replace interactive HTML',
+      ops: [
+        {
+          op: 'set',
+          path: '/content/html',
+          value:
+            '<!doctype html><script>function render(){publishState({summary:"Ready",state:{}})}</script><main id="experiment">Ready</main>',
+        },
+      ],
+    };
+    await patch.execute('replace', params);
+    const checked = checkInteractiveRuntime.mock.calls[0]![0];
+    expect(checked.content).toMatchObject({
+      html: expect.stringContaining('function publishState(observation)'),
+    });
+    expect(current.get().scenes.find((s) => s.id === checked.id)?.content).toEqual(checked.content);
+    await patch.execute('repeat', params);
+    expect(checkInteractiveRuntime).toHaveBeenCalledTimes(1);
+  });
+
   it('checks candidate HTML and action edits, keeping a timed-out check advisory', async () => {
     const current = state();
     const original = current.get().scenes.find(({ id }) => id === 'scene_widget');
@@ -2472,6 +2526,8 @@ describe('cross-owner isolation (owner-scoped store)', () => {
       grepStage: run(dsl, 'grep_stage'),
       listIssues: run(dsl, 'list_course_issues'),
       createStage: run(curriculum, 'create_stage'),
+      renameStage: run(curriculum, 'rename_stage'),
+      generateScene: run(dsl, 'generate_scene'),
     };
   }
 
@@ -2488,6 +2544,46 @@ describe('cross-owner isolation (owner-scoped store)', () => {
 
   afterEach(async () => {
     await db.close();
+  });
+
+  it('stops directing the agent to create a course after its owner deletes it between writes', async () => {
+    await ensurePBLProjectSchema(db);
+    const alice = toolsFor('anon:alice', 'session-alice');
+    const create = () => alice.createStage.execute('create', { title: 'Tides' } as never);
+    const { stageId } = (await create()).details as { stageId: string };
+    const rename = () =>
+      alice.renameStage.execute('rename', { stageId, name: 'Ocean tides' } as never);
+    expect(await rename()).not.toHaveProperty('isError', true);
+    await alice.store.deleteDocument(stageId);
+
+    const refusal = {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: expect.stringMatching(/user deleted.*Stop working.*Do not recreate/),
+        },
+      ],
+    };
+    expect(
+      await alice.generateScene.execute('generate', {
+        stageId,
+        order: 1,
+        title: 'Tides',
+        type: 'slide',
+        brief: 'Explain tides.',
+      } as never),
+    ).toMatchObject(refusal);
+    expect(await rename()).toMatchObject(refusal);
+    expect(await alice.readStage.execute('read', { stageId } as never)).toMatchObject(refusal);
+    expect(await create()).toMatchObject(refusal);
+    expect(await alice.store.listDocuments()).toEqual([]);
+    expect(await probeStageAccess('anon:alice', stageId, db)).toEqual({ kind: 'tombstoned' });
+
+    const bob = toolsFor('anon:bob', 'session-bob');
+    expect(textOf(await bob.readStage.execute('foreign', { stageId } as never))).toContain(
+      'was not found',
+    );
   });
 
   it('refuses a foreign stage on read, patch, and grep; the owner still reads it', async () => {
@@ -2704,8 +2800,6 @@ it('list_course_issues and read_stage / patch_stage work with a plain nanoid sce
 // ── list_course_issues marks generating media ─────────────────────────────
 
 it('list_course_issues marks media-not-generated as generating while a job is running', async () => {
-  const { registerPendingMedia, clearPendingMediaTasks } =
-    await import('@/lib/server/agent-runtime/pending-media');
   const ref = 'gen_vid_test123';
   const elemId = 'el-video';
   const videoScene: Scene = {
@@ -2740,19 +2834,22 @@ it('list_course_issues marks media-not-generated as generating while a job is ru
     createdAt: 0,
     updatedAt: 0,
   } as unknown as Scene;
-  registerPendingMedia({ ref, type: 'video', stageId: 'stage-test' });
-  try {
-    const current = state(course([videoScene]));
-    const list = tool(dslTools(current.store), 'list_course_issues');
-    const result = await list.execute('list-vid', {});
-    expect(result).not.toHaveProperty('isError');
-    const listed = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
-    expect(listed.issues).toHaveLength(1);
-    expect(listed.issues[0].kind).toBe('media-not-generated');
-    expect(listed.issues[0].note).toBe('generating');
-  } finally {
-    clearPendingMediaTasks();
-  }
+  const current = state(course([videoScene]));
+  const list = tool(
+    buildDslCourseTools({
+      store: current.store,
+      stageAccess: async () => OWNED,
+      onCheckpoint: () => undefined,
+      readVideos: async () => new Map([[ref, 'generating' as const]]),
+    }),
+    'list_course_issues',
+  );
+  const result = await list.execute('list-vid', {});
+  expect(result).not.toHaveProperty('isError');
+  const listed = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
+  expect(listed.issues).toHaveLength(1);
+  expect(listed.issues[0].kind).toBe('media-not-generated');
+  expect(listed.issues[0].note).toBe('generating');
 });
 
 describe('patch_stage sizing authority', () => {

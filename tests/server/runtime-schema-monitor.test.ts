@@ -12,7 +12,10 @@ const runtime = vi.hoisted(() => ({
   agentRefuse: undefined as unknown as (error: unknown) => Promise<void>,
   generationStart: vi.fn(),
   generationStop: vi.fn(async () => {}),
+  courseImportStop: vi.fn(async () => {}),
+  courseExportStop: vi.fn(async () => {}),
   agentStart: vi.fn(),
+  classroomStop: vi.fn(async () => {}),
   poolEnd: vi.fn(async () => {}),
   exit: vi.fn(async () => {}),
   terminate: undefined as (() => void) | undefined,
@@ -22,11 +25,24 @@ vi.mock('@/lib/persistence/schema-boot-check', () => ({
   startSchemaBootCheck: vi.fn(),
   startRuntimeSchemaMonitor: runtime.monitorStart,
 }));
+vi.mock('@/lib/server/native-chat/classroom-host', () => ({
+  closeClassroomHosts: runtime.classroomStop,
+}));
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({ pool: { end: runtime.poolEnd } }),
 }));
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: runtime.generationStart,
+}));
+// Real workers would scan the stub database, and report that in whichever test runs by then.
+vi.mock('@/lib/server/course-import/runner', () => ({
+  startCourseImportRunner: () => ({ stop: runtime.courseImportStop }),
+}));
+vi.mock('@/lib/server/course-export/runner', () => ({
+  startCourseExportRunner: () => ({ stop: runtime.courseExportStop }),
+}));
+vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
+  removeDeletedOriginals: async () => ({}),
 }));
 vi.mock('@/lib/server/agent-runtime/runner', () => ({ startAgentRunner: runtime.agentStart }));
 vi.mock('@/lib/server/legacy-classroom-import', () => ({
@@ -65,6 +81,7 @@ vi.mock('@/lib/server/agent-runtime/event-notify-bus', () => ({
 vi.mock('@/lib/server/boot-failure', () => ({ exitOnRuntimeSchemaRefusal: runtime.exit }));
 
 import { registerNode } from '@/lib/server/instrumentation-node';
+import { closeBeforeDatabase } from '@/lib/server/request-drain';
 
 let shutdownComplete: ReturnType<typeof Promise.withResolvers<void>>;
 let exit: ReturnType<typeof vi.spyOn>;
@@ -130,6 +147,8 @@ it.each([undefined, 'false'])(
     await runtime.refuse(error);
     expect(runtime.monitorStop).toHaveBeenCalledOnce();
     expect(runtime.generationStop).toHaveBeenCalledOnce();
+    expect(runtime.courseImportStop).toHaveBeenCalledOnce();
+    expect(runtime.courseExportStop).toHaveBeenCalledOnce();
     expect(runtime.poolEnd).toHaveBeenCalledOnce();
     expect(runtime.exit).toHaveBeenCalledWith(error);
     expect(runtime.generationStop.mock.invocationCallOrder[0]).toBeLessThan(
@@ -309,6 +328,24 @@ it('leaves the exit to a schema-refusal retirement under way when a signal arriv
   } finally {
     release.resolve();
   }
+});
+
+it('waits for classroom hosts before closing the shared pool on SIGTERM', async () => {
+  const release = Promise.withResolvers<void>();
+  runtime.classroomStop.mockReturnValueOnce(release.promise);
+  await registerNode('standalone');
+  const terminate = runtime.terminate!;
+  runtime.terminate = undefined;
+  const closing = signalAndExit(terminate, 143);
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(runtime.classroomStop).toHaveBeenCalledOnce();
+    expect(runtime.poolEnd).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    await closing;
+  }
+  expect(runtime.poolEnd).toHaveBeenCalledOnce();
 });
 
 it('stops generation and sandbox maintenance from claiming while a busy material worker drains', async () => {
@@ -508,4 +545,42 @@ it('still exits for the original schema refusal if a cleanup step fails', async 
     // This deliberate failure exits before reaching the mocked pool close.
     shutdownComplete.resolve();
   }
+});
+
+it.each(['a signal', 'a schema refusal'])(
+  'closes the database only after the open requests, on %s',
+  async (reason) => {
+    const requests = Promise.withResolvers<void>();
+    const closeListener = vi.fn(() => requests.promise);
+    closeBeforeDatabase(closeListener);
+    await registerNode('standalone');
+    if (reason === 'a signal') runtime.terminate!();
+    else void runtime.refuse(new Error('database upgraded by a peer'));
+    await vi.waitFor(() => expect(runtime.generationStop).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(closeListener).toHaveBeenCalledOnce();
+    expect(runtime.poolEnd).not.toHaveBeenCalled();
+    requests.resolve();
+    await vi.waitFor(() => expect(runtime.poolEnd).toHaveBeenCalledOnce());
+  },
+);
+
+it('waits for work queued by a stopping worker before closing the pool', async () => {
+  const write = Promise.withResolvers<void>();
+  let pending: Promise<void> | undefined;
+  const drain = vi.fn(async () => pending);
+  closeBeforeDatabase(drain);
+  runtime.generationStop.mockImplementationOnce(async () => {
+    pending = write.promise;
+  });
+  await registerNode('standalone');
+  try {
+    runtime.terminate!();
+    await vi.waitFor(() => expect(drain).toHaveBeenCalledTimes(2));
+    expect(runtime.poolEnd).not.toHaveBeenCalled();
+  } finally {
+    write.resolve();
+  }
+  await shutdownComplete.promise;
+  expect(runtime.poolEnd).toHaveBeenCalledOnce();
 });

@@ -45,7 +45,6 @@ export interface OutlineGenerationOptions extends Omit<
 }
 
 export interface OutlineFallbackOptions {
-  allowProceduralSkill?: boolean;
   logger?: GenerationLogger;
 }
 
@@ -220,9 +219,9 @@ export function applyOutlineFallbacks(
   const logger = options.logger ?? noopGenerationLogger;
   const hasWidgetConfig = outline.widgetType && outline.widgetOutline;
 
-  if (outline.widgetType === 'procedural-skill' && !options.allowProceduralSkill) {
+  if (outline.widgetType === 'procedural-skill') {
     logger.warn(
-      `Procedural-skill outline "${outline.title}" is not enabled, falling back to diagram`,
+      `Procedural-skill outline "${outline.title}" is not supported for generation, falling back to diagram`,
     );
     return sanitizeProceduralSkillOutline(outline);
   }

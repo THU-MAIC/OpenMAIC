@@ -7,6 +7,7 @@ import {
   TOOL_ARGUMENTS_ERROR_KEY,
 } from '@/lib/agent/runtime/tool-call-arguments';
 import { createPartMapper, toModelMessages } from '@/lib/agent/runtime/stream-fn';
+import { buildAskUserTool } from '@/lib/server/agent-runtime/ask-user';
 
 function emptyPartial(): AssistantMessage {
   return {
@@ -99,6 +100,52 @@ describe('toolCallArguments', () => {
 });
 
 describe('stream-fn tool-call arguments', () => {
+  function mapCall(input: unknown, toolName = 'ask_user', invalid?: unknown) {
+    const partial = emptyPartial();
+    createPartMapper(partial, () => undefined).handle({
+      type: 'tool-call',
+      toolCallId: 'c1',
+      toolName,
+      input,
+      invalid,
+    });
+    return partial.content[0] as ToolCall;
+  }
+
+  it('recovers one extra closing brace only on a new SDK-invalid ask_user call', () => {
+    const args = { question: 'Print "}"?', options: [{ id: 'a', label: 'Yes }' }] };
+    const json = JSON.stringify(args);
+    const raw = json + '}';
+    expect(mapCall(raw, 'ask_user', true).arguments).toEqual(args);
+    expect(mapCall(json + ' \t}\r\n', 'ask_user', true).arguments).toEqual(args);
+    expect(mapCall(json, 'ask_user', true).arguments).toEqual(args);
+    expect(mapCall(args, 'ask_user', true).arguments).toBe(args);
+
+    const diagnosis = toolCallArguments(raw);
+    expect(diagnosis).toHaveProperty(TOOL_ARGUMENTS_ERROR_KEY);
+    expect(mapCall(raw).arguments).toEqual(diagnosis);
+    expect(mapCall(raw, 'ask_user', false).arguments).toEqual(diagnosis);
+    expect(mapCall(raw, 'ask_user', 'true').arguments).toEqual(diagnosis);
+    expect(mapCall(raw, 'write', true).arguments).toEqual(diagnosis);
+    expect(replayToolCallArguments(raw)).toEqual({});
+  });
+
+  it.each(['{"q":"}', '{"q":1', '{}x}', '{}{}', '{}}}', '[]}', 'null}', '}', '{}}\u00a0'])(
+    'keeps the original ask_user diagnosis for %j',
+    (raw) => {
+      const call = mapCall(raw, 'ask_user', true);
+      expect(call.arguments).toHaveProperty(TOOL_ARGUMENTS_ERROR_KEY);
+      expect(call.arguments).toEqual(toolCallArguments(raw));
+    },
+  );
+
+  it('still requires the ask_user schema after recovery', () => {
+    const call = mapCall('{"options":[]}}', 'ask_user', true);
+    expect(call.arguments).toEqual({ options: [] });
+    const tool = buildAskUserTool({ onUserQuestion: () => undefined });
+    expect(() => validateToolArguments(tool, call)).toThrow(/question/);
+  });
+
   it('stores an object for malformed tool input and surfaces the diagnosis on validation', () => {
     const partial = emptyPartial();
     const mapper = createPartMapper(partial, () => undefined);

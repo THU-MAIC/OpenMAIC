@@ -38,11 +38,10 @@ docker compose up --build
 docker exec -u root <container> chown -R 1001:1001 /app/data
 ```
 
-`NEXT_PUBLIC_*` の機能フラグは Docker ビルド時に注入されるため、実行時の `.env.local` に書くだけでは反映されません。例えば動画エクスポートと実験的な PPTX インポートを有効にする場合：
+`NEXT_PUBLIC_*` の機能フラグは Docker ビルド時に注入されるため、実行時の `.env.local` に書くだけでは反映されません。例えば動画エクスポートを有効にする場合：
 
 ```bash
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true \
 docker compose --profile video-export up --build
 ```
 
@@ -93,7 +92,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 **`OPENMAIC_SECRET_KEY`** はモデル設定に保存されたプロバイダーキーを暗号化します。未設定の場合、各インスタンスが `data/instance-secret.key` に独自のシークレットを作成するため、データベースを共有するインスタンス同士で保存済みキーを読み取れません。データベースのバックアップと一緒に保管してください。[シークレットと OPENMAIC_SECRET_KEY](./configuration.mdx#シークレットと-openmaic_secret_key) を参照してください。
 
-データベースを共有する**複数のインスタンス**には、共有された永続的なデータディレクトリも 1 つ必要です（作業ディレクトリの `data/`、イメージでは `/app/data`。たとえば各インスタンスに同じボリュームやネットワークファイルシステムをマウントします）。授業ドキュメントと生成された授業メディアは PostgreSQL（`ASSET_S3_BUCKET` を設定した場合は S3）に保存されますが、次のファイルは各プロセスのデータディレクトリに置かれます：アップロードされた資料ファイルとその抽出結果、エージェントが編集する授業のナレーションと資料メディア（`data/classrooms`、または `OPENMAIC_CLASSROOMS_DIR`）、利用記録（`data/usage`）、自動生成されたインスタンスシークレット。別のインスタンスが引き継いだ生成は、アップロードされた資料をここから読み込みます。
+データベースを共有する**複数のインスタンス**には、共有された永続的なデータディレクトリも 1 つ必要です（作業ディレクトリの `data/`、イメージでは `/app/data`。授業ドキュメントは PostgreSQL に保存されます。生成されたメディア、エージェントのナレーション、授業にコピーした資料のメディアは PostgreSQL または S3（`ASSET_S3_BUCKET`）のアセットプールに保存されます。データディレクトリには会話のファイル、以前アップロードした資料とその抽出結果、利用記録（`data/usage`）、自動生成されたインスタンスシークレットが残ります。旧版の授業のインポートと、引き続き `/api/classroom-media/` を参照する授業のために、`data/classrooms`（または `OPENMAIC_CLASSROOMS_DIR`）を残してください。
 
 ## 生成の実行
 
@@ -152,7 +151,7 @@ PostgreSQL のデータは `openmaic-postgres` ボリュームに保存されま
 
 ## オプション：MP4 動画エクスポート
 
-「動画エクスポート」機能は、まずブラウザで自己完結型の Hyperframes プロジェクトを生成し、独立した `render-service` が Chromium と FFmpeg を使って MP4 にレンダリングします。このサービスは任意であり、通常の授業生成には影響しません。
+動画は独立した `render-service` が Chromium と FFmpeg を使って作成します。授業を MP4、または自分でレンダリングできる Hyperframes プロジェクトとして書き出せます。このサービスは任意であり、通常の授業生成には影響しません。
 
 `video-export` プロファイルを有効にします：
 
@@ -160,7 +159,7 @@ PostgreSQL のデータは `openmaic-postgres` ボリュームに保存されま
 docker compose --profile video-export up --build
 ```
 
-Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサービスを接続します。このプロファイルを有効にしないか、レンダリングサービスが利用できない場合は、エクスポートはプロジェクト ZIP のダウンロードにフォールバックし、ローカル CLI でのレンダリングを想定します。レンダリングサービスは分離されたネットワークで動作し、起動時に `NET_ADMIN` 権限が必要です。詳細や独立デプロイ方法はリポジトリの [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) を参照してください。アップグレード時は、レンダリングサービスをアプリと同時か、それより先に更新してください。
+Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサービスを接続します。このプロファイルを有効にしないか、レンダリングサービスが利用できない場合は、エクスポートメニューに動画は表示されず、字幕のみ書き出せます。レンダリングサービスは分離されたネットワークで動作し、起動時に `NET_ADMIN` 権限が必要です。詳細や独立デプロイ方法はリポジトリの [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) を参照してください。アップグレード時は、レンダリングサービスをアプリと同時か、それより先に更新してください。
 
 ## 環境変数
 

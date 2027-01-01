@@ -146,6 +146,7 @@
  */
 
 import 'server-only';
+import { oggDurationSeconds } from '@/lib/media/ogg-duration';
 
 import { createOpenAI } from '@ai-sdk/openai';
 import { experimental_transcribe as transcribe } from 'ai';
@@ -162,6 +163,14 @@ import {
   audioProviderFetch,
   createAudioProviderFetch,
 } from '@/lib/server/audio-provider-fetch';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
+
+/**
+ * A request to the speech service that ends with the call it belongs to: when
+ * the caller of a transcription goes away, or an extraction is out of time.
+ */
+const asrFetch: typeof audioProviderFetch = (url, init, policy) =>
+  audioProviderFetch(url, { ...init, signal: asrFetchSignal.getStore() }, policy);
 
 /**
  * Result of ASR transcription
@@ -186,7 +195,16 @@ export interface ASRTranscriptionResult {
 /**
  * Transcribe audio using specified ASR provider
  */
-export async function transcribeAudio(
+export function transcribeAudio(
+  config: ASRModelConfig,
+  audioBuffer: Buffer | Blob,
+): Promise<ASRTranscriptionResult> {
+  return runServiceCall({ kind: 'asr', purpose: 'transcription' }, () =>
+    transcribeWithProvider(config, audioBuffer),
+  );
+}
+
+async function transcribeWithProvider(
   config: ASRModelConfig,
   audioBuffer: Buffer | Blob,
 ): Promise<ASRTranscriptionResult> {
@@ -287,7 +305,7 @@ async function transcribeWavOpenAICompatibleASR(
     formData.set('language', config.language);
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/audio/transcriptions`,
     {
       method: 'POST',
@@ -418,7 +436,7 @@ async function transcribeCustomOpenAICompatibleASR(
     formData.set('language', config.language);
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/audio/transcriptions`,
     {
       method: 'POST',
@@ -490,6 +508,7 @@ async function transcribeOpenAIWhisper(
     const result = await transcribe({
       model: openai.transcription(modelId),
       audio: audioData,
+      abortSignal: asrFetchSignal.getStore(),
       providerOptions: {
         openai: {
           language: config.language === 'auto' ? undefined : config.language,
@@ -555,7 +574,7 @@ async function transcribeQwenASR(
     };
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/services/aigc/multimodal-generation/generation`,
     {
       method: 'POST',
@@ -604,87 +623,119 @@ async function transcribeQwenASR(
   return { text: transcribedText };
 }
 
-/**
- * The URL an Azure base URL is sent to: the regional API host, the
- * transcribe path, and the default `api-version` when none is set.
- */
-function azureTranscriptionUrl(rawBaseUrl: string): URL {
-  let endpoint = rawBaseUrl.replace(/\/+$/, '');
-  if (/\.stt\.speech\.microsoft\.com$/i.test(endpoint)) {
-    endpoint = endpoint.replace(/\.stt\.speech\.microsoft\.com$/i, '.api.cognitive.microsoft.com');
-  }
-  if (!/\/speechtotext\/transcriptions:transcribe/i.test(endpoint)) {
-    endpoint = `${endpoint}/speechtotext/transcriptions:transcribe`;
-  }
-  const url = new URL(endpoint);
-  if (!url.searchParams.get('api-version')) {
-    url.searchParams.set('api-version', '2025-10-15');
-  }
-  return url;
+const AZURE_FAST_TRANSCRIPTION_PATH = '/speechtotext/transcriptions:transcribe';
+const AZURE_FAST_TRANSCRIPTION_API_VERSION = '2025-10-15';
+const AZURE_LEGACY_STT_HOST_SUFFIX = /\.stt\.speech\.microsoft\.com$/i;
+
+const AZURE_STT_LOCALE_BY_LANGUAGE: Readonly<Record<string, string>> = {
+  en: 'en-US',
+  zh: 'zh-CN',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  de: 'de-DE',
+  fr: 'fr-FR',
+  es: 'es-ES',
+  it: 'it-IT',
+  pt: 'pt-BR',
+  ru: 'ru-RU',
+  ar: 'ar-SA',
+  hi: 'hi-IN',
+};
+
+interface AzureFastTranscriptionPhrase {
+  text?: string;
+}
+
+interface AzureFastTranscriptionPayload {
+  combinedPhrases?: AzureFastTranscriptionPhrase[];
+  phrases?: AzureFastTranscriptionPhrase[];
 }
 
 /**
- * The URL a provider's requests are sent to, where that differs from its
- * configured base URL (today only Azure's). A base URL a request could not
- * be sent to is returned unchanged.
+ * Normalize an Azure Speech base URL to the regional Fast Transcription endpoint.
+ * Legacy `.stt.speech.microsoft.com` hosts are rewritten to `.api.cognitive.microsoft.com`,
+ * the transcribe path is appended when absent, and a default `api-version` is set.
+ */
+function buildAzureFastTranscriptionUrl(rawBaseUrl: string): URL {
+  const trimmed = rawBaseUrl.replace(/\/+$/, '');
+  const normalizedHost = AZURE_LEGACY_STT_HOST_SUFFIX.test(trimmed)
+    ? trimmed.replace(AZURE_LEGACY_STT_HOST_SUFFIX, '.api.cognitive.microsoft.com')
+    : trimmed;
+
+  const fullEndpoint = /\/speechtotext\/transcriptions:transcribe/i.test(normalizedHost)
+    ? normalizedHost
+    : `${normalizedHost}${AZURE_FAST_TRANSCRIPTION_PATH}`;
+
+  const parsed = new URL(fullEndpoint);
+  if (!parsed.searchParams.get('api-version')) {
+    parsed.searchParams.set('api-version', AZURE_FAST_TRANSCRIPTION_API_VERSION);
+  }
+  return parsed;
+}
+
+function resolveAzureLocale(language: string | undefined): string | undefined {
+  if (!language || language === 'auto') return undefined;
+  return AZURE_STT_LOCALE_BY_LANGUAGE[language] ?? language;
+}
+
+function joinAzureTranscriptPhrases(phrases: AzureFastTranscriptionPhrase[] | undefined): string {
+  if (!Array.isArray(phrases) || phrases.length === 0) return '';
+  return phrases
+    .map((entry) => entry.text ?? '')
+    .filter((segment) => segment.length > 0)
+    .join(' ');
+}
+
+function bufferToWebmBlob(audioBuffer: Buffer | Blob): Blob {
+  if (audioBuffer instanceof Blob) {
+    return audioBuffer;
+  }
+  const slice = audioBuffer.buffer.slice(
+    audioBuffer.byteOffset,
+    audioBuffer.byteOffset + audioBuffer.byteLength,
+  ) as ArrayBuffer;
+  return new Blob([slice], { type: 'audio/webm' });
+}
+
+/**
+ * Resolve the effective request URL for providers whose runtime endpoint differs
+ * from the configured base URL (currently Azure Fast Transcription). Invalid or
+ * unconfigured URLs are returned unchanged.
  */
 export function asrRequestUrl(providerId: string, baseUrl: string | undefined): string | undefined {
-  if (providerId !== 'azure-asr' || !baseUrl || baseUrl.includes('{region}')) return baseUrl;
+  if (providerId !== 'azure-asr' || !baseUrl || baseUrl.includes('{region}')) {
+    return baseUrl;
+  }
   try {
-    return azureTranscriptionUrl(baseUrl).toString();
+    return buildAzureFastTranscriptionUrl(baseUrl).toString();
   } catch {
     return baseUrl;
   }
 }
 
 /**
- * Azure STT implementation (Fast Transcription REST API)
- * https://learn.microsoft.com/azure/ai-services/speech-service/fast-transcription-create
+ * Azure Speech-to-Text via the Fast Transcription REST API.
  */
 async function transcribeAzureASR(
   config: ASRModelConfig,
   audioBuffer: Buffer | Blob,
 ): Promise<ASRTranscriptionResult> {
-  const rawBaseUrl = config.baseUrl || ASR_PROVIDERS['azure-asr'].defaultBaseUrl!;
-
-  if (!rawBaseUrl || rawBaseUrl.includes('{region}')) {
+  const configuredBaseUrl = config.baseUrl || ASR_PROVIDERS['azure-asr'].defaultBaseUrl || '';
+  if (!configuredBaseUrl || configuredBaseUrl.includes('{region}')) {
     throw new Error('Azure STT base URL must include a real region');
   }
 
-  const url = azureTranscriptionUrl(rawBaseUrl);
-
-  let audioBlob: Blob;
-  if (audioBuffer instanceof Blob) {
-    audioBlob = audioBuffer;
-  } else {
-    audioBlob = new Blob([audioBuffer as unknown as BlobPart], { type: 'audio/webm' });
-  }
-
+  const endpointUrl = buildAzureFastTranscriptionUrl(configuredBaseUrl);
   const formData = new FormData();
-  formData.append('audio', audioBlob, 'recording.webm');
+  formData.append('audio', bufferToWebmBlob(audioBuffer), 'recording.webm');
 
-  const localeMap: Record<string, string> = {
-    en: 'en-US',
-    zh: 'zh-CN',
-    ja: 'ja-JP',
-    ko: 'ko-KR',
-    de: 'de-DE',
-    fr: 'fr-FR',
-    es: 'es-ES',
-    it: 'it-IT',
-    pt: 'pt-BR',
-    ru: 'ru-RU',
-    ar: 'ar-SA',
-    hi: 'hi-IN',
-  };
-
-  if (config.language && config.language !== 'auto') {
-    const locale = localeMap[config.language] || config.language;
+  const locale = resolveAzureLocale(config.language);
+  if (locale) {
     formData.append('definition', JSON.stringify({ locales: [locale] }));
   }
 
-  const response = await audioProviderFetch(
-    url.toString(),
+  const response = await asrFetch(
+    endpointUrl.toString(),
     {
       method: 'POST',
       headers: { 'Ocp-Apim-Subscription-Key': config.apiKey! },
@@ -694,25 +745,16 @@ async function transcribeAzureASR(
   );
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => response.statusText);
-    throw new Error(`Azure STT error (${response.status}): ${errorText}`);
+    const errorDetail = await response.text().catch(() => response.statusText);
+    throw new Error(`Azure STT error (${response.status}): ${errorDetail}`);
   }
 
-  const data = (await response.json()) as {
-    combinedPhrases?: Array<{ text?: string }>;
-    phrases?: Array<{ text?: string }>;
-  };
+  const payload = (await response.json()) as AzureFastTranscriptionPayload;
+  const transcript =
+    joinAzureTranscriptPhrases(payload.combinedPhrases) ||
+    joinAzureTranscriptPhrases(payload.phrases);
 
-  const combinedText = data.combinedPhrases
-    ?.map((p) => p.text || '')
-    .filter(Boolean)
-    .join(' ');
-  const phraseText = data.phrases
-    ?.map((p) => p.text || '')
-    .filter(Boolean)
-    .join(' ');
-
-  return { text: combinedText || phraseText || '' };
+  return { text: transcript };
 }
 
 /**
@@ -760,7 +802,7 @@ async function transcribeXiaomiASR(
     );
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/chat/completions`,
     {
       method: 'POST',
@@ -785,10 +827,6 @@ async function transcribeXiaomiASR(
           ? { asr_options: { language: config.language } }
           : {}),
       }),
-      // Extraction wraps the call in an abort scope (timeout/cancel); the
-      // pinned transport bypasses the globalThis.fetch patch, so the context
-      // signal is passed explicitly here.
-      ...(asrFetchSignal.getStore() ? { signal: asrFetchSignal.getStore() } : {}),
     },
     audioEndpointPolicy(config),
   );
@@ -884,7 +922,7 @@ async function transcribeDeepSeekASR(
     }
   } else {
     // Unreadable Ogg timing is left to the service to judge.
-    seconds = oggOpusDurationSeconds(bytes);
+    seconds = oggDurationSeconds(bytes);
   }
   if (seconds !== null && seconds > MAX_DEEPSEEK_ASR_SECONDS) {
     throw new ASRInputLimitError(
@@ -900,16 +938,12 @@ async function transcribeDeepSeekASR(
     format === 'wav' ? 'audio.wav' : 'audio.ogg',
   );
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     endpoint,
     {
       method: 'POST',
       headers: getOptionalBearerAuthHeaders(config.apiKey),
       body: formData,
-      // Extraction wraps the call in an abort scope (timeout/cancel); the
-      // pinned transport bypasses the globalThis.fetch patch, so the context
-      // signal is passed explicitly here.
-      ...(asrFetchSignal.getStore() ? { signal: asrFetchSignal.getStore() } : {}),
     },
     audioEndpointPolicy(config),
   );
@@ -946,39 +980,6 @@ function deepseekASRFormat(bytes: Uint8Array): 'wav' | 'ogg' | null {
     bytes[3] === 0x53
   ) {
     return 'ogg';
-  }
-  return null;
-}
-
-/**
- * Seconds of audio in an Ogg Opus stream: the granule position of the last
- * page counts 48 kHz samples, less the pre-skip declared in the OpusHead
- * packet. Null when there is no OpusHead or no positive granule position.
- */
-function oggOpusDurationSeconds(bytes: Uint8Array): number | null {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const isAt = (offset: number, tag: string) => {
-    for (let i = 0; i < tag.length; i += 1) {
-      if (bytes[offset + i] !== tag.charCodeAt(i)) return false;
-    }
-    return true;
-  };
-  let preSkip = -1;
-  const headLimit = Math.min(bytes.byteLength - 12, 512);
-  for (let offset = 0; offset <= headLimit; offset += 1) {
-    if (isAt(offset, 'OpusHead')) {
-      preSkip = view.getUint16(offset + 10, true);
-      break;
-    }
-  }
-  if (preSkip < 0) return null;
-  // The last page header: "OggS", version 0, then the 64-bit granule position.
-  for (let offset = bytes.byteLength - 27; offset >= 0; offset -= 1) {
-    if (isAt(offset, 'OggS') && bytes[offset + 4] === 0) {
-      const granule = Number(view.getBigInt64(offset + 6, true));
-      if (granule <= 0) return null;
-      return Math.max(0, granule - preSkip) / 48000;
-    }
   }
   return null;
 }

@@ -1,165 +1,330 @@
 import { create } from 'zustand';
-import type { IndexableTypeArray } from 'dexie';
+
 import { db, type Snapshot } from '@/lib/device-storage/database';
-import { useStageStore } from './stage';
 import type { Scene } from '@/lib/types/stage';
 
-export interface SnapshotState {
-  // State
-  snapshotCursor: number; // Snapshot pointer
-  snapshotLength: number; // Snapshot count
+export type { Snapshot };
 
-  // Computed
+export const DEFAULT_MAX_SNAPSHOTS = 50;
+
+export type SnapshotPersistenceMode = 'indexeddb' | 'memory';
+
+export interface SnapshotStoreState {
+  /** Zero-based cursor into the snapshot timeline (-1 when empty). */
+  snapshotCursor: number;
+  /** Total number of snapshots currently stored. */
+  snapshotLength: number;
+  /** Maximum number of retained snapshots before oldest entries are evicted. */
+  maxSnapshots: number;
+  /** Whether the snapshot timeline has been initialized for the current session. */
+  isInitialized: boolean;
+  /** Active storage backend (falls back to memory when IndexedDB is unavailable). */
+  persistenceMode: SnapshotPersistenceMode;
+
   canUndo: () => boolean;
   canRedo: () => boolean;
 
-  // Actions
-  setSnapshotCursor: (cursor: number) => void;
-  setSnapshotLength: (length: number) => void;
-  initSnapshotDatabase: () => Promise<void>;
-  addSnapshot: () => Promise<void>;
-  undo: () => Promise<void>;
-  redo: () => Promise<void>;
+  initSnapshotDatabase: (initialSlides?: Scene[], initialIndex?: number) => Promise<void>;
+  addSnapshot: (slides: Scene[], index?: number) => Promise<void>;
+  undo: () => Promise<Snapshot | null>;
+  redo: () => Promise<Snapshot | null>;
+  getCurrentSnapshot: () => Promise<Snapshot | null>;
+  setMaxSnapshots: (limit: number) => void;
+  reset: () => Promise<void>;
+}
+
+interface StoredSnapshot {
+  id: number;
+  index: number;
+  slides: Scene[];
+}
+
+function cloneSlides(slides: Scene[]): Scene[] {
+  if (typeof structuredClone === 'function') {
+    return structuredClone(slides);
+  }
+  return JSON.parse(JSON.stringify(slides)) as Scene[];
+}
+
+function cloneSnapshot(snapshot: StoredSnapshot): Snapshot {
+  return {
+    id: snapshot.id,
+    index: snapshot.index,
+    slides: cloneSlides(snapshot.slides),
+  };
+}
+
+function normalizeLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return DEFAULT_MAX_SNAPSHOTS;
+  return Math.max(1, Math.floor(limit));
+}
+
+function hasIndexedDb(): boolean {
+  return typeof globalThis !== 'undefined' && typeof globalThis.indexedDB !== 'undefined';
 }
 
 /**
- * Snapshot store for undo/redo functionality
- * Based on PPTist's snapshot store, migrated to Zustand
+ * Backing storage coordinator for canvas undo/redo snapshots.
  *
- * Uses IndexedDB (via Dexie) to store snapshot history
+ * Maintains an ordered key index so cursor positions map deterministically to
+ * records even after future-branch truncation or oldest-entry eviction. When
+ * IndexedDB is unavailable (SSR, disabled storage, or runtime I/O errors),
+ * operations transparently degrade to an equivalent in-memory ring stack.
  */
-export const useSnapshotStore = create<SnapshotState>((set, get) => ({
-  // Initial state
+class SnapshotBackingStore {
+  private mode: SnapshotPersistenceMode = hasIndexedDb() ? 'indexeddb' : 'memory';
+  private orderedIds: number[] = [];
+  private memoryEntries = new Map<number, StoredSnapshot>();
+  private nextMemoryId = 1;
+  private queue: Promise<void> = Promise.resolve();
+
+  getMode(): SnapshotPersistenceMode {
+    return this.mode;
+  }
+
+  enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private switchToMemory(): void {
+    this.mode = 'memory';
+  }
+
+  async clear(): Promise<void> {
+    this.orderedIds = [];
+    this.memoryEntries.clear();
+    this.nextMemoryId = 1;
+
+    if (!hasIndexedDb()) {
+      this.mode = 'memory';
+      return;
+    }
+
+    this.mode = 'indexeddb';
+    try {
+      await db.snapshots.clear();
+    } catch {
+      this.switchToMemory();
+    }
+  }
+
+  async truncateAfter(cursor: number): Promise<void> {
+    const keepCount = Math.max(0, cursor + 1);
+    if (keepCount >= this.orderedIds.length) return;
+
+    const removedIds = this.orderedIds.splice(keepCount);
+    for (const id of removedIds) {
+      this.memoryEntries.delete(id);
+    }
+
+    if (this.mode === 'indexeddb' && removedIds.length > 0) {
+      try {
+        await db.snapshots.bulkDelete(removedIds);
+      } catch {
+        this.switchToMemory();
+      }
+    }
+  }
+
+  async append(slides: Scene[], index: number): Promise<number> {
+    const record: Omit<StoredSnapshot, 'id'> = {
+      index,
+      slides: cloneSlides(slides),
+    };
+
+    if (this.mode === 'indexeddb') {
+      try {
+        const key = await db.snapshots.add(record);
+        if (typeof key === 'number') {
+          this.nextMemoryId = Math.max(this.nextMemoryId, key + 1);
+          this.orderedIds.push(key);
+          this.memoryEntries.set(key, { id: key, ...record });
+          return key;
+        }
+      } catch {
+        this.switchToMemory();
+      }
+    }
+
+    const id = this.nextMemoryId++;
+    this.orderedIds.push(id);
+    this.memoryEntries.set(id, { id, ...record });
+    return id;
+  }
+
+  async trimOldest(maxSnapshots: number): Promise<number> {
+    const excess = this.orderedIds.length - maxSnapshots;
+    if (excess <= 0) return 0;
+
+    const evictedIds = this.orderedIds.splice(0, excess);
+    for (const id of evictedIds) {
+      this.memoryEntries.delete(id);
+    }
+
+    if (this.mode === 'indexeddb' && evictedIds.length > 0) {
+      try {
+        await db.snapshots.bulkDelete(evictedIds);
+      } catch {
+        this.switchToMemory();
+      }
+    }
+
+    return evictedIds.length;
+  }
+
+  async readAt(cursor: number): Promise<Snapshot | null> {
+    if (cursor < 0 || cursor >= this.orderedIds.length) return null;
+    const id = this.orderedIds[cursor];
+
+    if (this.mode === 'indexeddb') {
+      try {
+        const record = await db.snapshots.get(id);
+        if (record && typeof record.id === 'number') {
+          return cloneSnapshot({
+            id: record.id,
+            index: record.index,
+            slides: record.slides,
+          });
+        }
+      } catch {
+        this.switchToMemory();
+      }
+    }
+
+    const fallback = this.memoryEntries.get(id);
+    return fallback ? cloneSnapshot(fallback) : null;
+  }
+
+  length(): number {
+    return this.orderedIds.length;
+  }
+}
+
+const backing = new SnapshotBackingStore();
+
+export const useSnapshotStore = create<SnapshotStoreState>((set, get) => ({
   snapshotCursor: -1,
   snapshotLength: 0,
+  maxSnapshots: DEFAULT_MAX_SNAPSHOTS,
+  isInitialized: false,
+  persistenceMode: backing.getMode(),
 
-  // Computed properties
   canUndo: () => get().snapshotCursor > 0,
-  canRedo: () => get().snapshotCursor < get().snapshotLength - 1,
 
-  // Actions
-  setSnapshotCursor: (cursor: number) => set({ snapshotCursor: cursor }),
-  setSnapshotLength: (length: number) => set({ snapshotLength: length }),
-
-  /**
-   * Initialize snapshot database with current state
-   */
-  initSnapshotDatabase: async () => {
-    const stageStore = useStageStore.getState();
-
-    const newFirstSnapshot = {
-      index: stageStore.getSceneIndex(stageStore.currentSceneId || ''),
-      slides: JSON.parse(JSON.stringify(stageStore.scenes)),
-    };
-    await db.snapshots.add(newFirstSnapshot);
-
-    set({
-      snapshotCursor: 0,
-      snapshotLength: 1,
-    });
-  },
-
-  /**
-   * Add a new snapshot to the history
-   * Handles snapshot length limit and cursor position
-   */
-  addSnapshot: async () => {
-    const stageStore = useStageStore.getState();
-    const { snapshotCursor } = get();
-
-    // Get all snapshot IDs from IndexedDB
-    const allKeys = await db.snapshots.orderBy('id').keys();
-
-    let needDeleteKeys: IndexableTypeArray = [];
-
-    // If cursor is not at the end, delete all snapshots after cursor
-    // This happens when user undoes multiple times then performs a new action
-    if (snapshotCursor >= 0 && snapshotCursor < allKeys.length - 1) {
-      needDeleteKeys = allKeys.slice(snapshotCursor + 1);
-    }
-
-    // Add new snapshot
-    const snapshot = {
-      index: stageStore.getSceneIndex(stageStore.currentSceneId || ''),
-      slides: JSON.parse(JSON.stringify(stageStore.scenes)),
-    };
-    await db.snapshots.add(snapshot);
-
-    // Calculate new snapshot length
-    let snapshotLength = allKeys.length - needDeleteKeys.length + 1;
-
-    // Enforce snapshot length limit
-    const snapshotLengthLimit = 20;
-    if (snapshotLength > snapshotLengthLimit) {
-      needDeleteKeys.push(allKeys[0]);
-      snapshotLength--;
-    }
-
-    // Maintain page focus after undo: set the second-to-last snapshot's index to current scene
-    // https://github.com/pipipi-pikachu/PPTist/issues/27
-    if (snapshotLength >= 2) {
-      const currentSceneIndex = stageStore.getSceneIndex(stageStore.currentSceneId || '');
-      await db.snapshots.update(allKeys[snapshotLength - 2] as number, {
-        index: currentSceneIndex,
-      });
-    }
-
-    // Delete obsolete snapshots
-    await db.snapshots.bulkDelete(needDeleteKeys as number[]);
-
-    set({
-      snapshotCursor: snapshotLength - 1,
-      snapshotLength,
-    });
-  },
-
-  /**
-   * Undo: restore previous snapshot
-   */
-  undo: async () => {
-    const { snapshotCursor } = get();
-    if (snapshotCursor <= 0) return;
-
-    const stageStore = useStageStore.getState();
-
-    const newSnapshotCursor = snapshotCursor - 1;
-    const snapshots: Snapshot[] = await db.snapshots.orderBy('id').toArray();
-    const snapshot = snapshots[newSnapshotCursor];
-    const { index, slides } = snapshot;
-
-    const sceneIndex = index > slides.length - 1 ? slides.length - 1 : index;
-
-    // Restore scenes and current scene
-    stageStore.setScenes(slides as unknown as Scene[]); // Type assertion needed due to Slide vs Scene difference
-    if (slides[sceneIndex]) {
-      stageStore.setCurrentSceneId(slides[sceneIndex].id);
-    }
-
-    set({ snapshotCursor: newSnapshotCursor });
-  },
-
-  /**
-   * Redo: restore next snapshot
-   */
-  redo: async () => {
+  canRedo: () => {
     const { snapshotCursor, snapshotLength } = get();
-    if (snapshotCursor >= snapshotLength - 1) return;
+    return snapshotCursor >= 0 && snapshotCursor < snapshotLength - 1;
+  },
 
-    const stageStore = useStageStore.getState();
+  initSnapshotDatabase: async (initialSlides, initialIndex = 0) => {
+    await backing.enqueue(async () => {
+      await backing.clear();
 
-    const newSnapshotCursor = snapshotCursor + 1;
-    const snapshots: Snapshot[] = await db.snapshots.orderBy('id').toArray();
-    const snapshot = snapshots[newSnapshotCursor];
-    const { index, slides } = snapshot;
+      if (initialSlides !== undefined) {
+        await backing.append(initialSlides, initialIndex);
+        set({
+          snapshotCursor: 0,
+          snapshotLength: backing.length(),
+          isInitialized: true,
+          persistenceMode: backing.getMode(),
+        });
+        return;
+      }
 
-    const sceneIndex = index > slides.length - 1 ? slides.length - 1 : index;
+      set({
+        snapshotCursor: -1,
+        snapshotLength: 0,
+        isInitialized: true,
+        persistenceMode: backing.getMode(),
+      });
+    });
+  },
 
-    // Restore scenes and current scene
-    stageStore.setScenes(slides as unknown as Scene[]); // Type assertion needed due to Slide vs Scene difference
-    if (slides[sceneIndex]) {
-      stageStore.setCurrentSceneId(slides[sceneIndex].id);
-    }
+  addSnapshot: async (slides, index = 0) => {
+    await backing.enqueue(async () => {
+      const { snapshotCursor, maxSnapshots } = get();
 
-    set({ snapshotCursor: newSnapshotCursor });
+      // Drop any redo branch ahead of the current cursor before recording a new edit.
+      if (snapshotCursor < backing.length() - 1) {
+        await backing.truncateAfter(snapshotCursor);
+      }
+
+      await backing.append(slides, index);
+      await backing.trimOldest(maxSnapshots);
+
+      const nextLength = backing.length();
+      set({
+        snapshotCursor: nextLength - 1,
+        snapshotLength: nextLength,
+        isInitialized: true,
+        persistenceMode: backing.getMode(),
+      });
+    });
+  },
+
+  undo: async () => {
+    return backing.enqueue(async () => {
+      const { snapshotCursor } = get();
+      if (snapshotCursor <= 0) return null;
+
+      const targetCursor = snapshotCursor - 1;
+      const snapshot = await backing.readAt(targetCursor);
+      if (!snapshot) return null;
+
+      set({
+        snapshotCursor: targetCursor,
+        snapshotLength: backing.length(),
+        persistenceMode: backing.getMode(),
+      });
+      return snapshot;
+    });
+  },
+
+  redo: async () => {
+    return backing.enqueue(async () => {
+      const { snapshotCursor } = get();
+      const length = backing.length();
+      if (snapshotCursor < 0 || snapshotCursor >= length - 1) return null;
+
+      const targetCursor = snapshotCursor + 1;
+      const snapshot = await backing.readAt(targetCursor);
+      if (!snapshot) return null;
+
+      set({
+        snapshotCursor: targetCursor,
+        snapshotLength: length,
+        persistenceMode: backing.getMode(),
+      });
+      return snapshot;
+    });
+  },
+
+  getCurrentSnapshot: async () => {
+    return backing.enqueue(async () => {
+      const { snapshotCursor } = get();
+      return backing.readAt(snapshotCursor);
+    });
+  },
+
+  setMaxSnapshots: (limit) => {
+    const normalized = normalizeLimit(limit);
+    set({ maxSnapshots: normalized });
+  },
+
+  reset: async () => {
+    await backing.enqueue(async () => {
+      await backing.clear();
+      set({
+        snapshotCursor: -1,
+        snapshotLength: 0,
+        isInitialized: false,
+        persistenceMode: backing.getMode(),
+      });
+    });
   },
 }));

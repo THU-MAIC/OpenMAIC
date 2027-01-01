@@ -49,6 +49,9 @@ const EXEMPT: Record<string, string> = {
   // response of its own. An owner minted by the request gets no workspace, so
   // nothing depends on it.
   [join('lib', 'server', 'model-config', 'runtime.ts')]: 'model settings lookup, no response',
+  // Asks again who an open stream belongs to: its headers, with the cookies of
+  // the resolution that opened it, were sent before.
+  [join('lib', 'server', 'runtime-forward', 'stream-owner.ts')]: 'the response has started',
 };
 
 describe('owner resolution cookies are forwarded', () => {

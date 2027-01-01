@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures/base';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
-import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { gotoSettled, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 
 const STAGE_PREFIX = 'e2e-table-clipping-1365';
 const FINAL_ROW_TEXT = 'Issue1365FinalRow';
@@ -31,7 +31,7 @@ async function seedTableClassroom(page: Page): Promise<string> {
     { settings: SETTINGS_STORAGE },
   );
 
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
 
   const stageId = uniqueStageId(STAGE_PREFIX);
   const now = Date.now();

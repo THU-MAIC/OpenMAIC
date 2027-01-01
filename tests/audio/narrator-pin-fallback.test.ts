@@ -75,12 +75,7 @@ import { QWEN_VOICE_CLONE_GROUP_ID } from '@/lib/audio/constants';
 import { clearUnavailableVoiceBindingsForTests } from '@/lib/audio/unavailable-voice-bindings';
 
 function jsonResponse(status: number, body: unknown) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    statusText: status === 400 ? 'Bad Request' : 'OK',
-    json: async () => body,
-  };
+  return Response.json(body, { status });
 }
 
 describe('resolveNarratorVoiceForGeneration — unusable global voice is not pinned', () => {
@@ -159,14 +154,9 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
       });
       mockFetch
         .mockResolvedValueOnce(
-          jsonResponse(400, {
-            errorCode,
-            error: 'Voice unavailable',
-          }),
+          jsonResponse(400, { error: { code: errorCode, message: 'Voice unavailable' } }),
         )
-        .mockResolvedValueOnce(
-          jsonResponse(200, { success: true, base64: btoa('fallback-audio'), format: 'wav' }),
-        );
+        .mockResolvedValueOnce(jsonResponse(200, { audio: btoa('fallback-audio'), format: 'wav' }));
 
       await expect(generateAndStoreTTS('request-pinned-ghost', 'Hello class')).resolves.toBe(
         'ast_audio_allocated',
@@ -178,9 +168,9 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
       const firstBody = JSON.parse(String(mockFetch.mock.calls[0][1]?.body));
       const secondBody = JSON.parse(String(mockFetch.mock.calls[1][1]?.body));
       expect(firstBody).toMatchObject({
-        ttsVoice: 'clone-ghost',
+        voice: 'clone-ghost',
       });
-      expect(secondBody).toMatchObject({ ttsVoice: 'alloy' });
+      expect(secondBody).toMatchObject({ voice: 'alloy' });
       expect(mocks.toastWarning).toHaveBeenCalledOnce();
     },
   );
@@ -208,8 +198,8 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
       role: 'teacher',
       voiceConfig: { providerId: 'qwen-tts', voiceId: 'clone-pinned' },
     });
-    mockFetch.mockResolvedValue(
-      jsonResponse(200, { success: true, base64: btoa('enabled-provider-audio'), format: 'wav' }),
+    mockFetch.mockImplementation(async () =>
+      jsonResponse(200, { audio: btoa('enabled-provider-audio'), format: 'wav' }),
     );
 
     await expect(generateAndStoreTTS('request-pinned-disabled', 'Hello class')).resolves.toBe(
@@ -219,7 +209,7 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
     // The unusable pinned voice was never sent; narration used the enabled pick.
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const body = JSON.parse(String(mockFetch.mock.calls[0][1]?.body));
-    expect(body).toMatchObject({ ttsVoice: 'alloy' });
+    expect(body).toMatchObject({ voice: 'alloy' });
     expect(mocks.toastWarning).toHaveBeenCalledOnce();
   });
 });
@@ -260,10 +250,12 @@ describe('generateAndStoreTTS — bound clone dead, global clone dead (review fi
       role: 'teacher',
       voiceConfig: { providerId: 'qwen-tts', voiceId: 'clone-bound-dead' },
     });
-    mockFetch.mockResolvedValue(
+    mockFetch.mockImplementation(async () =>
       jsonResponse(400, {
-        errorCode: 'QWEN_VC_VOICE_NOT_FOUND',
-        error: 'The cloned Qwen voice no longer exists.',
+        error: {
+          code: 'QWEN_VC_VOICE_NOT_FOUND',
+          message: 'The cloned Qwen voice no longer exists.',
+        },
       }),
     );
 
@@ -273,25 +265,23 @@ describe('generateAndStoreTTS — bound clone dead, global clone dead (review fi
 
     // Bound attempt, then the global fallback attempt — then it stops. The
     // retry is bounded to a single fallback hop: with both clones dead it must
-    // NOT recurse on the same dead global voice and hot-loop /api/generate/tts.
+    // NOT recurse on the same dead global voice and hot-loop /api/v1/speech.
     expect(mockFetch).toHaveBeenCalledTimes(2);
     const firstBody = JSON.parse(String(mockFetch.mock.calls[0][1]?.body));
     const secondBody = JSON.parse(String(mockFetch.mock.calls[1][1]?.body));
     expect(firstBody).toMatchObject({
-      ttsVoice: 'clone-bound-dead',
+      voice: 'clone-bound-dead',
     });
     expect(secondBody).toMatchObject({
-      ttsVoice: 'clone-global-dead',
+      voice: 'clone-global-dead',
     });
     expect(mocks.toastWarning).toHaveBeenCalledOnce();
 
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse(200, { success: true, base64: btoa('next line'), format: 'wav' }),
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { audio: btoa('next line'), format: 'wav' }));
     await expect(generateAndStoreTTS('next-line', 'Next sentence')).resolves.toBe(
       'ast_audio_allocated',
     );
     expect(mockFetch).toHaveBeenCalledTimes(3);
-    expect(JSON.parse(String(mockFetch.mock.calls[2][1]?.body)).ttsVoice).toBe('alloy');
+    expect(JSON.parse(String(mockFetch.mock.calls[2][1]?.body)).voice).toBe('alloy');
   });
 });

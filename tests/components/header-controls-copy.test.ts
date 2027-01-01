@@ -9,12 +9,14 @@ const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  videoExportEnabled: false,
   stageState: {
     stage: { id: 'stage-123', name: 'Course 101' } as unknown as Stage,
     isOwner: false,
-    scenes: [],
-    generatingOutlines: new Set<string>(),
-    failedOutlines: new Set<string>(),
+    scenes: [] as unknown[],
+    generatingOutlines: [] as unknown[],
+    failedOutlines: [] as unknown[],
+    courseGenerating: false,
   },
 }));
 
@@ -31,6 +33,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
+    locale: 'en-US',
     t: (key: string) => {
       const translations: Record<string, string> = {
         'classroom.copyToMyCourses': 'Copy to my courses',
@@ -66,31 +69,15 @@ vi.mock('@/lib/store/media-generation', () => ({
   useMediaGenerationStore: () => ({}),
 }));
 
-vi.mock('@/lib/export/use-export-pptx', () => ({
-  useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
-}));
-
-vi.mock('@/lib/export/use-export-classroom', () => ({
-  useExportClassroom: () => ({ exporting: false, exportClassroomZip: vi.fn() }),
-}));
-
-vi.mock('@/lib/export/use-export-html', () => ({
-  classroomHasPlaybackMedia: () => false,
-  useExportHtml: () => ({ exporting: false, exportStandaloneHtml: vi.fn() }),
-}));
-
-vi.mock('@/lib/export/use-export-script', () => ({
-  isScriptExportReady: () => false,
-  useExportScript: () => ({ exporting: false, exportScriptDocx: vi.fn(), exportScriptMd: vi.fn() }),
+vi.mock('@/lib/export/export-course', () => ({
+  exportCourse: vi.fn(),
+  resumeExports: vi.fn(),
+  refreshVideos: vi.fn(async () => []),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
-  isVideoExportEnabled: () => false,
+  isVideoExportEnabled: () => mocks.videoExportEnabled,
   isWorkbenchEnabled: () => false,
-}));
-
-vi.mock('@/lib/store/video-render', () => ({
-  useVideoRenderStore: () => false,
 }));
 
 vi.mock('@/components/language-switcher', () => ({
@@ -135,6 +122,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
           },
           children,
         ),
+  DropdownMenuSeparator: () => createElement('hr'),
   DropdownMenuSub: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
   DropdownMenuSubTrigger: ({ children }: { children?: ReactNode }) =>
     createElement('div', null, children),
@@ -143,6 +131,10 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 }));
 
 import { HeaderControls } from '@/components/stage/header-controls';
+import { exportCourse } from '@/lib/export/export-course';
+import { useCourseExports } from '@/lib/store/course-exports';
+import { useStageStore as useCourseStore } from '@/lib/store/stage';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 
 describe('HeaderControls Copy to my courses UI', () => {
   let container: HTMLDivElement;
@@ -256,6 +248,63 @@ describe('HeaderControls Copy to my courses UI', () => {
       headers: { 'Content-Type': 'application/json' },
     });
     expect(mocks.routerPush).toHaveBeenCalledWith('/classroom/stage-standalone-copy');
+  });
+
+  it('exports each format of the menu in the language of the page', () => {
+    mocks.stageState.scenes = [
+      {
+        id: 'scene',
+        type: 'slide',
+        title: 'Moon',
+        order: 0,
+        content: { type: 'slide', canvas: { elements: [] } },
+        actions: [{ id: 'a', type: 'speech', text: 'Hello' }],
+      },
+    ];
+    act(() => {
+      root.render(createElement(HeaderControls, { showCourseActions: true }));
+    });
+    const items = container.querySelectorAll<HTMLButtonElement>(
+      '[data-mock-dropdown="content"] button',
+    );
+    act(() => items.forEach((item) => item.click()));
+    mocks.stageState.scenes = [];
+
+    const calls = vi.mocked(exportCourse).mock.calls;
+    expect(new Set(calls.map(([, { format }]) => format))).toEqual(
+      new Set(['pptx', 'resource-pack', 'course-package', 'html', 'script-md', 'script-docx']),
+    );
+    for (const [id, body] of calls) {
+      expect(id).toBe('stage-123');
+      expect(body).toMatchObject({
+        language: 'en-US',
+        classroomUrl: expect.stringMatching(/\/classroom\/stage-123$/),
+      });
+    }
+    expect(calls.map(([, body]) => body)).toContainEqual(
+      expect.objectContaining({ format: 'pptx', placeholders: false }),
+    );
+  });
+
+  it('offers subtitles without a render service, and a video only with one', () => {
+    mocks.stageState.scenes = [{ id: 'scene', content: { type: 'quiz' } }];
+    mocks.videoExportEnabled = true;
+    const labels = () => container.textContent;
+    act(() => {
+      root.render(createElement(HeaderControls, { showCourseActions: true }));
+    });
+    expect(labels()).toContain('SubRip (.srt)');
+    expect(labels()).not.toContain('export.video');
+    act(() => useCourseExports.setState({ videoAvailable: true }));
+    expect(labels()).toContain('export.video');
+    // The service went away, with a video of this course still to be fetched.
+    const video = { courseId: 'stage-123' } as never;
+    act(() => useCourseExports.setState({ videoAvailable: false, videos: [video] }));
+    expect(labels()).toContain('export.video');
+    act(() => useCourseExports.setState({ videos: [] }));
+    expect(labels()).not.toContain('export.video');
+    mocks.videoExportEnabled = false;
+    mocks.stageState.scenes = [];
   });
 
   it('does NOT render Copy to my courses button for owners', () => {
@@ -453,5 +502,109 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     expect(mocks.toastError).toHaveBeenCalledWith('This identity was merged into an account.');
+  });
+});
+
+describe('HeaderControls hint on the unavailable edit control', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const onToggleEditMode = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    onToggleEditMode.mockClear();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    mocks.stageState.courseGenerating = false;
+    useCourseStore.setState({ outlineProducerRef: null });
+    useRunningSessions.setState({ ids: new Set() });
+  });
+
+  const render = (workbenchControls: boolean, canEdit = false) =>
+    act(() => {
+      root.render(createElement(HeaderControls, { canEdit, onToggleEditMode, workbenchControls }));
+    });
+  const control = (workbenchControls: boolean) =>
+    container.querySelector<HTMLButtonElement>(
+      workbenchControls ? '[data-testid="workbench-mode-editing"]' : '[role="switch"]',
+    )!;
+  const frame = (workbenchControls: boolean) =>
+    control(workbenchControls).closest<HTMLElement>('[role="group"][tabindex="0"]');
+  const bubble = () => document.querySelector('[role="tooltip"]')?.textContent;
+  const tabTo = (element: HTMLElement) =>
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      element.focus();
+    });
+  const hover = (element: HTMLElement) =>
+    act(async () => {
+      element.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+  describe.each([true, false])('workbench: %s', (workbenchControls) => {
+    it('says the course is generating while a run produces it', async () => {
+      mocks.stageState.courseGenerating = true;
+      render(workbenchControls);
+      expect(bubble()).toBeUndefined();
+      await hover(frame(workbenchControls)!);
+      expect(bubble()).toBe('workspace.editingUnavailableGenerating');
+    });
+
+    it('says the course is generating while a conversation writes it', async () => {
+      useCourseStore.setState({ outlineProducerRef: 'session-1' });
+      useRunningSessions.setState({ ids: new Set(['session-1']) });
+      render(workbenchControls);
+      await hover(frame(workbenchControls)!);
+      expect(bubble()).toBe('workspace.editingUnavailableGenerating');
+    });
+
+    it('points to a course page when nothing is being written', async () => {
+      render(workbenchControls);
+      await hover(frame(workbenchControls)!);
+      expect(bubble()).toBe('stage.editDisabledHint');
+    });
+
+    it('gives the reason to the keyboard and a screen reader, at one stop', () => {
+      mocks.stageState.courseGenerating = true;
+      render(workbenchControls);
+      const stop = frame(workbenchControls)!;
+      tabTo(stop);
+      expect(bubble()).toBe('workspace.editingUnavailableGenerating');
+      const description = document.getElementById(stop.getAttribute('aria-describedby')!);
+      expect(description?.textContent).toBe('workspace.editingUnavailableGenerating');
+      expect(control(workbenchControls).disabled).toBe(true);
+      // The bubble is the only one: no title of the browser's own.
+      expect(stop.closest('[title]')).toBeNull();
+      expect(stop.querySelector('[title]')).toBeNull();
+      act(() => control(workbenchControls).click());
+      expect(onToggleEditMode).not.toHaveBeenCalled();
+    });
+
+    it('drops the bubble and works once the course is done', () => {
+      mocks.stageState.courseGenerating = true;
+      render(workbenchControls);
+      tabTo(frame(workbenchControls)!);
+      mocks.stageState.courseGenerating = false;
+      render(workbenchControls, true);
+      expect(bubble()).toBeUndefined();
+      expect(frame(workbenchControls)).toBeNull();
+      act(() => control(workbenchControls).click());
+      expect(onToggleEditMode).toHaveBeenCalledOnce();
+    });
   });
 });

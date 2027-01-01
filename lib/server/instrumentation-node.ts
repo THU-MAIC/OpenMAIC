@@ -3,18 +3,13 @@
  * Next waits for register(), so the schedules must not block on database I/O.
  */
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
+import { closeClassroomHosts } from './native-chat/classroom-host';
 import type { ExitHold } from '@/lib/server/exit-hold';
+import { closeRequestListeners, httpCloseGraceMs } from '@/lib/server/request-drain';
 
 const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
 /** How long a signal's shutdown may hold the process; a longer agent drain budget extends it. */
 const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
-/** After a signal, how long Next.js may keep finishing open requests once the shutdown is done. */
-const HTTP_CLOSE_GRACE_MS = 10_000;
-/**
- * On a user's own computer an open page would hold the database that long too, and Windows
- * ends everything about five seconds after the window is closed.
- */
-const LOCAL_HTTP_CLOSE_GRACE_MS = 1_000;
 
 export async function registerNode(
   role: 'next' | 'standalone' = 'next',
@@ -86,17 +81,27 @@ export async function registerNode(
   let exitHold: ExitHold | undefined;
   const shutdown = (): Promise<void> => {
     shutdownPromise ??= (async () => {
-      // Stop every worker from claiming immediately, then await all parks before
-      // closing their shared pool. A busy extractor must not delay other stops.
+      // Stop every worker from claiming immediately, then await all parks and
+      // the Runtime's open requests before closing their shared pool. A busy
+      // extractor must not delay other stops.
       const draining = [
         ['Material extraction runner', workers.extractionRunner],
         ['Material clean-up', workers.materialCleanup],
         ['Agent runner', workers.agentRunner],
         ['Generation runner', workers.generationRunner],
         ['Render queue runner', workers.renderQueueRunner],
+        ['Course import runner', workers.courseImportRunner],
+        ['Course export runner', workers.courseExportRunner],
         ['Learning lifecycle', workers.learningLifecycle],
+        ['Guided project recovery', workers.guidedRecovery],
       ] as const;
+      const drainListeners = () =>
+        closeRequestListeners().catch((error) =>
+          console.error('[instrumentation] Closing the open requests failed', error),
+        );
       await Promise.all([
+        drainListeners(),
+        closeClassroomHosts(),
         ...draining.map(async ([name, worker]) => {
           try {
             await worker?.stop();
@@ -146,6 +151,8 @@ export async function registerNode(
       }
       await workers.checkpointSchedule?.stop();
       await workers.teachingWatchdog?.stop();
+      // A worker can queue a final host write after the first drain saw no work.
+      await drainListeners();
       const connectionString = process.env.DATABASE_URL?.trim();
       if (connectionString) {
         try {
@@ -222,15 +229,14 @@ export async function registerNode(
   // retirement under way exits with its own code instead.
   const { holdProcessExit } = await import('@/lib/server/exit-hold');
   const { agentRuntimeConfig } = await import('@/lib/server/agent-runtime/config');
-  const { isManagedLocally } = await import('@/lib/server/runtime/data-root');
-  const httpGraceMs = isManagedLocally() ? LOCAL_HTTP_CLOSE_GRACE_MS : HTTP_CLOSE_GRACE_MS;
   const onSignal = (signalCode: number) => () => {
     exitHold ??= holdProcessExit({
       shutdown: shutdown().catch((error) =>
         console.error('[instrumentation] Shutdown failed', error),
       ),
       signalCode,
-      httpGraceMs: role === 'next' ? httpGraceMs : 0,
+      // The Runtime's requests have ended with the shutdown.
+      httpGraceMs: role === 'next' ? httpCloseGraceMs() : 0,
       deadlineMs: Math.max(SIGNAL_EXIT_TIMEOUT_MS, agentRuntimeConfig.stopTimeoutMs + 5_000),
       exitOwnedElsewhere: () => schemaRetirement !== undefined,
     });
@@ -274,6 +280,8 @@ async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<v
   // `docker compose up` for a deployment).
   const { requireDatabaseUrl } = await import('@/lib/server/database-requirement');
   runConfigurationCheck(() => requireDatabaseUrl());
+  const { resolvePersistencePoolMax } = await import('@/lib/persistence/pool-size');
+  runConfigurationCheck(resolvePersistencePoolMax);
   if (role === 'next') {
     const { runtimeEndpoint } = await import('@/lib/server/runtime-forward/endpoint');
     runConfigurationCheck(() => runtimeEndpoint());
@@ -322,23 +330,12 @@ async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<v
   // is treated as unset, so this only rejects values that are present and
   // unusable.
   //
-  // A host that brings its own identity registers its owner auth methods
-  // here, in the order they are asked, before validation and before the
-  // server serves a request, and with them any host extension hooks (course
-  // creation, library listing, upload admission, the asset byte store, and
-  // the admission, execution context and notifications of generation runs):
-  //
-  //   const { configureOwnerAuthentication } = await import('@/lib/server/identity');
-  //   configureOwnerAuthentication({ methods: [myOwnerAuthMethod] });
-  //   const { configurePersistenceHooks, configureAssetByteStore } =
-  //     await import('@/lib/server/persistence-hooks');
-  //   configurePersistenceHooks(myPersistenceHooks);
-  //   configureAssetByteStore(myAssetByteStore);
-  //   const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
-  //   configureGenerationRunHooks(myGenerationRunHooks);
-  //
-  // A registration that throws stops the process too, reported as a startup
-  // failure with its stack (it is host code, not a setting).
+  // A host registers its owner auth methods and hooks in host/server.ts, called
+  // before they are validated and before the server serves a request. A throw
+  // there stops the process too, reported as a startup failure with its stack
+  // (it is host code, not a setting).
+  const { registerHost } = await import('@/host/server');
+  await registerHost(role);
   const { validateOwnerIdentityConfiguration } = await import('@/lib/server/identity/registry');
   runConfigurationCheck(validateOwnerIdentityConfiguration);
 

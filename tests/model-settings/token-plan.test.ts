@@ -82,7 +82,7 @@ describe('token plan recommendation', () => {
       'course.content.slide': 'tokendance:cogevol-slide-0828',
       'course.content.interactive': 'tokendance:cogevol-interactive-0828',
       agent: 'tokendance:deepseek-v4.1-flash',
-      image: 'tokendance:seedream-5.0-lite',
+      image: 'tokendance:seedream-5.0-flash',
       video: 'tokendance:minimax-h3',
       tts: 'tokendance:minimax-speech-2.8-turbo',
       webSearch: 'tokendance',
@@ -248,7 +248,7 @@ describe('token plan assignments', () => {
         'tokendance:cogevol-base',
       ],
       ['course.content.slide', 'ds:deepseek-v4-pro', 'tokendance:cogevol-slide-0828'],
-      ['image', null, 'tokendance:seedream-5.0-lite'],
+      ['image', null, 'tokendance:seedream-5.0-flash'],
     ]);
 
     const overwrite = tokenPlanAssignments(view, recommendation, 'overwrite');

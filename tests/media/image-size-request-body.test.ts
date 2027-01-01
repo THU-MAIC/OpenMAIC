@@ -10,7 +10,6 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { generateWithComfyuiImage } from '@/lib/media/adapters/comfyui-image-adapter';
 import { generateWithGlmImage } from '@/lib/media/adapters/glm-image-adapter';
-import { generateWithGrokImage } from '@/lib/media/adapters/grok-image-adapter';
 import { generateWithLemonadeImage } from '@/lib/media/adapters/lemonade-image-adapter';
 import { generateWithSeedream } from '@/lib/media/adapters/seedream-adapter';
 import { validateImageSize } from '@/lib/media/image-size-rules';
@@ -106,25 +105,6 @@ describe('image requests as the provider receives them', () => {
     );
 
     expect(sentBody().size).toBe('1536x1536');
-  });
-
-  it.each([
-    ['16:9', 1024, 576],
-    ['9:16', 1024, 1820],
-    [undefined, 1024, 1024],
-  ] as const)('reports a Grok %s image as %ix%i', async (aspectRatio, width, height) => {
-    const model = 'grok-imagine-image';
-    respondWith({ data: [{ b64_json: PNG_B64 }] });
-
-    const result = await generateWithGrokImage(
-      config('grok-image', model),
-      sized('grok-image', model, aspectRatio ? { aspectRatio } : {}),
-    );
-
-    // Grok documents no pixel sizes, so it is sent the ratio alone and the
-    // reported size is an estimate in that ratio.
-    expect(sentBody()).not.toHaveProperty('size');
-    expect(result).toMatchObject({ width, height });
   });
 
   it("patches a ComfyUI 9:16 request into the workflow at the provider's size", async () => {

@@ -325,6 +325,21 @@ export function assertContentSuccess(markdown: string): void {
   if (!markdown.trim()) throw new FetchUrlError('empty', 'Extracted page body is empty');
 }
 
+/**
+ * Derive a fallback page title from the last URL path segment (or host),
+ * keeping the raw segment when percent-decoding fails (e.g. literal `%`
+ * characters or non-UTF-8 percent encodings).
+ */
+export function fallbackTitleFromUrl(url: URL): string {
+  const segment = url.pathname.split('/').filter(Boolean).at(-1);
+  if (!segment) return url.hostname;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 /** Download, redirect-check and losslessly extract a repeat-readable page. */
 export async function fetchAndExtractUrl(
   input: string,
@@ -355,13 +370,13 @@ export async function fetchAndExtractUrl(
         ...(options.signal ? { signal: options.signal } : {}),
       } as UndiciRequestInit & { headersTimeout: number; bodyTimeout: number });
       if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => undefined);
         if (redirects >= MAX_REDIRECTS) {
           throw new FetchUrlError('network', `Too many redirects (maximum ${MAX_REDIRECTS})`);
         }
         const location = response.headers.get('location');
         if (!location) throw new FetchUrlError('network', 'Redirect response has no Location');
         const next = normalizeUrlForStrictFetch(new URL(location, current).href);
-        await response.body?.cancel().catch(() => undefined);
         if (options.isUrlAllowed && !(await options.isUrlAllowed(next.href))) {
           throw new FetchUrlError(
             'blocked',
@@ -409,13 +424,10 @@ export async function fetchAndExtractUrl(
         extracted = { title: '', markdown: cleanMarkdown(downloaded.bytes.toString('utf8')) };
       }
       assertContentSuccess(extracted.markdown);
-      const fallbackTitle = decodeURIComponent(
-        current.pathname.split('/').filter(Boolean).at(-1) ?? current.hostname,
-      );
       return {
         sourceUrl: source.href,
         finalUrl: current.href,
-        title: extracted.title || fallbackTitle,
+        title: extracted.title || fallbackTitleFromUrl(current),
         markdown: extracted.markdown,
         fetchedAt: (options.now ?? (() => new Date()))().toISOString(),
         contentType,

@@ -137,6 +137,22 @@ describe('material tool presentation', () => {
     expect(JSON.stringify(presentation)).not.toContain('mat_private_wire_id');
   });
 
+  it('labels pooled images without exposing their ids', () => {
+    const presentation = presentTool(
+      toolNode({
+        toolName: 'read_material',
+        toolArgs: { materialId: 'ast_private' },
+        toolState: 'failed',
+      }),
+    );
+    expect(presentation).toMatchObject({
+      label: translate('workbench.tool.label.viewImage'),
+      errorText: translate('workbench.tool.error.viewImage'),
+      hidePayload: true,
+    });
+    expect(JSON.stringify(presentation)).not.toContain('ast_private');
+  });
+
   // #1880: only the call itself failing is an error; a file that failed to
   // parse is part of a successful result.
   it('keeps a successful listing with a failed file a success, with no error text', () => {
@@ -151,6 +167,28 @@ describe('material tool presentation', () => {
     const presentation = presentTool(node);
     expect(presentation).toMatchObject({ label: '检查材料', hidePayload: true });
     expect(presentation.errorText).toBeUndefined();
+  });
+
+  it('says how many files a listing has, without the pictures taken out of them', () => {
+    const chips = (toolDetails: Record<string, unknown>, toolArgs = {}) =>
+      presentTool(
+        toolNode({ toolName: 'list_materials', toolState: 'done', toolDetails, toolArgs }),
+      ).chips.map((chip) => chip.label);
+    const file = (materialId: string) => ({ materialId });
+    const picture = { materialId: 'mat_p', derivedFrom: 'mat_a' };
+    expect(chips({ materials: [file('mat_a'), file('mat_b'), picture] })).toEqual(['2 份材料']);
+    expect(chips({ materials: [] })).toEqual(['0 份材料']);
+    // One page of a longer listing.
+    expect(chips({ materials: [file('mat_a')], nextBefore: 'mat_a' })).toEqual(['1+ 份材料']);
+    // Only pictures are left for the next page, which then has no file to count.
+    expect(chips({ materials: [file('mat_a'), picture], nextBefore: 'mat_p' })).toEqual([
+      '1 份材料',
+    ]);
+    expect(chips({ materials: [picture] }, { before: 'mat_p' })).toEqual([]);
+    // The knowledge base is listed by date: files may follow a picture.
+    const library = { scope: 'library', nextBefore: 'mat_p' };
+    expect(chips({ ...library, materials: [file('mat_a'), picture] })).toEqual(['1+ 份材料']);
+    expect(chips({ ...library, materials: [picture] })).toEqual([]);
   });
 
   it('says a failed parse as a quiet chip on a successful extract or wait', () => {
@@ -513,6 +551,17 @@ describe('material library rows', () => {
     presentTool(toolNode({ toolName, toolDetails, toolArgs }), [], en).chips.map(
       (chip) => chip.label,
     );
+
+  it('distinguishes a missing material from an extraction error', () => {
+    const error = (status: string) =>
+      presentTool(
+        toolNode({ toolName: 'extract_material', toolState: 'failed', toolDetails: { status } }),
+        [],
+        en,
+      ).errorText;
+    expect(error('not_found')).toBe('Material not found');
+    expect(error('failed')).toBe('Material extraction failed');
+  });
 
   it('says whether extract_material started the extraction, or found it going or done', () => {
     expect(chipsOf('extract_material', { status: 'pending', started: true })).toEqual(['Started']);

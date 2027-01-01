@@ -200,10 +200,16 @@ migrations (`DOCUMENT_PG_MIGRATIONS`, `RUNTIME_PG_MIGRATIONS`,
   `SchemaLockTimeoutError`, so instances starting together apply each
   migration once. This needs a direct or session-pooled connection; a pooler
   in transaction mode (PgBouncer `pool_mode = transaction`) is not supported.
-- A database that records a newer version of a store than the code knows is
-  refused with `SchemaVersionAheadError`: it was upgraded by a newer release.
+- By default, a recorded store version newer than the code knows raises
+  `SchemaVersionAheadError`.
   `verifySchemaMigrations(queryable, sets)` makes the same check read-only,
   creating nothing, for a host that refuses such a database at startup.
+  For a rolling upgrade, `OPENMAIC_SCHEMA_AHEAD=stage-meta:3,pbl-v3:14` sets
+  the highest compatible version for each named store. Other stores and
+  known checksums are still checked. Use it only if the release notes or
+  your own checks confirm the older code works with those versions.
+  Set it on the running release, restart all its processes, then upgrade
+  and remove it. It cannot downgrade the database.
 - A recorded checksum that differs from the code's is a
   `SchemaMigrationChecksumError` outside production and a warning under
   `NODE_ENV=production`, where the migration has already run and stopping the

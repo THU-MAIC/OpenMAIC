@@ -19,6 +19,11 @@ import {
   composerText,
   setComposerText,
 } from './_composer-driver';
+import {
+  createInitialSessionState,
+  foldEvents,
+  type ChatNode,
+} from '@/lib/workbench/session-store';
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { libraryAnswer, storedMaterial } from './_material-upload';
 import { createRoot, type Root } from 'react-dom/client';
@@ -28,6 +33,10 @@ import {
   peekStagedAgentFix,
   stageAgentFixForWorkspace,
 } from '@/lib/workbench/agent-fix-handoff';
+
+/** The messages the chat column shows as not sent, each with its notice after it. */
+const unsent = () => mocks.transcript.filter((_, at) => mocks.transcript[at + 1]?.onRetry);
+const retryUnsent = () => mocks.transcript.find((node) => node.onRetry)!.onRetry!();
 
 interface MockSessionRow {
   readonly id: string;
@@ -55,6 +64,8 @@ const mocks = vi.hoisted(() => ({
   updateSessionTitle: vi.fn(),
   renameSession: vi.fn(),
   toastError: vi.fn(),
+  /** What the chat column shows. */
+  transcript: [] as ChatNode[],
   classroomMounts: 0,
   classroomProps: null as Record<string, unknown> | null,
   chatPaneProps: null as Record<string, unknown> | null,
@@ -82,6 +93,7 @@ const mocks = vi.hoisted(() => ({
   libraryProps: null as Record<string, unknown> | null,
   stageStore: { isOwner: true, courseGenerating: false } as Record<string, unknown>,
   store: {
+    chat: [] as ChatNode[],
     playbackOn: false,
     sessionId: null as string | null,
     status: 'succeeded' as
@@ -122,6 +134,9 @@ vi.mock('@/lib/hooks/use-i18n', () => {
   const t = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key;
   return { useI18n: () => ({ t }) };
 });
+vi.mock('@/lib/hooks/use-theme', () => ({
+  useTheme: () => ({ theme: 'system', setTheme: () => {} }),
+}));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 vi.mock('@/lib/hooks/use-home-discovery', () => ({
   useHomeDiscovery: () => mocks.courses,
@@ -318,6 +333,8 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  // jsdom has none; the picker keeps its highlighted row in view.
+  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.router = { push: mocks.routerPush, replace: mocks.routerReplace };
   vi.spyOn(window.history, 'pushState').mockImplementation((_state, _unused, url) => {
@@ -348,6 +365,7 @@ beforeEach(() => {
   mocks.ownerOptions = null;
   mocks.ownerClient = null;
   mocks.unconfirmedSessionTitles.clear();
+  mocks.store.chat = [];
   mocks.store.sessionId = null;
   mocks.store.stageId = null;
   mocks.store.status = 'succeeded';
@@ -403,7 +421,20 @@ vi.mock('@/lib/workbench/agent-skills', () => ({
   useAgentSkills: () => ({ skills: [], loading: false, error: null, reload: async () => {} }),
   invalidateAgentSkills: async () => {},
 }));
-vi.mock('@/components/workbench/chat/chat-timeline', () => ({ ChatTimeline: () => null }));
+vi.mock('@/components/workbench/chat/chat-timeline', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    ChatTimeline: ({ chat }: { chat: ChatNode[] }) => {
+      useLayoutEffect(() => {
+        mocks.transcript = chat;
+        return () => {
+          mocks.transcript = [];
+        };
+      }, [chat]);
+      return null;
+    },
+  };
+});
 vi.mock('@/components/workbench/chat/autoscroll', () => ({
   useWorkbenchAutoscroll: () => ({
     scrollRef: { current: null },
@@ -596,6 +627,126 @@ describe('an upload still in flight when the next hand-over arrives', () => {
   });
 });
 
+describe('the phone’s bottom tabs', () => {
+  const onPhone = () =>
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  const byId = (id: string) => container!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const tabIds = () =>
+    [...byId('pro-mobile-tabs')!.children].map((tab) => tab.getAttribute('data-testid'));
+  const tap = (id: string) => act(async () => byId(id)!.click());
+
+  it('keeps the draft while the other tabs are open, and clears it only for a fresh home', async () => {
+    onPhone();
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await render();
+    expect(tabIds()).toEqual(['pro-mobile-tab-home', 'pro-mobile-tab-my']);
+    const composer = container!.querySelector<HTMLElement>(COMPOSER_INPUT)!;
+    await type(composer, 'Half a lesson');
+
+    await tap('pro-mobile-tab-my');
+    expect(mocks.homeProps!.hidden).toBe(true);
+    expect(byId('pro-mobile-tab-my')!.getAttribute('aria-current')).toBe('page');
+    await tap('workspace-mobile-my-courses');
+    expect(byId('workspace-courses-page')).not.toBeNull();
+    expect(byId('pro-mobile-tab-my')!.getAttribute('aria-current')).toBe('page');
+
+    await tap('pro-mobile-tab-home');
+    expect(mocks.homeProps!.hidden).toBe(false);
+    expect(container!.querySelector(COMPOSER_INPUT)).toBe(composer);
+    expect(composerText(composer)).toBe('Half a lesson');
+  });
+
+  it('puts the host’s phone tabs between Home and My, and only those', async () => {
+    onPhone();
+    serve();
+    mocks.searchParams = new URLSearchParams('view=gallery');
+    const page = (id: string, phoneTab?: boolean) => ({
+      id,
+      label: id,
+      icon: Images,
+      phoneTab,
+      render: () => id,
+    });
+    const value = { navItems: [page('gallery', true), page('reports')] };
+    await render(
+      createElement(WorkbenchShellExtensionsProvider, { value }, createElement(WorkspaceShell)),
+    );
+    expect(tabIds()).toEqual([
+      'pro-mobile-tab-home',
+      'pro-mobile-tab-gallery',
+      'pro-mobile-tab-my',
+    ]);
+    expect(byId('pro-mobile-tab-gallery')!.getAttribute('aria-current')).toBe('page');
+    await act(async () => (mocks.railProps!.onOpenView as (view: string) => void)('reports'));
+    expect(byId('pro-mobile-tabs')).toBeNull();
+  });
+
+  it('stays off a conversation, and off wider screens, where My opens home', async () => {
+    onPhone();
+    serve();
+    mocks.searchParams = new URLSearchParams('course=stage-1');
+    await render();
+    expect(byId('pro-mobile-tabs')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    mocks.searchParams = new URLSearchParams('view=my');
+    await render();
+    expect(byId('pro-mobile-tabs')).toBeNull();
+    expect(byId('workspace-mobile-my')).toBeNull();
+    expect(mocks.routerReplace).toHaveBeenLastCalledWith('/workspace');
+  });
+});
+
+it('keeps a session started 24 ms after skipping the first-run tour', async () => {
+  vi.useFakeTimers();
+  try {
+    serve(async () => sessionReceipt('session-created'));
+    mocks.searchParams = new URLSearchParams();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 768px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: { guideCourse: false } },
+        createElement(WorkspaceShell),
+      ),
+    );
+    await act(async () =>
+      document.querySelector<HTMLElement>('[data-testid="workspace-tour-skip"]')!.click(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(24));
+    await type(container!.querySelector<HTMLElement>(COMPOSER_INPUT)!, 'Teach A');
+    await act(async () =>
+      container!.querySelector<HTMLButtonElement>('[data-testid="pro-launch-start"]')!.click(),
+    );
+    expect(mocks.routerPush).toHaveBeenLastCalledWith('/workspace?session=session-created');
+    mocks.routerPush.mockClear();
+    mocks.routerReplace.mockClear();
+
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(document.querySelector('[data-testid="workspace-tour"]')).toBeNull();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    expect(container!.querySelector('[data-testid="pro-launch-panel"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('a home conversation created while the knowledge base was opened', () => {
   async function sendFromHome() {
     mocks.searchParams = new URLSearchParams();
@@ -720,11 +871,22 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     );
   });
 
-  it('control: nobody superseded it, so its failure puts the text back', async () => {
+  it('control: nobody superseded it, so its failure shows in place and goes again as the same command', async () => {
     const sendingA = await sendAboutA();
     await act(async () => sendingA.reject(new Error('send A failed')));
-    expect(composerText(textarea())).toBe('About A');
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(unsent()).toMatchObject([{ text: 'About A', materials: [{ name: 'A.pdf' }] }]);
+    expect(composerText(textarea())).toBe('');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+
+    mocks.startFirstMessage.mockResolvedValueOnce(started('session-A'));
+    await act(async () => retryUnsent());
+    const [first, again] = mocks.startFirstMessage.mock.calls.map(([message]) => message);
+    expect(again).toMatchObject({ text: first.text, command: first.command });
+    expect(again.materials).toEqual(first.materials);
+    expect(mocks.routerReplace).toHaveBeenLastCalledWith(
+      '/workspace?session=session-A&course=stage-1',
+    );
+    expect(unsent()).toEqual([]);
   });
 
   it('a late success stays in the rail and does not take the new draft over', async () => {
@@ -758,13 +920,14 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     );
   });
 
-  it('a late failure is reported but its text never lands in the new draft', async () => {
+  it('a late failure shows in the chat, and its text never lands in the new draft', async () => {
     const sendingA = await sendAboutA();
     await chatWith('B');
     await type(textarea(), 'Typing about B');
 
     await act(async () => sendingA.reject(new Error('send A failed')));
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(unsent()).toMatchObject([{ text: 'About A' }]);
     expect(composerText(textarea())).toBe('Typing about B');
     expect(container!.textContent).toContain('B.pdf');
     expect(container!.textContent).not.toContain('A.pdf');
@@ -870,13 +1033,15 @@ describe('a request still on its way when the teacher switches conversation', ()
   const sentToB = () => fetchCalls.filter((call) => call.url === '/api/v1/sessions/session-B/send');
 
   let uploads: Map<string, ReturnType<typeof deferred<ReturnType<typeof storedMaterial>>>>;
-  let messageBodies: { url: string; body: { text?: string; materialIds?: string[] } }[];
+  let messageBodies: {
+    url: string;
+    key: string | null;
+    body: { text?: string; materialIds?: string[] };
+  }[];
   let messageAnswers: ReturnType<typeof deferred<Response>>[];
   let cancelAnswers: ReturnType<typeof deferred<Response>>[];
 
   beforeEach(() => {
-    // jsdom has none; the picker keeps its highlighted row in view.
-    Element.prototype.scrollIntoView ??= function scrollIntoView() {};
     uploads = new Map();
     upload.mockReset().mockImplementation(({ name }: File) => {
       const answer = deferred<ReturnType<typeof storedMaterial>>();
@@ -900,7 +1065,11 @@ describe('a request still on its way when the teacher switches conversation', ()
         return answer.promise;
       }
       if (url.endsWith('/send')) {
-        messageBodies.push({ url, body: JSON.parse(String(init?.body)) });
+        messageBodies.push({
+          url,
+          key: new Headers(init?.headers).get('idempotency-key'),
+          body: JSON.parse(String(init?.body)),
+        });
         const answer = deferred<Response>();
         messageAnswers.push(answer);
         return answer.promise;
@@ -1001,7 +1170,8 @@ describe('a request still on its way when the teacher switches conversation', ()
 
     await act(async () => sendingA.reject(new Error('send A failed')));
     await followPanes();
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(unsent()).toEqual([]);
     expect(attachedTo('session-A')).toBe(false);
     expect(composerText(textarea())).toBe(B_DRAFT);
     expect(container!.textContent).toContain('b-notes.pdf');
@@ -1032,6 +1202,66 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(container!.textContent).not.toContain('a-notes.pdf');
   });
 
+  it.each(['steer', 'queued'])(
+    'drops only the accepted retry after a lost reply (%s)',
+    async (delivery) => {
+      mocks.searchParams = new URLSearchParams('session=session-S&course=stage-1');
+      mocks.store.sessionId = 'session-S';
+      if (delivery === 'steer') mocks.store.status = 'running';
+      await render();
+      await pick('notes.pdf');
+      await act(async () => uploads.get('notes.pdf')!.resolve(storedMaterial('doc', 'notes.pdf')));
+      await type(textarea(), 'Read this');
+      await act(async () => {
+        textarea().dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+        );
+      });
+      const event = (id: number, clientRequestId: string) => ({
+        id,
+        ts: id,
+        attempt: 0,
+        type: 'user_message',
+        data: {
+          text: 'Read this',
+          delivery,
+          clientRequestId,
+          materials: [{ materialId: 'doc', originalName: 'notes.pdf' }],
+        },
+      });
+      const other = event(1, 'other');
+      const accepted = event(2, messageBodies[0].key!);
+      const replay = async (...events: ReturnType<typeof event>[]) => {
+        mocks.store.chat = foldEvents(createInitialSessionState(), events).chat;
+        await render();
+      };
+      await replay(other);
+      await act(async () => messageAnswers[0].reject(new Error('connection lost')));
+      await act(async () => {
+        await vi.waitFor(() => expect(messageAnswers).toHaveLength(2));
+      });
+      expect(messageBodies[1]).toEqual(messageBodies[0]);
+      if (delivery === 'steer') await replay(other, accepted);
+      await act(async () => messageAnswers[1].reject(new Error('connection lost')));
+      if (delivery === 'queued') {
+        expect(unsent()).toMatchObject([{ text: 'Read this' }]);
+        await openB();
+        expect(unsent()).toEqual([]);
+        await act(async () =>
+          (mocks.railProps!.onOpenSession as (id: string) => void)('session-S'),
+        );
+        await followPanes();
+        expect(unsent()).toMatchObject([{ text: 'Read this' }]);
+        await replay(other, accepted);
+      }
+      expect(unsent()).toEqual([]);
+      expect(mocks.transcript.filter((node) => node.kind === 'user')).toMatchObject([
+        { text: 'Read this' },
+        { text: 'Read this', materials: [{ materialId: 'doc', name: 'notes.pdf' }] },
+      ]);
+    },
+  );
+
   it('a message to an existing conversation that fails late never refills B', async () => {
     mocks.searchParams = new URLSearchParams('session=session-S&course=stage-1');
     mocks.store.sessionId = 'session-S';
@@ -1046,8 +1276,20 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(unsent()).toEqual([]);
     expect(composerText(textarea())).toBe('Typing in B');
+
+    // Back in its own conversation it says so, and goes again under the same key.
+    await act(async () => (mocks.railProps!.onOpenSession as (id: string) => void)('session-S'));
+    await followPanes();
+    expect(unsent()).toMatchObject([{ text: 'About S' }]);
+    expect(composerText(textarea())).toBe('');
+    await act(async () => retryUnsent());
+    expect(messageBodies).toHaveLength(2);
+    expect(messageBodies[1]).toEqual(messageBodies[0]);
+    expect(messageBodies[0].key).toBeTruthy();
+    expect(unsent()).toEqual([]);
   });
 
   it('a message that fails before the store has attached B never refills B', async () => {
@@ -1066,7 +1308,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
     expect(composerText(textarea())).toBe('');
 
     // Now the store attaches B: still nothing of S's in its composer.
@@ -1216,10 +1458,40 @@ describe('a request still on its way when the teacher switches conversation', ()
       await type(textarea(), 'A new chat');
 
       await act(async () => sendingA.reject(new Error('send A failed')));
-      expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+      expect(mocks.toastError).not.toHaveBeenCalled();
+      // Not seen yet: shown here, and gone with the next new chat.
+      expect(unsent()).toMatchObject([{ text: 'About A' }]);
       expect(composerText(textarea())).toBe('A new chat');
       expect(container!.textContent).not.toContain('a-notes.pdf');
+      await newChat();
+      expect(unsent()).toEqual([]);
     });
+  });
+
+  it('a failed first message goes as a new command once another one started the chat', async () => {
+    mocks.startFirstMessage.mockRejectedValueOnce(new Error('no answer'));
+    mocks.startFirstMessage.mockImplementationOnce(
+      async (input: { onCreated?: (id: string) => void }) => {
+        input.onCreated?.('session-new');
+        return { sessionId: 'session-new', elementRefsAccepted: true };
+      },
+    );
+    await render();
+    await talkAboutCourse();
+    await type(textarea(), 'First');
+    await send();
+    expect(unsent()).toMatchObject([{ text: 'First' }]);
+    await type(textarea(), 'Second');
+    await send();
+    mocks.store.sessionId = 'session-new';
+    await followPanes();
+    expect(unsent()).toMatchObject([{ text: 'First' }]);
+
+    await act(async () => retryUnsent());
+    expect(messageBodies.map((call) => call.url)).toEqual(['/api/v1/sessions/session-new/send']);
+    expect(messageBodies[0].key).toBeTruthy();
+    // The first key is taken by a request to start a conversation.
+    expect(messageBodies[0].key).not.toBe(mocks.startFirstMessage.mock.calls[0][0].command.key);
   });
 
   it('a failed upload stays with the conversation it was picked in', async () => {
@@ -1324,6 +1596,51 @@ describe('an empty conversation opened for a course', () => {
     expect(sent).not.toHaveProperty('courseId');
     expect(sent.courseRefs).toEqual([]);
   });
+
+  it.each([true, false])(
+    'keeps a refused first message with its courses (returned before failure: %s)',
+    async (returned) => {
+      const pending = deferred<never>();
+      mocks.startFirstMessage.mockImplementationOnce(() => pending.promise);
+      localStorage.setItem(
+        COURSE_TABS_STORAGE_KEY,
+        JSON.stringify({ courseIds: ['stage-1', 'stage-2'], activeCourseId: 'stage-1' }),
+      );
+      const open = async (id: string) => {
+        await act(async () =>
+          (
+            mocks.classroomProps!.browser as { onActivateCourse: (id: string) => void }
+          ).onActivateCourse(id),
+        );
+        await act(async () => {});
+      };
+      await render();
+      await talkAboutCourse();
+      await act(async () => appendComposerText(textarea(), 'compare with '));
+      const click = (id: string) =>
+        act(async () =>
+          container!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click(),
+        );
+      await click('workbench-mention-button');
+      await click('workbench-course-option-stage-2');
+      await send();
+      const { text, courseId, courseRefs } = sentWith();
+      expect(courseRefs).toHaveLength(2);
+      await open('stage-2');
+      await type(textarea(), 'Other draft');
+      if (returned) await open('stage-1');
+      await act(async () => pending.reject(new Error('send failed')));
+      if (!returned) {
+        expect(composerText(textarea())).toBe('Other draft');
+        expect(unsent()).toEqual([]);
+        await open('stage-1');
+      }
+      expect(unsent()).toMatchObject([{ text }]);
+      await act(async () => retryUnsent());
+      expect(mocks.startFirstMessage).toHaveBeenCalledTimes(2);
+      expect(sentWith()).toMatchObject({ text, courseId, courseRefs });
+    },
+  );
 
   it('switching course tabs before typing names the new course instead', async () => {
     localStorage.setItem(

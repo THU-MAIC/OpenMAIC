@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { HexColorPicker } from 'react-colorful';
 import { Pipette } from 'lucide-react';
+import { sampledColorToHex } from '@openmaic/editor/ui';
 
 // Common slide-text colors — single tight row at the foot of the picker so they
 // stay one-click reachable without dominating the popover.
@@ -95,7 +96,7 @@ export function ColorPicker({
     if (!EyeDropper) return;
     try {
       const result = await new EyeDropper().open();
-      handleCommit(result.sRGBHex);
+      handleCommit(sampledColorToHex(result.sRGBHex));
     } catch {
       // User dismissed the OS picker — nothing to do.
     }

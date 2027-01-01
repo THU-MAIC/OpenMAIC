@@ -9,7 +9,7 @@ import {
   type Ref,
   type ReactNode,
 } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ClosedCaption, Ellipsis, Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TechnicalDetails } from '@/components/technical-details';
@@ -21,8 +21,20 @@ import type { CanvasToolbarProps } from '@/components/canvas/canvas-toolbar';
 import type { Scene, StageMode } from '@/lib/types/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ContainBox } from '@/components/edit/ContainBox';
+import { useStageStore } from '@/lib/store';
 import { useInWorkbenchPanel } from '@/lib/workbench/panel-context';
-import type { PPTElement } from '@openmaic/dsl';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import {
+  CourseHostAction,
+  CourseHostMenuItem,
+  useCourseHostActions,
+} from '@/components/workbench/CourseToolbar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import type { PPTElement, PPTElementLink } from '@openmaic/dsl';
 import type { WhiteboardElementReference } from '@/lib/types/chat';
 import { SlideElementPickOverlay } from '@/components/canvas/slide-element-pick-overlay';
 
@@ -46,7 +58,13 @@ interface CanvasAreaProps extends CanvasToolbarProps {
   readonly onPickWhiteboardElement?: (element: PPTElement) => void;
   readonly onPickElement?: (element: PPTElement) => void;
   readonly onCancelElementPick?: () => void;
+  /** A link on the slide was clicked. */
+  readonly onLinkClick?: (link: PPTElementLink) => void;
 }
+
+/** The host's buttons in the row over the page on a phone: in its colour, as easy to hit. */
+const MOBILE_HOST_BUTTON =
+  'grid size-11 shrink-0 place-items-center rounded-lg disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60';
 
 export function CanvasArea({
   mobile = false,
@@ -88,21 +106,40 @@ export function CanvasArea({
   onPickElement,
   onPickWhiteboardElement,
   onCancelElementPick,
+  onLinkClick,
 }: CanvasAreaProps) {
   const { t } = useI18n();
   const inWorkbenchPanel = useInWorkbenchPanel();
   const [mobileControls, setMobileControls] = useState(true);
   const [captions, setCaptions] = useState(false);
+  const { sceneActions } = useWorkbenchShellExtensions();
+  const courseId = useStageStore((s) => s.stage?.id);
+  const courseName = useStageStore((s) => s.stage?.name);
+  const host = useCourseHostActions(
+    mobile && courseId ? { id: courseId, name: courseName ?? '' } : null,
+  );
+  const hostMenuItems = host?.menuItems ?? [];
   const mobileHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // A tap that starts playback leaves the controls up until they hide by themselves.
+  const canvasTapped = useRef(false);
   const revealMobileControls = useCallback((autoHide: boolean) => {
     clearTimeout(mobileHideTimer.current);
     setMobileControls(true);
-    if (autoHide) mobileHideTimer.current = setTimeout(() => setMobileControls(false), 2000);
+    if (autoHide)
+      mobileHideTimer.current = setTimeout(() => {
+        canvasTapped.current = false;
+        setMobileControls(false);
+      }, 2000);
   }, []);
   useLayoutEffect(() => {
     if (!mobile) return;
     clearTimeout(mobileHideTimer.current);
-    if (engineState === 'playing' || currentScene?.type === 'quiz' || whiteboardOpen) {
+    if (
+      (engineState === 'playing' && !canvasTapped.current) ||
+      currentScene?.type === 'quiz' ||
+      whiteboardOpen
+    ) {
+      canvasTapped.current = false;
       // Keep the playing canvas, quiz and open whiteboard clear of the player overlay.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- switch presentation chrome with the scene
       setMobileControls(false);
@@ -131,16 +168,14 @@ export function CanvasArea({
     [mobile, whiteboardOpen, currentScene?.type, revealMobileControls],
   );
   const showControls = mode === 'playback' && !whiteboardOpen;
-  const showPlayHint =
-    showControls &&
-    engineState !== 'playing' &&
-    currentScene?.type === 'slide' &&
-    !isLiveSession &&
-    !isPendingScene;
+  const reduceMotion = useReducedMotion();
+  const [flash, setFlash] = useState<{ id: number; icon: 'play' | 'pause' } | null>(null);
 
   const handleSlideClick = useCallback(
     (e: React.MouseEvent) => {
       if (!showControls || (!mobile && isLiveSession) || currentScene?.type !== 'slide') return;
+      // The speaker of a slide plays its own sound, not the page.
+      if ((e.target as Element).closest('[data-audio-element]')) return;
       // Don't trigger page play/pause when clicking inside a video element's visual area.
       // Video elements may be visually covered by other slide elements (e.g. text),
       // so we check click coordinates against all video element bounding rects.
@@ -157,10 +192,31 @@ export function CanvasArea({
           return;
         }
       }
-      if (mobile) toggleMobileControls();
-      else onPlayPause();
+      if (isLiveSession) {
+        toggleMobileControls();
+        return;
+      }
+      if (mobile) {
+        canvasTapped.current = true;
+        revealMobileControls(true);
+      }
+      if (!reduceMotion) {
+        const icon = engineState === 'playing' ? 'pause' : 'play';
+        setFlash((last) => ({ id: (last?.id ?? 0) + 1, icon }));
+      }
+      onPlayPause();
     },
-    [showControls, isLiveSession, onPlayPause, currentScene?.type, mobile, toggleMobileControls],
+    [
+      showControls,
+      isLiveSession,
+      onPlayPause,
+      currentScene?.type,
+      mobile,
+      toggleMobileControls,
+      revealMobileControls,
+      reduceMotion,
+      engineState,
+    ],
   );
 
   const whiteboardLayer = (
@@ -179,12 +235,55 @@ export function CanvasArea({
     </div>
   );
 
+  const onQuiz = currentScene?.type === 'quiz';
+  // In the row over the page, or on a quiz, which never shows that row, in its bar.
+  const hostActions =
+    mobile && courseId && (host || sceneActions) ? (
+      <div
+        className={cn('mobile-canvas-host', onQuiz && 'ms-auto shrink-0')}
+        // Whoever uses one is not done with the row: it stays until the next tap.
+        onClick={(event) => {
+          event.stopPropagation();
+          clearTimeout(mobileHideTimer.current);
+        }}
+      >
+        {currentScene && !isPendingScene ? sceneActions?.(courseId, currentScene.id) : null}
+        {host?.primary ? (
+          <CourseHostAction
+            action={host.primary}
+            className={MOBILE_HOST_BUTTON}
+            iconClassName="size-[22px]"
+          />
+        ) : null}
+        {/* The host's More menu entries, a tap away: there is no More menu here. */}
+        {hostMenuItems.length > 0 ? (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                data-testid="mobile-course-host-menu"
+                aria-label={t('stage.moreActions')}
+                className={MOBILE_HOST_BUTTON}
+              >
+                <Ellipsis size={22} aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={8} className="min-w-[200px]">
+              {hostMenuItems.map((item) => (
+                <CourseHostMenuItem key={item.id} item={item} />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
+    ) : null;
+
   return (
     <div
       data-mobile-canvas={mobile || undefined}
-      className="w-full h-full flex flex-col bg-gray-50 dark:bg-gray-900 group/canvas"
+      className="w-full h-full flex flex-col bg-gray-50 dark:bg-gray-900"
     >
-      {mobile && currentScene?.type === 'quiz' && !whiteboardOpen && (
+      {mobile && onQuiz && !whiteboardOpen && (
         <div
           data-testid="mobile-quiz-navigation"
           className="flex h-11 shrink-0 items-center gap-1 bg-background px-1 text-foreground"
@@ -198,6 +297,7 @@ export function CanvasArea({
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
           <span className="min-w-0 truncate pe-3 text-[13px] font-medium">{mobileCourseName}</span>
+          {hostActions}
         </div>
       )}
       {/* Slide area — takes remaining space */}
@@ -234,7 +334,7 @@ export function CanvasArea({
           {currentScene && !whiteboardOpen && (
             <div className="absolute inset-0">
               <SceneProvider>
-                <SceneRenderer scene={currentScene} mode={mode} />
+                <SceneRenderer scene={currentScene} mode={mode} onLinkClick={onLinkClick} />
               </SceneProvider>
             </div>
           )}
@@ -289,6 +389,7 @@ export function CanvasArea({
                         <TechnicalDetails
                           code={generationFailureDetail?.errorCode}
                           message={generationFailureDetail?.message}
+                          onRetry={onRetryGeneration}
                         />
                       </div>
                     )}
@@ -333,46 +434,24 @@ export function CanvasArea({
             </div>
           )}
 
-          {/* Play hint — breathing button when idle or paused (slides only) */}
-          <AnimatePresence>
-            {showPlayHint && !mobile && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.3 }}
-                className="absolute inset-0 z-[102] flex items-center justify-center pointer-events-none"
-              >
-                <motion.div
-                  className="opacity-50 group-hover/canvas:opacity-100 transition-opacity duration-300 pointer-events-auto cursor-pointer"
-                  exit={{ pointerEvents: 'none' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPlayPause();
-                  }}
-                >
-                  <motion.div
-                    initial={{ scale: 0.85 }}
-                    animate={{ scale: [1, 1.06] }}
-                    exit={{ scale: 1.15, opacity: 0 }}
-                    transition={{
-                      default: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
-                      scale: {
-                        repeat: Infinity,
-                        repeatType: 'mirror',
-                        duration: 1,
-                        ease: 'easeInOut',
-                      },
-                    }}
-                    className="w-20 h-20 rounded-full bg-white/95 dark:bg-gray-800/95 flex items-center justify-center shadow-[0_4px_30px_rgba(147,51,234,0.15),inset_0_0_0_1px_rgba(233,213,255,0.5)] dark:shadow-[0_4px_30px_rgba(147,51,234,0.3),inset_0_0_0_1px_rgba(126,34,206,0.3)]"
-                    style={{ willChange: 'transform' }}
-                  >
-                    <Play className="w-7 h-7 text-purple-600 dark:text-purple-400 fill-purple-600/90 dark:fill-purple-400/90 ml-0.5" />
-                  </motion.div>
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* What a click on the page just did: play or pause. */}
+          {flash && (
+            <div
+              key={flash.id}
+              data-testid="playback-flash"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[102] flex animate-out items-center justify-center fade-out fill-mode-forwards zoom-out-125 duration-500"
+              onAnimationEnd={() => setFlash(null)}
+            >
+              <div className="flex size-14 items-center justify-center rounded-full bg-black/50 text-white">
+                {flash.icon === 'play' ? (
+                  <Play className="ml-0.5 size-6 fill-current" />
+                ) : (
+                  <Pause className="size-6 fill-current" />
+                )}
+              </div>
+            </div>
+          )}
         </StageViewport>
         {mobile && whiteboardLayer}
         {mobile && (
@@ -389,6 +468,7 @@ export function CanvasArea({
                 <span>{mobileCourseName}</span>
               </div>
               <div className="mobile-canvas-footer">
+                {!onQuiz && hostActions}
                 <button
                   type="button"
                   aria-label={t('mobileClassroom.captions')}
@@ -419,24 +499,6 @@ export function CanvasArea({
                   </svg>
                 </button>
               </div>
-              {showControls && currentScene?.type === 'slide' && !isLiveSession && (
-                <button
-                  type="button"
-                  className="mobile-canvas-play"
-                  aria-label={t(
-                    engineState === 'playing' ? 'mobileClassroom.pause' : 'mobileClassroom.play',
-                  )}
-                  onClick={() => {
-                    if (engineState !== 'playing') {
-                      clearTimeout(mobileHideTimer.current);
-                      setMobileControls(false);
-                    }
-                    onPlayPause();
-                  }}
-                >
-                  {engineState === 'playing' ? <Pause size={24} /> : <Play size={24} />}
-                </button>
-              )}
             </div>
             {currentScene?.type === 'interactive' && !mobileControls && !whiteboardOpen && (
               <button

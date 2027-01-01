@@ -30,7 +30,6 @@ import {
   MINERU_CLOUD_MIMES,
   MINERU_SELFHOST_MIMES,
   MINICPM_OCR_MIMES,
-  OLIVE_DOCUMENT_MIMES,
   PLAIN_TEXT_MIMES,
   LOCAL_PPTX_MIMES,
   LOCAL_FFMPEG_MEDIA_MIMES,
@@ -91,7 +90,7 @@ const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry
   'local-pptx': {
     id: 'local-pptx',
     displayName: 'Local PPTX',
-    version: '1',
+    version: '2',
     supportedMimeTypes: LOCAL_PPTX_MIMES,
     requiresServiceConfig: false,
     capabilities: {
@@ -206,7 +205,7 @@ const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry
     id: 'olive-document',
     displayName: 'Olive',
     version: '1',
-    supportedMimeTypes: OLIVE_DOCUMENT_MIMES,
+    supportedMimeTypes: MINERU_SELFHOST_MIMES,
     requiresServiceConfig: true,
     capabilities: {
       text: true,

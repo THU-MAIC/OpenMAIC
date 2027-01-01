@@ -33,5 +33,4 @@ jobs:
         shell: bash
         run: >-
           pnpm exec vitest run --shard=${{ matrix.shard }}/4 --testTimeout=15000
-          --exclude tests/api/export-video-render-mixed-pool.test.ts
           --exclude tests/agent-runtime/scene-preview-self-contained.test.ts

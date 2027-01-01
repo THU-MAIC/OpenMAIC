@@ -231,7 +231,10 @@ describe('MiniMax account voices', () => {
           voiceId: 'Tutor',
           referenceAudioBase64: sample().toString('base64'),
         }),
-      ).rejects.toThrow(/sample/i);
+      ).rejects.toMatchObject({
+        code: 'VOICE_SAMPLE_REJECTED',
+        message: expect.stringMatching(/sample/i),
+      });
     },
   );
 
@@ -302,6 +305,27 @@ describe('MiniMax account voices', () => {
     });
     await expect(promise).rejects.toThrow(/2038.*verif/i);
     await expect(promise).rejects.not.toThrow(/test-private-account-detail/);
+  });
+
+  it.each([
+    [1002, 'RATE_LIMITED'],
+    [1004, 'PROVIDER_AUTH_FAILED'],
+    [1008, 'PROVIDER_QUOTA_EXHAUSTED'],
+    [2038, 'VOICE_ACCOUNT_UNVERIFIED'],
+    [2051, 'VOICE_SAMPLE_UNCLEAR'],
+    [2052, 'VOICE_ACCOUNT_FULL'],
+    [2056, 'PROVIDER_QUOTA_EXHAUSTED'],
+    [2013, undefined],
+  ])('tells status %s by a code the user can act on: %s', async (status_code, code) => {
+    transport.mockResolvedValueOnce(response({ base_resp: { status_code } }));
+    const error = await adapter
+      .registerVoice(account, {
+        voiceId: 'Tutor',
+        referenceAudioBase64: sample().toString('base64'),
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: expect.stringContaining(String(status_code)) });
+    expect((error as { code?: string }).code).toBe(code);
   });
 
   it.each([

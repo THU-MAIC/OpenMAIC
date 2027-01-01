@@ -53,5 +53,7 @@ export class PGlitePool implements ExtractionScenarioPool {
     };
   }
 
+  on() {}
+
   async end() {}
 }

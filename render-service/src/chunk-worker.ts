@@ -6,18 +6,17 @@ interface ChunkMessage {
   outputPath: string;
 }
 
-process.on('message', async (message: ChunkMessage) => {
+// Every way out is `process.exit`: Puppeteer then kills the browser, which is
+// in a process group of its own and would outlive this process otherwise.
+process.on('message', async (message: ChunkMessage | { type: 'cancel' }) => {
+  if ('type' in message) process.exit(1);
   try {
     const result = await renderChunk(message.planDir, message.chunkIndex, message.outputPath);
     process.send?.({ ok: true, result });
     process.disconnect?.();
     process.exit(0);
   } catch (error) {
-    process.send?.({
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    process.disconnect?.();
-    process.exitCode = 1;
+    const failure = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    process.send?.(failure, () => process.exit(1));
   }
 });

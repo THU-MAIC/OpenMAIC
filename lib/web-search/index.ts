@@ -3,6 +3,7 @@ import 'server-only';
 import type { WebSearchResult } from '@/lib/types/web-search';
 import { getWebSearchAdapter } from './registry';
 import type { WebSearchProviderId } from './types';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 export { formatSearchResultsAsContext } from './format';
 
@@ -20,12 +21,14 @@ export async function searchWeb(params: {
     throw new Error(`Unsupported web search provider: ${params.providerId}`);
   }
 
-  return adapter({
-    query: params.query,
-    apiKey: params.apiKey ?? '',
-    maxResults: params.maxResults,
-    baseUrl: params.baseUrl,
-    modelId: params.claudeModelId,
-    ...(params.signal ? { signal: params.signal } : {}),
-  });
+  return runServiceCall({ kind: 'web-search', purpose: 'search' }, () =>
+    adapter({
+      query: params.query,
+      apiKey: params.apiKey ?? '',
+      maxResults: params.maxResults,
+      baseUrl: params.baseUrl,
+      modelId: params.claudeModelId,
+      ...(params.signal ? { signal: params.signal } : {}),
+    }),
+  );
 }

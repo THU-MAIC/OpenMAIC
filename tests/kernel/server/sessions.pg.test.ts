@@ -230,7 +230,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sessions over the Runtime entry',
     const client = kernel.as(ownerId);
     const course = await kernel
       .as(other)
-      .createCourse({ idempotencyKey: newKey(), body: { name: 'Private' } });
+      .createCourse({ idempotencyKey: newKey(), body: { name: 'Deleted' } });
+    await kernel.as(other).deleteCourse({ id: course.resource.id, idempotencyKey: newKey() });
     const start = (body: object) =>
       refusal(client.createSession({ idempotencyKey: 'k', body: { text: 'Hi', ...body } }));
     const missing = { status: 404, code: 'COURSE_NOT_FOUND' };

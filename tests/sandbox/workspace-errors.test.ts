@@ -3,8 +3,13 @@ import { createInstance } from 'i18next';
 import en from '@/lib/i18n/locales/en-US.json';
 import zh from '@/lib/i18n/locales/zh-CN.json';
 vi.mock('server-only', () => ({}));
-const translation = vi.hoisted(() => ({ t: (key: string): string => key }));
-vi.mock('@/lib/i18n', () => ({ getClientTranslation: (key: string) => translation.t(key) }));
+const translation = vi.hoisted(() => ({
+  t: (key: string, _options?: Record<string, unknown>): string => key,
+}));
+vi.mock('@/lib/i18n', () => ({
+  getClientTranslation: (key: string, options?: Record<string, unknown>) =>
+    translation.t(key, options),
+}));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: vi.fn() }));
 vi.mock('@/lib/store/stage', () => ({ useStageStore: vi.fn() }));
 vi.mock('@/components/scene-renderers/pbl/v2/markdown-text', () => ({ MarkdownText: vi.fn() }));
@@ -17,8 +22,7 @@ vi.mock('@/lib/server/identity/with-owner', () => ({
 import { sandboxPrincipalResponse } from '@/lib/server/sandbox/http';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { SandboxRequestError, sandboxRequest } from '@/components/sandbox/client';
-import { workbenchRequest } from '@/components/scene-renderers/pbl/v3/workbench-panel';
-import { pblRequest } from '@/components/scene-renderers/pbl/v3/workspace';
+import { readStudy, studyClient } from '@/lib/pbl/study-client';
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
 
 const i18n = createInstance();
@@ -31,7 +35,7 @@ beforeAll(async () => {
       'zh-CN': { translation: zh },
     },
   });
-  translation.t = (key) => i18n.t(key);
+  translation.t = (key, options) => i18n.t(key, options);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -75,9 +79,13 @@ describe.each(['en-US', 'zh-CN'] as const)('workspace errors in %s', (locale) =>
         'fetch',
         vi.fn(async () => Response.json(body, { status: response.status })),
       );
-      for (const client of [sandboxRequest, pblRequest, workbenchRequest]) {
-        await expect(client('/api/test')).rejects.toBeInstanceOf(SandboxRequestError);
-        await expect(client('/api/test')).rejects.toMatchObject({
+      for (const client of [
+        () => sandboxRequest('/api/test'),
+        () => studyClient.getPblWorkspace({ id: 'study' }),
+        () => studyClient.getPblStudy({ id: 'study' }),
+      ]) {
+        await expect(client()).rejects.toBeInstanceOf(SandboxRequestError);
+        await expect(client()).rejects.toMatchObject({
           status: error.status,
           code: error.code,
           reason: error.reason,
@@ -87,7 +95,7 @@ describe.each(['en-US', 'zh-CN'] as const)('workspace errors in %s', (locale) =>
     },
   );
 });
-it('uses a localized fallback for unknown reasons and preserves legacy errors and success shapes', async () => {
+it('uses a localized fallback for unknown reasons, legacy errors and a lost connection', async () => {
   await i18n.changeLanguage('zh-CN');
   expect(sandboxErrorMessage({ reason: 'future-reason', message: 'unrecognized detail' })).toBe(
     zh.sandbox.requestFailed,
@@ -95,7 +103,7 @@ it('uses a localized fallback for unknown reasons and preserves legacy errors an
   expect(sandboxErrorMessage()).toBe(zh.sandbox.requestFailed);
   expect(
     sandboxErrorMessage({ code: 'SANDBOX_CONFLICT', message: 'Existing fixed diagnostic' }),
-  ).toBe('Existing fixed diagnostic');
+  ).toBe(zh.sandbox.requestFailed);
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
@@ -116,7 +124,37 @@ it('uses a localized fallback for unknown reasons and preserves legacy errors an
   await expect(sandboxRequest('/api/test')).resolves.toEqual({ id: 'env' });
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json({ studyId: 'study' })),
+    vi.fn(async () => Response.json({ view: { id: 'study' } })),
   );
-  await expect(pblRequest('/api/test')).resolves.toEqual({ studyId: 'study' });
+  await expect(studyClient.getPblStudy({ id: 'study' })).resolves.toEqual({
+    view: { id: 'study' },
+  });
+  await expect(readStudy('different-study')).rejects.toThrow(zh.sandbox.requestFailed);
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  for (const client of [
+    () => sandboxRequest('/api/test'),
+    () => studyClient.getPblStudy({ id: 'study' }),
+    () => studyClient.getPblWorkspace({ id: 'study' }),
+  ]) {
+    await expect(client()).rejects.toMatchObject({
+      name: 'TypeError',
+      message: zh.sandbox.requestFailed,
+    });
+  }
+});
+
+it('shows the host sentence for a project model refusal and preserves the status and code', async () => {
+  await i18n.changeLanguage('en-US');
+  const code = 'PROJECT_TOKEN_EXPIRED';
+  const message = 'Save a checkpoint and recreate the environment.';
+  i18n.addResource('en-US', 'hostErrors', code, message);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ error: { code, message: 'diagnostic' } }, { status: 409 })),
+  );
+  await expect(studyClient.getPblStudy({ id: 'study' })).rejects.toMatchObject({
+    status: 409,
+    code,
+    message,
+  });
 });

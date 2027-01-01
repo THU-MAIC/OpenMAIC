@@ -3,7 +3,7 @@
  * `agentIds` and `generatedAgentConfigs`, and nothing else.
  *
  * The freshness sync reads it when the stage's revision moves: scene content
- * comes back through `/scenes`, but a roster write (`set_roster`, an edit in
+ * comes back through `/v1/courses/{id}/scenes`, but a roster write (`set_roster`, an edit in
  * another tab) changes only the stage, and a classroom already on screen
  * would keep the teacher it opened with.
  *
@@ -26,9 +26,9 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Params) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(ownerId);
+    const store = await getOwnerScopedDocumentStore(principal);
     const stage = await store.loadStage(id);
     if (!stage) return ownerNotFound(responseHeaders);
     const { agentIds, generatedAgentConfigs } = stage;

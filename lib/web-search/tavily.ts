@@ -7,6 +7,7 @@
 
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
+import { searchRefusal } from './errors';
 export { formatSearchResultsAsContext } from './format';
 
 const TAVILY_DEFAULT_BASE_URL = 'https://api.tavily.com';
@@ -50,7 +51,14 @@ export async function searchWithTavily(params: {
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => '');
-    throw new Error(`Tavily API error (${res.status}): ${errorText || res.statusText}`);
+    throw searchRefusal(
+      'Tavily',
+      res.status,
+      `Tavily API error (${res.status}): ${errorText || res.statusText}`,
+      // 432: the limit of the plan or key, 433: the pay-as-you-go limit.
+      // https://docs.tavily.com/documentation/api-reference/endpoint/search
+      res.status === 432 || res.status === 433,
+    );
   }
 
   const data = (await res.json()) as {

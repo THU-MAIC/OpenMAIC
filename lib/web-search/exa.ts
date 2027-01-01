@@ -9,6 +9,7 @@
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import { normalizeWebSearchQuery } from './utils';
+import { searchRefusal } from './errors';
 
 const EXA_DEFAULT_BASE_URL = 'https://api.exa.ai';
 
@@ -75,7 +76,11 @@ export async function searchWithExa(params: {
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => '');
-    throw new Error(`Exa API error (${res.status}): ${errorText || res.statusText}`);
+    throw searchRefusal(
+      'Exa',
+      res.status,
+      `Exa API error (${res.status}): ${errorText || res.statusText}`,
+    );
   }
 
   const data = (await res.json()) as { results?: ExaSearchResult[] };

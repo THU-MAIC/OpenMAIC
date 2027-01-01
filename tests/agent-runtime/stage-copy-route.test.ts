@@ -46,6 +46,7 @@ vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
 }));
 
 vi.mock('@/lib/server/stage-access', () => ({
+  readStageAccessIncludingDeleted: async () => ({ ownerId: SOURCE_OWNER, deletedAt: null }),
   resolveStageAccess: (...args: unknown[]) => mocks.resolveStageAccess(...args),
 }));
 
@@ -308,6 +309,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  (await import('@/lib/server/persistence-hooks/registry')).resetPersistenceHooksForTests();
   try {
     await fs.rm(tempDir, { recursive: true, force: true });
   } catch {
@@ -409,44 +411,78 @@ describe('POST /api/stages/[id]/copy', () => {
     expect(img1Ref).toMatch(/^ast_copied_/);
   });
 
-  it('independently copies legacy /api/classroom-media/<id>/... files from disk', async () => {
-    // Create legacy media files in temp classrooms dir
-    const legacyCourseDir = path.join(tempDir, SOURCE_STAGE_ID);
-    await fs.mkdir(path.join(legacyCourseDir, 'media'), { recursive: true });
-    await fs.mkdir(path.join(legacyCourseDir, 'audio'), { recursive: true });
-    await fs.writeFile(path.join(legacyCourseDir, 'media', 'chart.png'), Buffer.from('png-bytes'));
-    await fs.writeFile(path.join(legacyCourseDir, 'audio', 'voice.mp3'), Buffer.from('mp3-bytes'));
+  it.each(['disk', 'linked disk', 'relative', 'absolute'])(
+    'copies legacy classroom media from %s',
+    async (source) => {
+      const origin = source === 'absolute' ? 'https://old.example' : '';
+      if (source === 'linked disk') {
+        mocks.classroomsDir = path.join(tempDir, 'linked');
+        const storage = path.join(tempDir, 'storage');
+        await fs.mkdir(storage);
+        await fs.symlink(storage, mocks.classroomsDir, 'junction');
+      } else if (source === 'relative') {
+        mocks.classroomsDir = path.join(tempDir, 'missing');
+      }
+      if (source === 'disk' || source === 'linked disk') {
+        const legacyCourseDir = path.join(mocks.classroomsDir, SOURCE_STAGE_ID);
+        await fs.mkdir(path.join(legacyCourseDir, 'media'), { recursive: true });
+        await fs.mkdir(path.join(legacyCourseDir, 'audio'), { recursive: true });
+        await fs.writeFile(
+          path.join(legacyCourseDir, 'media', 'chart.png'),
+          Buffer.from('png-bytes'),
+        );
+        await fs.writeFile(
+          path.join(legacyCourseDir, 'audio', 'voice.mp3'),
+          Buffer.from('mp3-bytes'),
+        );
+      } else {
+        const { configurePersistenceHooks, resetPersistenceHooksForTests } =
+          await import('@/lib/server/persistence-hooks/registry');
+        resetPersistenceHooksForTests();
+        configurePersistenceHooks({
+          name: 'host',
+          courses: {
+            async fetchMedia({ segments, destination }) {
+              await fs.writeFile(destination, segments[0] === 'media' ? 'png-bytes' : 'mp3-bytes');
+              return true;
+            },
+          },
+        });
+      }
+      // Add legacy media references to source document
+      const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
+      slideElements(sourceDoc.scenes[0]!).push(
+        makeImageElement(
+          'legacy-img-el',
+          `${origin}/api/classroom-media/${SOURCE_STAGE_ID}/media/chart.png`,
+        ),
+      );
+      const legacySpeech: SpeechAction & { audioUrl?: string } = {
+        id: 'legacy-speech-1',
+        type: 'speech',
+        text: 'Legacy speech',
+        audioUrl: `${origin}/api/classroom-media/${SOURCE_STAGE_ID}/audio/voice.mp3`,
+      };
+      sourceDoc.scenes[0]!.actions!.push(legacySpeech);
 
-    // Add legacy media references to source document
-    const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
-    slideElements(sourceDoc.scenes[0]!).push(
-      makeImageElement('legacy-img-el', `/api/classroom-media/${SOURCE_STAGE_ID}/media/chart.png`),
-    );
-    const legacySpeech: SpeechAction & { audioUrl?: string } = {
-      id: 'legacy-speech-1',
-      type: 'speech',
-      text: 'Legacy speech',
-      audioUrl: `/api/classroom-media/${SOURCE_STAGE_ID}/audio/voice.mp3`,
-    };
-    sourceDoc.scenes[0]!.actions!.push(legacySpeech);
+      const res = await callCopy(SOURCE_STAGE_ID);
+      expect(res.status).toBe(200);
+      const { id: newStageId } = (await res.json()) as { id: string };
 
-    const res = await callCopy(SOURCE_STAGE_ID);
-    expect(res.status).toBe(200);
-    const { id: newStageId } = (await res.json()) as { id: string };
+      const stored = mocks.fakeStore!.docs.get(newStageId)!;
+      const scene1 = stored.scenes[0]!;
 
-    const stored = mocks.fakeStore!.docs.get(newStageId)!;
-    const scene1 = stored.scenes[0]!;
+      const legacyEl = slideElements(scene1).find((el) => el.id === 'legacy-img-el')!;
+      expect(legacyEl.src).toMatch(/^ast_copied_/);
+      expect(legacyEl.src).not.toContain('/api/classroom-media/');
 
-    const legacyEl = slideElements(scene1).find((el) => el.id === 'legacy-img-el')!;
-    expect(legacyEl.src).toMatch(/^ast_copied_/);
-    expect(legacyEl.src).not.toContain('/api/classroom-media/');
-
-    const copiedSpeech = scene1.actions!.find(
-      (a) => a.type === 'speech' && (a as SpeechAction).text === 'Legacy speech',
-    ) as SpeechAction & { audioUrl?: string };
-    expect(copiedSpeech.audioId).toMatch(/^ast_copied_/);
-    expect(copiedSpeech.audioUrl).toBeUndefined();
-  });
+      const copiedSpeech = scene1.actions!.find(
+        (a) => a.type === 'speech' && (a as SpeechAction).text === 'Legacy speech',
+      ) as SpeechAction & { audioUrl?: string };
+      expect(copiedSpeech.audioId).toMatch(/^ast_copied_/);
+      expect(copiedSpeech.audioUrl).toBeUndefined();
+    },
+  );
 
   it('refuses courses containing PBL projects with a clear error', async () => {
     const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
@@ -928,11 +964,11 @@ describe('POST /api/stages/[id]/copy', () => {
     let firstAssetServed = false;
     let testingSecondOwner = false;
     mocks.resolveOwnedAsset.mockImplementation(
-      async (_ref: string, callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, reader: { ownerId: string }, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         if (
           !firstAssetServed &&
-          callerOwner === SOURCE_OWNER &&
+          reader.ownerId === 'user:owner-a' &&
           maxByteLength === MAX_IN_FLIGHT_COPY_BYTES
         ) {
           firstAssetServed = true;
@@ -976,7 +1012,7 @@ describe('POST /api/stages/[id]/copy', () => {
 
     // After the first copy completes, the full aggregate budget is available again.
     mocks.resolveOwnedAsset.mockImplementationOnce(
-      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, _reader: unknown, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         return {
           status: 'resolved',
@@ -1035,7 +1071,7 @@ describe('POST /api/stages/[id]/copy', () => {
   it('releases aggregate in-flight media bytes when storing an asset is refused', async () => {
     const recordedCaps: Array<number | undefined> = [];
     mocks.resolveOwnedAsset.mockImplementationOnce(
-      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, _reader: unknown, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         return {
           status: 'resolved',
@@ -1054,7 +1090,7 @@ describe('POST /api/stages/[id]/copy', () => {
     expect(failed.status).toBe(507);
 
     mocks.resolveOwnedAsset.mockImplementationOnce(
-      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, _reader: unknown, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         return {
           status: 'resolved',

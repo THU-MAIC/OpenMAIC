@@ -13,7 +13,7 @@
  * `<p>`). Every comparison here is made on the form the server would hold.
  */
 
-import { fieldFingerprint, trackedSceneFields } from '@/lib/edit/course-timeline';
+import { fieldFingerprint, sameField, trackedSceneFields } from '@/lib/edit/course-timeline';
 import { migrateScene } from '@/lib/edit/slide-schema';
 import { pblSceneAsPersisted } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { sanitizeSceneContent } from '@/lib/sanitize/scene-content';
@@ -86,4 +86,21 @@ export function keepLocalWhereUnchanged(
     if (taken) return merged as unknown as Scene;
     return local.order === server.order ? local : ({ ...local, order: server.order } as Scene);
   });
+}
+
+/** The fields in which two copies of a page differ, its position aside. */
+export function changedPageFields(from: Scene, to: Scene): string[] {
+  if (from === to) return [];
+  const [before, after] = [storedForm(from), storedForm(to)] as unknown as Record<
+    string,
+    unknown
+  >[];
+  return [...new Set([...trackedSceneFields(before!), ...trackedSceneFields(after!)])].filter(
+    (field) =>
+      before![field] !== after![field] &&
+      !sameField(
+        withoutMeasuredSizes(field, before![field]),
+        withoutMeasuredSizes(field, after![field]),
+      ),
+  );
 }

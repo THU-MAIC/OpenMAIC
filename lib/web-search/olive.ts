@@ -2,6 +2,7 @@ import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult } from '@/lib/types/web-search';
 
 import { WEB_SEARCH_PROVIDERS } from './constants';
+import { searchRefusal } from './errors';
 
 interface OliveSearchResponse {
   results?: Array<{
@@ -33,7 +34,11 @@ export async function searchWithOlive(params: {
   });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`Olive Web Search API error (${response.status}): ${text}`);
+    throw searchRefusal(
+      'Olive',
+      response.status,
+      `Olive Web Search API error (${response.status}): ${text}`,
+    );
   }
   const { results } = (await response.json()) as OliveSearchResponse;
   if (!Array.isArray(results)) throw new Error('Olive Web Search API returned no results field');

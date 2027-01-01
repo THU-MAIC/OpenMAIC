@@ -369,7 +369,7 @@ export interface StatelessChatRequest {
       results: Array<{
         questionId: string;
         correct: boolean | null;
-        status: 'correct' | 'incorrect';
+        status: 'correct' | 'incorrect' | 'ungraded';
         earned: number;
         aiComment?: string;
       }>;
@@ -489,7 +489,7 @@ export type StatelessEvent =
       type: 'error';
       data: {
         message: string;
-        errorCode?: 'PROVIDER_ACTION_REQUIRED';
+        errorCode?: string;
         reason?: string;
         messageKey?: string;
       };

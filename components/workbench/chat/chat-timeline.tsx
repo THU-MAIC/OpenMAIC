@@ -22,10 +22,11 @@
  * question card: it is a hand-over, so it gets its own line and the host's send
  * path (`onAnswer`).
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Archive, ChevronDown, ChevronRight, CircleSlash2 } from 'lucide-react';
 import { courseCardExclusions } from '@/lib/workbench/course-link';
 import type { ChatNode, PlannedPage } from '@/lib/workbench/session-store';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 import { wbStyles as styles } from './chat-styles';
 import { ActionCluster } from './action-cluster';
@@ -240,9 +241,12 @@ function ChatNodeView({
   questionPointer = 'below',
   repeat = 1,
   excludeCourseCards,
+  actions,
   t,
 }: {
   node: ChatNode;
+  /** The host's `messageActions`, under the text. */
+  actions?: ReactNode;
   /** Courses that get no card under this text (`courseCardExclusions`). */
   excludeCourseCards?: ReadonlySet<string>;
   plan: PlannedPage[];
@@ -302,12 +306,32 @@ function ChatNodeView({
             streaming={node.streaming}
             excludeCourseCards={excludeCourseCards}
           />
+          {actions}
         </div>
       );
   }
 }
 
+/** The last text of each reply, once the agent has ended it. */
+export function finishedReplies(
+  chat: readonly ChatNode[],
+  turnActive: boolean,
+): ReadonlySet<ChatNode> {
+  const ends = new Set<ChatNode>();
+  let open = !turnActive;
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const node = chat[i];
+    if (node.kind === 'user') open = true;
+    else if (open && node.kind === 'assistant' && node.messageId) {
+      ends.add(node);
+      open = false;
+    }
+  }
+  return ends;
+}
+
 export function ChatTimeline({
+  sessionId,
   chat,
   plan,
   onAnswer,
@@ -318,6 +342,8 @@ export function ChatTimeline({
   turnActive = false,
   t = defaultWorkbenchTranslator,
 }: {
+  /** The conversation that owns the displayed rows and their message actions. */
+  sessionId?: string | null;
   chat: ChatNode[];
   plan: PlannedPage[];
   /**
@@ -348,13 +374,16 @@ export function ChatTimeline({
 }) {
   const rows = rowsForRender(chat);
   const exclusions = useMemo(() => courseCardExclusions(chat), [chat]);
+  const { messageActions } = useWorkbenchShellExtensions();
+  const replyEnds = useMemo(() => finishedReplies(chat, turnActive), [chat, turnActive]);
   // The row the live turn is still on. A compaction divider is a fact about the
   // conversation, not a step of the turn, and it lands before any model call —
   // including one that follows a tool stretch, when the waiting dots are not
   // reopened — so a trailing divider must not settle the stretch above it.
   const liveIndex = rows.findLastIndex((row) => row.node?.kind !== 'compaction');
   return (
-    <div className={styles.timeline.root}>
+    // Event IDs repeat across sessions. Keep stateful Markdown blocks with their transcript.
+    <div key={sessionId} className={styles.timeline.root}>
       {rows.map((row, index) =>
         row.group || isActionBar(row.node!) ? (
           <ActionCluster
@@ -371,6 +400,14 @@ export function ChatTimeline({
             plan={plan}
             repeat={row.repeat}
             excludeCourseCards={exclusions.get(row.node!.key)}
+            actions={
+              sessionId && replyEnds.has(row.node!)
+                ? messageActions?.(sessionId, {
+                    id: row.node!.messageId!,
+                    text: row.node!.text,
+                  })
+                : undefined
+            }
             t={t}
             onAnswer={onAnswer}
             collapsedQuestion={

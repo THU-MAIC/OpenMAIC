@@ -1,4 +1,5 @@
 import 'server-only';
+import { underLockOf } from '@/lib/persistence/database-connection';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
@@ -272,8 +273,8 @@ export class LearningStore {
     return result.rows[0].seen;
   }
   /** Owner-checked, idempotent receipt; never changes teaching state or revisions. */
-  async completeOnboarding(id: string, ownerId: string) {
-    return this.transaction(async (db) => {
+  async completeOnboarding(id: string, ownerId: string, admission?: StudyAdmission) {
+    return studyTransaction(this, admission, async (db) => {
       await fenceOwnerWrite(db, ownerId);
       const result = await db.query(
         `UPDATE pbl_v3_studies
@@ -287,8 +288,8 @@ export class LearningStore {
   }
 
   /** Activity is separate from teaching revisions; all tabs share the server clock. */
-  async recordActivity(id: string, ownerId: string) {
-    return this.transaction(async (db) => {
+  async recordActivity(id: string, ownerId: string, transaction?: Queryable) {
+    const update = async (db: Queryable) => {
       await fenceOwnerWrite(db, ownerId);
       const row = (
         await db.query<Study>(
@@ -300,7 +301,8 @@ export class LearningStore {
       ).rows[0];
       if (!row) throw new SandboxError('PBL_NOT_FOUND', 404, 'Learning session is unavailable.');
       return row;
-    });
+    };
+    return transaction ? update(transaction) : this.transaction(update);
   }
 
   /** Short control transaction: no Study admission or remote I/O, including during a hung tool. */
@@ -747,7 +749,7 @@ export class LearningStore {
           'The learning session is busy. Retry after the current operation.',
           'STUDY_BUSY',
         );
-      return await fn();
+      return await underLockOf(db, fn);
     } finally {
       try {
         if (locked) await db!.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [key]);

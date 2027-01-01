@@ -105,7 +105,7 @@ describe('conversation title generator', () => {
         model: DRIVER_MODEL,
         system: expect.any(String),
         prompt: expectedPrompt,
-        maxOutputTokens: 64,
+        maxOutputTokens: 1_024,
         maxRetries: 0,
         timeout: 10_000,
       },

@@ -78,7 +78,11 @@ export type ManifestRead =
 export interface SceneSyncDeps {
   fetchManifest: (stageId: string) => Promise<ManifestRead>;
   /** The scenes read (a scene that could not be read is left out). */
-  fetchScenes: (stageId: string, ids: readonly string[]) => Promise<Scene[]>;
+  fetchScenes: (
+    stageId: string,
+    ids: readonly string[],
+    onTransientFailure: () => void,
+  ) => Promise<Scene[]>;
   knownSceneIds: () => string[];
   apply: (scenes: Scene[]) => void;
   onWarn?: (message: string, error: unknown) => void;
@@ -86,7 +90,7 @@ export interface SceneSyncDeps {
 }
 
 const MAX_RETRY_MS = 30_000;
-/** Passes whose manifest read but whose scenes did not, before the final reconciliation gives up. */
+/** Failed reads before giving up on a scene or reporting a stalled read. */
 const MAX_UNREADABLE_PASSES = 5;
 
 /**
@@ -101,8 +105,8 @@ export class RunCourseSceneSync {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   private closed = false;
-  /** Whether the last pass read the manifest (its scenes may still have failed). */
-  private manifestRead = false;
+  /** Only a successful scene response can establish that a page was omitted. */
+  private scenesRead = false;
 
   constructor(
     private readonly stageId: string,
@@ -116,6 +120,7 @@ export class RunCourseSceneSync {
 
   /** Read what is new or changed; true when every wanted scene was read. */
   sync(): Promise<boolean> {
+    this.cancelRetry();
     if (this.running) {
       this.again = true;
       return this.running;
@@ -143,16 +148,20 @@ export class RunCourseSceneSync {
 
   /**
    * Read every scene again until it succeeds: the run's last writes. A scene
-   * the manifest names but that never reads (after a few tries with the
-   * manifest read fine) is given up on, so the course is not read-only for
-   * good over it.
+   * the manifest names but successful responses repeatedly omit is given
+   * up on. During a read outage we must keep the write fence, but
+   * the classroom can stop showing a spinner while we retry.
    */
-  async reconcile(): Promise<void> {
+  async reconcile(onStalled?: () => void): Promise<void> {
     this.markChanged(this.deps.knownSceneIds());
     let unreadable = 0;
+    let failedPasses = 0;
     while (!this.closed) {
       if (await this.sync()) return;
-      if (this.manifestRead) {
+      // This loop owns the retry, including when it joined an in-flight read.
+      this.cancelRetry();
+      if (this.closed) return;
+      if (this.scenesRead) {
         unreadable += 1;
         if (unreadable >= MAX_UNREADABLE_PASSES) {
           this.deps.onWarn?.(
@@ -162,6 +171,7 @@ export class RunCourseSceneSync {
           return;
         }
       }
+      if (++failedPasses === MAX_UNREADABLE_PASSES) onStalled?.();
       await new Promise((resolve) => setTimeout(resolve, this.retryDelay()));
     }
   }
@@ -180,7 +190,7 @@ export class RunCourseSceneSync {
   }
 
   private async pass(): Promise<boolean> {
-    this.manifestRead = false;
+    this.scenesRead = false;
     let manifest: ManifestRead;
     try {
       manifest = await this.deps.fetchManifest(this.stageId);
@@ -190,7 +200,6 @@ export class RunCourseSceneSync {
     }
     if (manifest.status === 'missing') return true;
     if (manifest.status !== 'ok') return false;
-    this.manifestRead = true;
     const present = new Set(manifest.manifest.scenes.map((scene) => scene.id));
     const known = new Set(this.deps.knownSceneIds());
     // Scenes the course no longer has are not wanted any more.
@@ -199,13 +208,17 @@ export class RunCourseSceneSync {
     for (const id of present) if (!known.has(id)) ids.add(id);
     if (ids.size === 0) return true;
     let scenes: Scene[];
+    let transient = false;
     try {
-      scenes = await this.deps.fetchScenes(this.stageId, [...ids]);
+      scenes = await this.deps.fetchScenes(this.stageId, [...ids], () => {
+        transient = true;
+      });
     } catch (error) {
       this.deps.onWarn?.('Reading the generated scenes failed', error);
       return false;
     }
     if (this.closed) return false;
+    this.scenesRead = !transient;
     this.deps.apply(scenes);
     const read = new Set(scenes.map((scene) => scene.id));
     for (const id of read) this.wanted.delete(id);
@@ -222,6 +235,10 @@ export class RunCourseSceneSync {
 
   close(): void {
     this.closed = true;
+    this.cancelRetry();
+  }
+
+  private cancelRetry(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }

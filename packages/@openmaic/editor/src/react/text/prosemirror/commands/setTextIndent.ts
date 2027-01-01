@@ -1,89 +1,78 @@
 import type { Schema } from 'prosemirror-model';
-import { type Transaction, TextSelection, AllSelection } from 'prosemirror-state';
+import { AllSelection, TextSelection, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { isList } from '../utils';
 
-type IndentKey = 'indent' | 'textIndent';
+type IndentAttr = 'indent' | 'textIndent';
 
-function setNodeIndentMarkup(
+const MIN_INDENT_LEVEL = 0;
+const MAX_INDENT_LEVEL = 8;
+
+function clampIndent(value: number): number {
+  return Math.max(MIN_INDENT_LEVEL, Math.min(MAX_INDENT_LEVEL, value));
+}
+
+function updateBlockIndent(
   tr: Transaction,
   pos: number,
   delta: number,
-  indentKey: IndentKey,
+  attr: IndentAttr,
 ): Transaction {
-  if (!tr.doc) return tr;
-
   const node = tr.doc.nodeAt(pos);
   if (!node) return tr;
 
-  const minIndent = 0;
-  const maxIndent = 8;
+  const current = Number(node.attrs[attr] || 0);
+  const next = clampIndent(current + delta);
+  if (next === current) return tr;
 
-  let indent = (node.attrs[indentKey] || 0) + delta;
-  if (indent < minIndent) indent = minIndent;
-  if (indent > maxIndent) indent = maxIndent;
-
-  if (indent === node.attrs[indentKey]) return tr;
-
-  const nodeAttrs = {
+  // Switching via toolbar indent supersedes any imported CSS length and uses
+  // the editor's canonical em-step representation.
+  const nextAttrs = {
     ...node.attrs,
-    [indentKey]: indent,
-    // A toolbar indent adjustment takes over from an imported absolute CSS
-    // length and uses the editor's canonical em-based indent representation.
-    ...(indentKey === 'textIndent' ? { textIndentCss: '' } : null),
+    [attr]: next,
+    ...(attr === 'textIndent' ? { textIndentCss: '' } : null),
   };
 
-  return tr.setNodeMarkup(pos, node.type, nodeAttrs, node.marks);
+  return tr.setNodeMarkup(pos, node.type, nextAttrs, node.marks);
 }
 
-const setIndent = (
+function adjustSelectionIndent(
   tr: Transaction,
   schema: Schema,
   delta: number,
-  indentKey: IndentKey,
-): Transaction => {
+  attr: IndentAttr,
+): Transaction {
   const { selection, doc } = tr;
-  if (!selection || !doc) return tr;
-
   if (!(selection instanceof TextSelection || selection instanceof AllSelection)) return tr;
 
-  const { from, to } = selection;
-
-  doc.nodesBetween(from, to, (node, pos) => {
-    const nodeType = node.type;
-
-    if (nodeType.name === 'paragraph' || nodeType.name === 'blockquote') {
-      tr = setNodeIndentMarkup(tr, pos, delta, indentKey);
+  let nextTr = tr;
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type.name === 'paragraph' || node.type.name === 'blockquote') {
+      nextTr = updateBlockIndent(nextTr, pos, delta, attr);
       return false;
-    } else if (isList(node, schema)) return false;
-    return true;
+    }
+    return !isList(node, schema);
   });
+  return nextTr;
+}
 
-  return tr;
-};
-
-export const indentCommand = (view: EditorView, delta: number) => {
+function runIndentCommand(view: EditorView, delta: number, attr: IndentAttr): boolean {
   const { state } = view;
-  const { schema, selection } = state;
+  const tr = adjustSelectionIndent(
+    state.tr.setSelection(state.selection),
+    state.schema,
+    delta,
+    attr,
+  );
+  if (!tr.docChanged) return false;
+  view.dispatch(tr);
+  return true;
+}
 
-  const tr = setIndent(state.tr.setSelection(selection), schema, delta, 'indent');
-  if (tr.docChanged) {
-    view.dispatch(tr);
-    return true;
-  }
+export function indentCommand(view: EditorView, delta: number): boolean {
+  return runIndentCommand(view, delta, 'indent');
+}
 
-  return false;
-};
-
-export const textIndentCommand = (view: EditorView, delta: number) => {
-  const { state } = view;
-  const { schema, selection } = state;
-
-  const tr = setIndent(state.tr.setSelection(selection), schema, delta, 'textIndent');
-  if (tr.docChanged) {
-    view.dispatch(tr);
-    return true;
-  }
-
-  return false;
-};
+export function textIndentCommand(view: EditorView, delta: number): boolean {
+  return runIndentCommand(view, delta, 'textIndent');
+}

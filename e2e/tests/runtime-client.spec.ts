@@ -8,7 +8,7 @@
  * DATABASE_URL (CI has both; locally run `pnpm build` first).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -160,14 +160,14 @@ for (const mode of ['together', 'separate'] as const) {
 
     /** The event streams the page holds open, and every address it called. */
     function watch(page: Page) {
-      const open = new Set<unknown>();
+      const open = new Map<unknown, string>();
       const called = new Set<string>();
       let most = 0;
       page.on('request', (request) => {
         const { pathname } = new URL(request.url());
         called.add(pathname);
         if (!/\/(events|notifications)$/.test(pathname)) return;
-        open.add(request);
+        open.set(request, pathname);
         most = Math.max(most, open.size);
       });
       page.on('requestfinished', (request) => open.delete(request));
@@ -183,7 +183,7 @@ for (const mode of ['together', 'separate'] as const) {
         replacing = false;
         open.clear();
       });
-      return { open, called, most: () => most };
+      return { open: () => [...open.values()], called, most: () => most };
     }
 
     async function startCourse(page: Page): Promise<string> {
@@ -227,19 +227,16 @@ for (const mode of ['together', 'separate'] as const) {
       await preview.waitForReviewOpportunity();
       await page.reload();
       await expect(preview.confirmOutlinesButton).toBeEnabled({ timeout: 30_000 });
-      // It waits for its owner now: no connection is held for it.
-      await expect.poll(() => watched.open.size).toBe(0);
+      // It waits for its owner now: no connection is held for it, only the page's own.
+      await expect.poll(watched.open).toEqual(['/api/v1/notifications']);
 
       await preview.confirmOutlines();
       await preview.waitForRedirectToClassroom();
       await expectFollowed(following, page, id);
       await page.goto(origin);
       await expect(page.getByText('Photosynthesis').first()).toBeVisible();
-      await expect.poll(() => watched.open.size).toBe(0);
+      await expect.poll(watched.open).toEqual(['/api/v1/notifications']);
       expect(watched.most()).toBeLessThanOrEqual(2);
-      expect([...watched.called].filter((name) => name.startsWith('/api/generation-runs'))).toEqual(
-        [],
-      );
     });
 
     test('goes on by itself when the outline is confirmed from the command line', async ({
@@ -265,6 +262,27 @@ for (const mode of ['together', 'separate'] as const) {
         timeout: 30_000,
       });
       expect(await openmaic('runs', 'cancel', id).exited).toBe(0);
+    });
+
+    test('finishes and opens a course whose command line went away', async ({ page }) => {
+      const watched = watch(page);
+      const started = openmaic('generate', 'Teach the tides', '--follow');
+      // It follows the generation once it has printed an event after the receipt.
+      await expect.poll(() => started.stdout().split('\n').length).toBeGreaterThan(2);
+      started.child.kill('SIGKILL');
+      expect(await started.exited).not.toBe(0);
+      const [receipt = ''] = started.stdout().split('\n');
+      const { id } = (JSON.parse(receipt) as { resource: { id: string } }).resource;
+
+      // Its outline waits for its owner, so it cannot be over before the page is there.
+      await page.goto(`${origin}/generation-preview?run=${id}`);
+      const preview = new GenerationPreviewPage(page);
+      await expect(preview.confirmOutlinesButton).toBeEnabled({ timeout: 30_000 });
+      await preview.confirmOutlines();
+      await preview.waitForRedirectToClassroom();
+      expect(watched.called).toContain(`/api/v1/generations/${id}/events`);
+      await expect(page.getByText('Plants make sugar').first()).toBeVisible({ timeout: 30_000 });
+      await expectFollowed(openmaic('runs', 'follow', id), page, id);
     });
 
     test('keeps an open editor current with what happens to its course elsewhere', async ({
@@ -303,7 +321,8 @@ for (const mode of ['together', 'separate'] as const) {
       });
       const at = `${origin}/api/persistence/documents/${id}`;
       const { DSL_VERSION } = await import('@openmaic/dsl');
-      const seeded = await page.request.put(at, {
+      const seeded = await page.request.post(`${origin}/api/v1/courses/${id}/create`, {
+        headers: { 'idempotency-key': randomUUID() },
         data: {
           dslVersion: DSL_VERSION,
           stage: { id, name: 'Old name', createdAt: now, updatedAt: now },
@@ -311,7 +330,7 @@ for (const mode of ['together', 'separate'] as const) {
           outline: { outlines: [], generationComplete: true, createdAt: now, updatedAt: now },
         },
       });
-      expect(seeded.status()).toBe(204);
+      expect(seeded.status()).toBe(202);
       const stored = async () =>
         (await (await page.request.get(at)).json()) as {
           stage: { name: string };
@@ -325,17 +344,17 @@ for (const mode of ['together', 'separate'] as const) {
         .click();
       await expect(page.getByTestId('edit-add-page').first()).toBeVisible({ timeout: 30_000 });
       await expect
-        .poll(() => watched.open.size, { message: 'the page holds its one stream' })
-        .toBe(1);
+        .poll(watched.open, { message: 'the page holds its one stream' })
+        .toEqual(['/api/v1/notifications']);
 
       expect(await openmaic('courses', 'rename', id, 'New name').exited).toBe(0);
-      const other = await page.request.put(`${at}/scenes/scene-2`, {
-        data: slide(2, 'Two, rewritten'),
+      const other = await page.request.post(`${origin}/api/v1/courses/${id}/edit`, {
+        data: { scenes: [{ id: 'scene-2', content: slide(2, 'Two, rewritten') }] },
       });
       expect(other.ok()).toBe(true);
       await expect(page.getByText('Two, rewritten').first()).toBeVisible();
 
-      // Adding a page saves the whole document, its name included.
+      // Adding a page keeps the name given elsewhere.
       await page.getByTestId('edit-add-page').first().click();
       const chooser = page.getByTestId('scene-type-chooser').getByRole('button').first();
       await chooser.click({ timeout: 2_000 }).catch(() => {});

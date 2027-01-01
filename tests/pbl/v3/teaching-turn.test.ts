@@ -68,6 +68,7 @@ vi.mock('@/lib/server/sandbox/service', () => ({
 }));
 
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
+import { toolCallArguments } from '@/lib/agent/runtime/tool-call-arguments';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from '@/lib/server/pbl-v3/catalog';
 import {
@@ -942,6 +943,55 @@ describe('what the host records when a teaching turn ends', () => {
   describe('local edits and whole-file replacements', () => {
     const path = 'src/greeting.py';
     const source = '# heading\n'.repeat(12) + WRITTEN_CODE;
+
+    it('advertises the plan as the only planner file and rejects source reads before sandbox access', async () => {
+      const config = await turn(PLAN, 'learner', true);
+      const read = config.tools.find((tool) => tool.name === 'read_file')!;
+      const request: ToolCall = {
+        type: 'toolCall',
+        id: 'read',
+        name: read.name,
+        arguments: { path },
+      };
+      expect(read.description).toContain('PLAN.md');
+      for (const name of ['read_file', 'write_file']) {
+        const tool = config.tools.find((candidate) => candidate.name === name)!;
+        expect(tool.parameters).toMatchObject({ properties: { path: { const: 'PLAN.md' } } });
+        expect(() => tool.prepareArguments?.(request.arguments)).toThrow(/planning.*PLAN\.md/i);
+      }
+      expect(() => validateToolArguments(read, request)).toThrow();
+      mocks.sandbox.readText.mockClear();
+      await expect(callTool(config, read.name, { path })).rejects.toThrow(/planning.*PLAN\.md/i);
+      expect(mocks.sandbox.readText).not.toHaveBeenCalled();
+
+      const plan = { path: 'PLAN.md', startLine: 1, endLine: 2 };
+      expect(validateToolArguments(read, { ...request, arguments: plan })).toEqual(plan);
+      expect(await callTool(config, read.name, plan)).toMatchObject({ path: plan.path });
+      const coder = await turn(CODE, 'learner', true);
+      const sourceRead = coder.tools.find((tool) => tool.name === read.name)!;
+      expect(validateToolArguments(sourceRead, request)).toEqual({ path });
+    });
+
+    it('preserves planner argument diagnostics when there is no usable file path', async () => {
+      const config = await turn(PLAN, 'learner', true);
+      for (const name of ['read_file', 'write_file']) {
+        const tool = config.tools.find((candidate) => candidate.name === name)!;
+        const validate = (input: unknown) => {
+          const args = toolCallArguments(input);
+          return validateToolArguments(tool, {
+            type: 'toolCall',
+            id: 'invalid',
+            name,
+            arguments: tool.prepareArguments?.(args) ?? args,
+          });
+        };
+        expect(() => validate('{"path":"PLAN.md","text":"Click "Start""}')).toThrow(
+          /Tool arguments were not valid JSON/,
+        );
+        expect(() => validate({})).toThrow(/required.*path|path.*required/i);
+        expect(() => validate({ path: {} })).toThrow(/must be string/);
+      }
+    });
 
     it('edits only the observed occurrence and keeps subsequent edits scoped to it', async () => {
       const header = '# heading\r\n';

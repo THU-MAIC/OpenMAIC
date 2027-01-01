@@ -58,7 +58,11 @@ async function service(mp4: Buffer = MP4) {
     artifacts,
     coordinator,
     extractionGate: new Semaphore(1),
-    unzipProject: async () => {},
+    extractSource: async () => ({
+      options: { fps: 24, quality: 'draft', format: 'mp4' },
+      extension: 'mp4',
+    }),
+    compileSource: async () => 0,
     makeProjectDir: async () => dir,
   });
   let exits = 0;
@@ -80,7 +84,7 @@ async function service(mp4: Buffer = MP4) {
     sigterm: () => coordinator.closeAdmission(() => gate.idle()),
     submit: async () => {
       const form = new FormData();
-      form.append('project', new Blob([new Uint8Array(1024)]), 'project.zip');
+      form.append('source', new Blob([new Uint8Array(1024)]), 'source.zip');
       const response = await fetch(`${base}/owner-bound/render`, {
         method: 'POST',
         body: form,

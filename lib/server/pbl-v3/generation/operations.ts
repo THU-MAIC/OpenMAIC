@@ -1,6 +1,6 @@
 import 'server-only';
-import { projectModelEnabled } from './model-client';
-import { installGeneratedProjectPackage } from '../project-resolver';
+import { projectModelAccess } from '@/lib/server/project-model';
+import { installProjectPackage } from '../project-resolver';
 import { applicationFiles, file, source as fileText } from './author';
 import {
   DraftConflict,
@@ -109,10 +109,10 @@ function status({ source, revision, verified }: DraftRecord) {
   return { revision, verified, missing: partOrder.filter((part) => !source[part]) };
 }
 
-function requireProjectModel(source: ProjectSource) {
-  if (source.design?.model && !projectModelEnabled())
+function requireProjectModel(ownerId: string, source: ProjectSource) {
+  if (source.design?.model && projectModelAccess(ownerId) !== 'available')
     throw new CodingProjectError(
-      'This host does not provide a project model. Enable the project model and retry.',
+      'The project model is unavailable for this author. Use a design without a model or obtain access and retry.',
       'PROJECT_UNAVAILABLE',
     );
 }
@@ -172,10 +172,10 @@ export async function publishProject(scope: DraftScope, revision: number, signal
       'Run all checks on the current project revision before publishing.',
     );
   await requireRuntime(scope.ownerId);
-  requireProjectModel(draft.source);
+  requireProjectModel(scope.ownerId, draft.source);
   const { bundle } = compileSource(draft.source);
   signal?.throwIfAborted();
-  const ref = await installGeneratedProjectPackage(scope.ownerId, bundle).catch(() => {
+  const ref = await installProjectPackage(scope.ownerId, bundle).catch(() => {
     signal?.throwIfAborted();
     throw new CodingProjectError(
       'Project verification passed but installation failed. Check available storage and retry this page.',
@@ -245,7 +245,7 @@ export async function projectOperation(
     if (op.action === 'write') {
       if (op.part === 'design') await requireRuntime(scope.ownerId);
       const next = putPart(current.source, op.part, op.value);
-      requireProjectModel(next);
+      requireProjectModel(scope.ownerId, next);
       signal?.throwIfAborted();
       return status(await saveDraft(scope, current.revision, next));
     }

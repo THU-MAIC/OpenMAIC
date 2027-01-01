@@ -93,7 +93,7 @@ class ScriptedSession {
 
   async install(page: Page) {
     const json = (body: unknown) => ({ json: body });
-    await page.route('**/api/agent/skills', (route) => route.fulfill(json([])));
+    await page.route('**/api/v1/skills', (route) => route.fulfill(json({ skills: [] })));
     const receipt = (route: Route) =>
       route.fulfill({
         status: 202,

@@ -131,7 +131,7 @@ describe('the course-material dropzone hint', () => {
 });
 
 describe('the unsupported course-material error', () => {
-  async function dropOnto(registryId: string, file: File) {
+  async function dropOnto(registryId: string, ...files: File[]) {
     const { createRoot } = await import('react-dom/client');
     const { act } = await import('react');
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -147,7 +147,7 @@ describe('the unsupported course-material error', () => {
     const dropzone = container.querySelector('.border-dashed');
     expect(dropzone).not.toBeNull();
     const event = new Event('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: { files: [file] } });
+    Object.defineProperty(event, 'dataTransfer', { value: { files } });
     await act(async () => {
       dropzone!.dispatchEvent(event);
     });
@@ -160,18 +160,36 @@ describe('the unsupported course-material error', () => {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
 
+  it('names only refused files and attaches the supported ones in order', async () => {
+    const pdf = new File(['x'], 'lesson.pdf', { type: 'application/pdf' });
+    const notes = new File(['x'], 'notes.txt', { type: 'text/plain' });
+    const { onPdfError, onCourseMaterialsAdd } = await dropOnto(
+      'unpdf',
+      pdf,
+      new File(['x'], 'refused.bin'),
+      docx(),
+      notes,
+    );
+    expect(onPdfError).toHaveBeenLastCalledWith(
+      "The built-in parser can't read refused.bin, lesson.docx. Supported: PDF, TXT, MD, PPTX",
+    );
+    expect(onCourseMaterialsAdd).toHaveBeenCalledExactlyOnceWith([pdf, notes]);
+  });
+
   it('names the extractor and the formats it supports when a dropped file is rejected', async () => {
     const { onPdfError, onCourseMaterialsAdd } = await dropOnto('unpdf', docx());
     expect(onCourseMaterialsAdd).not.toHaveBeenCalled();
     expect(onPdfError).toHaveBeenCalledWith(
-      "unpdf can't read this file type. Supported: PDF, TXT, MD, PPTX",
+      "The built-in parser can't read lesson.docx. Supported: PDF, TXT, MD, PPTX",
     );
   });
 
   it('localizes the error', async () => {
     i18nState.locale = 'zh-CN';
     const { onPdfError } = await dropOnto('unpdf', docx());
-    expect(onPdfError).toHaveBeenCalledWith('unpdf 不支持该文件类型，当前支持：PDF、TXT、MD、PPTX');
+    expect(onPdfError).toHaveBeenCalledWith(
+      '「内置解析」无法读取 lesson.docx。支持：PDF、TXT、MD、PPTX',
+    );
   });
 
   it('accepts the same file once the extractor supports it', async () => {

@@ -7,7 +7,9 @@ import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock('@/components/scene-renderers/pbl/v3/request', () => ({ pblRequest: mocks.request }));
+vi.mock('@/lib/pbl/study-client', async () => ({
+  studyClient: (await import('./application-study-client')).applicationStudyClient(mocks.request),
+}));
 import { ApplicationPreview } from '@/components/scene-renderers/pbl/v3/application-preview';
 import { useApplicationPreview } from '@/components/scene-renderers/pbl/v3/use-application-preview';
 

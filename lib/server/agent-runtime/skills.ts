@@ -663,12 +663,15 @@ export function createNativeSkillReadTool(
   onActivate: (skill: LoadedSkill) => void,
 ): AgentTool<typeof NativeReadParams, unknown> {
   const assertAllowed = async (path: string, skills: readonly LoadedSkill[]): Promise<string> => {
-    const roots = skills.map((skill) => dirname(skill.filePath));
+    const roots = skills
+      .filter((skill) => skill.source === 'builtin')
+      .map((skill) => dirname(skill.filePath));
     const canonical = await realpath(path);
     for (const root of roots) {
       const canonicalRoot = await realpath(root);
       const child = relative(canonicalRoot, canonical);
-      if (child === '' || (!child.startsWith('..') && !isAbsolute(child))) return canonical;
+      if (child === '' || (child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child)))
+        return canonical;
     }
     throw new Error('read is limited to installed skill resources');
   };

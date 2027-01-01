@@ -51,31 +51,6 @@ export function runErrorText(
     : t(fallbackKey);
 }
 
-async function failure(
-  response: Response,
-  fallbackKey: string,
-  fallbackValues: Record<string, string | number> = {},
-): Promise<RunApiError> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    message?: unknown;
-    errorCode?: unknown;
-  } | null;
-  const message =
-    typeof body?.error === 'string'
-      ? body.error
-      : typeof body?.message === 'string'
-        ? body.message
-        : undefined;
-  return new RunApiError(
-    response.status,
-    typeof body?.errorCode === 'string' ? body.errorCode : undefined,
-    message,
-    fallbackKey,
-    fallbackValues,
-  );
-}
-
 /** In front of the contract's own `/v1` paths. */
 const RUNTIME_BASE_URL = '/api';
 
@@ -157,6 +132,30 @@ export async function listActiveGenerationRuns(signal?: AbortSignal): Promise<{
   return { runs: generations as RunSnapshot[], limits };
 }
 
+/** The course's media-only runs that have media left to generate or to retry, oldest first. */
+export async function listCourseMediaRuns(
+  courseId: string,
+  signal?: AbortSignal,
+): Promise<RunSnapshot[]> {
+  const { generations } = await ask(
+    runtime.listGenerations({ courseId }, { signal }),
+    'generation.runLoadFailed',
+  );
+  return generations as RunSnapshot[];
+}
+
+/** Generate media an existing course still waits for. Answers the run that does it. */
+export async function startMediaRun(
+  commandId: string,
+  body: { courseId: string; elementIds: string[] },
+): Promise<string> {
+  const receipt = await ask(
+    runtime.startMediaGeneration({ idempotencyKey: commandId, body }),
+    'generation.mediaGenerationFailed',
+  );
+  return receipt.resource.id;
+}
+
 export function confirmRunOutline(
   runId: string,
   { commandId, ...body }: { commandId: string; outlineRevision: number; outlines?: SceneOutline[] },
@@ -183,7 +182,7 @@ export function retryRun(
 ): Promise<CommandReceipt> {
   return ask(
     runtime.retryGeneration({ id: runId, idempotencyKey: commandId, body }),
-    'generation.sceneGenerateFailed',
+    body.media ? 'generation.mediaGenerationFailed' : 'generation.sceneGenerateFailed',
   );
 }
 
@@ -211,9 +210,8 @@ export interface MaterialPolicy {
 }
 
 export async function fetchMaterialPolicy(): Promise<MaterialPolicy> {
-  const response = await fetch('/api/generate-classroom/capabilities', { cache: 'no-store' });
-  if (!response.ok) throw await failure(response, 'upload.generateFailed');
-  return ((await response.json()) as { materials: MaterialPolicy }).materials;
+  const { materials } = await ask(runtime.getGenerationOptions(), 'upload.generateFailed');
+  return materials as MaterialPolicy;
 }
 
 /** The MIME type a material is uploaded as (some browsers report OOXML files generically). */

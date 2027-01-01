@@ -12,6 +12,7 @@
 
 import { BookOpen, Pencil } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils/cn';
 
 // Tailwind rather than the workspace stylesheet: the standalone classroom page
@@ -40,6 +41,21 @@ export function ClassroomModeSwitch({
   readonly className?: string;
 }) {
   const { t } = useI18n();
+  const edit = (
+    <button
+      type="button"
+      data-testid="workbench-mode-editing"
+      aria-pressed={!learning}
+      disabled={!editingAllowed}
+      onPointerEnter={onEditIntent}
+      onFocus={onEditIntent}
+      onClick={onEdit}
+      className={cn(BUTTON, !learning && SELECTED)}
+    >
+      <Pencil className="size-3.5" aria-hidden="true" />
+      {t('workspace.editingMode')}
+    </button>
+  );
   return (
     <div
       role="group"
@@ -59,20 +75,24 @@ export function ClassroomModeSwitch({
         <BookOpen className="size-3.5" aria-hidden="true" />
         {t('workspace.learningMode')}
       </button>
-      <button
-        type="button"
-        data-testid="workbench-mode-editing"
-        aria-pressed={!learning}
-        disabled={!editingAllowed}
-        onPointerEnter={onEditIntent}
-        onFocus={onEditIntent}
-        onClick={onEdit}
-        title={editingHint}
-        className={cn(BUTTON, !learning && SELECTED)}
-      >
-        <Pencil className="size-3.5" aria-hidden="true" />
-        {t('workspace.editingMode')}
-      </button>
+      {!editingAllowed && editingHint ? (
+        <Tooltip>
+          {/* A disabled button takes neither pointer nor focus: its frame does. */}
+          <TooltipTrigger asChild>
+            <span
+              role="group"
+              aria-label={t('workspace.editingMode')}
+              tabIndex={0}
+              className="inline-flex rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40"
+            >
+              {edit}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{editingHint}</TooltipContent>
+        </Tooltip>
+      ) : (
+        edit
+      )}
     </div>
   );
 }

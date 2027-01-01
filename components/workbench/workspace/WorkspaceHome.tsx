@@ -33,12 +33,14 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { OPENMAIC_GITHUB_URL } from '@/lib/workbench/shell-links';
 import { GITHUB_STARS_ENDPOINT, formatStarCount } from '@/lib/workbench/github-stars';
-import { useBrand, useIsDesktop } from '@/lib/brand/brand-context';
+import { useBrand } from '@/lib/brand/brand-context';
 import { ProLaunchPanel, type PromptSeed } from '@/components/workbench/ProLaunchPanel';
 import type { CourseMentionSource } from '@/lib/workbench/course-mention';
 import type { MaterialSeed } from '@/components/workbench/compose-extras';
 
 export function WorkspaceHome({
+  hidden = false,
+  phone = false,
   composerReset,
   courseOptions,
   onOpenSession,
@@ -48,6 +50,10 @@ export function WorkspaceHome({
   promptSeed,
   onPromptSeedConsumed,
 }: {
+  /** Kept mounted off screen, so a phone's other tabs do not lose the draft. */
+  readonly hidden?: boolean;
+  /** The phone layout: the composer rests at the bottom, over the tab bar. */
+  readonly phone?: boolean;
   readonly composerReset: number;
   /**
    * What the composer's `@` picker may name. The shell already has this list
@@ -66,21 +72,23 @@ export function WorkspaceHome({
 }) {
   const { t } = useI18n();
   const brand = useBrand();
-  const isDesktop = useIsDesktop();
-  const { homeSection } = useWorkbenchShellExtensions();
+  const { composerNotice, hidden: hiddenEntries, homeSection } = useWorkbenchShellExtensions();
 
   return (
     <main
       data-testid="pro-workspace-home"
+      data-bottom-composer={phone || undefined}
       aria-label={t('workspace.homeAria')}
-      className="ws-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto"
+      className={
+        hidden ? 'hidden' : 'ws-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto'
+      }
     >
       {/* One column, not two. The discover feed used to run to 1180px under a
           720px composer — 230px of extra card on each side, which is what made
           the page bottom-heavy however the hero was sized. The outer column is
           now 980px (900px of content at `lg`), the composer 760px inside it,
           so the feed breathes 70px per side rather than a third of a screen. */}
-      <div className="mx-auto w-full max-w-[980px] px-5 pb-24 sm:px-8 lg:px-10">
+      <div className="ws-home-content mx-auto w-full max-w-[980px] px-5 pb-24 sm:px-8 lg:px-10">
         {/* Beat zero, and the rule the whole surface hangs on: hero + composer
             own the first screen and sit optically centred in it, the way a
             product whose front door is a text field should. This block stays
@@ -94,7 +102,7 @@ export function WorkspaceHome({
           {/* Beat one: the lockup. */}
           <div className="ws-enter ws-d1 flex flex-col items-center">
             <div className="relative w-fit" data-testid="pro-workspace-hero-lockup">
-              {isDesktop && !brand.logoHasWordmark ? (
+              {!brand.logoHasWordmark ? (
                 // A brand whose mark carries no wordmark gets the product name
                 // beside it, exactly as the classic hero does.
                 <div className="flex items-center gap-3">
@@ -123,17 +131,19 @@ export function WorkspaceHome({
               >
                 {t('home.slogan')}
               </p>
-              <a
-                href={OPENMAIC_GITHUB_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="pro-workspace-hero-github"
-                className="ws-gh-pill"
-              >
-                <Github className="size-3.5" aria-hidden="true" />
-                GitHub
-                <GitHubStarCount />
-              </a>
+              {!hiddenEntries?.includes('github') ? (
+                <a
+                  href={OPENMAIC_GITHUB_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="pro-workspace-hero-github"
+                  className="ws-gh-pill"
+                >
+                  <Github className="size-3.5" aria-hidden="true" />
+                  GitHub
+                  <GitHubStarCount />
+                </a>
+              ) : null}
             </div>
           </div>
 
@@ -144,7 +154,7 @@ export function WorkspaceHome({
               about 34px above the composer, to clear the tagline. */}
           <div className="ws-home-composer ws-enter ws-d2 mt-11">
             <ProLaunchPanel
-              autoFocus
+              autoFocus={!hidden}
               focusSignal={composerReset}
               variant="workspace"
               courseOptions={courseOptions}
@@ -155,6 +165,7 @@ export function WorkspaceHome({
               promptSeed={promptSeed}
               onPromptSeedConsumed={onPromptSeedConsumed}
             />
+            {composerNotice ? <div className="mt-3">{composerNotice}</div> : null}
           </div>
         </section>
 

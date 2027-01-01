@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ManifestScene } from '@/lib/export/classroom-zip-types';
-import { importedSceneOrders } from '@/lib/import/use-import-classroom';
+import { importedSceneOrders } from '@/lib/import/classroom-archive';
 
 function scenes(orders: Array<number | undefined>): ManifestScene[] {
   return orders.map((order, index) => ({ title: `Page ${index}`, order }) as ManifestScene);

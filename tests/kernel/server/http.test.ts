@@ -63,9 +63,12 @@ const UNAUTHENTICATED = { error: { code: 'UNAUTHENTICATED', message: 'Authentica
 
 describe('runtime HTTP entry', () => {
   it.each([
+    ['GET', '?courseId=course'],
     ['POST', ''],
     ['POST', '/chat/ask'],
     ['POST', '/chat/progress'],
+    ['POST', '/chat/whiteboard/publications'],
+    ['GET', '/chat/whiteboard/frames/2'],
     ['POST', '/chat/stop'],
     ['POST', '/chat/resume'],
     ['GET', '/chat/snapshot'],
@@ -76,6 +79,14 @@ describe('runtime HTTP entry', () => {
     const response = await get(path, { authorization: `Bearer ${LOCAL_TOKEN}` }, method);
     expect(response.status).toBe(501);
     expect((await response.json()).error.code).toBe('NOT_IMPLEMENTED');
+  });
+
+  it('rejects malformed whiteboard frame paths before dispatch', async () => {
+    const auth = { authorization: `Bearer ${LOCAL_TOKEN}` };
+    for (const seq of ['0', '02', '1e2']) {
+      const path = '/v1/classroom-chats/chat/whiteboard/frames/' + seq;
+      expect((await get(path, auth)).status).toBe(404);
+    }
   });
 
   it('answers capabilities for the local token as the installation owner', async () => {

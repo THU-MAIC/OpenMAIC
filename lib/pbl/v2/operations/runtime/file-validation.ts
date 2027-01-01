@@ -7,11 +7,9 @@
  *
  * `.ipynb` is deliberately excluded — though JSON underneath, it's
  * not a format learners can read or edit as plain text.
- *
- * When multi-format upload support is added (PDF/image/etc.), this
- * module should remain as the "text" filter path; other format
- * handlers will be added alongside it.
  */
+
+import { normalizeDocumentMimeType } from '@/lib/document/mime';
 
 /** Whitelist of text-file extensions accepted for upload. */
 export const TEXT_FILE_EXTENSIONS = new Set([
@@ -56,6 +54,19 @@ export const TEXT_PDF_IMAGE_ACCEPT = `${TEXT_FILE_ACCEPT},.pdf,image/*`;
 
 /** Raster image extensions accepted for submission upload (vision-gradeable). */
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
+
+export const SUBMISSION_FILE_BYTES = 5 * 1024 * 1024;
+
+/** Use the same canonical MIME for the stored blob and the submitted reference. */
+export function submissionImageMimeType(file: Pick<File, 'type' | 'name'>): string | undefined {
+  let mime = normalizeDocumentMimeType({ mimeType: file.type, fileName: file.name });
+  if (!mime || mime === 'application/octet-stream') {
+    if (/\.tiff?$/i.test(file.name)) mime = 'image/tiff';
+    const format = file.name.match(/\.(avif|heic|heif)$/i)?.[1];
+    if (format) mime = 'image/' + format.toLowerCase();
+  }
+  return /^image\/(png|jpeg|gif|webp|bmp|tiff|jp2|avif|heic|heif)$/.test(mime) ? mime : undefined;
+}
 
 /** True when the file is a PDF (by extension or MIME). PDFs are not read
  *  as text — they go through the PDF parse endpoint, so they are detected

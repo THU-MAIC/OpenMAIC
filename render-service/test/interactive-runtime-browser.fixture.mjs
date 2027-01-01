@@ -1,3 +1,4 @@
+import { installInteractivePublisher } from '../../packages/@openmaic/generation/src/interactive-publisher.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -70,6 +71,61 @@ async function checkHtml(app, html, replay = []) {
   assert.equal(response.status, 200, JSON.stringify(result));
   return result.errors;
 }
+
+const activity = '<main id="experiment"></main>';
+const publish = '<script>publishState({summary:"Ready",state:{step:1}})</script>';
+const authored = (body) => installInteractivePublisher('<!doctype html>' + body);
+assert.deepEqual(await checkHtml(app, authored(activity + publish)), []);
+assert.deepEqual(
+  await checkHtml(app, authored('<script>const publishState=()=>{}</script>' + publish)),
+  [],
+);
+assert.deepEqual(
+  await checkHtml(
+    app,
+    authored(
+      activity + '<script>setTimeout(()=>publishState({summary:"Ready",state:{}}),120)</script>',
+    ),
+  ),
+  [],
+);
+assert.match((await checkHtml(app, authored(publish)))[0].message, /experiment/);
+assert.match(
+  (await checkHtml(app, authored(activity + activity + publish)))[0].message,
+  /experiment/,
+);
+assert.match(
+  (
+    await checkHtml(
+      app,
+      authored(activity + publish + '<script>function publishState(){}</script>'),
+    )
+  )[0].message,
+  /publishState is not defined/,
+);
+assert.match(
+  (
+    await checkHtml(
+      app,
+      authored(activity + '<script>onmessage=()=>publishState({summary:"later"})</script>'),
+      actions.slice(0, 1),
+    )
+  )[0].message,
+  /before student/,
+);
+assert.deepEqual(
+  await checkHtml(
+    app,
+    authored(
+      activity +
+        publish +
+        '<script>publishState(undefined);' +
+        'if(document.querySelector("[data-maic-observation]")) throw Error("stale");' +
+        'publishState({summary:"restored",state:{}})</script>',
+    ),
+  ),
+  [],
+);
 
 assert.deepEqual(
   await check(`

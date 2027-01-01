@@ -1,28 +1,20 @@
 'use client';
 
 /**
- * Skill management section of the global settings dialog.
+ * The Skills page: the skills installed for the current account by name, the
+ * owner's own first, then the ones that ship with the product by what they are
+ * for, from the owner's registry (`lib/workbench/agent-skills.ts`).
  *
- * Lists the skills installed for the current account — built-in skills that
- * ship with the product and the owner's own skills created from chat history —
- * from the owner-scoped `GET /api/agent/skills` registry. The row layout and
- * the grouped list follow the reference skill-settings dialog, which this
- * surface replaces with REAL endpoints only:
- *
- *  - every row opens a detail view (`SkillDetailDialog`) and offers a real
- *    Download action that hits `GET /api/skills/:id` and ships the zip the
- *    server builds;
- *  - a user skill's detail view loads its full body from the owner-scoped
- *    detail route (`GET /api/agent/skills/:id`); built-in skills have no
- *    detail route, so their detail view shows what the registry already
- *    carries and never issues a request that would 404.
- *
- * Owner rows can also be deleted after confirmation, and exported zips or bare
- * SKILL.md files can be uploaded through the owner-scoped registry endpoint.
+ * A name opens the skill's page: its command, its full text (`getSkill`, or for a
+ * built-in skill the SKILL.md of its zip), the zip the server builds
+ * (`downloadSkill`) and, for the owner's own, deleting it. Exported zips or
+ * bare SKILL.md files can be uploaded.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Loader2, Sparkles, Trash2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { ChevronRight, Download, FileText, Loader2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,159 +25,106 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { errorText } from '@/lib/i18n/error-text';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   agentSkillsErrorText,
+  skillDescription,
   skillTitle,
   useAgentSkills,
   type AgentSkillInfo,
 } from '@/lib/workbench/agent-skills';
+import {
+  deleteSkill,
+  fetchBuiltinSkillContent,
+  fetchSkillContent,
+  skillDownloadUrl,
+  uploadSkill,
+} from '@/lib/workbench/agent-skills-client';
+
 import { cn } from '@/lib/utils';
 
-/**
- * The real Download affordance for one skill. A plain anchor to the export
- * route (`GET /api/skills/:id`): same-origin, so the `download` attribute
- * names the file and the server's `Content-Disposition` keeps it a download
- * in every browser either way.
- */
-function DownloadLink({ skill }: { skill: AgentSkillInfo }) {
-  const { t } = useI18n();
-  return (
-    <a
-      href={`/api/skills/${encodeURIComponent(skill.id)}`}
-      download={`${skill.name}-skill.zip`}
-      data-testid={`skill-settings-download-${skill.name}`}
-      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-    >
-      <Download className="size-3.5" />
-      {t('settings.skills.download')}
-    </a>
-  );
-}
+import { CopyButton } from './copy-button';
+import { useSettingsEscape } from './settings-dialog-context';
+import { SettingsOutcome, SettingsPage } from './settings-layout';
+import { CATEGORIES, skillCategory, skillMark } from './skill-marks';
+import { SettingsTag, SubView } from './sub-view';
 
-/** The kind/constraint pills a row and the detail view share. */
-function SkillBadges({ skill }: { skill: AgentSkillInfo }) {
-  const { t } = useI18n();
+const SkillText = dynamic(() => import('./skill-text'), { ssr: false });
+
+const rowId = (skill: AgentSkillInfo) => `settings-skill-${skill.id}`;
+
+function SkillGlyph({ skill, large }: { skill: AgentSkillInfo; large?: boolean }) {
+  const { icon: Icon, hue } = skillMark(skill);
   return (
-    <>
-      <span className="shrink-0 rounded bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
-        {skill.source === 'user'
-          ? t('settings.skills.badgeOwner')
-          : t('settings.skills.badgeBuiltin')}
-      </span>
-      {skill.hasConstraints && (
-        <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[10px] text-muted-foreground">
-          {t('settings.skills.badgeConstraints')}
-        </span>
+    <span
+      className={cn(
+        'settings-glyph',
+        large ? 'size-12! rounded-[13px]!' : 'size-9! rounded-[10px]!',
       )}
-    </>
-  );
-}
-
-function SkillRow({
-  skill,
-  onDetails,
-  onDelete,
-}: {
-  skill: AgentSkillInfo;
-  onDetails: (skill: AgentSkillInfo) => void;
-  onDelete?: (skill: AgentSkillInfo) => void;
-}) {
-  const { t } = useI18n();
-  const title = skillTitle(skill, t);
-  return (
-    <div
-      data-testid={`skill-settings-row-${skill.name}`}
-      className="flex items-start gap-2 rounded-lg px-2 py-2 hover:bg-muted/60"
+      data-hue={hue}
+      aria-hidden="true"
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-1.5">
-          {title ? (
-            <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
-              {title}
-            </span>
-          ) : null}
-          {/* The English id is the skill's contract — it is never dropped. */}
-          <span
-            className={cn(
-              'shrink-0 text-[11px] text-muted-foreground',
-              !title && 'text-[13px] font-medium text-foreground',
-            )}
-          >
-            /{skill.name}
-          </span>
-          <SkillBadges skill={skill} />
-        </div>
-        <p className="line-clamp-2 text-[11.5px] leading-snug text-muted-foreground">
-          {skill.description}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-xs"
-          data-testid={`skill-settings-details-${skill.name}`}
-          onClick={() => onDetails(skill)}
-        >
-          {t('settings.skills.details')}
-        </Button>
-        <DownloadLink skill={skill} />
-        {onDelete ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-            data-testid={`skill-settings-delete-${skill.name}`}
-            onClick={() => onDelete(skill)}
-          >
-            <Trash2 className="size-3.5" />
-            {t('settings.skills.delete')}
-          </Button>
-        ) : null}
-      </div>
-    </div>
+      <Icon className={large ? 'size-6' : 'size-[18px]'} strokeWidth={1.75} />
+    </span>
   );
 }
 
 function SkillGroup({
   label,
   skills,
-  emptyLabel,
   testId,
-  onDetails,
-  onDelete,
+  onOpen,
 }: {
   label: string;
   skills: AgentSkillInfo[];
-  emptyLabel: string;
   testId: string;
-  onDetails: (skill: AgentSkillInfo) => void;
-  onDelete?: (skill: AgentSkillInfo) => void;
+  onOpen: (skill: AgentSkillInfo) => void;
 }) {
+  const { t } = useI18n();
+  const titleId = useId();
+  if (!skills.length) return null;
   return (
-    <div>
-      {/* The label sits OUTSIDE the bordered box — it is the group's heading,
-          not a row of the list. */}
-      <h4 className="mb-1 leading-none text-[11px] font-semibold text-muted-foreground">{label}</h4>
-      <section data-testid={testId} className="rounded-lg border border-border pb-1 pt-0.5">
-        {skills.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">{emptyLabel}</p>
-        ) : (
-          skills.map((skill) => (
-            <SkillRow key={skill.id} skill={skill} onDetails={onDetails} onDelete={onDelete} />
-          ))
-        )}
-      </section>
-    </div>
+    <section aria-labelledby={titleId} data-testid={testId}>
+      <h3 id={titleId} className="settings-label mb-2.5">
+        {label}
+      </h3>
+      <div className="grid gap-3 @xl:grid-cols-2">
+        {skills.map((skill) => (
+          <button
+            key={skill.id}
+            type="button"
+            id={rowId(skill)}
+            data-testid={`skill-settings-row-${skill.name}`}
+            title={skillDescription(skill, t)}
+            onClick={() => onOpen(skill)}
+            className="settings-card settings-tile settings-focus group flex min-w-0 items-start gap-3 p-3.5 text-start outline-none"
+          >
+            <SkillGlyph skill={skill} />
+            <span className="flex min-w-0 flex-1 flex-col self-stretch">
+              <span className="flex items-start gap-1.5 text-[13.5px] font-semibold leading-5 text-foreground">
+                <span className="min-w-0 flex-1 break-words">
+                  {skillTitle(skill, t) ?? skill.name}
+                </span>
+                <ChevronRight
+                  className="mt-0.5 size-4 shrink-0 text-(--settings-faint) transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-(--settings-accent) motion-reduce:transition-none rtl:rotate-180"
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="mt-0.5 line-clamp-2 text-xs leading-[1.55] text-(--settings-mute)">
+                {skillDescription(skill, t)}
+              </span>
+              <span className="mt-auto flex pt-2.5">
+                <span className="settings-command font-mono min-w-0 truncate px-1.5 text-[11px] leading-5">
+                  /{skill.name}
+                </span>
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -195,32 +134,26 @@ interface SkillContentState {
   content: string | null;
 }
 
-/**
- * The full body of ONE user skill, from the owner-scoped detail route
- * (`GET /api/agent/skills/:id`). Built-in skills have no detail route — their
- * registry row already carries the whole story — so this hook is only ever
- * handed a user-skill id and never issues a request that would 404.
- */
-function useUserSkillContent(id: string | null): SkillContentState & { retry: () => void } {
+/** The full text of one skill. */
+function useSkillContent({
+  id,
+  source,
+}: AgentSkillInfo): SkillContentState & { retry: () => void } {
   const [state, setState] = useState<SkillContentState>({
-    loading: false,
+    loading: true,
     failed: false,
     content: null,
   });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!id) return;
     let cancelled = false;
-    // The dialog re-opens per skill: reset synchronously so the previous
-    // skill's body never flashes under the new one's loading state.
+    // Reset synchronously so another skill's body never shows under this one's name.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState({ loading: true, failed: false, content: null });
-    fetch(`/api/agent/skills/${encodeURIComponent(id)}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`skill detail request failed: ${res.status}`);
-        const body = (await res.json()) as { id: string; content: string };
-        if (!cancelled) setState({ loading: false, failed: false, content: body.content });
+    (source === 'user' ? fetchSkillContent : fetchBuiltinSkillContent)(id)
+      .then((content) => {
+        if (!cancelled) setState({ loading: false, failed: false, content });
       })
       .catch(() => {
         if (!cancelled) setState({ loading: false, failed: true, content: null });
@@ -228,171 +161,229 @@ function useUserSkillContent(id: string | null): SkillContentState & { retry: ()
     return () => {
       cancelled = true;
     };
-  }, [id, attempt]);
+  }, [id, source, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { ...state, retry };
 }
 
-/**
- * The detail view, laid out like the reference skill-settings dialog: a
- * header carrying the display name + id and the one-line description, the
- * kind/constraint pills, and the skill body (user skills) or a note that the
- * built-in ships with the product. Download stays available in the footer.
- */
-function SkillDetailDialog({
+function SkillDetail({
   skill,
-  onClose,
+  onBack,
+  onDelete,
 }: {
-  skill: AgentSkillInfo | null;
-  onClose: () => void;
+  skill: AgentSkillInfo;
+  onBack: () => void;
+  onDelete: () => void;
 }) {
   const { t } = useI18n();
-  const content = useUserSkillContent(skill && skill.source === 'user' ? skill.id : null);
+  const own = skill.source === 'user';
+  const { loading, failed, content, retry } = useSkillContent(skill);
+  const title = skillTitle(skill, t) ?? skill.name;
+  const command = `/${skill.name}`;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  // What opened the skill is gone with the list: read on from its title.
+  useEffect(() => {
+    page.current?.scrollIntoView?.({ block: 'start' });
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  const leave = () => {
+    onBack();
+    requestAnimationFrame(() => document.getElementById(rowId(skill))?.focus());
+  };
+  useSettingsEscape(true, leave);
 
   return (
-    <Dialog open={skill !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        data-testid="skill-settings-detail-dialog"
-        className="max-h-[80vh] gap-3 overflow-y-auto p-4 sm:max-w-[520px]"
-      >
-        {skill ? (
-          <>
-            <DialogHeader className="space-y-0.5">
-              <DialogTitle className="flex items-baseline gap-1.5 text-base">
-                <Sparkles className="size-4 shrink-0 self-center text-primary" />
-                <span className="min-w-0 truncate">{skillTitle(skill, t) ?? skill.name}</span>
-                <span className="shrink-0 text-[11px] text-muted-foreground">/{skill.name}</span>
-              </DialogTitle>
-              <DialogDescription className="text-xs">{skill.description}</DialogDescription>
-            </DialogHeader>
-
-            <div className="flex items-center gap-1.5">
-              <SkillBadges skill={skill} />
-            </div>
-
-            {skill.source === 'user' ? (
-              content.loading ? (
-                <p
-                  data-testid="skill-settings-detail-loading"
-                  className="flex items-center gap-2 text-xs text-muted-foreground"
-                >
-                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-                  {t('common.loading')}
-                </p>
-              ) : content.failed ? (
-                <p
-                  data-testid="skill-settings-detail-error"
-                  className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
-                >
-                  {t('settings.skills.detailFailed')}
-                  <button
-                    type="button"
-                    data-testid="skill-settings-detail-retry"
-                    onClick={content.retry}
-                    className="text-xs font-semibold text-destructive hover:underline"
-                  >
-                    {t('settings.skills.retry')}
-                  </button>
-                </p>
-              ) : (
-                <div className="min-w-0">
-                  <h4 className="mb-1 leading-none text-[11px] font-semibold text-muted-foreground">
-                    {t('settings.skills.contentLabel')}
-                  </h4>
-                  <pre
-                    data-testid="skill-settings-detail-content"
-                    className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/50 p-3 font-mono text-[11px] leading-relaxed text-foreground"
-                  >
-                    {content.content}
-                  </pre>
-                </div>
-              )
-            ) : (
-              <p
-                data-testid="skill-settings-detail-note"
-                className="rounded-md border border-border bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
+    <div ref={page} className="settings-forward">
+      <SubView
+        back={{
+          label: t('settings.serviceView.back', { name: t('settings.skills.nav') }),
+          onBack: leave,
+          showLabel: true,
+        }}
+        crumbs={[]}
+        aside={
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              {/* Same origin: `download` names the file, and the server's
+                  Content-Disposition keeps it a download in every browser. */}
+              <a
+                href={skillDownloadUrl(skill.id)}
+                download={`${skill.name}-skill.zip`}
+                data-testid={`skill-settings-download-${skill.name}`}
               >
-                {t('settings.skills.builtinDetailNote')}
-              </p>
-            )}
+                <Download />
+                {t('settings.skills.download')}
+              </a>
+            </Button>
+            <CopyButton
+              variant="default"
+              text={command}
+              label={t('settings.skills.copyCommand')}
+              data-testid="skill-settings-copy"
+            />
+          </div>
+        }
+      >
+        <div className="space-y-4" data-testid="skill-settings-detail">
+          <div className="settings-panel">
+            <div className="flex items-start gap-4">
+              <SkillGlyph skill={skill} large />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <h2
+                    ref={heading}
+                    tabIndex={-1}
+                    className="settings-page-title min-w-0 break-words outline-none"
+                  >
+                    {title}
+                  </h2>
+                  <SettingsTag>
+                    {t(
+                      own
+                        ? 'settings.skills.mySkills'
+                        : `settings.skills.groups.${skillCategory(skill.name)}`,
+                    )}
+                  </SettingsTag>
+                </div>
+                <p className="mt-1.5 break-words text-[13.5px] leading-6 text-(--settings-soft)">
+                  {skillDescription(skill, t)}
+                </p>
+              </div>
+            </div>
+            {/* What the skill is called by in a conversation. */}
+            <div className="settings-panel-foot flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
+              <span className="text-(--settings-mute)">{t('settings.skills.command')}</span>
+              <code className="settings-command font-mono select-all break-all border bg-(--settings-card)! px-2 text-[12.5px] font-medium leading-6 text-foreground!">
+                {command}
+              </code>
+              {own && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="ms-auto"
+                  data-testid={`skill-settings-delete-${skill.name}`}
+                  onClick={onDelete}
+                >
+                  {t('settings.skills.delete')}
+                </Button>
+              )}
+            </div>
+          </div>
 
-            <DialogFooter className="gap-2 sm:justify-end">
-              <Button variant="outline" size="sm" onClick={onClose}>
-                {t('settings.close')}
-              </Button>
-              <DownloadLink skill={skill} />
-            </DialogFooter>
-          </>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+          <section aria-labelledby="settings-skill-text" className="settings-panel">
+            <h3
+              id="settings-skill-text"
+              className="settings-label mb-3 flex items-center gap-2 border-b pb-3"
+            >
+              <FileText className="size-4 text-(--settings-faint)" aria-hidden="true" />
+              {t('settings.skills.contentLabel')}
+            </h3>
+            {loading ? (
+              <div
+                data-testid="skill-settings-detail-loading"
+                role="status"
+                className="space-y-3 py-1"
+              >
+                <span className="sr-only">{t('common.loading')}</span>
+                {['w-2/5', 'w-full', 'w-11/12', 'w-3/4', 'w-1/3', 'w-full', 'w-5/6'].map(
+                  (width, index) => (
+                    <span
+                      key={index}
+                      className={cn(
+                        'block h-3 animate-pulse rounded bg-(--settings-tint) motion-reduce:animate-none',
+                        width,
+                      )}
+                    />
+                  ),
+                )}
+              </div>
+            ) : failed || content === null ? (
+              <div className="flex items-center justify-between gap-3">
+                <SettingsOutcome failed data-testid="skill-settings-detail-error">
+                  {t('settings.skills.detailFailed')}
+                </SettingsOutcome>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="skill-settings-detail-retry"
+                  onClick={retry}
+                >
+                  {t('settings.skills.retry')}
+                </Button>
+              </div>
+            ) : (
+              <div data-testid="skill-settings-detail-content">
+                <SkillText>{withoutTitle(content, title)}</SkillText>
+              </div>
+            )}
+          </section>
+        </div>
+      </SubView>
+    </div>
   );
 }
 
-/**
- * The "Skills" section body, mounted by the settings dialog when its sidebar
- * selects the section. Grouped by kind — the owner's skills first, then the
- * built-ins — with the reference's loading / failed / empty patterns.
- */
+/** The text without a first heading that only repeats the skill's title. */
+function withoutTitle(content: string, title: string): string {
+  const [, heading] = /^\s*#\s+(.+)\n/.exec(content) ?? [];
+  return heading?.trim() === title.trim() ? content.replace(/^\s*#\s+.+\n/, '') : content;
+}
+
 export function SkillSettings() {
   const { t } = useI18n();
   const { skills, loading, error, reload } = useAgentSkills();
-  const [detailSkill, setDetailSkill] = useState<AgentSkillInfo | null>(null);
-  const [deleteSkill, setDeleteSkill] = useState<AgentSkillInfo | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [skillToDelete, setSkillToDelete] = useState<AgentSkillInfo | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [actionError, setActionError] = useState<'deleteFailed' | 'uploadFailed' | null>(null);
+  const [actionError, setActionError] = useState<{
+    fallback: 'settings.skills.deleteFailed' | 'settings.skills.uploadFailed';
+    code?: string;
+  } | null>(null);
   const [hiddenSkillIds, setHiddenSkillIds] = useState<Set<string>>(() => new Set());
-  const [uploadedSkills, setUploadedSkills] = useState<AgentSkillInfo[]>([]);
   const uploadRef = useRef<HTMLInputElement>(null);
 
-  const visibleSkills = [
-    ...skills,
-    ...uploadedSkills.filter((uploaded) => !skills.some((skill) => skill.id === uploaded.id)),
-  ].filter((skill) => !hiddenSkillIds.has(skill.id));
-  const userSkills = visibleSkills.filter((skill) => skill.source === 'user');
-  const builtinSkills = visibleSkills.filter((skill) => skill.source === 'builtin');
-
-  const openDetails = useCallback((skill: AgentSkillInfo) => setDetailSkill(skill), []);
+  const visibleSkills = skills.filter((skill) => !hiddenSkillIds.has(skill.id));
+  const [query, setQuery] = useState('');
+  const filtered = visibleSkills.filter((skill) =>
+    [skill.name, skillTitle(skill, t), skillDescription(skill, t)]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase()),
+  );
+  const opened = visibleSkills.find((skill) => skill.id === openId);
 
   const confirmDelete = useCallback(async () => {
-    if (!deleteSkill || deleting) return;
+    if (!skillToDelete || deleting) return;
     setDeleting(true);
     setActionError(null);
     try {
-      const response = await fetch(`/api/agent/skills/${encodeURIComponent(deleteSkill.id)}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) throw new Error(`skill delete request failed: ${response.status}`);
-      setHiddenSkillIds((current) => new Set(current).add(deleteSkill.id));
-      setDeleteSkill(null);
-      if (detailSkill?.id === deleteSkill.id) setDetailSkill(null);
+      await deleteSkill(skillToDelete.id);
+      setHiddenSkillIds((current) => new Set(current).add(skillToDelete.id));
+      setOpenId(null);
       await reload().catch(() => {});
     } catch {
-      setActionError('deleteFailed');
+      setActionError({ fallback: 'settings.skills.deleteFailed' });
     } finally {
+      setSkillToDelete(null);
       setDeleting(false);
     }
-  }, [deleteSkill, deleting, detailSkill?.id, reload]);
+  }, [skillToDelete, deleting, reload]);
 
-  const uploadSkill = useCallback(
+  const upload = useCallback(
     async (file: File) => {
       setUploading(true);
       setActionError(null);
       try {
-        const form = new FormData();
-        form.set('file', file);
-        const response = await fetch('/api/agent/skills', { method: 'POST', body: form });
-        if (!response.ok) throw new Error(`skill upload request failed: ${response.status}`);
-        const uploaded = (await response.json()) as AgentSkillInfo;
-        setUploadedSkills((current) => [
-          ...current.filter((skill) => skill.id !== uploaded.id),
-          uploaded,
-        ]);
+        await uploadSkill(file);
         await reload().catch(() => {});
-      } catch {
-        setActionError('uploadFailed');
+      } catch (error) {
+        setActionError({
+          fallback: 'settings.skills.uploadFailed',
+          code: error instanceof RuntimeApiError ? error.code : undefined,
+        });
       } finally {
         setUploading(false);
         if (uploadRef.current) uploadRef.current.value = '';
@@ -401,99 +392,140 @@ export function SkillSettings() {
     [reload],
   );
 
+  const actionFailure = actionError && (
+    <SettingsOutcome failed data-testid="skill-settings-action-error">
+      {errorText(t, actionError.code, actionError.fallback)}
+    </SettingsOutcome>
+  );
+
   return (
-    <div className="flex flex-col gap-4" data-testid="skill-settings-section">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{t('settings.skills.description')}</p>
-        <input
-          ref={uploadRef}
-          type="file"
-          accept=".zip,.md,text/markdown,application/zip"
-          className="sr-only"
-          data-testid="skill-settings-upload-input"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            if (file) void uploadSkill(file);
-          }}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 shrink-0 px-2.5 text-xs"
-          disabled={uploading}
-          data-testid="skill-settings-upload"
-          onClick={() => uploadRef.current?.click()}
-        >
-          {uploading ? (
-            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-          ) : (
-            <Upload className="size-3.5" />
-          )}
-          {uploading ? t('settings.skills.uploading') : t('settings.skills.upload')}
-        </Button>
-      </div>
-
-      {actionError ? (
-        <p
-          data-testid="skill-settings-action-error"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
-        >
-          {t(`settings.skills.${actionError}`)}
-        </p>
-      ) : null}
-
-      {loading ? (
-        <p
-          data-testid="skill-settings-loading"
-          className="flex items-center gap-2 text-xs text-muted-foreground"
-        >
-          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-          {t('common.loading')}
-        </p>
-      ) : error ? (
-        // A failed list answers BOTH groups at once — rendering empty boxes
-        // under an error would read as "you have no skills".
-        <p
-          data-testid="skill-settings-list-error"
-          className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
-        >
-          {agentSkillsErrorText({ error }, t)}
-          <button
-            type="button"
-            data-testid="skill-settings-list-retry"
-            onClick={() => void reload().catch(() => {})}
-            className="text-xs font-semibold text-destructive hover:underline"
-          >
-            {t('settings.skills.retry')}
-          </button>
-        </p>
-      ) : (
+    <div data-testid="skill-settings-section">
+      {opened ? (
         <>
-          <SkillGroup
-            label={t('settings.skills.mySkills')}
-            skills={userSkills}
-            emptyLabel={t('settings.skills.emptyMySkills')}
-            testId="skill-settings-my-group"
-            onDetails={openDetails}
-            onDelete={setDeleteSkill}
+          <SkillDetail
+            key={opened.id}
+            skill={opened}
+            onBack={() => {
+              setActionError(null);
+              setOpenId(null);
+            }}
+            onDelete={() => setSkillToDelete(opened)}
           />
-          <SkillGroup
-            label={t('settings.skills.builtinSkills')}
-            skills={builtinSkills}
-            emptyLabel={t('settings.skills.emptyBuiltinSkills')}
-            testId="skill-settings-builtin-group"
-            onDetails={openDetails}
-          />
+          {actionFailure && (
+            <div className="settings-skin mx-auto max-w-[800px] px-5 pb-8 sm:px-7">
+              {actionFailure}
+            </div>
+          )}
         </>
+      ) : (
+        <SettingsPage
+          title={t('settings.skills.nav')}
+          action={
+            <div className="ms-auto flex items-center gap-2">
+              <div className="relative w-40 @xl:w-56">
+                <Search
+                  className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-(--settings-mute)"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  className="h-8 ps-8 text-[13px]"
+                  aria-label={t('settings.grouped.search')}
+                  placeholder={t('settings.grouped.search')}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+              <Button
+                size="sm"
+                disabled={uploading}
+                data-testid="skill-settings-upload"
+                onClick={() => uploadRef.current?.click()}
+              >
+                {uploading ? <Loader2 className="animate-spin" /> : <Plus />}
+                {t(uploading ? 'settings.skills.uploading' : 'settings.skills.upload')}
+              </Button>
+            </div>
+          }
+        >
+          <input
+            ref={uploadRef}
+            type="file"
+            accept=".zip,.md,text/markdown,application/zip"
+            className="hidden"
+            aria-label={t('settings.skills.upload')}
+            data-testid="skill-settings-upload-input"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              if (file) void upload(file);
+            }}
+          />
+          {actionFailure}
+          {loading ? (
+            <p
+              data-testid="skill-settings-loading"
+              className="flex items-center gap-2 text-base font-medium"
+            >
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+              {t('common.loading')}
+            </p>
+          ) : error ? (
+            // A failed list answers every group at once: empty ones under an
+            // error would read as "you have no skills".
+            <div className="flex items-center justify-between gap-3">
+              <SettingsOutcome failed data-testid="skill-settings-list-error">
+                {agentSkillsErrorText({ error }, t)}
+              </SettingsOutcome>
+              <Button
+                variant="outline"
+                data-testid="skill-settings-list-retry"
+                onClick={() => void reload().catch(() => {})}
+              >
+                {t('settings.skills.retry')}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-[22px]">
+              {!filtered.length && query && (
+                <p
+                  role="status"
+                  className="rounded-xl border border-dashed border-(--settings-line-strong) px-4 py-8 text-center text-[13px] text-(--settings-mute)"
+                >
+                  {t('settings.grouped.noResults')}
+                </p>
+              )}
+              <SkillGroup
+                label={t('settings.skills.mySkills')}
+                skills={filtered.filter((skill) => skill.source === 'user')}
+                testId="skill-settings-my-group"
+                onOpen={(skill) => setOpenId(skill.id)}
+              />
+              {CATEGORIES.map((category) => {
+                const listed = filtered.filter(
+                  (skill) => skill.source === 'builtin' && skillCategory(skill.name) === category,
+                );
+                return (
+                  listed.length > 0 && (
+                    <SkillGroup
+                      key={category}
+                      label={t(`settings.skills.groups.${category}`)}
+                      skills={listed}
+                      testId={`skill-settings-group-${category}`}
+                      onOpen={(skill) => setOpenId(skill.id)}
+                    />
+                  )
+                );
+              })}
+            </div>
+          )}
+        </SettingsPage>
       )}
 
-      <SkillDetailDialog skill={detailSkill} onClose={() => setDetailSkill(null)} />
-
       <AlertDialog
-        open={deleteSkill !== null}
-        onOpenChange={(open) => !open && setDeleteSkill(null)}
+        open={skillToDelete !== null}
+        onOpenChange={(open) => !open && setSkillToDelete(null)}
       >
-        <AlertDialogContent data-testid="skill-settings-delete-dialog">
+        <AlertDialogContent className="settings-skin" data-testid="skill-settings-delete-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>{t('settings.skills.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>{t('settings.skills.deleteConfirm')}</AlertDialogDescription>

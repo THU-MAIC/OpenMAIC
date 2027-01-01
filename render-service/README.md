@@ -1,17 +1,27 @@
 # @openmaic/render-service
 
-Isolated MP4 render service for OpenMAIC's classroom video export (issue #866).
+The Runtime sends a versioned course ZIP. The service compiles it in a fresh
+Chromium instance, using the same timeline, slide snapshots and Hyperframes
+packager as the classroom. It returns an MP4, project ZIP, SRT or VTT. Without
+`RENDER_SERVICE_URL` the Runtime can still make subtitles from media headers.
 
-The main app compiles a classroom to a self-contained Hyperframes project ZIP
-(`index.html` + `assets/` + vendored GSAP) entirely in the browser. This service
-takes that ZIP and renders it to an MP4 with [`@hyperframes/producer`], which
-drives headless Chromium (frame capture) + FFmpeg (encode). It runs in its own
-Node 24 container because the producer needs Node ≥ 22, Chromium, and FFmpeg —
-none of which belong in the Next.js runtime.
+The archive holds `source.json` and numbered files under `media/`. The manifest
+contains the stage, scenes with self-contained interactive HTML, language, CTA,
+render settings, output format and a media lookup table. The Chinese fonts its
+slides name are among the files; the Latin ones are in the compile bundle. The
+service rejects unknown versions. The Runtime waits for an accepting service with a matching
+`sourceVersion` on health. Upgrade all instances together.
 
-It is an **opt-in capability**: when the app has no `RENDER_SERVICE_URL`
-configured, in-app export degrades to downloading the project ZIP for local CLI
-rendering. Nothing here is required for the app to run.
+Compilation holds a render slot and has a five-minute deadline. The page can
+request only its bundle, vendored assets and the job manifest. Chromium
+reads the numbered media as disk-backed files. Interactive HTML stays inert
+during compilation. MP4 jobs harden the project directory before running the
+producer. Project downloads stream the original project files into a ZIP.
+
+For local development, build the workspace dependencies, then run
+`node render-service/scripts/build-compile-page.mjs` from the repository root.
+The Docker build does this in a separate stage. Set `PUPPETEER_EXECUTABLE_PATH`
+to use a local Chromium for the compile test.
 
 ## HTTP API
 
@@ -20,11 +30,12 @@ poll, then download. Job ids are opaque.
 
 | Method + path                             | Purpose                                                                              |
 | ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| `POST /owner-bound/render`                | multipart: `project` (the ZIP) + `fps`, `quality`, `format` fields → `202 { jobId }` |
+| `POST /owner-bound/render`                | multipart: `source` (the course ZIP) → `202 { jobId }` |
+| `POST /owner-bound/poster` | Raw video (up to `RENDER_MAX_ENTRY_BYTES`) to first-frame PNG, with both owner and client headers |
 | `POST /preview`                           | JSON: persisted `scene`, stage context, and viewport → synchronous PNG               |
 | `POST /interactive-runtime-check`         | Same JSON envelope as preview, for one interactive scene → runtime errors            |
 | `GET /owner-bound/render/:jobId`          | status/progress plus actual capture, worker, profile, and runtime metrics            |
-| `GET /owner-bound/render/:jobId/download` | stream the MP4 (or `302` to a presigned URL) once `succeeded`                        |
+| `GET /owner-bound/render/:jobId/download` | stream the output (or `302` to a presigned URL) once `succeeded`                        |
 | `DELETE /owner-bound/render/:jobId`       | cancel a queued/running job                                                          |
 | `GET /health`                             | resource profile, observed runtime versions, and whether renders are being admitted  |
 
@@ -34,7 +45,7 @@ poll, then download. Job ids are opaque.
 ### Video job ownership
 
 Every video job request requires `x-openmaic-render-owner`. The app proxy sets
-this header from `OwnerPrincipal.ownerId` when it submits, polls, cancels, or
+this header to the durable queue job id when it submits, polls, cancels, or
 downloads a job. The render service stores that owner on submission and returns
 `404 Job not found` when the owner does not match. A job id alone does not grant
 access. `POST /owner-bound/render` also requires `x-openmaic-client` for admission control.
@@ -52,11 +63,17 @@ The new namespace makes mixed pools fail closed: old service instances refuse
 new job paths, and upgraded instances refuse an old app's legacy paths.
 
 Owner-aware service builds return `x-openmaic-render-owner-bound: 1` on health
-and job responses. The app uses the health marker for its UI capability flag
-and checks each job response as defense in depth. An unmarked response,
+and job responses. The Runtime checks the health marker and package version before dispatch
+and checks the marker on each job response. An unmarked response,
 including a namespace 404 from an old instance, is reported as a service error.
 A reverse proxy must never add this marker; it is an assertion made by the
 render service itself.
+
+The app keeps every export in its own queue in PostgreSQL and sends one only
+while `/health` reports `accepting`. Set `RENDER_MAX_QUEUE` to
+`RENDER_MAX_CONCURRENCY`, as the Compose deployment does, so that waiting
+exports stay in the app's queue and survive a restart of this service. The owner
+the app names is the id of the job in that queue.
 
 ### Admission: 429s and `/health`
 
@@ -79,8 +96,9 @@ one of:
   live (buffering or executing).
 - `preview_per_user_limit` — this client identity already holds
   `RENDER_PREVIEW_MAX_PER_USER` previews.
-- `capacity_busy` — all preview execution slots are occupied by other previews.
-  Previews never queue for these slots; retry later.
+- `capacity_busy` — all preview execution slots remained occupied past the
+  bounded FIFO wait (`RENDER_PREVIEW_WAIT_MS`, default 2000 ms; or
+  `RENDER_INTERACTIVE_RUNTIME_WAIT_MS` for runtime checks); retry shortly.
 
 An aborted or timed-out preview keeps its execution slot until Chromium launch
 settles and any browser it returns finishes bounded cleanup. Cancellation is
@@ -134,11 +152,15 @@ Known limitations of the exit condition:
 
 Previews have their own execution budget, defaulting to one concurrent preview,
 independent of the video render queue. Once a preview has passed its body and
-semantic checks, it renders immediately or fails with `capacity_busy`. Each
-executing preview launches its own Chromium browser and cleans it up when the
-request finishes or aborts. A video export and a preview can therefore run at
-the same time. Request buffering still shares the bounded extraction gate;
-the preview deadline also covers waiting for that gate.
+semantic checks, it renders immediately when a slot is free or waits in FIFO
+order for up to `RENDER_PREVIEW_WAIT_MS` (default 2000 ms, bounded by
+`RENDER_PREVIEW_TIMEOUT_MS`; set to `0` to reject immediately). If the wait
+expires first it returns `429` with `reason: capacity_busy`; if the overall
+deadline expires first it returns `504`. Each executing preview launches its
+own Chromium browser and cleans it up when the request finishes or aborts. A
+video export and a preview can therefore run at the same time. Request
+buffering still shares the bounded extraction gate; the preview deadline also
+covers waiting for that gate and for an execution slot.
 
 Slide media in `/preview` must use `data:` URLs. Interactive scenes must carry
 embedded HTML, with resources provided inline, as `data:` URLs, or as pinned
@@ -182,16 +204,17 @@ includes pages with reported runtime errors. The other codes are `busy_timeout`,
 | `PORT`                                   | `9000`                                         | Listen port.                                                                                                                                                                                                                                      |
 | `RENDER_RESOURCE_PROFILE`                | `standard`                                     | `standard` prefers BeginFrame, permits producer compatibility fallback to screenshot, and requires 8 GiB; `low-memory` forces screenshot capture and requires 4 GiB. Both fix one producer worker, one render, and one extraction.                |
 | `RENDER_MAX_CONCURRENCY`                 | profile: `1`                                   | Must match the selected profile. Renders beyond the single execution slot queue FIFO.                                                                                                                                                             |
-| `RENDER_MAX_CONCURRENT_EXTRACTIONS`      | profile: `1`                                   | Must match the selected profile; bounds archive expansion to one 512 MiB expanded archive at a time.                                                                                                                                              |
+| `RENDER_MAX_CONCURRENT_EXTRACTIONS`      | profile: `1`                                   | Must match the selected profile; bounds archive expansion to one 2 GiB expanded archive at a time.                                                                                                                                              |
 | `RENDER_MAX_JOBS_PER_USER`               | `1`                                            | Active jobs allowed per client identity (0 disables the guard — see note below).                                                                                                                                                                  |
 | `RENDER_MAX_QUEUE`                       | `20`                                           | Max jobs in the system (reserved+queued+running) before new submits get `429`.                                                                                                                                                                    |
 | `RENDER_JOB_TTL_MS`                      | `1800000`                                      | How long finished jobs + artifacts live before cleanup.                                                                                                                                                                                           |
 | `RENDER_JOB_DEADLINE_MS`                 | `2700000`                                      | Hard per-job wall-clock deadline; overruns are aborted and marked **failed**.                                                                                                                                                                     |
-| `RENDER_PREVIEW_TIMEOUT_MS`              | `20000`                                        | Deadline for preview work, including body parsing; launch settlement and bounded browser cleanup complete before the slot is reused.                                                                                                                                                  |
+| `RENDER_PREVIEW_TIMEOUT_MS`              | `20000`                                        | Deadline for preview work, including body parsing and execution-slot waiting; launch settlement and bounded browser cleanup complete before the slot is reused.                                                                                                   |
+| `RENDER_PREVIEW_WAIT_MS`                 | `2000`                                         | Maximum `POST /preview` FIFO wait for a preview execution slot, in milliseconds (`0` disables waiting). The overall preview deadline can end the wait sooner.                                                                                                      |
 | `RENDER_INTERACTIVE_RUNTIME_WAIT_MS`     | `2000`                                         | Maximum runtime-check wait for a preview execution slot, in milliseconds. The overall deadline can end the wait sooner. |
 | `RENDER_INTERACTIVE_LIBRARY_DIR`        | Repository `public/vendor/interactive` (`/app/public/vendor/interactive` in the image) | Directory containing the pinned interactive library files. If missing, the service logs a startup warning and checks report failed library loads. |
 | `INTERACTIVE_ASSET_BASE_URL`            | `/vendor/interactive`                          | URL base for the app's hosted interactive libraries. Match the app's build-time value when using a mirror. |
-| `RENDER_PREVIEW_MAX_CONCURRENCY`         | `1`                                            | Maximum executing previews, independent of video exports. At most 2 in `standard`, 1 in `low-memory`; exceeding the profile limit fails startup. Each slot can launch one Chromium browser.                                                                         |
+| `RENDER_PREVIEW_MAX_CONCURRENCY`         | `1`                                            | Maximum executing previews, independent of video exports. At most 2 in `standard` and `low-memory`; exceeding the profile limit fails startup. Each slot can launch one Chromium browser.                                                                         |
 | `RENDER_PREVIEW_MAX_IN_FLIGHT`           | `8`                                            | Maximum admitted previews across buffering and execution.                                                                                                                                                                                         |
 | `RENDER_PREVIEW_MAX_PER_USER`            | `2`                                            | Concurrent previews per owner identity; 0 disables the guard for deployments whose preview callers do not supply an owner identity (see note below).                                                                                              |
 | `RENDER_PREVIEW_MAX_JSON_BYTES`          | `33554432`                                     | Maximum preview JSON body size (32 MiB), enforced on declared length and streamed bytes independently of the ZIP upload cap.                                                                                                                      |
@@ -201,10 +224,10 @@ includes pages with reported runtime errors. The other codes are `busy_timeout`,
 | `RENDER_MAX_PARALLEL_CHUNKS`             | `1`                                            | Maximum chunks executed concurrently in the local process. Chunks beyond the bound wait locally.                                                                                                                                                  |
 | `RENDER_CHUNK_SIZE_FRAMES`               | unset                                          | Optional fixed frame count per planned chunk.                                                                                                                                                                                                     |
 | `RENDER_TARGET_CHUNK_FRAMES`             | unset                                          | Optional target frame count used by the producer planner when deriving chunk boundaries.                                                                                                                                                          |
-| `RENDER_MAX_UPLOAD_BYTES`                | `314572800`                                    | Max compressed archive size accepted (300 MB); enforced on real bytes, before buffering.                                                                                                                                                          |
+| `RENDER_MAX_UPLOAD_BYTES`                | `1073741824`                                   | Max compressed archive size accepted (1 GiB); enforced while streaming to disk.                                                                                                                                                           |
 | `RENDER_MAX_ENTRIES`                     | `5000`                                         | Max entries allowed in the archive.                                                                                                                                                                                                               |
 | `RENDER_MAX_ENTRY_BYTES`                 | `209715200`                                    | Max expanded size of any single entry (200 MB).                                                                                                                                                                                                   |
-| `RENDER_MAX_EXPANDED_BYTES`              | `536870912`                                    | Max total expanded size across all entries (512 MB).                                                                                                                                                                                              |
+| `RENDER_MAX_EXPANDED_BYTES`              | `2147483648`                                   | Max total expanded size across all entries (2 GiB).                                                                                                                                                                                               |
 | `RENDER_MAX_COMPRESSION_RATIO`           | `200`                                          | Max expanded:compressed ratio per entry (ZIP-bomb guard).                                                                                                                                                                                         |
 | `RENDER_EGRESS_LOCKDOWN`                 | `true`                                         | Install the iptables egress lockdown at startup (needs root + `CAP_NET_ADMIN`); **fails closed** — the container exits if the rules can't be applied. Set `false` to run unisolated.                                                              |
 | `PRODUCER_TMP_PROJECT_DIR`               | `/tmp/openmaic-renders`                        | Scratch dir for unzipped projects + outputs.                                                                                                                                                                                                      |
@@ -251,8 +274,8 @@ forwarding headers.
 The uploaded archive is untrusted, so extraction is bounded _before_ any bytes
 are decompressed (entry count, per-entry and total expanded size, and
 compression ratio — see the limits above), guarding against ZIP bombs.
-Extraction runs on fflate's worker (off the event loop) and is concurrency-capped
-so admitted jobs can't stack the per-archive RAM ceiling.
+Uploads and extracted entries stream to disk under the same concurrency limit
+so concurrent jobs cannot all expand at once.
 
 The composition HTML is then executed in headless Chromium. Two boundaries keep
 that untrusted page contained:
@@ -272,8 +295,8 @@ that untrusted page contained:
   `scripts/egress-smoke.sh <image>` asserts the boundary end-to-end (lockdown
   active, loopback works, a new outbound connection is blocked).
 - **No internet.** In Compose the `render` network is `internal: true` (no host
-  or internet gateway). The export ZIP bundles every asset (and GSAP) at build
-  time, so the render needs no outbound at all.
+  or internet gateway). The export ZIP bundles every asset and runtime script at
+  build time, so the render needs no outbound at all.
 
 **When running standalone, place the service on an isolated network yourself**
 (and keep the egress lockdown on, or accept the risk with the toggle) — it needs
@@ -357,8 +380,9 @@ the video export and extraction. The existing startup minima remain 8 GiB for
 `standard` and 4 GiB for `low-memory`; these are shared by both workloads, not
 separate allowances for each. Preview pixels remain limited to 3840 × 2160 in
 `standard` and 1920 × 1080 in `low-memory` (including device scale factor).
-`RENDER_PREVIEW_MAX_CONCURRENCY` may be raised to 2 in `standard`; `low-memory`
-is capped at 1. A value above the selected profile limit fails startup, just
+`RENDER_PREVIEW_MAX_CONCURRENCY` defaults to 1 and may be raised to 2 in both
+`standard` and `low-memory`. A value above the selected profile limit fails
+startup, just
 like an oversized chunk-concurrency setting. Raising concurrency adds browsers
 without increasing the container memory limit. Measure combined peak memory
 with representative scenes and provision additional RAM before raising it,
@@ -396,6 +420,38 @@ unsupported until their combined correctness and memory bounds are validated.
 
 Output parity must be verified separately for each validated profile before
 claiming parity acceptance.
+
+## Multiple render replicas
+
+Keep `RENDER_SERVICE_URL` for previews and capability checks. With one process,
+leave `RENDER_SERVICE_PODS_URL` unset. With several, configure every Runtime
+with a trusted DNS name that returns individual replica IPs on a common port.
+For example, use a regular Service and a headless Service on Kubernetes:
+
+```bash
+RENDER_SERVICE_URL=http://render-service:9000
+RENDER_SERVICE_PODS_URL=http://render-pods:9000
+```
+
+Allow direct connections from each Runtime to each private address. Bypass
+outbound proxies for those addresses. A virtual IP or a proxy that rebalances
+individual requests can route a poll to a process that has never seen the job.
+For HTTPS, certificates must cover the individual IP addresses. Set
+`RENDER_MAX_QUEUE=1` on each single-render process (the Compose default)
+to keep waiting jobs in PostgreSQL. Drain existing single-address jobs before
+scaling out.
+
+Before each dispatch the Runtime resolves the name and checks each replica's
+`/health`. It rotates among replicas that support owner binding and the current
+source version and have room. If none qualify or discovery fails, queued jobs
+wait without spending an attempt. PostgreSQL records the selected address
+and remote job ID so even a replacement Runtime polls, downloads and cancels
+on the same process. Once copied, completed files come from the app's byte store.
+
+A confirmed owner-bound 404 or 60 seconds of continuous unreachability triggers
+the existing retry policy. The Runtime can send the archive twice in total.
+During rolling updates, let active jobs finish before removing a replica to
+avoid exhausting that limit.
 
 ## Scalability
 

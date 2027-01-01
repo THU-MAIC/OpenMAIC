@@ -7,6 +7,7 @@ import { act, createElement, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getClientTranslation } from '@/lib/i18n';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
 import { useWorkbenchStream } from '@/lib/workbench/use-workbench-session';
 
@@ -91,6 +92,20 @@ const send = (text: string) =>
 const store = () => useWorkbenchStore.getState();
 
 describe('replay on a stream the browser holds back', () => {
+  it('replays the opening and a matching follow-up once each with their command keys', async () => {
+    await open();
+    await send(
+      frame(1, 'user_message', { text: 'More', delivery: 'queued', clientRequestId: 'first' }) +
+        frame(2, 'session_start', { prompt: 'More' }) +
+        frame(3, 'user_message', { text: 'More', delivery: 'steer', clientRequestId: 'second' }) +
+        CAUGHT_UP,
+    );
+    expect(store().chat.filter((node) => node.kind === 'user')).toMatchObject([
+      { text: 'More', clientRequestId: 'first' },
+      { text: 'More', clientRequestId: 'second' },
+    ]);
+  });
+
   it.each([1_000, 20_001, 60_000, 119_000])(
     'an old course link stays history when the request waits %i ms',
     async (heldMs) => {
@@ -224,5 +239,50 @@ describe('a stream the server refuses', () => {
     await advance(120_000);
     expect(vi.mocked(fetch).mock.calls).toHaveLength(requests);
     expect(onGone).toHaveBeenCalledOnce();
+  });
+
+  it('says that the sign-in has ended, and goes on from there after a sign-in', async () => {
+    await open();
+    await send(
+      frame(1, 'session_start', { prompt: 'Tides' }) +
+        frame(2, 'tool_execution_start', { toolCallId: 'c', toolName: 'read_course', args: {} }) +
+        CAUGHT_UP,
+    );
+    const before = store().chat;
+    await act(async () => {
+      stream.close();
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    await refused(401, 'INVALID_CREDENTIAL');
+
+    expect(store()).toMatchObject({ status: 'idle', attached: false });
+    expect(store().chat.at(-1)).toMatchObject({
+      kind: 'system',
+      tone: 'error',
+      text: getClientTranslation('errors.UNAUTHENTICATED'),
+    });
+    // How the tool ends is not known: it is neither running nor failed.
+    expect(store().chat.some((node) => node.kind === 'tool')).toBe(false);
+    expect(onGone).not.toHaveBeenCalled();
+    const requests = vi.mocked(fetch).mock.calls.length;
+    await advance(300_000);
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(requests);
+
+    // Shown again before the sign-in: the notice stays, once.
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await refused(401, 'INVALID_CREDENTIAL');
+    expect(store().chat.filter((node) => node.tone === 'error')).toHaveLength(1);
+
+    await act(async () => void window.dispatchEvent(new Event('auth-change')));
+    // A sign-in makes the page read other things as well.
+    const asked = vi
+      .mocked(fetch)
+      .mock.calls.slice(requests)
+      .map(([url]) => String(url));
+    expect(asked.filter((url) => /events\?afterSeq=2$/.test(url))).toHaveLength(2);
+    await open();
+    expect(store()).toMatchObject({ status: 'running', chat: before });
+    await send(frame(3, 'session_end', { status: 'succeeded' }) + CAUGHT_UP);
+    expect(store()).toMatchObject({ status: 'succeeded', attached: true });
   });
 });

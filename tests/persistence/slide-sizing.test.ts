@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { BrowserDocumentStore, HttpDocumentStore } from '@openmaic/storage';
 import { createDefaultSlide, createDefaultTextElement } from '@/lib/edit/slide-edit-elements';
-import { rewriteImportedSlideMediaRefs } from '@/lib/import/use-import-classroom';
+import { rewriteImportedSlideMediaRefs } from '@/lib/import/classroom-archive';
 import {
   validateElementPatch,
   validateSlideCanvas,

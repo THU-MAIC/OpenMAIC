@@ -1,13 +1,16 @@
 import 'server-only';
 
+import type { Queryable } from '@openmaic/storage/document/pg';
+import { withOwnerTransaction } from '@/lib/persistence/owner-transaction';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { projectModelAccess } from '@/lib/server/project-model';
 import {
   getOwnerScopedDocumentStore,
   withOwnerDocuments,
   type OwnerScopedDocumentStore,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { authorizeCourseWriteIn } from '@/lib/server/courses/access';
-import { acceptCommandIn } from '@/lib/persistence/runtime-commands';
+import { acceptCommandIn, findAcceptedCommand } from '@/lib/persistence/runtime-commands';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { isPBLV3Reference } from '@/lib/pbl/v3/types';
@@ -45,7 +48,11 @@ export async function projectOverview(principal: OwnerPrincipal, stageId: string
   const entry = await requireStudyScene(principal, stageId, sceneId);
   const existing = await entry.findStudy();
   const project = existing ? projectFor(existing) : await entry.loadProject();
+  const signInRequired =
+    project.coursePackage?.descriptor.runtime.model === true &&
+    projectModelAccess(principal.ownerId) === 'sign-in-required';
   return {
+    ...(signInRequired && { signInRequired }),
     hero: projectHeroDetails(project.definition),
     projectChecksum: project.ref.checksum,
     previewChecksum: existing?.previewChecksum,
@@ -153,17 +160,61 @@ export async function createSample(
       { type: 'course', action: 'createPblSample', key, target: id, request: project.ref },
       async () => {
         await write(documents);
-
-        const { rows } = await tx.db.query<{ rev: string }>(
-          'SELECT rev FROM document_stage_revision WHERE stage_id=$1',
-          [id],
-        );
-        return { id, seq: Number(rows[0]?.rev ?? 0) };
+        return courseReceipt(tx.db, id);
       },
     );
     await authorizeCourseWriteIn(tx, id);
     return receipt;
   });
+}
+
+async function courseReceipt(db: Queryable, id: string) {
+  const { rows } = await db.query<{ rev: string }>(
+    'SELECT rev FROM document_stage_revision WHERE stage_id=$1',
+    [id],
+  );
+  return { id, seq: Number(rows[0]?.rev ?? 0) };
+}
+
+export async function recordActivityOnce(
+  principal: OwnerPrincipal,
+  scene: { courseId: string; sceneId: string },
+  key: string,
+) {
+  const { courseId, sceneId } = scene;
+  const entry = await requireStudyScene(principal, courseId, sceneId);
+  // The scene can receive input before a study exists. Check the course key
+  // after authorization but before resolving today's study or sandbox settings.
+  const command = { type: 'course', action: 'pbl.activity', target: courseId, key, request: scene };
+  const earlier = await findAcceptedCommand(entry.store.pool, principal.ownerId, command);
+  if (earlier) return { receipt: earlier };
+
+  await SandboxService.forOwner(principal);
+  const study = await entry.findStudy();
+  const receipt = await withOwnerTransaction(
+    { source: 'request', ownerId: principal.ownerId, principal },
+    (tx) =>
+      acceptCommandIn(tx, command, async () => {
+        await authorizeProjectCourse(tx.db, principal, courseId);
+        if (study) await entry.store.recordActivity(study.id, principal.ownerId, tx.db);
+        return courseReceipt(tx.db, courseId);
+      }),
+  );
+  return { receipt, result: receipt.duplicate ? undefined : { recorded: !!study } };
+}
+
+export async function completeOnboardingOnce(principal: OwnerPrincipal, id: string, key: string) {
+  const { stageId: courseId } = await authorizeStudy(principal, id);
+  const store = await LearningStore.open();
+  const admission: StudyAdmission = {
+    principal,
+    courseId,
+    command: { type: 'pbl_study', action: 'onboarding', key, target: id },
+  };
+  const { receipt } = await applyStudyCommand(store, admission, () =>
+    store.completeOnboarding(id, principal.ownerId, admission),
+  );
+  return receipt;
 }
 
 export async function openStudyOnce(

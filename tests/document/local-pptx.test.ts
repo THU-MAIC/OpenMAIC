@@ -86,6 +86,21 @@ describe('the local PPTX extractor', () => {
     expect(result.images).toEqual([]);
   });
 
+  it('shows chart dates by their number format', async () => {
+    const deck = new PptxGenJS();
+    deck
+      .addSlide()
+      .addChart(
+        deck.ChartType.line,
+        [{ name: 'Visitors', labels: ['46023', '46054'], values: [120, 150] }],
+        { catLabelFormatCode: 'm/d/yyyy' },
+      );
+    const buffer = Buffer.from((await deck.write({ outputType: 'nodebuffer' })) as Uint8Array);
+
+    const result = await extract(buffer);
+    expect(result.text).toBe('## Slide 1\n\nVisitors\n1/1/2026 | 120\n2/1/2026 | 150');
+  });
+
   it('preserves native equations as LaTeX and decodes font-encoded symbols', async () => {
     const deck = new PptxGenJS();
     const slide = deck.addSlide();
@@ -154,6 +169,24 @@ describe('the local PPTX extractor', () => {
       retryable: false,
       message: expect.stringContaining('supports PPTX OCR'),
     });
+  });
+
+  it('tries configured Olive first and reads the slides locally if the service fails', async () => {
+    const olive = getDocumentExtractorProviders().find(({ id }) => id === 'olive-document')!;
+    const service = vi.fn(async () => {
+      throw Object.assign(new Error('Unavailable'), { status: 503 });
+    });
+    const { buffer } = await presentation();
+    const plan = await planSourceExtraction({ bytes: buffer, mime: PPTX }, 'lesson.pptx', {
+      services: { document: null },
+      configuredProviderIds: () => [olive.id],
+      providers: () => [localPptx, { ...olive, extract: service }],
+    });
+
+    const result = await runSourceExtraction(plan, 'lesson.pptx');
+    expect(service).toHaveBeenCalledOnce();
+    expect(result.extractor.id).toBe('local-pptx');
+    expect(result.text).toContain('First XML slide');
   });
 
   it('keeps an image-only file retryable after a temporary failure of the configured service', async () => {

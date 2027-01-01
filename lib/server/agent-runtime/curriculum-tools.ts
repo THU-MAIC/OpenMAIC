@@ -19,11 +19,11 @@ import {
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type { StageLinkLifecycleData } from '@/lib/agent-runtime/lifecycle';
 
-import { classroomPageUrl } from '@/lib/classroom/scene-deep-link';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { CourseDocument, CourseStore } from './course-tools';
-import { folderIdForCall, stageIdForCall } from './course-stage';
+import { StageAccessError } from '@/lib/persistence/stage-meta';
+import { courseUrl, DELETED_COURSE_MESSAGE, folderIdForCall, stageIdForCall } from './course-stage';
 import { mergeStageOutline } from './course-outline-union';
 import { runStageMutation } from './mutation-fence';
 import { FOLDER_COUNT_LIMIT, validateFolderName } from '@/lib/utils/folder-name-validation';
@@ -33,11 +33,7 @@ export { stageIdForCall } from './course-stage';
 
 // ── Owner-scoped stage probes ─────────────────────────────────────────────────
 
-/**
- * What one stage is to the session owner. Fail-closed: a foreign course and a
- * missing one are told apart here, but every refusal maps to the same
- * "not yours / not found" tool error — the tool text never echoes which.
- */
+/** Only the session owner's own deleted stages are reported as tombstoned. */
 export type StageAccess =
   | { kind: 'owned'; stage: { stageId: string; name: string } }
   | { kind: 'missing' | 'foreign' | 'tombstoned' };
@@ -182,31 +178,15 @@ function toolResult(text: string, details: Record<string, unknown>, isError = fa
   };
 }
 
-/**
- * The single refusal every owner-scoped tool maps a non-owned stage to. The
- * tool text never echoes whether the stage is foreign, tombstoned, or missing
- * — a stranger probing another tenant's id gets the same answer they would
- * have got while it was alive.
- */
-function notYoursResult(subject: string) {
+/** Never distinguish another owner's stage from a missing one. */
+export function refusedStage(kind: Exclude<StageAccess['kind'], 'owned'>, stageId: string) {
   return toolResult(
-    `${subject} was not found, or does not belong to this session user. Use list_folder_stages to see the stages you can work on.`,
-    { refused: true },
+    kind === 'tombstoned'
+      ? DELETED_COURSE_MESSAGE
+      : 'The stage was not found, or does not belong to this session user. Use list_folder_stages to see the stages you can work on.',
+    { refused: true, stageId },
     true,
   );
-}
-
-// A background run has no browser request. Only use the operator's public origin.
-function classroomOrigin(): string {
-  const configured = process.env.OPENMAIC_APP_ORIGIN?.trim();
-  if (!configured) return '';
-  try {
-    const url = new URL(configured);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
-    return url.origin;
-  } catch {
-    return '';
-  }
 }
 
 export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never, never>[] {
@@ -248,7 +228,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // owner-bound. A foreign document at the same id is readable, but its
       // producer marker cannot match this session and the write gate refuses it.
       const stageId = stageIdForCall(deps.sessionId, callId);
-      const url = classroomPageUrl(classroomOrigin(), stageId);
+      const url = courseUrl(stageId);
       const existing = await deps.store.loadDocument(stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (existing) {
@@ -329,6 +309,10 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       try {
         await runStageMutation(signal, () => deps.store.saveDocument(document));
       } catch (error) {
+        // A replay of the original create call targets the retired id.
+        if (error instanceof StageAccessError && error.refusal === 'tombstoned') {
+          return refusedStage(error.refusal, stageId);
+        }
         // The deployment's creation policy refused the course (a host
         // authorizeCreate hook). A stable, generic result: the host's own
         // refusal text is for its clients, not for the model.
@@ -430,7 +414,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       if (signal?.aborted) throw new Error('aborted');
       const access = await deps.stageAccess(params.stageId);
       if (signal?.aborted) throw new Error('aborted');
-      if (access.kind !== 'owned') return notYoursResult(`Stage "${params.stageId}"`);
+      if (access.kind !== 'owned') return refusedStage(access.kind, params.stageId);
       const moved = await runStageMutation(signal, () =>
         deps.store.moveDocumentToFolder(params.stageId, params.folderId),
       );
@@ -447,10 +431,11 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         stageId: params.stageId,
         folderId: params.folderId,
       });
-      return toolResult(`Stage "${access.stage.name}" is now in folder ${params.folderId}.`, {
-        stageId: params.stageId,
-        folderId: params.folderId,
-      });
+      const url = courseUrl(params.stageId);
+      return toolResult(
+        `Stage "${access.stage.name}" is now in folder ${params.folderId}. Open it at ${url}.`,
+        { stageId: params.stageId, folderId: params.folderId, url },
+      );
     },
   };
 
@@ -475,7 +460,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       }
       const access = await deps.stageAccess(params.stageId);
       if (signal?.aborted) throw new Error('aborted');
-      if (access.kind !== 'owned') return notYoursResult(`Stage "${params.stageId}"`);
+      if (access.kind !== 'owned') return refusedStage(access.kind, params.stageId);
       const description = params.description?.trim();
       try {
         await runStageMutation(signal, () =>
@@ -500,11 +485,13 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         courseTitle: name,
       });
       deps.onLibraryChanged?.({ change: 'stage_renamed', stageId: params.stageId, title: name });
+      const url = courseUrl(params.stageId);
       return toolResult(
-        `Renamed stage "${access.stage.name}" to "${name}".${description ? ' Description updated.' : ''}`,
+        `Renamed stage "${access.stage.name}" to "${name}".${description ? ' Description updated.' : ''} Open it at ${url}.`,
         {
           stageId: params.stageId,
           title: name,
+          url,
           ...(description ? { description } : {}),
         },
       );
@@ -539,6 +526,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         return {
           stageId: course.id,
           title: course.name,
+          url: courseUrl(course.id),
           ...(course.folderId ? { folderId: course.folderId } : {}),
           updatedAt: course.updatedAt,
           pageCount: course.sceneCount,
@@ -548,7 +536,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       const lines = details
         .map(
           (course) =>
-            `- "${course.title}" (${course.stageId}, ${course.pageCount} page(s)${course.folderId ? `, folder ${course.folderId}` : ''}${'generating' in course ? `, still being generated: ${course.scenesCompleted}/${course.scenesTotal} pages, read-only until generation completes` : ''})`,
+            `- "${course.title}" (${course.stageId}, ${course.url}, ${course.pageCount} page(s)${course.folderId ? `, folder ${course.folderId}` : ''}${'generating' in course ? `, still being generated: ${course.scenesCompleted}/${course.scenesTotal} pages, read-only until generation completes` : ''})`,
         )
         .join('\n');
       return toolResult(`Stages:\n${lines}`, { courses: details, count: details.length });
@@ -565,7 +553,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       if (signal?.aborted) throw new Error('aborted');
       const access = await deps.stageAccess(params.stageId);
       if (signal?.aborted) throw new Error('aborted');
-      if (access.kind !== 'owned') return notYoursResult(`Stage "${params.stageId}"`);
+      if (access.kind !== 'owned') return refusedStage(access.kind, params.stageId);
       const doc = await deps.store.loadDocument(params.stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (!doc) {
@@ -593,13 +581,20 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // positions — entries keep their original order).
       const pages = entries.map(({ order, title, type }) => ({ order, title, type }));
       const title = doc.stage?.name ?? '';
+      const url = courseUrl(params.stageId);
       const text =
         pages.length === 0
-          ? `Stage "${title}" has no planned pages yet.`
-          : `Stage "${title}" (${pages.length} page(s)):\n${entries
+          ? `Stage "${title}" (${url}) has no planned pages yet.`
+          : `Stage "${title}" (${url}, ${pages.length} page(s)):\n${entries
               .map((p, i) => `- ${i + 1}. ${p.title} [${p.type}]${p.planned ? ' (planned)' : ''}`)
               .join('\n')}`;
-      return toolResult(text, { stageId: params.stageId, title, pages, pageCount: pages.length });
+      return toolResult(text, {
+        stageId: params.stageId,
+        title,
+        url,
+        pages,
+        pageCount: pages.length,
+      });
     },
   };
 

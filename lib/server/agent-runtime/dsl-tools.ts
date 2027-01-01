@@ -7,7 +7,7 @@ import type { Scene, SlideContent } from '@/lib/types/stage';
 import { validateAppScene } from '@/lib/document-store/validators';
 import { collectServerCourseIssues } from './course-issues';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
-import { putSceneBringingCurrent } from './document-writes';
+import { changeScene, sameContent } from './document-writes';
 import { runStageMutation } from './mutation-fence';
 import {
   applyJsonPointerEdit,
@@ -27,11 +27,15 @@ import {
   containsReadSceneMediaPlaceholder,
   omitReadSceneMediaBytes,
 } from './course-edit/media-byte-omission';
-import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
+import { COURSE_STAGE_ID_DESCRIPTION, courseUrl } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
-import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
+import { reconcileSettledSlideVideoPlaceholders, reconcileWrittenVideos } from './generate-video';
+import {
+  findInteractiveScriptSyntaxFailure,
+  installInteractivePublisher,
+} from '@openmaic/generation';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
-import { getPendingMediaTask } from './pending-media';
+import { sceneMediaPlaceholders } from '@/lib/media/generated-media-references';
 
 function invalidateStaleOverflow(
   previousCanvas: SlideContent['canvas'],
@@ -305,6 +309,7 @@ function treeAt(doc: CourseDocument, resolved: ResolvedPath): unknown {
       stage: {
         id: doc.stage.id,
         name: doc.stage.name,
+        url: courseUrl(doc.stage.id),
         description: doc.stage.description,
       },
       outline: doc.outline
@@ -592,6 +597,10 @@ export function validationError(scene: Scene, previous?: Scene): string | null {
     if (unknown.length) return `/content: unknown field(s) ${unknown.join(', ')}`;
   }
   if (scene.content.type === 'pbl') {
+    const legacy = previous?.content.type === 'pbl' ? previous.content.projectConfig : undefined;
+    if (!isDeepStrictEqual(scene.content.projectConfig, legacy)) {
+      return '/content/projectConfig: historical projects are read-only. Use projectV2 for new designs.';
+    }
     const unknown = Object.keys(scene.content).filter(
       (key) => !['type', 'projectConfig', 'projectV2', 'projectV3'].includes(key),
     );
@@ -1034,6 +1043,14 @@ export function isIncompleteInteractiveContent(content: { html?: string; url?: s
   );
 }
 
+export function interactiveScriptSyntaxError(content: { html?: string }): string | null {
+  const html = content.html?.trim();
+  if (!html) return null;
+  const failure = findInteractiveScriptSyntaxFailure(html);
+  if (!failure) return null;
+  return `invalid inline JavaScript syntax in <script> #${failure.scriptIndex}: ${failure.message}`;
+}
+
 interface FoldedText {
   value: string;
   originalStarts: number[];
@@ -1240,6 +1257,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
           loaded.stageId,
           next.content.canvas,
+          (await deps.readVideos?.(loaded.stageId, [...sceneMediaPlaceholders(next)])) ?? new Map(),
         );
         const finalElements = invalidateStaleOverflow(
           resolved.scene.content.canvas,
@@ -1303,17 +1321,35 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       if (
         resolved.scene.content.type === 'interactive' &&
         next.content.type === 'interactive' &&
-        resolved.scene.content.html?.trim() &&
         next.content.html !== resolved.scene.content.html
       ) {
         // Inspect the final batch, so temporary markers within one atomic edit are allowed.
-        if (isIncompleteInteractiveContent(next.content)) {
+        if (resolved.scene.content.html?.trim() && isIncompleteInteractiveContent(next.content)) {
           return toolResult(
             'patch_stage rejected: do not replace an existing interactive page with an empty value, placeholder, or DOCTYPE alone. Submit the complete replacement in one patch_stage call, or edit exact anchors in the existing HTML. The original page was unchanged.',
             { intent: params.intent, failedOp: params.ops.length },
             true,
           );
         }
+        const syntaxError = interactiveScriptSyntaxError(next.content);
+        if (syntaxError) {
+          return toolResult(
+            `patch_stage rejected: interactive HTML has ${syntaxError}. Fix the script syntax and patch again. The original page was unchanged.`,
+            { intent: params.intent, failedOp: params.ops.length },
+            true,
+          );
+        }
+      }
+      if (
+        resolved.scene.type === 'interactive' &&
+        next.type === 'interactive' &&
+        next.content.html &&
+        next.content.html !== resolved.scene.content.html
+      ) {
+        next.content.html = installInteractivePublisher(
+          next.content.html,
+          resolved.scene.content.html,
+        );
       }
       const previous = resolved.scene;
       const checkRuntime =
@@ -1331,9 +1367,20 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           )
         : '';
       try {
-        await runStageMutation(signal, () =>
-          putSceneBringingCurrent(deps.store, loaded.stageId, next),
+        // The place of the page is the user's to change meanwhile, its content not.
+        const written = await runStageMutation(signal, () =>
+          changeScene(deps.store, loaded.stageId, next.id, (latest) => {
+            if (!latest || !sameContent(latest, previous)) return null;
+            return next.order === previous.order ? { ...next, order: latest.order } : next;
+          }),
         );
+        if (!written) {
+          return toolResult(
+            'patch_stage wrote nothing: this page was changed or deleted by someone else while the patch was prepared. Read it again with read_stage and patch what it holds now.',
+            { intent: params.intent, error: 'scene-changed' },
+            true,
+          );
+        }
       } catch (error) {
         return toolResult(
           `patch_stage could not persist the scene: ${error instanceof Error ? error.message : String(error)}`,
@@ -1341,6 +1388,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           true,
         );
       }
+      await reconcileWrittenVideos(deps, loaded.stageId, [...sceneMediaPlaceholders(next)], signal);
       deps.onCheckpoint({
         tool: 'patch_stage',
         stageId: loaded.stageId,
@@ -1504,11 +1552,16 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
    * here: where the deployment checks interactive pages, generate_scene and
    * patch_stage report them when they write the page.
    */
+  const emptyActionsHint = deps.directPageAuthoring
+    ? 'write /actions with patch_stage'
+    : 'generate_actions';
+  const interactiveWriterHint = deps.directPageAuthoring
+    ? 'edit_deck and patch_stage'
+    : 'generate_scene and patch_stage';
   const listIssues: AgentTool<typeof LIST_COURSE_ISSUES_SCHEMA, unknown> = {
     name: LIST_COURSE_ISSUES_TOOL_NAME,
     label: 'List course issues',
-    description:
-      "List what is currently wrong in a stage, page by page, at most 50: speech-without-audio (narration text with no generated audio; generate_tts), media-not-generated (an image or video slot still holding a generation placeholder; generate_image or generate_video — do not regenerate media whose note is 'generating', as a job is already running), dangling-cue (a spotlight, laser or play_video cue bound to an element that is gone, or play_video bound to a non-video; rebind or remove with patch_stage), empty-actions (a page with no playback actions; generate_actions), and empty-speech, unbound-cue, empty-discussion (an action missing its text, element or topic; patch_stage). Each issue carries its page's 1-based `page` (matching the editor's issues list) plus its `scenePath` (pass it as read_stage's path or patch_stage's target), and the actionId or elementId it is about. An issue marked 'possibly local audio' may still play from the owner's device. An issue marked 'generating' has an in-progress generation job; wait for it to finish before acting. Interactive runtime errors are not listed: where the deployment checks interactive pages, generate_scene and patch_stage report them when they write one. Call it again after fixing to confirm the issue is gone.",
+    description: `List what is currently wrong in a stage, page by page, at most 50: speech-without-audio (narration text with no generated audio; generate_tts), media-not-generated (an image or video slot still holding a generation placeholder; generate_image or generate_video — do not regenerate media whose note is 'generating', as a job is already running), dangling-cue (a spotlight, laser or play_video cue bound to an element that is gone, or play_video bound to a non-video; rebind or remove with patch_stage), empty-actions (a page with no playback actions; ${emptyActionsHint}), and empty-speech, unbound-cue, empty-discussion (an action missing its text, element or topic; patch_stage). Each issue carries its page's 1-based \`page\` (matching the editor's issues list) plus its \`scenePath\` (pass it as read_stage's path or patch_stage's target), and the actionId or elementId it is about. An issue marked 'possibly local audio' may still play from the owner's device. An issue marked 'generating' has an in-progress generation job; wait for it to finish before acting. Interactive runtime errors are not listed: where the deployment checks interactive pages, ${interactiveWriterHint} report them when they write one. Call it again after fixing to confirm the issue is gone.`,
     parameters: LIST_COURSE_ISSUES_SCHEMA,
     async execute(_id, params: ListIssuesParams) {
       const loaded = await loadCourse(deps, params.stageId);
@@ -1522,18 +1575,16 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         return toolResult(`Scene ${JSON.stringify(params.sceneId)} was not found.`, {}, true);
       const issues = collectServerCourseIssues(target, deps.capabilities);
       const byId = new Map(target.map((scene) => [scene.id, scene]));
+      const videos = await deps.readVideos?.(
+        loaded.stageId,
+        target.flatMap((scene) => [...sceneMediaPlaceholders(scene)]),
+      );
       const listed = issues.slice(0, MAX_LISTED_ISSUES).map((issue, _i, _arr) => {
         const scene = byId.get(issue.sceneId)!;
         // `page` is the 1-based position in the sorted scene list so the agent
         // can say "page 3" and match what the editor's list shows, independent
         // of non-contiguous `order` values after deletions.
         const page = scenes.indexOf(scene) + 1;
-        // For media-not-generated issues, check whether the generation job is
-        // still running in this process. If so, mark it 'generating' so the
-        // agent knows not to submit another generate request (which could start
-        // a duplicate job). The registry is process-local, so this only fires
-        // when list_course_issues observes the same job; the note is
-        // best-effort and may be absent, which is safe to miss.
         let note: string | undefined;
         if (issue.kind === 'media-not-generated' && issue.elementId) {
           const canvas = scene.content.type === 'slide' ? scene.content.canvas : null;
@@ -1541,7 +1592,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
             | { src?: string; mediaRef?: string }
             | undefined;
           const ref = el?.mediaRef ?? el?.src;
-          if (ref && getPendingMediaTask(ref)?.status === 'generating') {
+          if (ref && videos?.get(ref) === 'generating') {
             note = 'generating';
           }
         }

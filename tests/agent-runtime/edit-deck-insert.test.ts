@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Check, Convert } from 'typebox/value';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { PPTTextElement, PPTVideoElement } from '@openmaic/dsl';
@@ -8,11 +8,6 @@ import {
   type CourseStore,
 } from '@/lib/server/agent-runtime/course-tools';
 import { buildCourseAudioAndDeckTools } from '@/lib/server/agent-runtime/course-edit/tools';
-import {
-  clearPendingMediaTasks,
-  registerPendingMedia,
-  settlePendingMedia,
-} from '@/lib/server/agent-runtime/pending-media';
 import type { StageAccess } from '@/lib/server/agent-runtime/curriculum-tools';
 import type {
   InteractiveContent,
@@ -124,10 +119,6 @@ function textOf(result: unknown): string {
 }
 
 describe('edit_deck op="insert" with initial content and actions', () => {
-  afterEach(() => {
-    clearPendingMediaTasks();
-  });
-
   it('does not restore an earlier page when inserting the next page after a concurrent edit', async () => {
     const current = makeState(makeCourse([existingSlide('s1', 1, 'First')]));
     const originalLoad = current.loadDocument.getMockImplementation()!;
@@ -396,25 +387,14 @@ describe('edit_deck op="insert" with initial content and actions', () => {
   });
 
   it('accepts shorthand slide canvas fields and reconciles already-settled video placeholders', async () => {
-    registerPendingMedia({
-      ref: 'gen_vid_settled',
-      type: 'video',
-      stageId: 'stage-test',
-    });
-    settlePendingMedia('gen_vid_settled', {
-      status: 'done',
-      src: 'ast_video_ready',
-      mime: 'video/mp4',
-      poster: 'ast_poster_ready',
-    });
-    registerPendingMedia({
-      ref: 'gen_vid_inflight',
-      type: 'video',
-      stageId: 'stage-test',
-    });
-
     const current = makeState(makeCourse([]));
-    const { execute } = getEditDeck(current.store);
+    const { execute } = getEditDeck(current.store, {
+      readVideos: async () =>
+        new Map<string, 'generating' | { src: string; poster: string }>([
+          ['gen_vid_settled', { src: 'ast_video_ready', poster: 'ast_poster_ready' }],
+          ['gen_vid_inflight', 'generating' as const],
+        ] as const),
+    });
     const response = await execute({
       op: 'insert',
       title: 'Video Demo',
@@ -500,7 +480,7 @@ describe('edit_deck op="insert" with initial content and actions', () => {
       type: 'interactive',
       title: 'Force Lab',
       content: {
-        html: '<!DOCTYPE html><html><body><div id="lab"></div><script>initSim()</script></body></html>',
+        html: '<!DOCTYPE html><html><script>function render(){publishState({summary:"Ready",state:{}})}</script><body><div id="lab"></div><script>initSim()</script></body></html>',
         widgetType: 'simulation',
         widgetConfig: { type: 'simulation', concept: 'force' },
       },
@@ -508,6 +488,9 @@ describe('edit_deck op="insert" with initial content and actions', () => {
     });
     expect(interactiveRes).not.toHaveProperty('isError');
     expect(checkInteractiveRuntime).toHaveBeenCalledTimes(1);
+    const html = (current.get().scenes[1]!.content as InteractiveContent).html;
+    expect(html).toContain('function publishState(observation)');
+    expect(checkInteractiveRuntime.mock.calls[0]![0].content).toMatchObject({ html });
     expect(textOf(interactiveRes)).toContain('ReferenceError: initSim is not defined');
     expect((current.get().scenes[1]!.content as InteractiveContent).widgetType).toBe('simulation');
 
@@ -519,6 +502,8 @@ describe('edit_deck op="insert" with initial content and actions', () => {
         projectV2: {
           title: 'Design a Truss Bridge',
           description: 'Model load distribution',
+          submissions: [{ id: 'private-work' }],
+          evaluations: [{ id: 'private-grade' }],
           roles: [{ id: 'role-coach', type: 'instructor', name: 'Engineering Coach' }],
           milestones: [
             {
@@ -545,6 +530,8 @@ describe('edit_deck op="insert" with initial content and actions', () => {
     const pbl = (current.get().scenes[2]!.content as PBLContent).projectV2!;
     expect(pbl.title).toBe('Design a Truss Bridge');
     expect(pbl.threads).toEqual([{ agentId: 'role-coach', messages: [] }]);
+    expect(pbl.submissions).toEqual([]);
+    expect(pbl.evaluations).toEqual([]);
   });
 
   it('rejects invalid content or actions atomically before saveDocument', async () => {
@@ -627,8 +614,18 @@ describe('edit_deck op="insert" with initial content and actions', () => {
       // Incomplete interactive HTML
       { op: 'insert', type: 'interactive', content: { html: '<!DOCTYPE html>' } },
       { op: 'insert', type: 'interactive', content: { html: '__PLACEHOLDER__' } },
+      // Interactive HTML with broken inline JavaScript syntax
+      {
+        op: 'insert',
+        type: 'interactive',
+        content: {
+          html: '<!DOCTYPE html><html><body><script>function broken( {</script></body></html>',
+        },
+      },
       // Empty PBL content
       { op: 'insert', type: 'pbl', content: {} },
+      { op: 'insert', type: 'pbl', content: { projectConfig: { title: 'legacy' } } },
+      { op: 'insert', type: 'pbl', content: { projectV2: { roles: [], milestones: [] } } },
       // Duplicate action ids
       {
         op: 'insert',

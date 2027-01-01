@@ -3,10 +3,35 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.16.0';
+export const CONTRACT_VERSION = '0.41.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
+
+export type ClassroomChatList = {
+  chats: Array<
+    | {
+        id: string;
+        courseId: string;
+        /** Milliseconds since 1970. */
+        createdAt: number;
+        kind: 'question';
+        /** First question, up to 300 Unicode code points. */
+        questionPreview: string;
+      }
+    | {
+        id: string;
+        courseId: string;
+        /** Milliseconds since 1970. */
+        createdAt: number;
+        kind: 'discussion';
+        sceneId: string;
+        /** A unique discussion action on this scene. The course supplies its topic, prompt and initiator. If the action specifies an initiator, the server rejects the request unless the selected agents include that agent. */
+        discussionActionId: string;
+      }
+  >;
+  nextCursor?: string;
+};
 
 export type ClassroomChatPosition = {
   /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
@@ -15,6 +40,115 @@ export type ClassroomChatPosition = {
   event: number;
   /** UTF-16 units displayed within the source fragment, ending on a code point boundary. */
   offset: number;
+};
+
+export type ClassroomChatAction =
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'spotlight';
+      sceneId: string;
+      elementId: string;
+      dimOpacity?: number;
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_base';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_panel';
+      effect: 'open' | 'close';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      kind: 'whiteboard_edit';
+      publication?: {
+        /** One-based publication receipt sequence in this chat. */
+        publicationSeq: number;
+        /** Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies. */
+        confirmation?: 'displayed' | 'prepared';
+      };
+    };
+
+/** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+export type ClassroomChatOutcome =
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'wait';
+      fromAgentId?: string;
+      options?: string[];
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'soft_close';
+      endReason?: 'user_goodbye' | 'user_done' | 'back_to_lesson' | 'lesson_complete';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'no_response';
+    }
+  | {
+      /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+      seq: number;
+      /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+      event: number;
+      teachingAgentFailedOrEmpty: boolean;
+      kind: 'completed';
+    };
+
+export type ClassroomWhiteboardFrame =
+  | {
+      kind: 'base';
+      whiteboard: Record<string, unknown> | null;
+      /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+      digest: string;
+    }
+  | {
+      kind: 'publication';
+      /** The OpenMAIC Whiteboard document at this exact revision. */
+      whiteboard: Record<string, unknown>;
+      /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+      digest: string;
+    };
+
+/** On RUN_STATE_CONFLICT pause dependent playback. For reason board_base_changed preserve concurrent edits and let the learner stop or ask from the last safe position. Taking control cannot repair the base. For stale_control stop sending commands and refresh the snapshot before any deliberate takeover. For unknown or missing reasons refresh without automatically retrying. */
+export type PublishClassroomWhiteboardBody = {
+  /** Sequence that opened this turn. Resuming preserves it. */
+  turnSeq: number;
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
+  controlSeq: number;
+  /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
+  controllerToken: ClassroomChatControllerToken;
+  source: {
+    /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
+    seq: number;
+    /** Zero-based event index in the original record at seq. Filtering private events leaves gaps. */
+    event: number;
+  };
 };
 
 /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
@@ -60,7 +194,7 @@ export type StartClassroomChatBody =
 export type AskClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -74,18 +208,26 @@ export type AskClassroomChatBody = {
 export type ProgressClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
   /** Last displayed position, or null before display starts. Receiving events does not advance it. */
   position: ClassroomChatPosition | null;
+  frame?: {
+    /** One-based publication receipt sequence in this chat. */
+    publicationSeq: number;
+    /** Canonical digest of the returned whiteboard. Echo it unchanged when confirming a publication. */
+    digest: string;
+    /** Use displayed only after showing the exact frame. Use prepared only after an explicit manual close on this page and successful restoration of that frame for reopening. A hidden tab or a download alone never qualifies. */
+    kind: 'displayed' | 'prepared';
+  };
 };
 
 export type StopClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -96,7 +238,7 @@ export type StopClassroomChatBody = {
 export type ResumeClassroomChatBody = {
   /** Sequence that opened this turn. Resuming preserves it. */
   turnSeq: number;
-  /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+  /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
   controlSeq: number;
   /** Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control. */
   controllerToken: ClassroomChatControllerToken;
@@ -113,37 +255,46 @@ export type ClassroomChatFragment = {
   text: string;
 };
 
+/** On stop or continuation after interruption, omit discarded text, unpublished edits and stale panel actions from the prior execution. Keep committed edits with their actual confirmation state. Only include the current execution’s base. After continuation resolve an inherited unconfirmed publication before using the new base. Without a new base, never reuse a previous one. */
 export type ClassroomChatSnapshot =
   | {
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
       position: ClassroomChatPosition | null;
       courseId: string;
-      /** Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text. */
+      /** Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution. */
       fragments: ClassroomChatFragment[];
       kind: 'question';
       question: string;
     }
   | {
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
       position: ClassroomChatPosition | null;
       courseId: string;
-      /** Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text. */
+      /** Current turn through seq. On stop, clip the final fragment at the saved position (null retains no answer text). After resuming an interrupted turn, include prior text only through the resume cutoff, followed by the new execution. */
       fragments: ClassroomChatFragment[];
       kind: 'discussion';
       sceneId: string;
@@ -160,7 +311,7 @@ export type ClassroomChatEvent =
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       kind: 'question';
       question: string;
@@ -175,7 +326,7 @@ export type ClassroomChatEvent =
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       kind: 'discussion';
       sceneId: string;
@@ -184,12 +335,16 @@ export type ClassroomChatEvent =
       previousPosition: null;
     }
   | {
+      /** Apply once per source after text, audio and required actions finish. Wait invites a reply with optional plain-text suggestions. Start soft close only then. For no_response show a fixed notice. For wait or completed with teachingAgentFailedOrEmpty keep the partial answer and warn the learner. Missing in a snapshot means none, missing in a turn event means no update. Discard on stop, replacement or a new execution. A takeover alone preserves the outcome. */
+      outcome?: ClassroomChatOutcome;
+      /** Merge actions and text by original (seq, event), in ascending order. Snapshots replace the current turn. A turn event inserts or updates actions by that same source, even without text. Missing actions mean none in a snapshot and no updates in an event. An edit blocks dependent playback until published and confirmed. Only the controller publishes and confirms. Stopped or superseded turns retain committed edits but cannot confirm them. Spotlight is local at the playhead. Skip past or stale targets, discard on stop, replacement or a new execution, and never publish or confirm it. Panel effects are local. Never replay old visibility changes. To present a pending frame, including after takeover or continuation, open the panel if needed unless the learner explicitly closed it on this page. */
+      actions?: ClassroomChatAction[];
       id: string;
       /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
       seq: number;
       /** Sequence that opened this turn. Resuming preserves it. */
       turnSeq: number;
-      /** Sequence of the latest control change. Output, heartbeats and progress do not advance it. */
+      /** Sequence of the latest control change. Output, heartbeats, publication and progress do not advance it. */
       controlSeq: number;
       status: 'running' | 'stopped' | 'interrupted' | 'generated';
       /** Last displayed position, or null before display starts. Receiving events does not advance it. */
@@ -200,17 +355,20 @@ export type ClassroomChatEvent =
       fragments: ClassroomChatFragment[];
     };
 
+/** A caught-up stream can close normally when the turn is no longer running, even if playback is unfinished. Do not reconnect in a loop. A closed stream cannot report later changes on another page. Reconcile with a fresh snapshot as needed. Open a new stream for a new turn or resumed generation. After an unexpected disconnect, check access and resume from the last fully applied cursor only if its playback state is still available. Otherwise fetch a fresh snapshot. Neither a receipt nor end of stream confirms playback. */
 export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | ResyncFrame;
 
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COOKIES_NOT_KEPT, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
     /** English, for diagnosis; never parse it. */
     message: string;
+    /** Translation key of a recovery message. */
+    messageKey?: string;
   };
 };
 
@@ -224,8 +382,15 @@ export type ResourceRef = {
     | 'session'
     | 'material'
     | 'material-folder'
+    | 'import'
+    | 'export'
     | 'pbl_study'
-    | 'classroom_chat';
+    | 'classroom_chat'
+    | 'profile'
+    | 'preferences'
+    | 'model-settings'
+    | 'skill'
+    | 'agent';
   id: string;
 };
 
@@ -286,7 +451,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, materials, notifications, classroom-chats. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, pbl-studies, materials, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -337,6 +502,12 @@ export type StartGenerationBody = {
   };
 };
 
+export type StartMediaGenerationBody = {
+  courseId: string;
+  /** The images and videos to generate, by the `elementId` the course’s outline asks for them with. */
+  elementIds: string[];
+};
+
 export type GenerationInput = {
   requirement: string;
   materialIds: string[];
@@ -357,6 +528,11 @@ export type GenerationInput = {
   };
   /** Accepted from older clients; has no effect. */
   releaseMaterials?: boolean;
+  /** Set for a media-only generation (`POST /v1/generations/media`); the other fields then say nothing. */
+  media?: {
+    courseId: string;
+    elementIds: string[];
+  };
 };
 
 /** One planned scene. Other fields (design, quiz, interactive and PBL settings, media requests) are kept as the outline step wrote them. */
@@ -441,6 +617,13 @@ export type GenerationSnapshot = {
   error: GenerationFailure | null;
   /** Every generated image and video the job reached, by element id. */
   media: Record<string, GenerationMediaState>;
+  /** How many images and videos it had, once `media` no longer lists them. */
+  mediaSummary?: {
+    total: number;
+    failed: number;
+  };
+  /** How many speeches have no audio. */
+  narrationUnvoiced?: number;
   materialKinds?: Array<'document' | 'media'>;
   materialTruncated?: {
     textChars?: number;
@@ -471,6 +654,13 @@ export type GenerationListItem = {
     scenesCompleted: number;
   };
   error: GenerationFailure | null;
+  /** How many images and videos it had, once `media` no longer lists them. */
+  mediaSummary?: {
+    total: number;
+    failed: number;
+  };
+  /** How many speeches have no audio. */
+  narrationUnvoiced?: number;
   /** A countdown job waiting for its outline: when it confirms it itself. */
   outlineAutoConfirmAt?: string;
   createdAt: string;
@@ -589,6 +779,12 @@ export type CourseSnapshot = {
   /** False for a course the host adds to the library: it can be read, and every command on it answers 404. */
   owned: boolean;
   generationComplete: boolean;
+  /** Milliseconds since 1970 for a public course, null for a private one. */
+  publishedAt?: number | null;
+  /** Who teaches it, of the owner’s agents. */
+  agentIds?: string[];
+  /** The teachers made for this course, as the course format defines them. */
+  generatedAgents?: Array<Record<string, unknown>>;
   /** The pages, in order, without content. */
   scenes: CourseSceneEntry[];
 };
@@ -607,6 +803,83 @@ export type CourseScenes = {
   remaining: string[];
 };
 
+/** Where a learner left a course. */
+export type LearningPosition = {
+  /** The page. It may have been deleted since: then start from the first one. */
+  sceneId: string;
+  /** The step of the page’s lecture, from 0. It may be past the end of an edited page. */
+  actionIndex: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type CourseProgress = {
+  /** null: nothing was saved yet. */
+  position: LearningPosition | null;
+};
+
+export type PutCourseProgressBody = {
+  sceneId: string;
+  actionIndex: number;
+};
+
+export type QuizResult = {
+  questionId: string;
+  /** ungraded: the model did not grade it. It has no score, and can be graded again. */
+  status: 'correct' | 'incorrect' | 'ungraded';
+  /** Points. 0 for an ungraded question. */
+  earned: number;
+  /** What the model says about the answer. */
+  comment?: string;
+  /** Why it is ungraded, where a cause is known. */
+  errorCode?: string;
+};
+
+export type QuizAttempt = {
+  /** The page of the quiz. */
+  sceneId: string;
+  attemptId: string;
+  /** grading: handed in, and the model reads the written answers. */
+  phase: 'answering' | 'grading' | 'graded';
+  answers: Record<string, string | string[]>;
+  /** Once graded: the questions that were answered, as the course format (`@openmaic/dsl`) defines them. The course may have changed since. */
+  questions?: Array<Record<string, unknown>>;
+  /** Once graded, in the order of `questions`. */
+  results?: QuizResult[];
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type QuizAttempts = {
+  /** The latest attempt at each quiz that was begun. */
+  attempts: QuizAttempt[];
+};
+
+export type PutQuizDraftBody = {
+  /** A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it. */
+  attemptId: string;
+  /** The attempt a new one follows, as last read; null when there was none. */
+  previous: string | null;
+  /** By question id: the value of the chosen option, a list of them where several may be right, or the text written. */
+  answers: Record<string, string | string[]>;
+};
+
+export type PutQuizSubmissionBody = {
+  /** A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it. */
+  attemptId: string;
+  /** The attempt a new one follows, as last read; null when there was none. */
+  previous: string | null;
+  /** By question id: the value of the chosen option, a list of them where several may be right, or the text written. */
+  answers: Record<string, string | string[]>;
+  /** The language tag of the comments on written answers. Without it, they are in the language of the question. */
+  language?: string;
+};
+
+export type PutQuizGradingBody = {
+  /** A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it. */
+  attemptId: string;
+};
+
 export type CreateCourseBody = {
   /** Surrounding space is dropped. */
   name: string;
@@ -618,9 +891,73 @@ export type RenameCourseBody = {
   name: string;
 };
 
+/** A whole course, as an export of one holds it. */
+export type AddCourseBody = {
+  /** The version of the format the content is in. An older one is brought up to date; without it the content is taken for the oldest. */
+  dslVersion?: string;
+  /** The course itself: `id`, as in the path, `name` and its settings. */
+  stage: Record<string, unknown>;
+  /** Its pages, each as `CourseScene.content`. */
+  scenes: Array<Record<string, unknown>>;
+  outline?: Record<string, unknown>;
+};
+
+/** A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page. */
+export type EditCourseBody = {
+  /** Order within one open editor for this course. A retry reuses its sequence. An edit that overtakes earlier saves must include their outstanding changes. Equal or older sequences leave the course unchanged. */
+  saveOrder?: {
+    writer: string;
+    sequence: number;
+  };
+  /** Pages to change or to add. One the course does not have, also when it was removed meanwhile, is added whole at its `order`. */
+  scenes?: Array<{
+    id: string;
+    /** The whole page, as `CourseScene.content`. */
+    content: Record<string, unknown>;
+    /** The fields of `content` to set on the page as it is stored now; one that `content` lacks is dropped, and `type` and `content` are set together. The other fields stay as they are, whoever wrote them. Left out for a new page: all of them. */
+    changed?: string[];
+  }>;
+  /** Pages that get another position and keep the content they have, whoever wrote it last. One the course no longer has is left out. */
+  moved?: Array<{
+    id: string;
+    order: number;
+  }>;
+  /** Pages to remove. One the course no longer has counts as removed. */
+  removed?: string[];
+  /** Fields of the course itself to set, or to drop with null; the others stay as they are. Not `id`, `name` (rename the course instead), `createdAt` and `updatedAt`. */
+  stage?: Record<string, unknown>;
+  /** Fields of the outline to set, or to drop with null; the others stay. */
+  outline?: Record<string, unknown>;
+};
+
+export type EditedCourse = {
+  /** The `seq` of the course right after the edit, as its snapshot names it. */
+  seq: number;
+};
+
 export type MoveCourseBody = {
   /** null: in no folder. */
   folderId: string | null;
+};
+
+export type CopyCourseBody = {
+  /** The language of the “(copy)” in its name. */
+  locale?: string;
+};
+
+export type CourseIssues = {
+  issues: Array<{
+    /** The same for the same problem each time it is read. */
+    id: string;
+    kind: string;
+    sceneId: string;
+    elementId?: string;
+    actionId?: string;
+    severity: 'error' | 'warning';
+    source: 'document' | 'run' | 'runtime';
+    /** The audio may be in the owner’s browser, where only it can look. */
+    evidence?: 'local-audio-unchecked';
+  }>;
 };
 
 export type Folder = {
@@ -978,6 +1315,125 @@ export type MaterialFolderList = {
   folders: MaterialFolder[];
 };
 
+export type ImportStatus =
+  | 'uploading'
+  | 'queued'
+  | 'importing'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+
+export type ImportSnapshot = {
+  id: string;
+  seq: number;
+  /** The file name. */
+  name: string;
+  status: ImportStatus;
+  /** How much of the file is stored, while it is `importing`. */
+  progress: number;
+  /** The course it became, once it succeeded. */
+  courseId?: string;
+  /** Why it failed. Stable and machine-readable. */
+  errorCode?: string;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Once it has ended: when it is removed from the list, in milliseconds since 1970. The course stays. */
+  expiresAt?: number;
+  /** Only while it is `uploading`. */
+  upload?: {
+    /** The size of every part but the last, which holds the rest. */
+    partBytes: number;
+    /** The parts received: go on with the one after them. They are not part of what `seq` counts. */
+    receivedParts: number;
+    /** When the upload is given up unless another part arrives, in milliseconds since 1970. */
+    expiresAt: number;
+  };
+};
+
+export type ImportList = {
+  /** The owner’s, newest first, until they expire. */
+  imports: ImportSnapshot[];
+};
+
+export type RegisterImportBody = {
+  /** The file name of the package, such as `Tides.maic.zip`. One that ends in `.pptx` is imported as a PowerPoint file, a page for each slide, and names the course. */
+  name: string;
+  /** The size of the file. */
+  bytes: number;
+  /** The folder to file the course in; none otherwise. */
+  folderId?: string | null;
+};
+
+export type ExportFormat =
+  | 'video'
+  | 'video-project'
+  | 'subtitles-srt'
+  | 'subtitles-vtt'
+  | 'course-package'
+  | 'pptx'
+  | 'resource-pack'
+  | 'html'
+  | 'script-md'
+  | 'script-docx';
+
+export type ExportStatus = 'queued' | 'exporting' | 'succeeded' | 'failed' | 'cancelled';
+
+/** What the file lacks. */
+export type ExportNotices = {
+  skippedVideos?: number;
+  /** Images, audio and videos of the course whose file is not there any more. */
+  missingMedia: number;
+  /** Where interactive pages load something from that could not be put into the file. They still need the network for it. */
+  unavailableHosts: string[];
+};
+
+export type ExportSnapshot = {
+  id: string;
+  seq: number;
+  courseId: string;
+  format: ExportFormat;
+  /** The name of the file. */
+  name: string;
+  status: ExportStatus;
+  /** Queued videos ahead of this one. Changes independently of seq. */
+  queuePosition?: number;
+  /** How much of the course is in the file, while it is `exporting`. */
+  progress: number;
+  /** Why it failed. Stable and machine-readable. */
+  errorCode?: string;
+  /** The size of the file, once it succeeded. */
+  bytes?: number;
+  /** What the file lacks. */
+  notices?: ExportNotices;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Once it has ended: when it is removed, with its file, in milliseconds since 1970. */
+  expiresAt?: number;
+};
+
+export type ExportList = {
+  /** Whether `video` and `video-project` can be made: a render service of this version answers. */
+  videoAvailable: boolean;
+  /** The owner’s, newest first, until they expire. */
+  exports: ExportSnapshot[];
+};
+
+export type StartExportBody = {
+  format: ExportFormat;
+  resolution?: '720p' | '1080p' | '4k';
+  fps?: 24 | 30 | 60;
+  quality?: 'draft' | 'standard' | 'high';
+  burnInSubtitles?: boolean;
+  /** The language of what the file says besides the course, such as `en-US`, which is also what one OpenMAIC lacks becomes. */
+  language?: string;
+  /** Where the course is on the web. A `pptx`, `resource-pack` or `html` links there for what only works online. Without it the installation’s own address is used, where it has one. */
+  classroomUrl?: string;
+  /** Whether a `pptx` or `resource-pack` has a slide for each quiz, project and interactive page. True unless said otherwise. */
+  placeholders?: boolean;
+  /** Whether an `html` has the narration and videos in it. False unless said otherwise. */
+  narration?: boolean;
+};
+
 /** The resource moved on to `resourceSeq`. */
 export type ResourceChanged = {
   type: 'resource_changed';
@@ -1057,8 +1513,13 @@ export type PblProject = {
     gains?: string[];
     learningObjective?: string;
     finishedWork?: string;
+    scenario?: {
+      characterName: string;
+      roleplayCount: number;
+    };
   };
   started: boolean;
+  signInRequired?: boolean;
   studyId: string | null;
   reportAvailable: boolean;
   companions: boolean;
@@ -1201,6 +1662,13 @@ export type PblStudy = {
       kind: string;
     };
     role: string | null;
+    guided?: {
+      project: Record<string, unknown>;
+      currentTaskId?: string;
+      phase?: string;
+      retryable: boolean;
+      failureCode?: string;
+    };
     files?: string[];
     environmentId?: string | null;
     environment?: {
@@ -1320,6 +1788,13 @@ export type PblStudyFrame =
           kind: string;
         };
         role: string | null;
+        guided?: {
+          project: Record<string, unknown>;
+          currentTaskId?: string;
+          phase?: string;
+          retryable: boolean;
+          failureCode?: string;
+        };
         files?: string[];
         environmentId?: string | null;
         environment?: {
@@ -1405,6 +1880,15 @@ export type PblStudyFrame =
     }
   | {
       type: 'observed';
+      draft?: {
+        revision: number;
+        text: string;
+        speaker?: 'narration' | 'character';
+        previous?: {
+          speaker: 'narration' | 'character';
+          text: string;
+        };
+      };
     };
 
 export type PblStudyReceipt = {
@@ -1424,12 +1908,758 @@ export type PblStudyReceipt = {
   };
 };
 
+export type Profile = {
+  /** 0: the owner has not saved a profile yet. */
+  seq: number;
+  nickname: string;
+  /** The path of a picture the web app ships, or a small picture as a data URL. Empty: none chosen. */
+  avatar: string;
+  bio: string;
+};
+
+/** What is left out stays as it is. */
+export type UpdateProfileBody = {
+  /** The `seq` of the profile that was changed. */
+  expectedSeq: number;
+  nickname?: string;
+  /** The path of a picture the web app ships, or a small picture as a data URL. Empty: none chosen. */
+  avatar?: string;
+  bio?: string;
+};
+
+export type Preferences = {
+  /** 0: the owner has not saved any yet. */
+  seq: number;
+  /** Who narrates, while the speech slot names this provider. */
+  voice?: {
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+    /** The account a private voice was chosen from. */
+    account?: string;
+  };
+  speechSpeed?: number;
+  /** Empty: detected, or the language of the app. */
+  speechInputLanguage?: string;
+  /** Stop at the outline of a new course. */
+  reviewOutline?: boolean;
+  /** Take the answer the agent recommends after a countdown. */
+  autoConfirmAnswer?: boolean;
+  autoPlayLecture?: boolean;
+  playbackSpeed?: number;
+  agentMode?: 'preset' | 'auto';
+  /** Who teaches a new course in the `preset` mode. */
+  agentIds?: string[];
+  autoAgentCount?: number;
+  /** The voices the owner chose for agents, one per agent. */
+  agentVoices?: Array<{
+    agentId: string;
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+  }>;
+};
+
+/** What is left out stays as it is; a list replaces the whole list. */
+export type UpdatePreferencesBody = {
+  /** Refuse the change when the preferences are not at this `seq`. */
+  expectedSeq?: number;
+  /** Null removes the chosen voice. */
+  voice?: {
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+    /** The account a private voice was chosen from. */
+    account?: string;
+  } | null;
+  speechSpeed?: number;
+  /** Empty: detected, or the language of the app. */
+  speechInputLanguage?: string;
+  /** Stop at the outline of a new course. */
+  reviewOutline?: boolean;
+  /** Take the answer the agent recommends after a countdown. */
+  autoConfirmAnswer?: boolean;
+  autoPlayLecture?: boolean;
+  playbackSpeed?: number;
+  agentMode?: 'preset' | 'auto';
+  /** Who teaches a new course in the `preset` mode. */
+  agentIds?: string[];
+  autoAgentCount?: number;
+  /** The voices the owner chose for agents, one per agent. */
+  agentVoices?: Array<{
+    agentId: string;
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+  }>;
+};
+
+export type ProviderCapability =
+  | 'chat'
+  | 'tts'
+  | 'asr'
+  | 'image'
+  | 'video'
+  | 'webSearch'
+  | 'webFetch'
+  | 'document';
+
+/** `provider:model`, a provider alone for its default model, or null for off. */
+export type SlotAssignment = string | null | Record<string, unknown>;
+
+export type ConfiguredVoice = {
+  id: string;
+  name: string;
+  language?: string;
+  gender?: 'male' | 'female' | 'neutral';
+};
+
+export type ProviderPresetView = {
+  id: string;
+  name: string;
+  kind: 'single' | 'token-plan';
+  /** What it offers, by capability, with the models to pick from. */
+  capabilities: Record<
+    string,
+    {
+      models: Array<{
+        id: string;
+        name: string;
+        capabilities?: {
+          streaming?: boolean;
+          tools?: boolean;
+          vision?: boolean;
+          /** Which thinking controls the model has. */
+          thinking?: unknown;
+        };
+        contextWindow?: number;
+        outputWindow?: number;
+      }>;
+      registryId?: string;
+    }
+  >;
+  requiresBaseUrl: boolean;
+  /** Whether it can have a base URL of its own. */
+  customEndpoint: boolean;
+  /** The only endpoint it takes, with `<region>` for the region. */
+  regionalEndpoint?: string;
+  /** False when its chat endpoint has no model list to fetch. */
+  supportsModelDiscovery?: false;
+  /** Assignments the preset recommends, by slot. */
+  recommended: Record<string, string>;
+};
+
+export type ConfiguredProvider = {
+  name?: string;
+  id: string;
+  preset: string;
+  presetName: string;
+  presetKind: 'single' | 'token-plan';
+  /** Who declares it. A provider of the deployment is read-only. */
+  source: 'deployment' | 'workspace';
+  /** The plan whose models `listPlanModels` answers. */
+  accountPlan?: string;
+  baseUrl?: string;
+  models?: string[];
+  modelContextWindows?: Record<string, number>;
+  modelVision?: Record<string, boolean>;
+  options?: Record<string, string | number | boolean>;
+  voices?: ConfiguredVoice[];
+  /** The model its cloned voices have to be made for. */
+  cloneTarget?: string;
+  /** What it offers, by capability, with the models to pick from. */
+  capabilities: Record<
+    string,
+    {
+      models: Array<{
+        id: string;
+        name: string;
+        capabilities?: {
+          streaming?: boolean;
+          tools?: boolean;
+          vision?: boolean;
+          /** Which thinking controls the model has. */
+          thinking?: unknown;
+        };
+        contextWindow?: number;
+        outputWindow?: number;
+      }>;
+      registryId?: string;
+    }
+  >;
+  /** What the account behind the key does not have, as its vendor reported. */
+  unsupportedCapabilities?: ProviderCapability[];
+  /** Only on a provider of the owner. Never the key itself. */
+  key?: {
+    set: boolean;
+    mask?: string;
+    unreadable?: boolean;
+  };
+};
+
+export type ModelSlot = {
+  slot: string;
+  /** The slot it follows while it has no assignment. */
+  parent: string | null;
+  capability: ProviderCapability;
+  configOnly: boolean;
+  /** Fixed by the deployment. */
+  locked: boolean;
+  source:
+    | {
+        kind: 'default' | 'workspace' | 'locked' | 'unconfigured';
+      }
+    | {
+        kind: 'inherited';
+        from: string;
+      };
+  /** `provider:model`, a provider alone for its default model, or null for off. */
+  assignment?: SlotAssignment;
+  /** `provider:model`, a provider alone for its default model, or null for off. */
+  serverDefault?: SlotAssignment;
+  /** What a call that needs the slot uses. */
+  effective:
+    | {
+        status: 'assigned';
+        resolvedAt: string;
+        source: 'default' | 'workspace' | 'locked';
+        requirements: unknown;
+        providerId: string;
+        /** Who declares it. A provider of the deployment is read-only. */
+        providerSource: 'deployment' | 'workspace';
+        catalogue?: false;
+        presetId: string;
+        registryId: string;
+        baseUrl?: string;
+        options?: Record<string, string | number | boolean>;
+        voices?: ConfiguredVoice[];
+        modelId?: string;
+        declaredContextWindow?: number;
+        declaredVision?: boolean;
+        fallback?: {
+          providerId: string;
+          /** Who declares it. A provider of the deployment is read-only. */
+          providerSource: 'deployment' | 'workspace';
+          catalogue?: false;
+          presetId: string;
+          registryId: string;
+          baseUrl?: string;
+          options?: Record<string, string | number | boolean>;
+          voices?: ConfiguredVoice[];
+          modelId?: string;
+          declaredContextWindow?: number;
+          declaredVision?: boolean;
+        };
+      }
+    | {
+        status: 'disabled';
+        resolvedAt: string;
+        source: 'default' | 'workspace' | 'locked';
+      }
+    | {
+        status: 'unassigned';
+      }
+    | {
+        status: 'invalid';
+        message: string;
+      };
+};
+
+export type ModelSettings = {
+  /** 0: the owner has not saved any settings yet. */
+  seq: number;
+  /** False: the owner chooses among the providers of the deployment. */
+  allowUserKeys: boolean;
+  /** What a provider can be added from. */
+  presets: ProviderPresetView[];
+  providers: ConfiguredProvider[];
+  slots: ModelSlot[];
+  webFetchProviders?: Array<{
+    id: string;
+    name: string;
+    nameKey?: string;
+    icon?: string;
+    requiresApiKey: boolean;
+    credentialPresets?: string[];
+  }>;
+};
+
+export type ModelSettingsChange =
+  | {
+      kind: 'slots';
+      set?: Record<string, SlotAssignment>;
+      /** Slots that lose the assignment of the owner. */
+      clear?: string[];
+    }
+  | {
+      kind: 'provider';
+      name?: string;
+      id: string;
+      preset: string;
+      /** Left out: the stored key stays. Empty: it is removed. */
+      apiKey?: string;
+      baseUrl?: string | null;
+      models?: string[] | null;
+      modelContextWindows?: Record<string, number> | null;
+      modelVision?: Record<string, boolean> | null;
+    }
+  | {
+      kind: 'remove-provider';
+      id: string;
+    };
+
+export type UpdateModelSettingsBody = {
+  /** The `seq` of the settings the change was worked out from. */
+  expectedSeq: number;
+  change: ModelSettingsChange;
+};
+
+export type ProviderModels = {
+  models: Array<{
+    id: string;
+    ownedBy?: string;
+  }>;
+  total: number;
+  /** How many were left out because they are not language models. */
+  filtered: number;
+};
+
+export type CheckProviderBody = {
+  /** Speech is checked by using it: see `synthesizeSpeech` and `transcribe`. */
+  capability: 'chat' | 'image' | 'video' | 'document';
+  /** Required for `chat`. */
+  model?: string;
+};
+
+export type ProviderCheck = {
+  /** English, for diagnosis. */
+  message: string;
+  /** What a language model answered. */
+  reply?: string;
+};
+
+/** What is left of the plan behind a provider, as its vendor reports it. */
+export type PlanQuota =
+  | {
+      status: 'available';
+      windows: Array<{
+        category?: string;
+        period: 'hours' | 'week' | 'month';
+        hours?: number;
+        remainingPercent?: number;
+        used?: number;
+        total?: number;
+        unlimited?: boolean;
+        /** ISO 8601. */
+        resetsAt?: string;
+      }>;
+      balances: Array<{
+        currency: string;
+        /** A decimal number, as the vendor writes it. */
+        amount: string;
+      }>;
+    }
+  | {
+      status: 'credits';
+      week: {
+        remaining: string;
+        limit: string;
+        /** ISO 8601. */
+        resetsAt?: string;
+      };
+      extra?: string;
+    }
+  | {
+      status: 'no-subscription' | 'expired' | 'unavailable';
+    };
+
+export type PlanConnection = {
+  /** Whether this owner can connect the plan here. */
+  available: boolean;
+  /** Why it is not available. */
+  reason?: string;
+  state: 'disconnected' | 'connected' | 'sharing-disabled' | 'reauth-required';
+  email?: string;
+  noticeAcknowledged: boolean;
+  canForgetRegistration?: true;
+};
+
+export type PlanModels = {
+  models: Array<{
+    id: string;
+    name: string;
+    contextWindow?: number;
+    vision?: boolean;
+    /** Which thinking controls the model has. */
+    thinking?: unknown;
+  }>;
+};
+
+export type StartPlanSignInBody = {
+  /** The origin of the page that asks. It decides whether the browser can come back to it. */
+  origin?: string;
+  /** The language of the page shown at the end. */
+  locale?: string;
+  /** Whether the plan takes over slots that have an assignment already. */
+  slots?: 'keep' | 'overwrite';
+};
+
+export type PlanSignIn = {
+  attemptId: string;
+  /** The page to open. */
+  url: string;
+  /** Milliseconds since 1970. */
+  expiresAt: number;
+  /** `browser`: the browser comes back by itself. `paste`: the user copies the address it ends at into complete-sign-in. `code`: the user enters `userCode` on the page. */
+  flow: 'browser' | 'paste' | 'code';
+  userCode?: string;
+  /** Seconds between two checks of a `code` sign-in. */
+  interval?: number;
+};
+
+export type PlanSignInOutcome = {
+  outcome:
+    | 'pending'
+    | 'connected'
+    | 'sharing-disabled'
+    | 'cancelled'
+    | 'denied'
+    | 'expired'
+    | 'account-mismatch'
+    | 'invalid-callback'
+    | 'failed';
+};
+
+export type CompletePlanSignInBody = {
+  /** The whole address the browser ended at, with its query. */
+  address: string;
+  attemptId?: string;
+};
+
+export type CompletedPlanSignIn = {
+  outcome:
+    | 'pending'
+    | 'connected'
+    | 'sharing-disabled'
+    | 'cancelled'
+    | 'denied'
+    | 'expired'
+    | 'account-mismatch'
+    | 'invalid-callback'
+    | 'failed';
+  /** As the sign-in was started with. */
+  locale?: string;
+  /** The origin of the page the sign-in was started from. */
+  returnTo?: string;
+};
+
+export type PlanDisconnected = {
+  /** False: the plan did not confirm that it revoked the connection. */
+  revoked: boolean;
+};
+
+export type SynthesizeSpeechBody = {
+  text: string;
+  voice?: string;
+  speed?: number;
+  /** Settings of the speech service, as its own module defines them. */
+  providerOptions?: Record<string, unknown>;
+  /** Another configured provider than the one the model settings chose, to try it out. */
+  preview?: {
+    provider: string;
+    model?: string;
+  };
+  /** true: a connection that times out is tried again, and the call ends when the caller goes away. */
+  resumable?: boolean;
+  /** What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256. */
+  metadata?: Record<string, string>;
+};
+
+export type SynthesizedSpeech = {
+  /** Base64. */
+  audio: string;
+  /** For example `mp3` or `wav`. */
+  format: string;
+};
+
+export type TranscribeBody = {
+  /** Base64. */
+  audio: string;
+  mimeType: string;
+  fileName?: string;
+  /** Left out: the service tells it by itself. */
+  language?: string;
+  /** Another configured provider than the one the model settings chose, to try it out. */
+  preview?: {
+    provider: string;
+    model?: string;
+  };
+  /** What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256. */
+  metadata?: Record<string, string>;
+};
+
+export type Transcription = {
+  text: string;
+};
+
+export type VoiceList = {
+  voices: Array<{
+    id: string;
+    name: string;
+    language?: string;
+    gender?: 'male' | 'female' | 'neutral';
+    kind: 'system' | 'clone' | 'designed';
+    canDelete?: boolean;
+  }>;
+  /** Whether the owner’s own account can delete voices. */
+  canDelete: boolean;
+};
+
+export type RegisterVoiceBody = {
+  provider?: string;
+  /** The account, as the caller last saw it. */
+  service?: string;
+  /** The `seq` of the model settings it goes by. */
+  expectedSeq?: number;
+  voiceId: string;
+  /** What the voice should sound like, to make it from words. */
+  design?: unknown;
+  language?: string;
+  /** A recording to clone, in base64. */
+  referenceAudio?: string;
+  mimeType?: string;
+  /** What the recording says. */
+  referenceText?: string;
+};
+
+export type RegisteredVoice = {
+  voiceId: string;
+  registered: boolean;
+  /** The service wants the person to confirm the voice first. */
+  requiresVerification?: true;
+  /** Base64: the recording a voice made from words was made with. */
+  referenceAudio?: string;
+  mimeType?: string;
+};
+
+export type DeleteVoiceBody = {
+  provider: string;
+  /** The account, as the caller last saw it. */
+  service?: string;
+  /** The `seq` of the model settings it goes by. */
+  expectedSeq?: number;
+  kind: 'clone' | 'designed';
+};
+
+export type DeletedVoice = {
+  voiceId: string;
+};
+
+export type SkillListItem = {
+  id: string;
+  /** What a message calls it by, after the slash. */
+  name: string;
+  title?: string;
+  description: string;
+  hasConstraints: boolean;
+  /** `user`: added by the owner, who can delete it. */
+  source: 'builtin' | 'user';
+};
+
+export type SkillList = {
+  skills: SkillListItem[];
+};
+
+export type Skill = {
+  id: string;
+  /** The text of the skill, without its front matter. */
+  content: string;
+};
+
+export type AddSkillBody = {
+  /** A name that ends in `.zip` is a packed skill; any other a SKILL.md. */
+  fileName: string;
+  /** The file in base64, at most 1 MiB of it. */
+  content: string;
+};
+
+export type Agent = {
+  id: string;
+  name: string;
+  role: string;
+  persona: string;
+  avatar: string;
+  color: string;
+  allowedActions: string[];
+  priority: number;
+  voiceConfig?: {
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+  };
+  voiceDesign?: {
+    identity: string;
+    texture: string;
+    delivery: string;
+    gender?: 'male' | 'female';
+  };
+  /** Built in: it cannot be changed or deleted. */
+  isDefault: boolean;
+  /** ISO 8601. */
+  createdAt: string;
+  /** ISO 8601. */
+  updatedAt: string;
+};
+
+export type AgentList = {
+  /** The built-in ones first. */
+  agents: Agent[];
+};
+
+export type CreateAgentBody = {
+  id: string;
+  name: string;
+  role: string;
+  persona: string;
+  avatar: string;
+  color: string;
+  allowedActions: string[];
+  priority: number;
+  voiceConfig?: {
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+  };
+  voiceDesign?: {
+    identity: string;
+    texture: string;
+    delivery: string;
+    gender?: 'male' | 'female';
+  };
+};
+
+/** All of the agent: a field that is left out is removed. */
+export type UpdateAgentBody = {
+  name: string;
+  role: string;
+  persona: string;
+  avatar: string;
+  color: string;
+  allowedActions: string[];
+  priority: number;
+  voiceConfig?: {
+    providerId: string;
+    modelId?: string;
+    voiceId: string;
+  };
+  voiceDesign?: {
+    identity: string;
+    texture: string;
+    delivery: string;
+    gender?: 'male' | 'female';
+  };
+};
+
+export type UsageBucket = {
+  key: string;
+  kind: 'llm' | 'image' | 'video' | 'tts' | 'asr';
+  unit: 'token' | 'image' | 'second' | 'character';
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  totalTokens: number;
+  /** Images, seconds or characters; 0 for tokens. */
+  quantity: number;
+};
+
+export type Usage = {
+  totals: {
+    requests: number;
+    llmTokens: number;
+  };
+  byModel: UsageBucket[];
+  byDay: UsageBucket[];
+  /** Today up to now, each hour keyed as `YYYY-MM-DDTHH`. */
+  byHour: UsageBucket[];
+  byKind: UsageBucket[];
+};
+
+export type GenerationOptions = {
+  capabilities: {
+    webSearch: boolean;
+    imageGeneration: boolean;
+    videoGeneration: boolean;
+    tts: boolean;
+  };
+  materials: {
+    /** The file formats that can be read, with `mime` and `extensions`. */
+    formats: Array<Record<string, unknown>>;
+    maxCount: number;
+    maxTotalBytes: number;
+    maxDocumentBytes: number;
+    maxMediaBytes: number;
+  };
+};
+
+export type SandboxSettings = {
+  revision: number;
+  source: 'deployment' | 'settings';
+  locked: boolean;
+  hasOverrides: boolean;
+  fields: {
+    enabled: boolean;
+    provider: 'e2b-compatible';
+    connectionId: string;
+    apiUrl: string;
+    domain: string;
+    template: string;
+    desktopTemplate: string;
+    lifetimeMs: number;
+    maxActive: number;
+    maxActivePerOwner: number;
+  };
+  keySet: boolean;
+  keyUnreadable: boolean;
+  configured: boolean;
+  activeEnvironments: number;
+  previewConfigured: boolean;
+  checkpointConfigured: boolean;
+};
+
+/** The settings with the `revision` they were read at, or back to the defaults. */
+export type UpdateSandboxSettingsBody =
+  | {
+      revision: number;
+      fields: {
+        enabled: boolean;
+        provider: 'e2b-compatible';
+        connectionId: string;
+        apiUrl: string;
+        domain: string;
+        template: string;
+        desktopTemplate: string;
+        lifetimeMs: number;
+        maxActive: number;
+        maxActivePerOwner: number;
+      };
+      /** Left out: the stored key stays. */
+      apiKey?: string;
+    }
+  | {
+      revision: number;
+      reset: true;
+    };
+
 export interface OperationInfo {
   method: 'GET' | 'POST' | 'PUT';
   path: string;
   query: readonly string[];
   command: boolean;
   answer: 'json' | 'sse' | 'bytes';
+  /** A `PUT` whose body is JSON, not raw bytes. */
+  json?: true;
 }
 
 export const OPERATIONS = {
@@ -1457,6 +2687,20 @@ export const OPERATIONS = {
   openPblStudy: {
     method: 'POST',
     path: '/v1/pbl-studies',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  recordPblActivity: {
+    method: 'POST',
+    path: '/v1/pbl-studies/activity',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  completePblOnboarding: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/onboarding',
     query: [],
     command: true,
     answer: 'json',
@@ -1513,6 +2757,69 @@ export const OPERATIONS = {
   resetPblStudy: {
     method: 'POST',
     path: '/v1/pbl-studies/{id}/reset',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  launchPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/launch',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  messagePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/message',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  submitPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/submit',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  confirmPblTask: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/confirm-task',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  continuePblMilestone: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/continue-milestone',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  enterPblScenario: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/enter-scenario',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  finishPblAct: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/finish-act',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  restartPblProject: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/restart',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  resumePblStep: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/resume-step',
     query: [],
     command: true,
     answer: 'json',
@@ -1723,13 +3030,20 @@ export const OPERATIONS = {
   listGenerations: {
     method: 'GET',
     path: '/v1/generations',
-    query: [],
+    query: ['courseId'],
     command: false,
     answer: 'json',
   },
   startGeneration: {
     method: 'POST',
     path: '/v1/generations',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  startMediaGeneration: {
+    method: 'POST',
+    path: '/v1/generations/media',
     query: [],
     command: true,
     answer: 'json',
@@ -1776,6 +3090,13 @@ export const OPERATIONS = {
     command: false,
     answer: 'sse',
   },
+  listClassroomChats: {
+    method: 'GET',
+    path: '/v1/classroom-chats',
+    query: ['courseId', 'limit', 'cursor'],
+    command: false,
+    answer: 'json',
+  },
   startClassroomChat: {
     method: 'POST',
     path: '/v1/classroom-chats',
@@ -1788,6 +3109,20 @@ export const OPERATIONS = {
     path: '/v1/classroom-chats/{id}/ask',
     query: [],
     command: true,
+    answer: 'json',
+  },
+  publishClassroomWhiteboard: {
+    method: 'POST',
+    path: '/v1/classroom-chats/{id}/whiteboard/publications',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getClassroomWhiteboardFrame: {
+    method: 'GET',
+    path: '/v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}',
+    query: [],
+    command: false,
     answer: 'json',
   },
   progressClassroomChat: {
@@ -1833,6 +3168,13 @@ export const OPERATIONS = {
     answer: 'json',
   },
   createCourse: { method: 'POST', path: '/v1/courses', query: [], command: true, answer: 'json' },
+  addCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/create',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   getCourseSnapshot: {
     method: 'GET',
     path: '/v1/courses/{id}/snapshot',
@@ -1847,11 +3189,64 @@ export const OPERATIONS = {
     command: false,
     answer: 'json',
   },
+  getCourseProgress: {
+    method: 'GET',
+    path: '/v1/courses/{id}/progress',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  putCourseProgress: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/progress',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
+  listQuizAttempts: {
+    method: 'GET',
+    path: '/v1/courses/{id}/quizzes',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  putQuizDraft: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/draft',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
+  putQuizSubmission: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/submission',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
+  putQuizGrading: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/grading',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
   renameCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/rename',
     query: [],
     command: true,
+    answer: 'json',
+  },
+  editCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/edit',
+    query: [],
+    command: false,
     answer: 'json',
   },
   moveCourse: {
@@ -1866,6 +3261,34 @@ export const OPERATIONS = {
     path: '/v1/courses/{id}/delete',
     query: [],
     command: true,
+    answer: 'json',
+  },
+  copyCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/copy',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  publishCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/publish',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  unpublishCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/unpublish',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getCourseIssues: {
+    method: 'GET',
+    path: '/v1/courses/{id}/issues',
+    query: [],
+    command: false,
     answer: 'json',
   },
   listFolders: { method: 'GET', path: '/v1/folders', query: [], command: false, answer: 'json' },
@@ -2046,12 +3469,281 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
+  listImports: { method: 'GET', path: '/v1/imports', query: [], command: false, answer: 'json' },
+  registerImport: { method: 'POST', path: '/v1/imports', query: [], command: true, answer: 'json' },
+  putImportPart: {
+    method: 'PUT',
+    path: '/v1/imports/{id}/parts/{number}',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  completeImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/complete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  cancelImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/cancel',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getImportSnapshot: {
+    method: 'GET',
+    path: '/v1/imports/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  startExport: {
+    method: 'POST',
+    path: '/v1/courses/{id}/exports',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listExports: { method: 'GET', path: '/v1/exports', query: [], command: false, answer: 'json' },
+  getExportSnapshot: {
+    method: 'GET',
+    path: '/v1/exports/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getExportContent: {
+    method: 'GET',
+    path: '/v1/exports/{id}/content',
+    query: [],
+    command: false,
+    answer: 'bytes',
+  },
+  cancelExport: {
+    method: 'POST',
+    path: '/v1/exports/{id}/cancel',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     query: ['afterSeq', 'tail'],
     command: false,
     answer: 'sse',
+  },
+  getProfile: { method: 'GET', path: '/v1/profile', query: [], command: false, answer: 'json' },
+  updateProfile: {
+    method: 'POST',
+    path: '/v1/profile/update',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getPreferences: {
+    method: 'GET',
+    path: '/v1/preferences',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  updatePreferences: {
+    method: 'POST',
+    path: '/v1/preferences/update',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getModelSettings: {
+    method: 'GET',
+    path: '/v1/model-settings',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  updateModelSettings: {
+    method: 'POST',
+    path: '/v1/model-settings/update',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listProviderModels: {
+    method: 'GET',
+    path: '/v1/providers/{id}/models',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  checkProvider: {
+    method: 'POST',
+    path: '/v1/providers/{id}/check',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getProviderQuota: {
+    method: 'GET',
+    path: '/v1/providers/{id}/quota',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getPlanConnection: {
+    method: 'GET',
+    path: '/v1/plans/{plan}',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  listPlanModels: {
+    method: 'GET',
+    path: '/v1/plans/{plan}/models',
+    query: ['refresh'],
+    command: false,
+    answer: 'json',
+  },
+  startPlanSignIn: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/sign-in',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  checkPlanSignIn: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/sign-ins/{attemptId}/check',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  cancelPlanSignIn: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/sign-ins/{attemptId}/cancel',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  completePlanSignIn: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/complete-sign-in',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  acknowledgePlanNotice: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/acknowledge-notice',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  forgetPlanRegistration: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/forget-registration',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  disconnectPlan: {
+    method: 'POST',
+    path: '/v1/plans/{plan}/disconnect',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  synthesizeSpeech: {
+    method: 'POST',
+    path: '/v1/speech',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  transcribe: {
+    method: 'POST',
+    path: '/v1/transcriptions',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  listVoices: {
+    method: 'GET',
+    path: '/v1/voices',
+    query: ['provider', 'service', 'expectedSeq'],
+    command: false,
+    answer: 'json',
+  },
+  registerVoice: { method: 'POST', path: '/v1/voices', query: [], command: false, answer: 'json' },
+  deleteVoice: {
+    method: 'POST',
+    path: '/v1/voices/{id}/delete',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  listSkills: { method: 'GET', path: '/v1/skills', query: [], command: false, answer: 'json' },
+  addSkill: { method: 'POST', path: '/v1/skills', query: [], command: true, answer: 'json' },
+  getSkill: { method: 'GET', path: '/v1/skills/{id}', query: [], command: false, answer: 'json' },
+  downloadSkill: {
+    method: 'GET',
+    path: '/v1/skills/{id}/content',
+    query: [],
+    command: false,
+    answer: 'bytes',
+  },
+  deleteSkill: {
+    method: 'POST',
+    path: '/v1/skills/{id}/delete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listAgents: { method: 'GET', path: '/v1/agents', query: [], command: false, answer: 'json' },
+  createAgent: { method: 'POST', path: '/v1/agents', query: [], command: true, answer: 'json' },
+  updateAgent: {
+    method: 'POST',
+    path: '/v1/agents/{id}/update',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  deleteAgent: {
+    method: 'POST',
+    path: '/v1/agents/{id}/delete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getUsage: {
+    method: 'GET',
+    path: '/v1/usage',
+    query: ['months', 'days', 'timeZone'],
+    command: false,
+    answer: 'json',
+  },
+  getGenerationOptions: {
+    method: 'GET',
+    path: '/v1/generation-options',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getSandboxSettings: {
+    method: 'GET',
+    path: '/v1/sandbox-settings',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  updateSandboxSettings: {
+    method: 'POST',
+    path: '/v1/sandbox-settings/update',
+    query: [],
+    command: false,
+    answer: 'json',
   },
 } as const satisfies Record<string, OperationInfo>;
 
@@ -2077,6 +3769,18 @@ export type OpenPblStudyInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: PblScene;
+};
+
+export type RecordPblActivityInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PblScene;
+};
+
+export type CompletePblOnboardingInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
 };
 
 export type GetPblStudyInput = {
@@ -2121,6 +3825,107 @@ export type ResetPblStudyInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
+};
+
+export type LaunchPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type MessagePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    microtaskId: string;
+    text: string;
+  };
+};
+
+export type SubmitPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    microtaskId: string;
+    kind: 'text' | 'file';
+    content: string;
+    filename?: string;
+    mimeType?: string;
+    fileAssetId?: string;
+    /** An image or PDF in the learner’s library, instead of a file asset or inline image. */
+    materialId?: string;
+    fileUrl?: string;
+  };
+};
+
+export type ConfirmPblTaskInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type ContinuePblMilestoneInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type EnterPblScenarioInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type FinishPblActInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type RestartPblProjectInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type ResumePblStepInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
 };
 
 export type PreparePblStudyInput = {
@@ -2462,12 +4267,21 @@ export type PblApplicationRenewInput = {
 
 export type GetCapabilitiesInput = Record<string, never>;
 
-export type ListGenerationsInput = Record<string, never>;
+export type ListGenerationsInput = {
+  /** Instead of the active generations: the media-only generations of this course with an image or video that is not in the course yet. */
+  courseId?: string;
+};
 
 export type StartGenerationInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: StartGenerationBody;
+};
+
+export type StartMediaGenerationInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: StartMediaGenerationBody;
 };
 
 export type ConfirmGenerationOutlineInput = {
@@ -2506,6 +4320,13 @@ export type StreamGenerationEventsInput = {
   afterSeq?: number;
 };
 
+export type ListClassroomChatsInput = {
+  courseId: string;
+  limit?: number;
+  /** Opaque nextCursor from the preceding page for this course. */
+  cursor?: string;
+};
+
 export type StartClassroomChatInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
@@ -2517,6 +4338,19 @@ export type AskClassroomChatInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: AskClassroomChatBody;
+};
+
+export type PublishClassroomWhiteboardInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PublishClassroomWhiteboardBody;
+};
+
+export type GetClassroomWhiteboardFrameInput = {
+  id: string;
+  /** One-based chat sequence of a base action or publication receipt, as a decimal safe integer. For a published edit use publicationSeq, never its source seq. */
+  frameSeq: string;
 };
 
 export type ProgressClassroomChatInput = {
@@ -2563,6 +4397,13 @@ export type CreateCourseInput = {
   body: CreateCourseBody;
 };
 
+export type AddCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: AddCourseBody;
+};
+
 export type GetCourseSnapshotInput = {
   id: string;
 };
@@ -2573,11 +4414,50 @@ export type GetCourseScenesInput = {
   ids: string;
 };
 
+export type GetCourseProgressInput = {
+  id: string;
+};
+
+export type PutCourseProgressInput = {
+  id: string;
+  body: PutCourseProgressBody;
+};
+
+export type ListQuizAttemptsInput = {
+  id: string;
+};
+
+export type PutQuizDraftInput = {
+  id: string;
+  /** The page of the quiz. */
+  sceneId: string;
+  body: PutQuizDraftBody;
+};
+
+export type PutQuizSubmissionInput = {
+  id: string;
+  /** The page of the quiz. */
+  sceneId: string;
+  body: PutQuizSubmissionBody;
+};
+
+export type PutQuizGradingInput = {
+  id: string;
+  /** The page of the quiz. */
+  sceneId: string;
+  body: PutQuizGradingBody;
+};
+
 export type RenameCourseInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: RenameCourseBody;
+};
+
+export type EditCourseInput = {
+  id: string;
+  body: EditCourseBody;
 };
 
 export type MoveCourseInput = {
@@ -2591,6 +4471,29 @@ export type DeleteCourseInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
+};
+
+export type CopyCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: CopyCourseBody;
+};
+
+export type PublishCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type UnpublishCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type GetCourseIssuesInput = {
+  id: string;
 };
 
 export type ListFoldersInput = Record<string, never>;
@@ -2760,11 +4663,228 @@ export type DeleteMaterialFolderInput = {
   idempotencyKey: string;
 };
 
+export type ListImportsInput = Record<string, never>;
+
+export type RegisterImportInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RegisterImportBody;
+};
+
+export type PutImportPartInput = {
+  id: string;
+  number: string;
+  body: BodyInit;
+};
+
+export type CompleteImportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type CancelImportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type GetImportSnapshotInput = {
+  id: string;
+};
+
+export type StartExportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: StartExportBody;
+};
+
+export type ListExportsInput = Record<string, never>;
+
+export type GetExportSnapshotInput = {
+  id: string;
+};
+
+export type GetExportContentInput = {
+  id: string;
+};
+
+export type CancelExportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
 export type StreamNotificationsInput = {
   /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
   afterSeq?: number;
   /** true: skip the backlog and send only what changes from now on. A cursor other than 0 takes precedence, so an EventSource that reconnects with one misses nothing. */
   tail?: boolean;
+};
+
+export type GetProfileInput = Record<string, never>;
+
+export type UpdateProfileInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: UpdateProfileBody;
+};
+
+export type GetPreferencesInput = Record<string, never>;
+
+export type UpdatePreferencesInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: UpdatePreferencesBody;
+};
+
+export type GetModelSettingsInput = Record<string, never>;
+
+export type UpdateModelSettingsInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: UpdateModelSettingsBody;
+};
+
+export type ListProviderModelsInput = {
+  id: string;
+};
+
+export type CheckProviderInput = {
+  id: string;
+  body: CheckProviderBody;
+};
+
+export type GetProviderQuotaInput = {
+  id: string;
+};
+
+export type GetPlanConnectionInput = {
+  plan: string;
+};
+
+export type ListPlanModelsInput = {
+  plan: string;
+  /** true: ask the plan again. */
+  refresh?: boolean;
+};
+
+export type StartPlanSignInInput = {
+  plan: string;
+  body: StartPlanSignInBody;
+};
+
+export type CheckPlanSignInInput = {
+  plan: string;
+  attemptId: string;
+};
+
+export type CancelPlanSignInInput = {
+  plan: string;
+  attemptId: string;
+};
+
+export type CompletePlanSignInInput = {
+  plan: string;
+  body: CompletePlanSignInBody;
+};
+
+export type AcknowledgePlanNoticeInput = {
+  plan: string;
+};
+
+export type ForgetPlanRegistrationInput = {
+  plan: string;
+};
+
+export type DisconnectPlanInput = {
+  plan: string;
+};
+
+export type SynthesizeSpeechInput = {
+  body: SynthesizeSpeechBody;
+};
+
+export type TranscribeInput = {
+  body: TranscribeBody;
+};
+
+export type ListVoicesInput = {
+  provider: string;
+  /** The account, as the caller last saw it. */
+  service?: string;
+  /** The `seq` of the model settings it goes by. */
+  expectedSeq?: number;
+};
+
+export type RegisterVoiceInput = {
+  body: RegisterVoiceBody;
+};
+
+export type DeleteVoiceInput = {
+  id: string;
+  body: DeleteVoiceBody;
+};
+
+export type ListSkillsInput = Record<string, never>;
+
+export type AddSkillInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: AddSkillBody;
+};
+
+export type GetSkillInput = {
+  id: string;
+};
+
+export type DownloadSkillInput = {
+  id: string;
+};
+
+export type DeleteSkillInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type ListAgentsInput = Record<string, never>;
+
+export type CreateAgentInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: CreateAgentBody;
+};
+
+export type UpdateAgentInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: UpdateAgentBody;
+};
+
+export type DeleteAgentInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type GetUsageInput = {
+  /** Months as `YYYY-MM`, separated by commas. Left out: all of them. */
+  months?: string;
+  /** Only the last days up to today; `byDay` then lists each one, also without use. */
+  days?: number;
+  /** IANA time zone the days and hours are counted in. Left out: UTC. */
+  timeZone?: string;
+};
+
+export type GetGenerationOptionsInput = Record<string, never>;
+
+export type GetSandboxSettingsInput = Record<string, never>;
+
+export type UpdateSandboxSettingsInput = {
+  body: UpdateSandboxSettingsBody;
 };
 
 export interface RuntimeClient {
@@ -2785,6 +4905,30 @@ export interface RuntimeClient {
   getPblProject(input: GetPblProjectInput, options?: RequestOptions): Promise<PblProject>;
   /** POST /v1/pbl-studies: Open or resume the caller’s study of this scene. */
   openPblStudy(input: OpenPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/activity: Record learner activity without starting a study. */
+  recordPblActivity(
+    input: RecordPblActivityInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      recorded: boolean;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/onboarding: Acknowledge the study introduction. */
+  completePblOnboarding(
+    input: CompletePblOnboardingInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
   /** GET /v1/pbl-studies/{id}/snapshot: Read the current study. */
   getPblStudy(input: GetPblStudyInput, options?: RequestOptions): Promise<PblStudy>;
   /** GET /v1/pbl-studies/{id}/events: Follow the current study. Each frame's data is a PblStudyFrame. */
@@ -2804,6 +4948,33 @@ export interface RuntimeClient {
   requestPblReport(input: RequestPblReportInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/pbl-studies/{id}/reset: Retire this study when the host permits starting over. */
   resetPblStudy(input: ResetPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/{id}/launch: Enter or resume the project workspace. */
+  launchPblStudy(input: LaunchPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/message: Speak to the current instructor or character. */
+  messagePblStudy(input: MessagePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/submit: Submit work for the current task. */
+  submitPblStudy(input: SubmitPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/confirm-task: Confirm a task marked ready by the instructor. */
+  confirmPblTask(input: ConfirmPblTaskInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/continue-milestone: Accept a pending handover. */
+  continuePblMilestone(
+    input: ContinuePblMilestoneInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/enter-scenario: Enter the first role-play act. */
+  enterPblScenario(
+    input: EnterPblScenarioInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/finish-act: Finish the current role-play act. */
+  finishPblAct(input: FinishPblActInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/restart: Reset progress at the observed revision. */
+  restartPblProject(
+    input: RestartPblProjectInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/resume-step: Retry the failed teaching step without resubmitting. */
+  resumePblStep(input: ResumePblStepInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/prepare: Prepare the project environment. */
   preparePblStudy(input: PreparePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/begin: Begin or resume the stage opening. */
@@ -3077,6 +5248,11 @@ export interface RuntimeClient {
   listGenerations(input?: ListGenerationsInput, options?: RequestOptions): Promise<GenerationList>;
   /** POST /v1/generations: Start generating a course. */
   startGeneration(input: StartGenerationInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/generations/media: Generate images and videos an existing course is still waiting for. */
+  startMediaGeneration(
+    input: StartMediaGenerationInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
   /** POST /v1/generations/{id}/confirm-outline: Confirm the outline the generation waits on, optionally edited. */
   confirmGenerationOutline(
     input: ConfirmGenerationOutlineInput,
@@ -3101,6 +5277,11 @@ export interface RuntimeClient {
     input: StreamGenerationEventsInput,
     options?: RequestOptions,
   ): Promise<Response>;
+  /** GET /v1/classroom-chats: The caller's classroom chats for one readable course. */
+  listClassroomChats(
+    input: ListClassroomChatsInput,
+    options?: RequestOptions,
+  ): Promise<ClassroomChatList>;
   /** POST /v1/classroom-chats: Open a classroom chat with a learner question or a course discussion. */
   startClassroomChat(
     input: StartClassroomChatInput,
@@ -3108,6 +5289,16 @@ export interface RuntimeClient {
   ): Promise<CommandReceipt>;
   /** POST /v1/classroom-chats/{id}/ask: Commit the displayed position and ask the next question atomically. */
   askClassroomChat(input: AskClassroomChatInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/classroom-chats/{id}/whiteboard/publications: Publish the next stored whiteboard edit at the playhead. */
+  publishClassroomWhiteboard(
+    input: PublishClassroomWhiteboardInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** GET /v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}: Read the exact initial or committed whiteboard frame. */
+  getClassroomWhiteboardFrame(
+    input: GetClassroomWhiteboardFrameInput,
+    options?: RequestOptions,
+  ): Promise<ClassroomWhiteboardFrame>;
   /** POST /v1/classroom-chats/{id}/progress: Confirm playback on the controlling page. */
   progressClassroomChat(
     input: ProgressClassroomChatInput,
@@ -3137,6 +5328,8 @@ export interface RuntimeClient {
   listCourses(input?: ListCoursesInput, options?: RequestOptions): Promise<CourseList>;
   /** POST /v1/courses: Create an empty course. */
   createCourse(input: CreateCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/create: Add a course with its content, under an id the client chose. */
+  addCourse(input: AddCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/courses/{id}/snapshot: The current state of a course and its pages, without their content. */
   getCourseSnapshot(
     input: GetCourseSnapshotInput,
@@ -3144,12 +5337,40 @@ export interface RuntimeClient {
   ): Promise<CourseSnapshot>;
   /** GET /v1/courses/{id}/scenes: The content of some pages of a course. */
   getCourseScenes(input: GetCourseScenesInput, options?: RequestOptions): Promise<CourseScenes>;
+  /** GET /v1/courses/{id}/progress: Where the caller left a course. */
+  getCourseProgress(
+    input: GetCourseProgressInput,
+    options?: RequestOptions,
+  ): Promise<CourseProgress>;
+  /** PUT /v1/courses/{id}/progress: Save where the caller is in a course. */
+  putCourseProgress(
+    input: PutCourseProgressInput,
+    options?: RequestOptions,
+  ): Promise<CourseProgress>;
+  /** GET /v1/courses/{id}/quizzes: The caller’s attempts at the quizzes of a course. */
+  listQuizAttempts(input: ListQuizAttemptsInput, options?: RequestOptions): Promise<QuizAttempts>;
+  /** PUT /v1/courses/{id}/quizzes/{sceneId}/draft: Save the answers given so far, or begin an attempt. */
+  putQuizDraft(input: PutQuizDraftInput, options?: RequestOptions): Promise<QuizAttempt>;
+  /** PUT /v1/courses/{id}/quizzes/{sceneId}/submission: Hand a quiz in. */
+  putQuizSubmission(input: PutQuizSubmissionInput, options?: RequestOptions): Promise<QuizAttempt>;
+  /** PUT /v1/courses/{id}/quizzes/{sceneId}/grading: Have the ungraded questions of an attempt graded again. */
+  putQuizGrading(input: PutQuizGradingInput, options?: RequestOptions): Promise<QuizAttempt>;
   /** POST /v1/courses/{id}/rename: Rename a course. */
   renameCourse(input: RenameCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/edit: Change the pages, the outline or the settings of a course at once. */
+  editCourse(input: EditCourseInput, options?: RequestOptions): Promise<EditedCourse>;
   /** POST /v1/courses/{id}/move: File a course in a folder, or in none. */
   moveCourse(input: MoveCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/courses/{id}/delete: Delete a course for good. */
   deleteCourse(input: DeleteCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/copy: Copy a course the owner can read into their library. */
+  copyCourse(input: CopyCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/publish: Make a course public. */
+  publishCourse(input: PublishCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/unpublish: Make a course private. */
+  unpublishCourse(input: UnpublishCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/courses/{id}/issues: What is wrong with a course as it is saved. */
+  getCourseIssues(input: GetCourseIssuesInput, options?: RequestOptions): Promise<CourseIssues>;
   /** GET /v1/folders: The owner's course folders. */
   listFolders(input?: ListFoldersInput, options?: RequestOptions): Promise<FolderList>;
   /** POST /v1/folders: Create a course folder. */
@@ -3233,11 +5454,150 @@ export interface RuntimeClient {
     input: DeleteMaterialFolderInput,
     options?: RequestOptions,
   ): Promise<CommandReceipt>;
+  /** GET /v1/imports: The owner’s course imports. */
+  listImports(input?: ListImportsInput, options?: RequestOptions): Promise<ImportList>;
+  /** POST /v1/imports: Register a course package to import. */
+  registerImport(input: RegisterImportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** PUT /v1/imports/{id}/parts/{number}: Send one part of the package. */
+  putImportPart(input: PutImportPartInput, options?: RequestOptions): Promise<ImportSnapshot>;
+  /** POST /v1/imports/{id}/complete: Complete the upload, and start the import. */
+  completeImport(input: CompleteImportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/imports/{id}/cancel: Cancel an import, or give up its upload. */
+  cancelImport(input: CancelImportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/imports/{id}/snapshot: The current state of a course import. */
+  getImportSnapshot(
+    input: GetImportSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<ImportSnapshot>;
+  /** POST /v1/courses/{id}/exports: Export a course as a file. */
+  startExport(input: StartExportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/exports: The owner’s course exports. */
+  listExports(input?: ListExportsInput, options?: RequestOptions): Promise<ExportList>;
+  /** GET /v1/exports/{id}/snapshot: The current state of a course export. */
+  getExportSnapshot(
+    input: GetExportSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<ExportSnapshot>;
+  /** GET /v1/exports/{id}/content: The file. */
+  getExportContent(input: GetExportContentInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/exports/{id}/cancel: Cancel an export. */
+  cancelExport(input: CancelExportInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/notifications: Which resources of the owner changed, and their latest sequence numbers. Each frame's data is a NotificationFrame. */
   streamNotifications(
     input?: StreamNotificationsInput,
     options?: RequestOptions,
   ): Promise<Response>;
+  /** GET /v1/profile: How the owner introduces themselves to their teachers. */
+  getProfile(input?: GetProfileInput, options?: RequestOptions): Promise<Profile>;
+  /** POST /v1/profile/update: Change the profile. */
+  updateProfile(input: UpdateProfileInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/preferences: How the owner likes courses made, spoken and played. */
+  getPreferences(input?: GetPreferencesInput, options?: RequestOptions): Promise<Preferences>;
+  /** POST /v1/preferences/update: Change preferences. */
+  updatePreferences(
+    input: UpdatePreferencesInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** GET /v1/model-settings: The providers the owner can use, and which one serves which slot. */
+  getModelSettings(input?: GetModelSettingsInput, options?: RequestOptions): Promise<ModelSettings>;
+  /** POST /v1/model-settings/update: Assign slots, add or change a provider, or remove one. */
+  updateModelSettings(
+    input: UpdateModelSettingsInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** GET /v1/providers/{id}/models: The language models a provider of the owner says it has. */
+  listProviderModels(
+    input: ListProviderModelsInput,
+    options?: RequestOptions,
+  ): Promise<ProviderModels>;
+  /** POST /v1/providers/{id}/check: Try a configured provider with its stored key. */
+  checkProvider(input: CheckProviderInput, options?: RequestOptions): Promise<ProviderCheck>;
+  /** GET /v1/providers/{id}/quota: What is left of the plan behind a provider of the owner. */
+  getProviderQuota(input: GetProviderQuotaInput, options?: RequestOptions): Promise<PlanQuota>;
+  /** GET /v1/plans/{plan}: Whether an account is connected to a plan. */
+  getPlanConnection(
+    input: GetPlanConnectionInput,
+    options?: RequestOptions,
+  ): Promise<PlanConnection>;
+  /** GET /v1/plans/{plan}/models: The models the connected account offers. */
+  listPlanModels(input: ListPlanModelsInput, options?: RequestOptions): Promise<PlanModels>;
+  /** POST /v1/plans/{plan}/sign-in: Start signing in to the account of a plan. */
+  startPlanSignIn(input: StartPlanSignInInput, options?: RequestOptions): Promise<PlanSignIn>;
+  /** POST /v1/plans/{plan}/sign-ins/{attemptId}/check: How a sign-in of the owner stands. */
+  checkPlanSignIn(
+    input: CheckPlanSignInInput,
+    options?: RequestOptions,
+  ): Promise<PlanSignInOutcome>;
+  /** POST /v1/plans/{plan}/sign-ins/{attemptId}/cancel: Give a sign-in of the owner up. */
+  cancelPlanSignIn(
+    input: CancelPlanSignInInput,
+    options?: RequestOptions,
+  ): Promise<PlanSignInOutcome>;
+  /** POST /v1/plans/{plan}/complete-sign-in: Finish a sign-in with the address the browser ended at. */
+  completePlanSignIn(
+    input: CompletePlanSignInInput,
+    options?: RequestOptions,
+  ): Promise<CompletedPlanSignIn>;
+  /** POST /v1/plans/{plan}/acknowledge-notice: The owner read the notice about how the plan is used. */
+  acknowledgePlanNotice(
+    input: AcknowledgePlanNoticeInput,
+    options?: RequestOptions,
+  ): Promise<PlanConnection>;
+  /** POST /v1/plans/{plan}/forget-registration: Forget the registration a disconnected plan left. */
+  forgetPlanRegistration(
+    input: ForgetPlanRegistrationInput,
+    options?: RequestOptions,
+  ): Promise<PlanConnection>;
+  /** POST /v1/plans/{plan}/disconnect: Revoke the connection and forget the account. */
+  disconnectPlan(input: DisconnectPlanInput, options?: RequestOptions): Promise<PlanDisconnected>;
+  /** POST /v1/speech: Speak a text. */
+  synthesizeSpeech(
+    input: SynthesizeSpeechInput,
+    options?: RequestOptions,
+  ): Promise<SynthesizedSpeech>;
+  /** POST /v1/transcriptions: Write down what a recording says. */
+  transcribe(input: TranscribeInput, options?: RequestOptions): Promise<Transcription>;
+  /** GET /v1/voices: The voices of the speech service the model settings chose. */
+  listVoices(input: ListVoicesInput, options?: RequestOptions): Promise<VoiceList>;
+  /** POST /v1/voices: Make sure the speech service has a voice: from a recording or from words. */
+  registerVoice(input: RegisterVoiceInput, options?: RequestOptions): Promise<RegisteredVoice>;
+  /** POST /v1/voices/{id}/delete: Delete a voice from the owner’s own account at the speech service. */
+  deleteVoice(input: DeleteVoiceInput, options?: RequestOptions): Promise<DeletedVoice>;
+  /** GET /v1/skills: The skills of the agent: the built-in ones and the owner’s own. */
+  listSkills(input?: ListSkillsInput, options?: RequestOptions): Promise<SkillList>;
+  /** POST /v1/skills: Add a skill of the owner. */
+  addSkill(input: AddSkillInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/skills/{id}: The text of a skill of the owner. */
+  getSkill(input: GetSkillInput, options?: RequestOptions): Promise<Skill>;
+  /** GET /v1/skills/{id}/content: A skill as a zip file. */
+  downloadSkill(input: DownloadSkillInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/skills/{id}/delete: Delete a skill of the owner. */
+  deleteSkill(input: DeleteSkillInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/agents: The teachers and classmates the owner can put into a course. */
+  listAgents(input?: ListAgentsInput, options?: RequestOptions): Promise<AgentList>;
+  /** POST /v1/agents: Add an agent of the owner, under an id the client chose. */
+  createAgent(input: CreateAgentInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/agents/{id}/update: Replace an agent of the owner. */
+  updateAgent(input: UpdateAgentInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/agents/{id}/delete: Delete an agent of the owner. */
+  deleteAgent(input: DeleteAgentInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/usage: What the model services were used for on this installation. */
+  getUsage(input?: GetUsageInput, options?: RequestOptions): Promise<Usage>;
+  /** GET /v1/generation-options: What a generation of the owner can use, and which files it can read. */
+  getGenerationOptions(
+    input?: GetGenerationOptionsInput,
+    options?: RequestOptions,
+  ): Promise<GenerationOptions>;
+  /** GET /v1/sandbox-settings: The sandbox of this installation. */
+  getSandboxSettings(
+    input?: GetSandboxSettingsInput,
+    options?: RequestOptions,
+  ): Promise<SandboxSettings>;
+  /** POST /v1/sandbox-settings/update: Set up the sandbox of this installation. */
+  updateSandboxSettings(
+    input: UpdateSandboxSettingsInput,
+    options?: RequestOptions,
+  ): Promise<SandboxSettings>;
 }
 export interface RuntimeClientOptions {
   /** The runtime's address, such as the `url` of its connection file. In a browser it may be a path. */
@@ -3256,6 +5616,8 @@ export interface RuntimeClientOptions {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Let the request finish when the page is left. Browsers limit its body to 64 KiB. */
+  keepalive?: boolean;
 }
 
 /** A non-2xx answer. */
@@ -3263,13 +5625,15 @@ export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly reason?: string;
+  readonly messageKey?: string;
 
-  constructor(status: number, code: string, message: string, reason?: string) {
+  constructor(status: number, code: string, message: string, reason?: string, messageKey?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.messageKey = messageKey;
   }
 }
 
@@ -3283,6 +5647,7 @@ export function encodePrincipal(principal: Principal): string {
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
   let reason: string | undefined;
+  let messageKey: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
@@ -3290,18 +5655,21 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
       if (typeof body.error.reason === 'string') reason = body.error.reason;
+      if (typeof body.error.messageKey === 'string') messageKey = body.error.messageKey;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message, reason);
+  return new RuntimeApiError(response.status, code, message, reason, messageKey);
 }
 
 /**
  * The frames of an open stream operation, parsed, until the stream ends or
  * the loop is left (which closes it). To go on after a lost connection, call
- * the operation again with `afterSeq` set to the last `seq` received.
+ * the operation again with `afterSeq` set to the last fully applied `seq`.
+ * A classroom chat stream can end normally before playback finishes. Do not
+ * automatically reconnect on EOF. See ClassroomChatStreamFrame.
  */
 export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
   if (!response.body) return;
@@ -3370,7 +5738,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
     if (operation.answer === 'sse') headers.accept = 'text/event-stream';
     let body: BodyInit | undefined;
-    if (operation.method === 'POST') {
+    if (operation.method === 'POST' || operation.json) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
     } else if (operation.method === 'PUT') {
@@ -3382,6 +5750,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       headers,
       body,
       signal: request.signal,
+      ...(request.keepalive ? { keepalive: true } : {}),
     });
     if (!response.ok) throw await errorOf(response);
     if (operation.answer !== 'json') return response;

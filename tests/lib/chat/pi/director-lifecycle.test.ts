@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APICallError } from 'ai';
 import type { NextRequest } from 'next/server';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
@@ -127,7 +128,12 @@ async function runRoute(
   agents = [teacher],
 ) {
   vi.stubEnv('OPENMAIC_ENABLE_PI_NATIVE_CHILD_RUNTIME', String(mode === 'native'));
-  mocks.resolveModel.mockResolvedValue({ model, apiKey: 'offline', providerId: 'openai' });
+  mocks.resolveModel.mockResolvedValue({
+    model,
+    apiKey: 'offline',
+    providerId: 'openai',
+    resolution: { registryId: 'openai' },
+  });
   const { POST } = await import('@/app/api/chat/pi/route');
   const request = body();
   request.config.agentIds = agents.map((agent) => agent.id);
@@ -172,6 +178,21 @@ it('streams the public recovery reason when the first director request is refuse
     },
   });
   expect(events.some((event) => event.type === 'done')).toBe(false);
+});
+it('streams the code of a director request the model service refused', async () => {
+  const error = new APICallError({
+    message: 'Incorrect API key provided',
+    url: 'https://models.invalid/v1',
+    requestBodyValues: {},
+    statusCode: 401,
+  });
+  mocks.streamLLM.mockImplementation(() => result([{ type: 'error', error }]));
+  const events: StatelessEvent[] = [];
+  await runRoute(events);
+  expect(events).toContainEqual({
+    type: 'error',
+    data: { errorCode: 'PROVIDER_AUTH_FAILED', message: 'Incorrect API key provided' },
+  });
 });
 describe('Pi Director completion and request cancellation', () => {
   beforeEach(() => {
@@ -840,7 +861,12 @@ describe('Pi Director completion and request cancellation', () => {
     const controller = new AbortController();
     mocks.resolveModel.mockImplementation(async () => {
       controller.abort();
-      return { model, apiKey: 'offline', providerId: 'openai' };
+      return {
+        model,
+        apiKey: 'offline',
+        providerId: 'openai',
+        resolution: { registryId: 'openai' },
+      };
     });
     mocks.streamLLM.mockImplementation(() => speech('Provider still called after early abort'));
     const { POST } = await import('@/app/api/chat/pi/route');

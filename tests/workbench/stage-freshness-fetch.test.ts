@@ -164,6 +164,44 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     expect(later).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps successful parts and sibling chunks when a continuation is throttled', async () => {
+    const { ids, byId } = seedScenes(201);
+    stubFetch(async (url) => {
+      const wanted = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',');
+      if (wanted.length === 199) return { ok: false, status: 429 };
+      return okJson(scenesBody([byId.get(wanted[0]!)], wanted.slice(1)));
+    });
+    const onFailure = vi.fn();
+    const pages = await fetchScenesByIds('stage-a', ids, onFailure);
+    expect(onFailure).toHaveBeenCalledOnce();
+    expect(pages.map((page) => page.id)).toEqual([ids[0], ids[200]]);
+  });
+
+  it.each([{}, { scenes: null }, { scenes: {} }])(
+    'reports a malformed scene response as transient and keeps earlier pages (%j)',
+    async (malformed) => {
+      const { ids, byId } = seedScenes(2);
+      const first = byId.get(ids[0]!);
+      const onFailure = vi.fn();
+      const fetchMock = stubFetch(async () => okJson(malformed));
+      fetchMock.mockResolvedValueOnce(okJson(scenesBody([first], ids.slice(1))));
+
+      expect(await fetchScenesByIds('stage-a', ids, onFailure)).toEqual([first]);
+      expect(onFailure).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('distinguishes a transient failure from a missing scene for a generation run', async () => {
+    const onFailure = vi.fn();
+    stubFetch(async () => ({ ok: false, status: 503 }));
+    expect(await fetchScenesByIds('stage-a', ['s1'], onFailure)).toEqual([]);
+    expect(onFailure).toHaveBeenCalledOnce();
+    onFailure.mockClear();
+    stubFetch(async () => okJson(scenesBody([])));
+    expect(await fetchScenesByIds('stage-a', ['s1'], onFailure)).toEqual([]);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
   it('sends an id with a comma as one id', async () => {
     const fetchMock = stubFetch(async () => okJson(scenesBody([])));
     await fetchScenesByIds('stage-a', ['a,b', 'c']);

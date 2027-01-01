@@ -5,6 +5,7 @@ import {
   agentToolBudgetRemainingMs,
   DEFAULT_AGENT_TOOL_TIMEOUT_MS,
 } from '@/lib/agent/runtime/tool-timeout';
+import { replacementRosterVoice, getEnabledProvidersWithVoices } from '@/lib/audio/voice-resolver';
 import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
 import {
   authorizeMediaModel,
@@ -15,7 +16,7 @@ import { ModelAuthorizationError } from '@/lib/server/model-config/model-authori
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { audioFailureKind } from '@/lib/audio/provider-error';
 import { DEFAULT_TTS_MODELS, DEFAULT_TTS_VOICES, TTS_PROVIDERS } from '@/lib/audio/constants';
-import { generateTTS, TTSRateLimitError, TTSRequestTimeoutError } from '@/lib/audio/tts-providers';
+import { generateTTS, TTSRateLimitError } from '@/lib/audio/tts-providers';
 import { runFailureCode, type RunFailureErrorCode } from '@/lib/server/generation/run/failure-code';
 import { SCENE_MAX_RETRIES, withRouteRetry } from '@/lib/server/generation/run/retry';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
@@ -26,7 +27,7 @@ import type { LegacySpeechAction, SpeechAction } from '@/lib/types/action';
 import type { GeneratedAgentConfig, Scene } from '@/lib/types/stage';
 import { adapterOptions } from '@/lib/server/model-config/adapter-options';
 import { resolveTTSModel, slotTTSModel } from '@/lib/server/provider-config';
-import { persistClassroomMediaBytes } from '@/lib/server/classroom-media-bytes';
+import { storeGeneratedAssetOrThrow } from '@/lib/server/store-generated-asset';
 
 export interface SceneTtsFailure {
   id: string;
@@ -38,7 +39,7 @@ export interface SceneTtsFailure {
 
 /**
  * The one voice every line of this synthesis used. Narration is voiced by the
- * roster teacher's binding when it belongs to the tts slot's provider, and by
+ * roster teacher's binding when the tts slot can serve it, and by
  * the provider default otherwise; saying which is what lets the agent see that
  * a roster change did (or did not) reach the audio.
  */
@@ -191,7 +192,7 @@ export interface SceneTtsInput {
   force: boolean;
   roster?: readonly GeneratedAgentConfig[] | null;
   signal?: AbortSignal;
-  /** The run's owner, whose tts slot applies. */
+  /** The run's owner, whose TTS slot and asset quota apply. */
   ownerId?: string;
   /** Retry sleep. Production waits; tests pass a fake clock. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -271,6 +272,7 @@ function voiceReport(
   roster: SceneTtsInput['roster'],
   providerId: string,
   voice: string,
+  usedBinding: boolean,
 ): SceneTtsVoice {
   // The same teacher narratorVoice picks: the first bound one, else the first.
   const teacher =
@@ -278,8 +280,8 @@ function voiceReport(
     roster?.find((agent) => agent.role === 'teacher');
   const bound = teacher?.voiceConfig;
   const binding = `${providerId}::${voice}`;
-  if (bound?.providerId === providerId && bound.voiceId) {
-    return { binding, source: 'roster-teacher', teacher: teacher!.name };
+  if (usedBinding && teacher) {
+    return { binding, source: 'roster-teacher', teacher: teacher.name };
   }
   return {
     binding,
@@ -331,25 +333,38 @@ export function hasConfiguredTtsCapability(
   return true;
 }
 
-/** Server-configured narration synthesis into the stage's classroom-media path. */
+/** Allocate narration for the run owner. The scene write commits each clip. */
 export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<SceneTtsSummary> {
   const startedAt = Date.now();
-  // The tts slot decides the provider; the narrator's bound voice applies
-  // only when it belongs to that provider.
+  // The tts slot decides the provider, including after a change of gateway.
   const connection = await serverMediaConnection('tts', input.ownerId);
   if (!hasConfiguredTtsCapability(connection)) {
     return { available: false, changed: false, generated: 0, skipped: 0, failed: [] };
   }
+  if (!input.ownerId) throw new Error('Generated media cannot be stored without the run owner');
   const activeConnection = connection as MediaConnection;
   const providerId = activeConnection.providerId as TTSProviderId;
   const bound = narratorVoice(input.roster);
   const apiKey = activeConnection.apiKey ?? '';
-  const voice =
-    bound?.providerId === providerId && bound.voiceId
+  const boundId =
+    bound?.providerId === providerId
       ? bound.voiceId
-      : configuredDefaultVoice(activeConnection.options, activeConnection.voices) ||
-        DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] ||
-        '';
+      : bound &&
+        replacementRosterVoice(
+          bound,
+          getEnabledProvidersWithVoices({
+            [providerId]: {
+              isServerConfigured: true,
+              modelId: activeConnection.modelId,
+              voices: activeConnection.voices,
+            },
+          }),
+        )?.voiceId;
+  const voice =
+    boundId ||
+    configuredDefaultVoice(activeConnection.options, activeConnection.voices) ||
+    DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] ||
+    '';
   const speaker = narratorSpeaker(input.roster);
   const model =
     activeConnection.modelId ??
@@ -368,14 +383,13 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
       }
       if (input.signal?.aborted) throw new Error('aborted');
       // Same retry as a classroom narration clip: a retryable failure, including
-      // 429, sleeps before the next attempt, and never longer than that clip's
-      // backoff cap. The in-flight slot covers the provider call only; the retry
-      // sleep and the connection cooldown wait do not hold it. A retryable rate
-      // limit stores Retry-After on the connection, so the last attempt and a
-      // parallel call still wait before the next acquire. A quota refusal does
-      // not. A wait the remaining tool budget cannot cover fails this line
-      // instead of sleeping. A timeout still aborts the tool instead of being
-      // retried.
+      // 429 and a per-request timeout, sleeps before the next attempt, and
+      // never longer than that clip's backoff cap. The in-flight slot covers
+      // the provider call only; the retry sleep and the connection cooldown
+      // wait do not hold it. A retryable rate limit stores Retry-After on the
+      // connection, so the last attempt and a parallel call still wait before
+      // the next acquire. A quota refusal does not. A wait the remaining tool
+      // budget cannot cover fails this line instead of sleeping.
       let retryAfterMs = 0;
       let lastError: unknown;
       try {
@@ -463,7 +477,6 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
               consumeConnectionCooldown(held.entry, coveredUntil);
             },
             rethrow: (error) =>
-              error instanceof TTSRequestTimeoutError ||
               audioFailureKind(error) === 'voice-incompatible' ||
               audioFailureKind(error) === 'timeout' ||
               input.signal?.aborted === true ||
@@ -471,34 +484,26 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
           },
         );
         if (input.signal?.aborted) throw new Error('aborted');
-        // The persisted reference is the RELATIVE classroom-media path (the
-        // agent runtime has no request origin; relative stays valid on any
-        // deployment origin — see classroom-media-bytes.ts). The browser's
-        // narration consumers (timeline status/preview, playback, exports)
-        // resolve a speech line through the legacy (audioId, audioUrl) pair:
-        // `audioId` alone is never resolvable to bytes client-side, while a
-        // present `audioUrl` marks the line voiced and is what the audio
-        // element / fetch fallback plays. Stamp the same relative path on both.
-        const audioId = await persistClassroomMediaBytes({
+        const audioId = await storeGeneratedAssetOrThrow({
+          ownerId: input.ownerId,
           stageId: input.scene.stageId,
-          bytes: Buffer.from(audio.audio),
-          mime: audioMime(audio.format),
-          prefix: `tts-${action.id}`,
-          signal: input.signal,
+          bytes: audio.audio,
+          mimeType: audioMime(audio.format),
+          kind: 'audio',
         });
+        if (input.signal?.aborted) throw new Error('aborted');
         speech.audioId = audioId;
-        (speech as LegacySpeechAction).audioUrl = audioId;
+        delete (speech as LegacySpeechAction).audioUrl;
         generated += 1;
       } catch (error) {
         if (input.signal?.aborted) throw error;
-        // A hung provider must fail the tool call with the retryable timeout
-        // error instead of degrading into a per-action failure: the remaining
-        // actions would hit the same hung upstream and the session would wedge.
-        if (
-          error instanceof TTSRequestTimeoutError ||
-          error instanceof ModelAuthorizationError ||
-          audioFailureKind(error) === 'timeout'
-        )
+        // An adapter-level timeout the bounded retries above did not clear
+        // still fails the whole tool call: the remaining lines would hit the
+        // same stuck upstream and the session would wedge. A per-request
+        // timeout (`TTSRequestTimeoutError`) degrades into this line's
+        // failure instead, leaving the course publishable with that line
+        // silent and the classroom reporting the unvoiced count.
+        if (error instanceof ModelAuthorizationError || audioFailureKind(error) === 'timeout')
           throw error;
         failed.push({
           id: action.id,
@@ -515,7 +520,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
       generated,
       skipped,
       failed,
-      voice: voiceReport(input.roster, providerId, voice),
+      voice: voiceReport(input.roster, providerId, voice, !!boundId),
     };
   } finally {
     releaseProviderGate(held);

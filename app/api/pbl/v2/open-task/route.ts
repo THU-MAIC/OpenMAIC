@@ -24,6 +24,8 @@ import { applyRequestLocaleToProject } from '@/lib/pbl/v2/api/locale';
 import { runInstructorTurn } from '@/lib/pbl/v2/agents/instructor';
 import { applyQuizSignalsToProject } from '@/lib/pbl/v2/operations/runtime/quiz-snapshot';
 import type { PBLProjectV2, PriorQuizResult } from '@/lib/pbl/v2/types';
+import { connectionsOf } from '@/lib/server/connection-text';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('PBL v2 OpenTask API');
 
@@ -36,7 +38,11 @@ interface OpenTaskRequest {
   priorQuizResults?: PriorQuizResult[];
 }
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let body: OpenTaskRequest;
   try {
     body = (await req.json()) as OpenTaskRequest;
@@ -89,6 +95,6 @@ export async function POST(req: NextRequest) {
       thinkingConfig,
       signal: req.signal,
     }),
-    { signal: req.signal },
+    { signal: req.signal, connections: connectionsOf(resolved) },
   );
 }

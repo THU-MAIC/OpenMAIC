@@ -12,9 +12,11 @@ import {
   type Provider,
   type Scope,
   type State,
+  type EditSource,
   type Position,
 } from './turn-log';
 import { historicalTools, type Marker } from './tool-history';
+import type { FrameConfirmation } from './whiteboard-frame';
 import type { TurnEvent } from './events';
 import type { PreparedTurn } from './execute-turn';
 
@@ -45,23 +47,25 @@ type Checkpoint = {
   summarized: number;
   recent: (Source & { text?: string })[];
 };
-type Entry = { version: 1; state: State } & (
+export type Entry = { version: 1; state: State } & (
   | {
       type: 'accepted';
       question: string;
       instanceId: string;
-      selection?: { discussionActionId?: string };
+      selection?: { sceneId: string; discussionActionId?: string };
     }
   | { type: 'replace'; command: { question: string; position: Position | null; turnSeq: number } }
-  | { type: 'output'; executionId: string; events: TurnEvent[] }
+  | { type: 'output'; executionId: string; events: TurnEvent[]; priorEdit?: State['lastEdit'] }
   | { type: 'checkpoint'; history: Checkpoint }
-  | { type: 'continue' | 'interrupted' | 'heartbeat' | 'progress' | 'leave' | 'stop' }
+  | { type: 'whiteboard_published'; source: EditSource }
+  | { type: 'progress'; command: { frame?: FrameConfirmation } }
+  | { type: 'continue' | 'interrupted' | 'heartbeat' | 'leave' | 'stop' }
 );
 function valid(ok: unknown): asserts ok {
   if (!ok) throw new Error('Invalid Native text history');
 }
 
-async function* records(
+export async function* records(
   db: Queryable,
   scope: Scope,
   id: string,
@@ -264,6 +268,9 @@ async function tail(
             if (e.text) markers.push({ type: 'text', messageId: e.messageId, displayed });
           } else if (
             e.type !== 'action' &&
+            e.type !== 'whiteboard_base' &&
+            e.type !== 'whiteboard_edit' &&
+            e.type !== 'whiteboard_panel' &&
             e.type !== 'cue_user' &&
             e.type !== 'generated' &&
             e.type !== 'step_end'

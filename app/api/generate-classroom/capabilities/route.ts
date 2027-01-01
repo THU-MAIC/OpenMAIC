@@ -1,58 +1,54 @@
 /**
  * GET /api/generate-classroom/capabilities — what a classroom generation job
  * on this server is configured to do, and which uploads it can generate from.
- * Read-only and owner-free; it sits behind the same access-code gate as every
- * other API route.
- *
- * Every fact is derived, never restated: `capabilities` is what the generation
- * pipeline itself reads; `formats` are the upload policy's formats that an
- * extractor available on this server can read (the same check a submission's
- * `materialIds` must pass); the byte caps are the upload route's own limits;
- * `maxCount` and `maxTotalBytes` bound one request's `materialIds`.
+ * Read-only; it sits behind the same access-code gate as every other API
+ * route. The documented form of the Runtime contract's `getGenerationOptions`
+ * (`lib/server/generation-options.ts`) for clients of the headless API.
  */
 import type { NextRequest } from 'next/server';
 
-import { mediaResolutionResponse } from '@/lib/server/model-config/media';
-import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
-import { apiSuccess } from '@/lib/server/api-response';
+import { apiError, apiSuccess, type ApiErrorCode } from '@/lib/server/api-response';
 import {
-  MAX_CLASSROOM_MATERIAL_TOTAL_BYTES,
-  MAX_CLASSROOM_MATERIALS,
-} from '@/lib/server/classroom-materials';
-import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
-import { resolveExtractableMimeTypes } from '@/lib/server/material-extraction/availability';
-import {
-  MATERIAL_DOCUMENT_UPLOAD_LIMIT,
-  MATERIAL_MEDIA_UPLOAD_LIMIT,
-} from '@/lib/server/materials/upload-limits';
-import { WORKBENCH_MATERIAL_FORMATS } from '@/lib/workbench/material-upload-policy';
+  attachOwnerCookies,
+  invalidOwnerCredentialResponse,
+} from '@/lib/server/identity/with-owner';
+import { resolveRequestOwner } from '@/lib/server/identity/resolve';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { isOwnerKnownRetired } from '@/lib/server/identity/retirement';
+import { callRuntime, RuntimeUnavailableError } from '@/lib/server/runtime-forward/forward';
+import type { ErrorBody, GenerationOptions } from '@/runtime/contract/generated/sdk';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  // The formats this caller's document and speech services can read.
-  let extractable: Set<string>;
-  let capabilities: Awaited<ReturnType<typeof resolveServerGenerationCapabilities>>;
+  const owner = await resolveRequestOwner(req);
+  if (!owner.ok) return invalidOwnerCredentialResponse();
+  return attachOwnerCookies(await answerFor(owner.principal, req.signal), owner.setCookies);
+}
+
+async function answerFor(principal: OwnerPrincipal, signal: AbortSignal): Promise<Response> {
+  let answer: Response;
   try {
-    const workspaceId = await requestWorkspaceId(req);
-    extractable = await resolveExtractableMimeTypes({
-      ownerId: workspaceId ?? undefined,
-      forward: false,
+    answer = await callRuntime({
+      operationId: 'getGenerationOptions',
+      // This route tells an identity whose settings moved to an account what it
+      // tells a new one: what the deployment itself can do.
+      principal: (await isOwnerKnownRetired(principal.ownerId))
+        ? { ...principal, assurance: 'minted' }
+        : principal,
+      signal,
     });
-    capabilities = await resolveServerGenerationCapabilities(workspaceId);
   } catch (error) {
-    const refused = mediaResolutionResponse(error, 'Capability discovery');
-    if (refused) return refused;
-    throw error;
+    if (!(error instanceof RuntimeUnavailableError)) throw error;
+    const response = apiError('RUNTIME_UNAVAILABLE', 503, error.message);
+    response.headers.set('Retry-After', '5');
+    return response;
   }
-  return apiSuccess({
-    capabilities,
-    materials: {
-      formats: WORKBENCH_MATERIAL_FORMATS.filter((format) => extractable.has(format.mime)),
-      maxCount: MAX_CLASSROOM_MATERIALS,
-      maxTotalBytes: MAX_CLASSROOM_MATERIAL_TOTAL_BYTES,
-      maxDocumentBytes: MATERIAL_DOCUMENT_UPLOAD_LIMIT,
-      maxMediaBytes: MATERIAL_MEDIA_UPLOAD_LIMIT,
-    },
-  });
+  if (!answer.ok) {
+    const { error } = (await answer.json()) as ErrorBody;
+    if (answer.status === 500) throw new Error(`The Runtime failed: ${error.message}`);
+    return apiError(error.code as ApiErrorCode, answer.status, error.message);
+  }
+  const { capabilities, materials } = (await answer.json()) as GenerationOptions;
+  return apiSuccess({ capabilities, materials });
 }

@@ -1,40 +1,47 @@
 'use client';
+import { studyClient } from '@/lib/pbl/study-client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
-import type { LearningView } from '@/lib/pbl/v3/types';
-import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
+import { toast } from 'sonner';
+import type { PblProject } from '@/runtime/contract/generated/sdk';
 import { useStageStore } from '@/lib/store/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { ProjectHero } from '../project-hero';
 import { ProjectCast } from './project-cast';
 import { PBLWorkspaceLayer } from '../workspace-layer';
 import { ProjectReport } from './project-report';
-import { PBLV3Workspace, pblRequest } from './workspace';
+import { PBLV3Workspace } from './workspace';
 
-type ProjectEntrance = {
-  hero: ProjectHeroDetails;
-  projectChecksum?: string;
-  previewChecksum?: string;
-  started: boolean;
-  studyId?: string | null;
-  reportAvailable?: boolean;
-  companions?: boolean;
-  journey?: LearningView['state']['journey'];
-};
-
-export function PBLV3Container({
-  sceneId,
-  projectChecksum,
-}: {
+interface ProjectEntryProps {
   sceneId: string;
   projectChecksum?: string;
-}) {
+}
+
+export function PBLV3Container(props: ProjectEntryProps) {
+  const { identity } = useWorkbenchShellExtensions();
+  const signIn = identity?.signIn;
+  // In-place sign-in or sign-out invalidates the overview and any open report or workspace.
+  return (
+    <ProjectEntry
+      key={identity?.signedIn ? 'account' : 'guest'}
+      {...props}
+      onSignIn={signIn?.onProjectStart ?? signIn?.onSelect}
+    />
+  );
+}
+
+function ProjectEntry({
+  sceneId,
+  projectChecksum,
+  onSignIn,
+}: ProjectEntryProps & { onSignIn?: () => void }) {
   const stageId = useStageStore((state) => state.stage?.id);
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
-  const [entrance, setEntrance] = useState<ProjectEntrance | null>(null);
+  const [entrance, setEntrance] = useState<PblProject | null>(null);
   const [error, setError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -53,11 +60,8 @@ export function PBLV3Container({
   useEffect(() => {
     if (!stageId) return;
     const controller = new AbortController();
-    void pblRequest<ProjectEntrance>(
-      `/api/pbl/v3?${new URLSearchParams({ project: '1', stageId, sceneId })}`,
-      undefined,
-      controller.signal,
-    )
+    void studyClient
+      .getPblProject({ courseId: stageId, sceneId }, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
         setError('');
@@ -97,6 +101,11 @@ export function PBLV3Container({
   // Only unmount detaches the host; fullscreen changes must never run this cleanup.
   useLayoutEffect(() => () => portalHost?.remove(), [portalHost]);
   const launch = () => {
+    if (entrance?.signInRequired) {
+      if (onSignIn) onSignIn();
+      else toast.info(t('workspace.account.signIn'));
+      return;
+    }
     setInitialEntry(entrance?.started === false);
     setAutoExpand(true);
     setReportOpen(false);
@@ -115,7 +124,7 @@ export function PBLV3Container({
         (entrance?.companions ? (
           <ProjectCast
             details={entrance.hero}
-            journey={entrance.journey}
+            journey={entrance.journey === 'four-stage' ? 'four-stage' : undefined}
             started={entrance.started}
             completed={!!entrance.reportAvailable}
             onReport={

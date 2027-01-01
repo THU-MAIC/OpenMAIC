@@ -17,6 +17,7 @@ import {
 } from '@/lib/server/agent-runtime/interactive-runtime';
 import * as proxy from '@/lib/server/proxy-fetch';
 import type { Scene, SlideContent } from '@/lib/types/stage';
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 
 function slide(id: string, order: number, title = id): Scene {
   return {
@@ -940,6 +941,29 @@ describe('generation and deck tools', () => {
     ]);
   });
 
+  it('duplicates the project design with a new scene ID and no learner history', async () => {
+    const source = { ...legacyPBLSceneFixture, stageId: 'stage-test', order: 1 };
+    const current = state(document([source]));
+    const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');
+    await duplicate.execute('duplicate-project', {
+      stageId: 'stage-test',
+      templateSceneId: source.id,
+      targetOrder: 2,
+    } as never);
+    const [original, copy] = current.get()!.scenes;
+    expect(original.content).toEqual(legacyPBLSceneFixture.content);
+    expect(copy.id).not.toBe(source.id);
+    expect(copy.content).not.toHaveProperty('projectConfig');
+    expect(copy.content).toMatchObject({
+      projectV2: {
+        title: source.title,
+        uiPhase: 'hero',
+        threads: [{ messages: [] }],
+        milestones: [{ status: 'active', microtasks: [{ status: 'todo' }] }, { status: 'locked' }],
+      },
+    });
+  });
+
   it('makes duplicate_scene idempotent for a replayed call id', async () => {
     const source = slide('source', 1);
     if (source.content.type !== 'slide') throw Error();
@@ -964,6 +988,41 @@ describe('generation and deck tools', () => {
     if (copy?.type !== 'slide') throw Error();
     expect(copy.canvas.elements).toEqual([frame]);
     expect(current.get()?.scenes[0]?.content).toEqual(source.content);
+  });
+
+  it('copies the actions with duplicate_scene only when asked, without the narration audio', async () => {
+    const source = slide('source', 1);
+    source.actions = [
+      {
+        id: 's1',
+        type: 'speech',
+        text: 'Look here.',
+        audioId: 'ast_1',
+        audioUrl: 'ast_1',
+      } as never,
+      { id: 'f1', type: 'spotlight', elementId: 'title' },
+    ];
+    const current = state(document([source]));
+    const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');
+    const params = { stageId: 'stage-test', templateSceneId: 'source' };
+    await duplicate.execute('plain', { ...params, targetOrder: 2 } as never);
+    const answer = await duplicate.execute('full', {
+      ...params,
+      targetOrder: 3,
+      includeActions: true,
+    } as never);
+
+    const [first, plain, full] = current.get()!.scenes;
+    expect(first!.actions).toEqual(source.actions);
+    expect(plain!.actions).toEqual([]);
+    expect(full!.actions).toEqual([
+      { id: expect.any(String), type: 'speech', text: 'Look here.' },
+      { id: expect.any(String), type: 'spotlight', elementId: 'title' },
+    ]);
+    const ids = full!.actions!.map((action) => action.id);
+    expect(new Set([...ids, 's1', 'f1']).size).toBe(4);
+    expect(answer.details).toMatchObject({ actions: 2 });
+    expect(answer.content[0]).toMatchObject({ text: expect.stringContaining('generate_tts') });
   });
 
   it('renumbers scenes and outline entries together for reorder and delete', async () => {

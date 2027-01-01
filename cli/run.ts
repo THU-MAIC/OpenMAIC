@@ -11,13 +11,18 @@ import type { CommandReceipt, StartGenerationBody } from '../runtime/contract/ge
 import { usage, wholeNumber, type Command, type Context, type Values } from './command';
 import { RuntimeConnection, type ConnectionTimings } from './connection';
 import { CliError, EXIT } from './errors';
+import { EXPORT_COMMANDS } from './exports';
 import { follow } from './follow';
 import { LIBRARY_COMMANDS } from './library';
 import { MATERIAL_COMMANDS, MATERIAL_OPTIONS, materialsOf } from './materials';
+import { MODEL_COMMANDS } from './models';
 import { listText, nextStep, Output, outlineText, snapshotText, type Writer } from './output';
+import { PROFILE_COMMANDS } from './profile';
 import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
 import { SESSION_COMMANDS } from './sessions';
+import { SKILL_COMMANDS } from './skills';
+import { STUDY_COMMANDS, STUDY_HELP } from './studies';
 import { localTarget, type Env } from './target';
 
 const HELP = `Usage: openmaic <command> [options]
@@ -67,6 +72,8 @@ const HELP = `Usage: openmaic <command> [options]
   sessions delete <id>         Stop the agent and delete the conversation
       --yes                    Do it. Without it, only show what would be deleted
 
+${STUDY_HELP}
+
   materials upload <file>      Upload a file to the library and print its id
   materials list               All materials, the newest first
   materials show <id>          A material and whether it is processed
@@ -88,13 +95,59 @@ const HELP = `Usage: openmaic <command> [options]
   courses delete <id>          Delete a course for good: it cannot be restored
       --yes                    Do it. Without it, only show what would be deleted
 
+  export <course-id>           Make a file of a course and save it
+      --format <format>        What to make:
+                                 course-package  The whole course with its media
+                                                 (.maic.zip), to import it again.
+                                                 The default
+                                 pptx            The slides as a PowerPoint file
+                                 resource-pack   The slides and the interactive
+                                                 pages, as a ZIP
+                                 html            The course as one page that
+                                                 opens without a network
+                                 script-md       What the teacher says, as
+                                                 Markdown
+                                 script-docx     The same as a Word document
+                                 video           An MP4 video
+                                 video-project   A Hyperframes ZIP
+                                 subtitles-srt   SubRip subtitles
+                                 subtitles-vtt   WebVTT subtitles
+    --resolution <size>        720p, 1080p (default), 4k
+    --fps <rate>               24, 30 (default), 60
+    --quality <preset>         draft, standard (default), high
+    --burn-in-subtitles        Show subtitles in the video
+      --slides-only            pptx, resource-pack: leave out the pages that stand
+                               for quizzes, projects and interactive pages
+      --narration              html: with the recorded narration and the videos
+      --language <language>    Language of the words around the course, such as
+                               en-US. Default: the language of this terminal
+      -o, --output <file>      Save it as this new file. Default: the name of the
+                               course, in the current directory
+
   folders list                 The folders of the library
   folders create <name>        Create a folder and print its id
   folders rename <id> <name>   Give a folder another name
   folders delete <id>          Delete a folder. Its courses are not deleted:
                                they stay in the library, in no folder
 
-Whose courses, folders, materials and conversations these are:
+  models list                  The providers, what each slot uses and what is locked
+  models set <slot> <provider:model>
+                               Use this model for a slot. "off" turns the slot off
+  models test <provider>       Try a provider with its stored key; it may cost a little
+      --model <id>             With this model
+
+  skills list                  The skills the agent can follow
+  skills add <folder or zip>   Add a skill: a folder with a SKILL.md, or a zip of one.
+                               Only the SKILL.md is kept. Prints its id
+  skills remove <name>         Remove a skill you added
+
+  profile show                 What the teachers and agents know about you
+  profile set                  Change it; at least one of:
+      --nickname <name>        What they call you ("" removes it)
+      --bio <text>             What they should know about you ("" removes it)
+
+Whose courses, folders, materials, conversations, studies, models, skills
+and profile these are:
   Those of this installation. The web app shows the same ones when it runs for a
   single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
   one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
@@ -269,12 +322,27 @@ const GENERATION_COMMANDS: Record<string, Command> = {
 const COMMANDS: Record<string, Command> = {
   ...GENERATION_COMMANDS,
   ...SESSION_COMMANDS,
+  ...STUDY_COMMANDS,
   ...MATERIAL_COMMANDS,
   ...LIBRARY_COMMANDS,
+  ...MODEL_COMMANDS,
+  ...SKILL_COMMANDS,
+  ...PROFILE_COMMANDS,
+  ...EXPORT_COMMANDS,
 };
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders'];
+const GROUPS = [
+  'runs',
+  'sessions',
+  'studies',
+  'materials',
+  'courses',
+  'folders',
+  'models',
+  'skills',
+  'profile',
+];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },

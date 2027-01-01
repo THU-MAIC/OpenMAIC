@@ -1,6 +1,14 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, useDeferredValue, useCallback } from 'react';
+import {
+  useState,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useDeferredValue,
+  useCallback,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -63,7 +71,7 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
+import { discardGenerationRun, RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
@@ -98,6 +106,7 @@ import {
   type DeleteFolderMode,
 } from '@/lib/utils/stage-storage';
 import { apiRenameStage } from '@/lib/live/server-api';
+import { useCourseMove } from '@/lib/workbench/use-course-move';
 import type { FolderRecord } from '@/lib/types/folder';
 import { displayNameWidth, FOLDER_NAME_MAX_WIDTH } from '@/lib/utils/folder-name-validation';
 import { FolderCard } from '@/components/discovery/folder-card';
@@ -116,30 +125,24 @@ import { ThumbnailSkeleton } from '@/components/discovery/thumbnail-skeleton';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
-import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
-import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
+import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import { ErrorAction } from '@/components/error-action';
+import { useBrand } from '@/lib/brand/brand-context';
 
 const log = createLogger('Home');
 
 const RECENT_OPEN_STORAGE_KEY = 'recentClassroomsOpen';
 const INTERACTIVE_MODE_STORAGE_KEY = 'interactiveModeEnabled';
 
-// PPTX import is still scaffolding: `useImportPptx` has no `onImported` consumer
-// yet, so the flow only logs the parsed slides. Hide the entry point behind a
-// flag until it's wired end-to-end, so the UI doesn't expose a no-op button.
-const PPTX_IMPORT_ENABLED = isPptxImportEnabled();
-
 interface FormState {
   requirement: string;
   interactiveMode: boolean;
-  vocationalTestMode: boolean;
 }
 
 const initialFormState: FormState = {
   requirement: '',
   interactiveMode: false,
-  vocationalTestMode: false,
 };
 
 /** The Classic home rendered at `/` when the workbench entry is off. */
@@ -193,12 +196,22 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   // instead of staying invisible.
   const heroEnter = (classes: string) =>
     `animate-in fill-mode-both ease-out motion-reduce:animate-none ${classes}`;
-  const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
+  const settingsHidden = useIsHidden('settings');
+  const { classicHome: slots } = useWorkbenchShellExtensions();
+  const brand = useBrand();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
   >(undefined);
+  const [voiceSettingsError, setVoiceSettingsError] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('settings') !== 'tts') return;
+    setSettingsSection('tts');
+    setSettingsOpen(true);
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
 
   // Generation needs the course slots it resolves (outline, content, actions)
   // to name a model, whether or not the llm root does (the server's view;
@@ -233,7 +246,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   }, []);
 
   const [themeOpen, setThemeOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   // True while the Generate click starts the run. Doubles as the guard flag
   // that freezes the course material set for the duration of the start and as
   // the switch that disables the toolbar's add/remove/Retry affordances, so
@@ -241,7 +254,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   const [preparingGenerate, setPreparingGenerate] = useState(false);
   const [classrooms, setClassrooms] = useState<StageListItem[]>([]);
   // First-slide thumbnails load lazily, per card near the viewport: the list
-  // renders as soon as /api/stages answers, never behind every course's
+  // renders as soon as the course list answers, never behind every course's
   // document and media.
   const { thumbnails, requestThumbnail, retainThumbnails } = useCourseThumbnails();
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -314,44 +327,15 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     }
   };
   const loadLibrary = () => Promise.all([loadClassrooms(), loadFolders()]);
+  const readLibrary = useEffectEvent(loadLibrary);
   useLibraryRecovery({
     failed: failedReads.courses || failedReads.folders,
     shown: coursesRead,
     read: loadLibrary,
   });
 
-  // Capture the active folder when an import starts so the imported course
-  // lands in that folder, not whichever folder is active when the async import
-  // resolves (the user may have navigated away in the meantime).
-  const importFolderRef = useRef<string | undefined>(undefined);
-  const handleImportSuccess = async (importedStageId: string) => {
-    const folderId = importFolderRef.current;
-    importFolderRef.current = undefined;
-    // File the imported course into the folder that was active when the
-    // import began, before refreshing the list so the card appears in place.
-    if (folderId) {
-      try {
-        await setStageFolder(importedStageId, folderId);
-      } catch (err) {
-        log.error('Failed to assign imported course to folder:', err);
-        toast.error(t('classroom.moveFailed'));
-      }
-    }
-    await loadClassrooms();
-  };
   const { importing, fileInputRef, triggerFileSelect, handleFileChange } =
-    useImportClassroom(handleImportSuccess);
-  const triggerImport = () => {
-    importFolderRef.current = currentFolderId;
-    triggerFileSelect();
-  };
-
-  const {
-    importing: pptxImporting,
-    fileInputRef: pptxFileInputRef,
-    triggerFileSelect: triggerPptxFileSelect,
-    handleFileChange: handlePptxFileChange,
-  } = useImportPptx();
+    useImportClassroom(currentFolderId);
 
   // Behind an access-code gate these reads are refused (401) until the code
   // is accepted, and a refused load would surface as a persistence error.
@@ -369,16 +353,26 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // Read sessionStorage on the client only (avoids SSR hydration mismatch).
     // Both reads resolve before flipping `hydrated`, so the hero layout does
     // not thrash as each lands independently.
-    void Promise.all([loadClassrooms(), loadFolders()]).finally(() => setHydrated(true));
+    void readLibrary().finally(() => setHydrated(true));
 
-    // Courses can arrive in the background (the one-way import of what this
-    // browser stored before persistence moved to the server).
-    const onLibraryChanged = () => {
-      void Promise.all([loadClassrooms(), loadFolders()]);
-    };
+    // Courses can arrive in the background: an imported package, and what this
+    // browser stored before persistence moved to the server.
+    const onLibraryChanged = () => void readLibrary();
     window.addEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
 
+    // Returning to a tab can fire both events for the same visit.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onReturn = () => {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(onLibraryChanged, 200);
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+
     return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
       window.removeEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
     };
   }, [gateOpen]);
@@ -485,6 +479,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       await loadClassrooms();
     }
   };
+
+  const moveCourse = useCourseMove(folders, handleMoveCourse);
 
   // From the move-menu's "new folder" entry: remember the course, then open the
   // folder dialog. The actual create+move happens in handleCreateFolder once the
@@ -598,8 +594,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     if (preparingGenerate) return;
     const version = materialNoticeVersion.current;
     const refusal = await courseMaterials.add(files);
-    if (version === materialNoticeVersion.current) {
-      setMaterialNotice(refusal ? materialMessage(refusal) : null);
+    // A successful attachment can share a selection with refused files.
+    if (refusal && version === materialNoticeVersion.current) {
+      setMaterialNotice(materialMessage(refusal));
     }
   };
 
@@ -615,11 +612,12 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // surfaces through the toolbar's single Configure-Provider affordance.
     if (preparingGenerate) return;
     if (!form.requirement.trim()) {
-      setError(t('upload.requirementRequired'));
+      setError({ text: t('upload.requirementRequired') });
       return;
     }
 
     setError(null);
+    setVoiceSettingsError(false);
 
     // The set is frozen while the run starts (`preparingGenerate` makes add,
     // remove and Retry inert), from the ready materials in their order.
@@ -636,8 +634,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       const run = await startClassicRun({
         requirement: form.requirement,
         materialIds,
-        interactive: form.vocationalTestMode ? true : form.interactiveMode,
-        taskEngine: form.vocationalTestMode,
+        interactive: form.interactiveMode,
         capabilities,
       });
       router.push(`/generation-preview?run=${encodeURIComponent(run.id)}`);
@@ -645,9 +642,15 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       log.error('Error starting generation:', err);
       setError(
         err instanceof RunStartRefusedError
-          ? t(err.reason, err.values)
-          : runErrorText(err, t, 'upload.generateFailed'),
+          ? { text: t(err.reason, err.values) }
+          : {
+              text: runErrorText(err, t, 'upload.generateFailed'),
+              code: err instanceof RunApiError ? err.errorCode : undefined,
+            },
       );
+      if (err instanceof RunApiError) {
+        setVoiceSettingsError(err.errorCode === 'QWEN_VC_RECLONE_REQUIRED');
+      }
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
       // this is normally a no-op on the way out).
@@ -713,10 +716,14 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       materialNotice={materialNotice}
       onMaterialClose={clearMaterialNotice}
       materialsLocked={preparingGenerate}
-      onSettingsOpen={(section) => {
-        setSettingsSection(section);
-        setSettingsOpen(true);
-      }}
+      onSettingsOpen={
+        settingsHidden
+          ? undefined
+          : (section) => {
+              setSettingsSection(section);
+              setSettingsOpen(true);
+            }
+      }
     />
   );
 
@@ -729,19 +736,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       <input
         ref={fileInputRef}
         type="file"
-        accept=".zip"
+        accept=".zip,.pptx"
         onChange={handleFileChange}
         className="hidden"
       />
-      {PPTX_IMPORT_ENABLED && (
-        <input
-          ref={pptxFileInputRef}
-          type="file"
-          accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          onChange={handlePptxFileChange}
-          className="hidden"
-        />
-      )}
       {mobile && (
         <button
           type="button"
@@ -825,19 +823,30 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
-        <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
-
-        {/* Settings Button */}
-        <div className="home-desktop-settings relative">
-          <button
-            aria-label={t('settings.title')}
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
-        </div>
+        {slots?.tools ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            {slots.tools}
+          </>
+        ) : null}
+        {!settingsHidden ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            <div className="home-desktop-settings relative">
+              <button
+                aria-label={t('settings.title')}
+                onClick={() => setSettingsOpen(true)}
+                className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              >
+                <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+              </button>
+            </div>
+          </>
+        ) : null}
       </div>
+      {slots?.corner && !mobile ? (
+        <div className="fixed top-4 left-4 z-50">{slots.corner}</div>
+      ) : null}
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {
@@ -868,14 +877,37 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       >
         {/* ── Logo ── */}
         <div className="home-brand relative">
-          <img
-            src="/logo-horizontal.png"
-            alt="OpenMAIC"
-            className={cn(
-              'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
-              heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
-            )}
-          />
+          {brand.logoHasWordmark ? (
+            <img
+              src={brand.logoSrc}
+              alt={brand.productName}
+              className={cn(
+                'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
+                heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
+              )}
+            />
+          ) : (
+            // A mark without a wordmark gets the product name beside it, as on the workspace home.
+            <div
+              className={cn(
+                'home-brand-lockup mb-2 flex items-center gap-3',
+                heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
+              )}
+            >
+              <img src={brand.markSrc} alt="" className="size-12 md:size-16" />
+              <span
+                className="text-2xl font-semibold tracking-tight md:text-3xl"
+                style={{ color: brand.themeColor }}
+              >
+                {brand.productName}
+              </span>
+            </div>
+          )}
+          {slots?.badge ? (
+            <div className="absolute start-full top-0 ms-1.5 mt-2.5 md:ms-2 md:mt-3.5">
+              {slots.badge}
+            </div>
+          ) : null}
         </div>
 
         {mobile && <h1 className="home-mobile-heading">{t('home.mobileTitle')}</h1>}
@@ -1014,54 +1046,6 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           </div>
         </div>
 
-        {showVocationalTestUi && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="mt-2 flex w-full justify-start px-1"
-          >
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={form.vocationalTestMode}
-                  onClick={() => updateForm('vocationalTestMode', !form.vocationalTestMode)}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-2 rounded-full border px-2.5 text-[11px] font-medium transition-colors',
-                    form.vocationalTestMode
-                      ? 'border-cyan-400/70 bg-cyan-50 text-cyan-700 shadow-[0_0_10px_rgba(6,182,212,0.16)] dark:bg-cyan-950/40 dark:text-cyan-300'
-                      : 'border-border/70 bg-background/70 text-muted-foreground hover:border-cyan-300/60 hover:text-cyan-700 dark:hover:text-cyan-300',
-                  )}
-                >
-                  <span className="rounded-full bg-cyan-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-normal text-cyan-700 dark:bg-cyan-900/45 dark:text-cyan-300">
-                    测试功能
-                  </span>
-                  <Sparkles className="size-3.5" />
-                  <span>职教任务</span>
-                  <span
-                    className={cn(
-                      'relative h-3.5 w-6 rounded-full transition-colors',
-                      form.vocationalTestMode ? 'bg-cyan-500' : 'bg-muted-foreground/25',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'absolute left-0.5 top-0.5 size-2.5 rounded-full bg-white transition-transform',
-                        form.vocationalTestMode ? 'translate-x-2.5' : 'translate-x-0',
-                      )}
-                    />
-                  </span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-xs">
-                从当前输入框提交职教实操训练测试
-              </TooltipContent>
-            </Tooltip>
-          </motion.div>
-        )}
-
         {/* ── Error ── */}
         <AnimatePresence>
           {error && (
@@ -1069,9 +1053,28 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="home-error mt-3 w-full p-3 bg-destructive/10 border border-destructive/20 rounded-lg"
+              className="home-error mt-3 flex w-full flex-wrap items-center justify-end gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3 text-card-foreground dark:bg-input/30"
             >
-              <p className="text-sm text-destructive">{error}</p>
+              <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5">
+                <AlertCircle
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+                <p className="min-w-0 break-words text-sm">{error.text}</p>
+              </div>
+              {voiceSettingsError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsSection('tts');
+                    setSettingsOpen(true);
+                  }}
+                  className="shrink-0 text-sm font-medium text-destructive underline"
+                >
+                  {t('settings.title')}
+                </button>
+              )}
+              <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1256,7 +1259,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
 
             <button
               data-testid="home-course-import"
-              onClick={triggerImport}
+              onClick={triggerFileSelect}
               disabled={importing}
               className="group/import grid grid-cols-[auto_0fr] hover:grid-cols-[auto_1fr] items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/50 transition-all duration-200 cursor-pointer"
             >
@@ -1265,18 +1268,6 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                 {t('import.classroom')}
               </span>
             </button>
-            {PPTX_IMPORT_ENABLED && (
-              <button
-                onClick={triggerPptxFileSelect}
-                disabled={pptxImporting}
-                className="group/import-pptx grid grid-cols-[auto_0fr] hover:grid-cols-[auto_1fr] items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/50 transition-all duration-200 cursor-pointer"
-              >
-                <Presentation className="size-3" />
-                <span className="overflow-hidden opacity-0 group-hover/import-pptx:opacity-100 transition-opacity duration-200 whitespace-nowrap">
-                  {t('import.pptx')}
-                </span>
-              </button>
-            )}
             {/* New folder — round icon button, matches the import/upload affordances. */}
             {!currentFolderId && !isSearching && (
               <button
@@ -1404,7 +1395,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                               onOpen={() => setCurrentFolderId(folder.id)}
                               onRename={handleRenameFolder(folder)}
                               onDelete={(mode) => confirmDeleteFolder(folder, mode)}
-                              onDropCourse={(stageId) => handleMoveCourse(stageId, folder.id)}
+                              onDropCourse={(stageId) => {
+                                const course = classrooms.find(({ id }) => id === stageId);
+                                if (course) void moveCourse(course, folder.id);
+                              }}
                             />
                           </motion.div>
                         ))}
@@ -1471,7 +1465,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                                   variant={mobile ? 'items' : 'icon'}
                                   folders={folders}
                                   currentFolderId={classroom.folderId}
-                                  onMove={(folderId) => handleMoveCourse(classroom.id, folderId)}
+                                  onMove={(folderId) => void moveCourse(classroom, folderId)}
                                   onCreateAndMove={handleCreateAndMove(classroom.id)}
                                 />
                                 {/* Search view: show the owning folder as a badge. */}
@@ -1582,17 +1576,19 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                       label={t('toolbar.interactiveModeLabel')}
                       onPressedChange={(pressed) => updateForm('interactiveMode', pressed)}
                     />
-                    <button
-                      type="button"
-                      className="flex h-11 items-center gap-2 text-sm"
-                      onClick={() => {
-                        setMobileOptionsOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      <Settings size={18} />
-                      {t('home.allSettings')}
-                    </button>
+                    {!settingsHidden ? (
+                      <button
+                        type="button"
+                        className="flex h-11 items-center gap-2 text-sm"
+                        onClick={() => {
+                          setMobileOptionsOpen(false);
+                          setSettingsOpen(true);
+                        }}
+                      >
+                        <Settings size={18} />
+                        {t('home.allSettings')}
+                      </button>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">{t('home.examplesLabel')}</p>
                     <div className="flex flex-wrap gap-2">
                       {['home.examplePython', 'home.exampleFourier'].map((key) => (
@@ -1632,7 +1628,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           libraryUnavailable ? 'pt-5' : 'pt-12',
         )}
       >
-        OpenMAIC Open Source Project
+        {slots?.footer ?? 'OpenMAIC Open Source Project'}
       </div>
     </div>
   );
@@ -1657,6 +1653,9 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const nameBefore = useRef('');
+  // What is being typed; without it the stored bio shows.
+  const [bioDraft, setBioDraft] = useState<string | null>(null);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1680,12 +1679,14 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
 
   const startEditName = () => {
     setNameDraft(nickname);
+    nameBefore.current = nickname;
     setEditingName(true);
     setTimeout(() => nameInputRef.current?.focus(), 50);
   };
 
   const commitName = () => {
-    setNickname(nameDraft.trim());
+    // Unless it was edited, a name another device saved meanwhile stays.
+    if (nameDraft.trim() !== nameBefore.current) setNickname(nameDraft.trim());
     setEditingName(false);
   };
 
@@ -1909,8 +1910,12 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
 
                 {/* Bio */}
                 <UITextarea
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
+                  value={bioDraft ?? bio}
+                  onChange={(e) => {
+                    setBioDraft(e.target.value);
+                    setBio(e.target.value);
+                  }}
+                  onBlur={() => setBioDraft(null)}
                   placeholder={t('profile.bioPlaceholder')}
                   maxLength={200}
                   rows={2}
@@ -1981,6 +1986,8 @@ function ClassroomCard({
   onClick: () => void;
 }) {
   const { t } = useI18n();
+  // The server refuses every change to a course another owner has.
+  const own = classroom.isOwner !== false;
   const thumbRef = useRef<HTMLDivElement>(null);
   const [thumbWidth, setThumbWidth] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -2046,7 +2053,7 @@ function ClassroomCard({
           onClick();
       }}
       onClick={confirmingDelete ? undefined : onClick}
-      draggable={!mobile && !confirmingDelete && !editing && !pendingCourse}
+      draggable={!mobile && !confirmingDelete && !editing && !pendingCourse && own}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/stage-id', classroom.id);
         e.dataTransfer.effectAllowed = 'move';
@@ -2120,7 +2127,7 @@ function ClassroomCard({
 
         {/* Delete — top-right, only on hover */}
         <AnimatePresence>
-          {!mobile && !confirmingDelete && (
+          {!mobile && !confirmingDelete && own && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -2227,7 +2234,7 @@ function ClassroomCard({
             <TooltipTrigger asChild>
               <p
                 className="font-medium text-[15px] truncate text-foreground/90 min-w-0 cursor-text"
-                onDoubleClick={pendingCourse ? undefined : startRename}
+                onDoubleClick={pendingCourse || !own ? undefined : startRename}
               >
                 {classroom.name}
               </p>
@@ -2274,7 +2281,7 @@ function ClassroomCard({
           </div>
         </div>
       )}
-      {mobile && !confirmingDelete && (
+      {mobile && !confirmingDelete && own && (
         <div className="home-mobile-card-actions" onClick={(event) => event.stopPropagation()}>
           <DropdownMenu
             onOpenChange={(open) => {

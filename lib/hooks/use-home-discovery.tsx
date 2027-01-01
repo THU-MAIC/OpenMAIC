@@ -17,8 +17,8 @@
  *
  * The reference (live deployment) also renders the Discover/featured feed
  * through this hook and branches on `isLiveMode`. This workspace is
- * self-deploy and single-owner: `listStages` reads the owner's library,
- * every course is the user's own (`isOwner` is absent), and there is no
+ * self-deploy: `listStages` reads the owner's library, where only a course a
+ * library provider added is not the user's own (`isOwner: false`), and there is no
  * Discover feed to render — the workspace's discover-only mode therefore
  * leaves the feed slot empty, exactly as the reference does outside live mode.
  */
@@ -36,13 +36,18 @@ import {
   listFolders,
   createFolder,
   setStageFolder,
+  LIBRARY_CHANGED_EVENT,
   type StageListItem,
 } from '@/lib/utils/stage-storage';
 import type { FolderRecord } from '@/lib/types/folder';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
+import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
 import { createCoalescedLatestLoader } from '@/lib/workbench/course-discovery-sync';
 
 const log = createLogger('HomeDiscovery');
+
+/** How long changes made elsewhere gather before the lists are read again. */
+export const LIBRARY_SETTLE_MS = 1_000;
 
 export type HomeDiscoveryState = 'loading' | 'ready' | 'error';
 
@@ -64,11 +69,8 @@ export interface HomeDiscoveryOptions {
   readonly mode?: HomeDiscoveryMode;
 }
 
-/** The subset of `StageListItem` the workspace reads. */
-export interface DiscoveryCourse extends StageListItem {
-  /** `false` = saved from Discover; `true`/absent = the user's own. */
-  readonly isOwner?: boolean;
-}
+/** A course as the workspace reads it. */
+export type DiscoveryCourse = StageListItem;
 
 export interface HomeDiscovery {
   /** The user's classrooms, in the API's own order (newest-first is a view concern). */
@@ -176,22 +178,14 @@ export function useHomeDiscovery({
     read: reload,
   });
 
-  // ZIP import. This build has no folder navigation (courses live in the
-  // workspace's nav tree), so an import lands unfiled; the list refresh below
-  // is the whole follow-up.
+  // This build has no folder navigation (courses live in the workspace's nav
+  // tree), so an imported course lands unfiled.
   const {
-    importing: isImporting,
+    importing,
     fileInputRef: importFileInputRef,
-    triggerFileSelect,
+    triggerFileSelect: triggerImport,
     handleFileChange: handleImportFileChange,
-  } = useImportClassroom(async () => {
-    // The import hook already toasts success; refresh the authoritative list
-    // so the new course appears in every shell reading it.
-    await loadClassrooms();
-  });
-  const triggerImport = () => {
-    triggerFileSelect();
-  };
+  } = useImportClassroom();
 
   // Behind an access-code gate these reads are refused (401) until the code
   // is accepted, and a refused first load would surface as a persistence
@@ -208,13 +202,51 @@ export function useHomeDiscovery({
 
     void Promise.all([loadClassrooms(), loadFolders()]);
 
-    const onAuthChange = () => {
+    const onLibraryChanged = () => {
       void loadClassrooms();
       void loadFolders();
     };
-    window.addEventListener('auth-change', onAuthChange);
-    return () => window.removeEventListener('auth-change', onAuthChange);
+    window.addEventListener('auth-change', onLibraryChanged);
+    // A course package was imported, or what this browser stored earlier.
+    window.addEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
+    return () => {
+      window.removeEventListener('auth-change', onLibraryChanged);
+      window.removeEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
+    };
   }, [gateOpen, loadClassrooms, loadFolders]);
+
+  // What another window, the command line or the agent changes. A hidden page
+  // reads once it is looked at again.
+  useEffect(() => {
+    if (!gateOpen) return;
+    let stale = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const read = () => {
+      timer = null;
+      if (document.hidden) return;
+      stale = false;
+      void reload();
+    };
+    const announced = () => {
+      stale = true;
+      timer ??= setTimeout(read, LIBRARY_SETTLE_MS);
+    };
+    const onVisibility = () => {
+      if (stale) announced();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const notifications = watchOwnerNotifications({
+      onCaughtUp: announced,
+      onChange: ({ type }) => {
+        if (type === 'course' || type === 'folder') announced();
+      },
+    });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      notifications.close();
+      if (timer) clearTimeout(timer);
+    };
+  }, [gateOpen, reload]);
 
   const deleteCourse = useCallback(
     async (id: string): Promise<boolean> => {
@@ -267,7 +299,7 @@ export function useHomeDiscovery({
     <input
       ref={importFileInputRef}
       type="file"
-      accept=".zip"
+      accept=".zip,.pptx"
       className="hidden"
       onChange={handleImportFileChange}
     />
@@ -280,7 +312,7 @@ export function useHomeDiscovery({
     reload,
     importInput,
     triggerImport,
-    importing: isImporting,
+    importing,
     folders,
     createFolder: handleCreateFolder,
     moveCourse: handleMoveCourse,

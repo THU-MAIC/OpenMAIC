@@ -23,13 +23,17 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
-import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils/cn';
 import { composerFilesFromClipboard } from '@/lib/workbench/composer-file-transfer';
 import { visibleAttachments } from '@/lib/workbench/composer-attachments';
 import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
-import { commandFailureText, workbenchSessions } from '@/lib/workbench/session-client';
+import { useErrorToast } from '@/components/error-action';
+import {
+  commandFailureCode,
+  commandFailureText,
+  workbenchSessions,
+} from '@/lib/workbench/session-client';
 import {
   COMPOSER_SEND_ARIA_KEYSHORTCUTS,
   composerKeyEventOf,
@@ -56,6 +60,7 @@ import {
   focusComposerWhenShown,
   type ComposerInputHandle,
 } from '@/components/workbench/composer-input';
+import { useMenuDismissal } from './use-composer-draft';
 import { useInlineMentions } from '@/components/workbench/use-inline-mentions';
 import {
   expandMentions,
@@ -137,6 +142,7 @@ export function ProLaunchPanel({
   onPromptSeedConsumed?: (key: number) => void;
 }) {
   const { t } = useI18n();
+  const errorToast = useErrorToast();
   const [prompt, setPrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
   /** Invalidates a slow create when this panel is reset or sends again. */
@@ -200,6 +206,8 @@ export function ProLaunchPanel({
   }, []);
   /** Mirrors `mentionDismissed`: see `WorkbenchChat` for why a pick needs it. */
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  useMenuDismissal(prompt, slashDismissed, setSlashDismissed);
+  useMenuDismissal(prompt, mentionDismissed, setMentionDismissed);
   /**
    * Classrooms named for this first message.
    *
@@ -485,7 +493,10 @@ export function ProLaunchPanel({
     } catch (error) {
       if (requestGeneration.current !== generation || left.current) return;
       sending.current = false;
-      toast.error(commandFailureText(error, t, 'workbench.launch.createFailed'));
+      errorToast(
+        commandFailureText(error, t, 'workbench.launch.createFailed'),
+        commandFailureCode(error),
+      );
       setSubmitting(false);
     }
   }

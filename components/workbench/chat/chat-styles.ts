@@ -421,8 +421,9 @@ export const wbStyles = {
       'pointer-events-none absolute inset-x-0 -top-3 h-3 bg-gradient-to-t from-background to-transparent',
   },
   // The vertical offset is the caller's, so one style serves both composer modes.
+  // Below the composer's footer (z-20), whose menus open upwards over it.
   scrollToBottom:
-    'absolute left-1/2 z-30 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-full border border-[var(--wb-line)] bg-[var(--wb-surface-raised)] px-2.5 py-1 text-[length:var(--wb-text-xs)] text-[var(--wb-text-muted)] shadow-sm transition-colors hover:text-[var(--wb-text)]',
+    'absolute left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-full border border-[var(--wb-line)] bg-[var(--wb-surface-raised)] px-2.5 py-1 text-[length:var(--wb-text-xs)] text-[var(--wb-text-muted)] shadow-sm transition-colors hover:text-[var(--wb-text)]',
 } as const;
 
 /**

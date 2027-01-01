@@ -4,8 +4,14 @@
  *
  * Reads are `GET`s. Every change is a command: its own `POST` with its own
  * body schema, an `Idempotency-Key` header, and the shared
- * {@link CommandReceipt} as its answer. The one other method is `PUT`, which
- * stores the bytes of its body where its path says, however often it is sent. A
+ * {@link CommandReceipt} as its answer. A `POST` without a key is a call: it asks
+ * a service for something, or changes what lies there or what the installation
+ * shares, and answers what came of it; repeated, it does so again. An edit of a
+ * course has no key either: it sets what it names, and sent again it sets the
+ * same. The one other
+ * method is `PUT`, which stores its body, raw bytes or JSON, where its path says:
+ * sending it again changes nothing, so it needs no key, and the last one sent
+ * stands. A
  * resource's current state is read with its sequence number, from a snapshot or
  * a list; one whose changes are events of their own (`generations`, `sessions`)
  * has a resumable event stream too. The notification stream says only which
@@ -13,6 +19,7 @@
  */
 import { Type, type TObject, type TSchema } from 'typebox';
 
+import { accountOperations, accountSchemas } from './account-operations';
 import { pblWorkspaceOperations, pblWorkspaceSchemas } from './pbl-workspace';
 import { pblStudyOperations } from './pbl-operations';
 import {
@@ -33,7 +40,13 @@ import {
 } from './schema/pbl-studies';
 import {
   ClassroomChatId,
+  ClassroomChatList,
+  ListClassroomChatsQuery,
   ClassroomChatPosition,
+  ClassroomChatAction,
+  ClassroomChatOutcome,
+  ClassroomWhiteboardFrame,
+  PublishClassroomWhiteboardBody,
   ClassroomChatControllerToken,
   ClassroomChatSelection,
   StartClassroomChatBody,
@@ -69,26 +82,44 @@ import {
   GenerationSnapshot,
   GenerationState,
   GenerationStreamFrame,
+  ListGenerationsQuery,
   OutlineReview,
   RetryGenerationBody,
   SceneOutline,
   StartGenerationBody,
+  StartMediaGenerationBody,
 } from './schema/generations';
 import { ConnectionFile } from './schema/connection';
 import {
+  CopyCourseBody,
   CourseId,
+  CourseIssues,
   CourseList,
   CourseListItem,
   CourseScene,
   CourseSceneEntry,
   CourseScenes,
   CourseScenesQuery,
+  CourseProgress,
+  LearningPosition,
+  PutCourseProgressBody,
   CourseSnapshot,
   CreateCourseBody,
   ListCoursesQuery,
+  AddCourseBody,
+  EditCourseBody,
+  EditedCourse,
   MoveCourseBody,
   RenameCourseBody,
 } from './schema/courses';
+import {
+  PutQuizDraftBody,
+  PutQuizGradingBody,
+  PutQuizSubmissionBody,
+  QuizAttempt,
+  QuizAttempts,
+  QuizResult,
+} from './schema/quizzes';
 import { Folder, FolderId, FolderList, FolderNameBody } from './schema/folders';
 import {
   ListMaterialsQuery,
@@ -110,6 +141,23 @@ import {
   RenameMaterialBody,
 } from './schema/materials';
 import { NotificationFrame, ResourceChanged } from './schema/notifications';
+import {
+  RENDER_PART_BYTES,
+  ImportId,
+  ImportList,
+  ImportSnapshot,
+  ImportStatus,
+  RegisterImportBody,
+} from './schema/imports';
+import {
+  ExportFormat,
+  ExportId,
+  ExportList,
+  ExportNotices,
+  ExportSnapshot,
+  ExportStatus,
+  StartExportBody,
+} from './schema/exports';
 import {
   AnswerSessionQuestionBody,
   CreateSessionBody,
@@ -134,7 +182,12 @@ import {
  * types. A nested schema equal to one of these is written as a reference.
  */
 export const namedSchemas = {
+  ClassroomChatList,
   ClassroomChatPosition,
+  ClassroomChatAction,
+  ClassroomChatOutcome,
+  ClassroomWhiteboardFrame,
+  PublishClassroomWhiteboardBody,
   ClassroomChatControllerToken,
   ClassroomChatSelection,
   StartClassroomChatBody,
@@ -158,6 +211,7 @@ export const namedSchemas = {
   GenerationAgents,
   OutlineReview,
   StartGenerationBody,
+  StartMediaGenerationBody,
   GenerationInput,
   SceneOutline,
   GenerationOutline,
@@ -177,9 +231,23 @@ export const namedSchemas = {
   CourseSnapshot,
   CourseScene,
   CourseScenes,
+  LearningPosition,
+  CourseProgress,
+  PutCourseProgressBody,
+  QuizResult,
+  QuizAttempt,
+  QuizAttempts,
+  PutQuizDraftBody,
+  PutQuizSubmissionBody,
+  PutQuizGradingBody,
   CreateCourseBody,
   RenameCourseBody,
+  AddCourseBody,
+  EditCourseBody,
+  EditedCourse,
   MoveCourseBody,
+  CopyCourseBody,
+  CourseIssues,
   Folder,
   FolderList,
   FolderNameBody,
@@ -210,6 +278,16 @@ export const namedSchemas = {
   MoveMaterialBody,
   MaterialFolder,
   MaterialFolderList,
+  ImportStatus,
+  ImportSnapshot,
+  ImportList,
+  RegisterImportBody,
+  ExportFormat,
+  ExportStatus,
+  ExportNotices,
+  ExportSnapshot,
+  ExportList,
+  StartExportBody,
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
@@ -228,6 +306,7 @@ export const namedSchemas = {
   PblStudy,
   PblStudyFrame,
   PblStudyReceipt,
+  ...accountSchemas,
 } satisfies Record<string, TSchema>;
 
 export type OperationResponse =
@@ -237,7 +316,7 @@ export type OperationResponse =
   | { kind: 'bytes'; description: string };
 
 export interface OperationDefinition {
-  /** The body of a `PUT` is raw bytes; that of any other method is {@link body}. */
+  /** The body of a `PUT` without a {@link body} schema is raw bytes. */
   method: 'GET' | 'POST' | 'PUT';
   /** With `{name}` placeholders, one per property of {@link params}. */
   path: string;
@@ -259,10 +338,16 @@ export interface OperationDefinition {
 const ClassroomChatParams = Type.Object({ id: ClassroomChatId });
 const GenerationParams = Type.Object({ id: GenerationId });
 const CourseParams = Type.Object({ id: CourseId });
+const QuizParams = Type.Object({
+  id: CourseId,
+  sceneId: Type.String({ minLength: 1, description: 'The page of the quiz.' }),
+});
 const FolderParams = Type.Object({ id: FolderId });
 const SessionParams = Type.Object({ id: SessionId });
 const MaterialParams = Type.Object({ id: MaterialId });
 const MaterialFolderParams = Type.Object({ id: MaterialFolderId });
+const ImportParams = Type.Object({ id: ImportId });
+const ExportParams = Type.Object({ id: ExportId });
 
 const AfterSeqQuery = Type.Object({
   afterSeq: Type.Optional(
@@ -286,6 +371,8 @@ const NotificationsQuery = Type.Object({
 
 const START_BODY_BYTES = 64 * 1024;
 const SMALL_BODY_BYTES = 64 * 1024;
+/** A page can hold its images and a whole web page. */
+const COURSE_CONTENT_BYTES = 32 * 1024 * 1024;
 /** An edited outline, or a message of 100,000 characters, travels in a command. */
 const COMMAND_BODY_BYTES = 1024 * 1024;
 
@@ -318,14 +405,15 @@ export const operations = {
     tag: 'generations',
     summary: "The owner's active generations",
     description:
-      'Every generation that is not `completed` or `ended`: in progress, waiting for its outline, or paused. A finished one is still read by its id. All of them in one answer, without pages.',
+      'Every generation that is not `completed` or `ended`: in progress, waiting for its outline, or paused. A finished one is still read by its id. All of them in one answer, without pages. With `courseId`, the media-only generations of that course instead: they are `completed` from the start, so they are never among the active ones.',
+    query: ListGenerationsQuery,
     response: {
       kind: 'json',
       status: 200,
       schema: GenerationList,
       description: 'The active generations',
     },
-    errors: [],
+    errors: [400, 403],
   },
   startGeneration: {
     method: 'POST',
@@ -333,12 +421,25 @@ export const operations = {
     tag: 'generations',
     summary: 'Start generating a course',
     description:
-      'The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own.',
+      'The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own. 500 START_CHECK_FAILED when the host could not be asked.',
     body: StartGenerationBody,
     maxBodyBytes: START_BODY_BYTES,
     command: true,
     response: receipt('Accepted; the receipt names the new generation'),
-    errors: [400, 403, 409, 413, 429],
+    errors: [400, 403, 409, 413, 429, 503],
+  },
+  startMediaGeneration: {
+    method: 'POST',
+    path: '/v1/generations/media',
+    tag: 'generations',
+    summary: 'Generate images and videos an existing course is still waiting for',
+    description:
+      'For a course the caller owns; any other answers 404. The requests are taken from the course’s stored outline, and nothing else of the course is generated or changed. The generation is `completed` from the start, as the course is: follow its `media` events, and retry a failed element with `{ media: { elementId } }`. An element another generation of the course already works on, or can retry, is left to that one, and one that is already in the course is left out. The receipt names the new generation, or the existing one when no new one was needed. 409 RUN_STATE_CONFLICT when no element is left to generate or the outline does not ask for one of them. Limits and refusals are those of `POST /v1/generations`; it counts as in progress until its media is settled.',
+    body: StartMediaGenerationBody,
+    maxBodyBytes: START_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the generation'),
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   confirmGenerationOutline: {
     method: 'POST',
@@ -352,7 +453,7 @@ export const operations = {
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 403, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   holdGenerationOutline: {
     method: 'POST',
@@ -364,7 +465,7 @@ export const operations = {
     params: GenerationParams,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409],
+    errors: [400, 403, 404, 409, 503],
   },
   retryGeneration: {
     method: 'POST',
@@ -376,7 +477,7 @@ export const operations = {
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 403, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429, 503],
   },
   cancelGeneration: {
     method: 'POST',
@@ -388,7 +489,7 @@ export const operations = {
     params: GenerationParams,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409],
+    errors: [400, 403, 404, 409, 503],
   },
   getGenerationSnapshot: {
     method: 'GET',
@@ -402,7 +503,7 @@ export const operations = {
       schema: GenerationSnapshot,
       description: 'The snapshot',
     },
-    errors: [404],
+    errors: [403, 404],
   },
   streamGenerationEvents: {
     method: 'GET',
@@ -414,7 +515,23 @@ export const operations = {
     params: GenerationParams,
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: GenerationStreamFrame, description: 'The event stream' },
-    errors: [400, 404, 429],
+    errors: [400, 403, 404, 429],
+  },
+  listClassroomChats: {
+    method: 'GET',
+    path: '/v1/classroom-chats',
+    tag: 'classroom-chats',
+    summary: "The caller's classroom chats for one readable course",
+    description:
+      'Newest creation first, then descending chat id. Each summary describes the opening question or discussion. Read the snapshot for the current turn. Restart pagination after a change of identity. An invalid cursor answers 400, a retired identity 403, an inaccessible course 404 and an unavailable access check 503.',
+    query: ListClassroomChatsQuery,
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: ClassroomChatList,
+      description: 'A page of classroom chats',
+    },
+    errors: [400, 403, 404, 503, 501],
   },
   startClassroomChat: {
     method: 'POST',
@@ -443,13 +560,50 @@ export const operations = {
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 413, 429, 503],
   },
+  publishClassroomWhiteboard: {
+    method: 'POST',
+    path: '/v1/classroom-chats/{id}/whiteboard/publications',
+    tag: 'classroom-chats',
+    summary: 'Publish the next stored whiteboard edit at the playhead',
+    description:
+      'Only the current controller can publish a new edit on a running or generated turn. Save preceding text first and submit the original action coordinates in playback order. The receipt seq identifies the committed frame. It neither advances the stream cursor nor confirms display. On RUN_STATE_CONFLICT pause dependent playback. With reason board_base_changed preserve the board and let the learner stop or ask at the last safe position. With stale_control stop writing and refresh before explicit takeover. Otherwise reload the snapshot without automatically retrying.',
+    params: ClassroomChatParams,
+    body: PublishClassroomWhiteboardBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 501, 503],
+  },
+  getClassroomWhiteboardFrame: {
+    method: 'GET',
+    path: '/v1/classroom-chats/{id}/whiteboard/frames/{frameSeq}',
+    tag: 'classroom-chats',
+    summary: 'Read the exact initial or committed whiteboard frame',
+    description:
+      'Requires chat ownership and current course access. Each whiteboard_base starts a new sequence of edits. After resolving any inherited pending frame, restore the last publication at the playhead after that base, or the base itself if none. A null base means an empty board. If restoration fails, pause dependent playback and never substitute the latest shared board. Reading does not take control. Malformed frame paths return 404. Honor Retry-After on 503 when present.',
+    params: Type.Object({
+      id: ClassroomChatId,
+      frameSeq: Type.String({
+        pattern: '^[1-9][0-9]*$',
+        description:
+          'One-based chat sequence of a base action or publication receipt, as a decimal safe integer. For a published edit use publicationSeq, never its source seq.',
+      }),
+    }),
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: ClassroomWhiteboardFrame,
+      description: 'The exact frame and its canonical digest',
+    },
+    errors: [403, 404, 409, 501, 503],
+  },
   progressClassroomChat: {
     method: 'POST',
     path: '/v1/classroom-chats/{id}/progress',
     tag: 'classroom-chats',
     summary: 'Confirm playback on the controlling page',
     description:
-      'Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. A stopped turn cannot advance.',
+      'Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. Confirm the pending publication on a running or generated turn with the exact frame digest and outcome, keeping the saved text position unchanged (including null). A base cannot be confirmed. A stopped turn cannot advance.',
     params: ClassroomChatParams,
     body: ProgressClassroomChatBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -463,7 +617,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Stop at the displayed position',
     description:
-      'Only the controlling page can stop. Commit the cutoff and advance controlSeq without changing turnSeq.',
+      'Only the controlling page can stop. Advance controlSeq without changing turnSeq. If the requested cutoff crosses an unconfirmed edit, the server keeps the saved position. Use the returned state from the stream or snapshot to determine the cutoff.',
     params: ClassroomChatParams,
     body: StopClassroomChatBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -477,7 +631,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Explicitly take control of the current turn',
     description:
-      'Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered text. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. A stopped turn cannot resume.',
+      'Read a fresh snapshot before takeover. Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered output. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. After resuming, resolve any inherited pending frame before playing the new execution. Use its own base, never a prior base. A stopped turn cannot resume.',
     params: ClassroomChatParams,
     body: ResumeClassroomChatBody,
     maxBodyBytes: SMALL_BODY_BYTES,
@@ -491,7 +645,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Read the current turn at one sequence number',
     description:
-      'Reading requires chat ownership and current course read access. It never grants control.',
+      'Requires chat ownership and current course read access. Reading never grants control. Replace local turn state including the playback outcome through seq, then follow changes after seq. All classroom chat clients must process whiteboard actions in order, publish at the playhead and confirm frames separately. A 503 during access checks or control changes includes Retry-After.',
     params: ClassroomChatParams,
     response: {
       kind: 'json',
@@ -499,7 +653,7 @@ export const operations = {
       schema: ClassroomChatSnapshot,
       description: 'The current turn and its playback position',
     },
-    errors: [403, 404],
+    errors: [403, 404, 503],
   },
   streamClassroomChatEvents: {
     method: 'GET',
@@ -507,7 +661,7 @@ export const operations = {
     tag: 'classroom-chats',
     summary: 'Follow changes strictly after afterSeq without taking control',
     description:
-      'Requires chat ownership and current course read access. Start at zero or the last applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the preceding turn to previousPosition before opening the new turn. On stopped or a transition from interrupted to running, discard text beyond position. A control change alone preserves buffered text. A null cutoff retains no answer text. On resync read a fresh snapshot. Disconnecting does not stop generation.',
+      'Requires chat ownership and current course read access. Start at zero or the last fully applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the prior turn to previousPosition. On stopped or a transition from interrupted to running, trim text to position. A null cutoff retains no answer text. At these cutoffs discard the prior outcome, spotlight effects, unpublished edits and stale panel effects, retaining committed frames without implying display. On continuation retire the previous base. Apply the outcome from the generation marker only after playback drains. A control change alone preserves buffered output and outcome. After the stream closes, apply these same rules when later changes are observed in a fresh snapshot or a replay. On resync read a fresh snapshot. Before streaming, an unavailable access check returns 503 with Retry-After. After opening, loss of access may end the stream without an error frame. Disconnecting never stops generation.',
     params: ClassroomChatParams,
     query: AfterSeqQuery,
     response: {
@@ -515,7 +669,7 @@ export const operations = {
       frame: ClassroomChatStreamFrame,
       description: 'Ordered changes, caught_up and resync frames',
     },
-    errors: [400, 403, 404, 429],
+    errors: [400, 403, 404, 429, 503],
   },
   listCourses: {
     method: 'GET',
@@ -541,6 +695,20 @@ export const operations = {
     response: receipt('Accepted; the receipt names the new course'),
     errors: [400, 403, 409, 413, 503],
   },
+  addCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/create',
+    tag: 'courses',
+    summary: 'Add a course with its content, under an id the client chose',
+    description:
+      'Never changes a course that is there: 409 COURSE_EXISTS when the owner has one with this id, 409 COURSE_DELETED when the owner deleted it (its id is not used again), 409 COURSE_ID_TAKEN when another owner has or had it. So the id says whether the course was added before, for as long as the owner exists. 403 with a code of the host when it refuses the course. The material and pictures the content names are uploaded before.',
+    params: CourseParams,
+    body: AddCourseBody,
+    maxBodyBytes: COURSE_CONTENT_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 409, 413, 503],
+  },
   getCourseSnapshot: {
     method: 'GET',
     path: '/v1/courses/{id}/snapshot',
@@ -564,6 +732,80 @@ export const operations = {
     response: { kind: 'json', status: 200, schema: CourseScenes, description: 'The pages' },
     errors: [400, 404, 413],
   },
+  getCourseProgress: {
+    method: 'GET',
+    path: '/v1/courses/{id}/progress',
+    tag: 'courses',
+    summary: 'Where the caller left a course',
+    description:
+      'The caller’s own position, in any course it may read. Every other learner has another one.',
+    params: CourseParams,
+    response: { kind: 'json', status: 200, schema: CourseProgress, description: 'The position' },
+    errors: [404],
+  },
+  putCourseProgress: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/progress',
+    tag: 'courses',
+    summary: 'Save where the caller is in a course',
+    description:
+      'Takes the place of the position before, whichever device saved it. Not checked against the course, which may be edited at any time. No notification names it.',
+    params: CourseParams,
+    body: PutCourseProgressBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: CourseProgress, description: 'What was saved' },
+    errors: [400, 403, 404, 413, 503],
+  },
+  listQuizAttempts: {
+    method: 'GET',
+    path: '/v1/courses/{id}/quizzes',
+    tag: 'courses',
+    summary: 'The caller’s attempts at the quizzes of a course',
+    description:
+      'The caller’s own, in any course it may read. Read it again every few seconds while one is `grading`; no notification names it. A grading that was cut off ends as `graded` with `ungraded` questions.',
+    params: CourseParams,
+    response: { kind: 'json', status: 200, schema: QuizAttempts, description: 'The attempts' },
+    errors: [404, 413],
+  },
+  putQuizDraft: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/draft',
+    tag: 'courses',
+    summary: 'Save the answers given so far, or begin an attempt',
+    description:
+      '409 QUIZ_ATTEMPT_MOVED when the attempt was handed in, or there is a later one than `previous`: read the attempts again.',
+    params: QuizParams,
+    body: PutQuizDraftBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  putQuizSubmission: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/submission',
+    tag: 'courses',
+    summary: 'Hand a quiz in',
+    description:
+      'Every question needs an answer. Choices are graded at once; written answers by the model, meanwhile the attempt is `grading`. Handing in the same attempt again answers how it stands. 409 QUIZ_CHANGED when the course has other questions than were answered: load the page again. 409 QUIZ_ATTEMPT_MOVED as for a draft.',
+    params: QuizParams,
+    body: PutQuizSubmissionBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  putQuizGrading: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/grading',
+    tag: 'courses',
+    summary: 'Have the ungraded questions of an attempt graded again',
+    description:
+      'Results there are stay. Nothing begins while a grading runs or when nothing is ungraded. 409 QUIZ_ATTEMPT_MOVED when it is not the latest attempt or was not handed in.',
+    params: QuizParams,
+    body: PutQuizGradingBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
   renameCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/rename',
@@ -576,6 +818,19 @@ export const operations = {
     maxBodyBytes: SMALL_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  editCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/edit',
+    tag: 'courses',
+    summary: 'Change the pages, the outline or the settings of a course at once',
+    description:
+      'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. Without saveOrder, retries are new edits. With saveOrder, reuse the sequence for retries and include all outstanding changes in an overtaking edit. For the same owner, course and writer, a duplicate or lower sequence returns the current course seq without writing or advancing versions. Only applied edits advance the affected pages’ seq. Upgrade and drain all older write servers before sending saveOrder. Older servers ignore it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
+    params: CourseParams,
+    body: EditCourseBody,
+    maxBodyBytes: COURSE_CONTENT_BYTES,
+    response: { kind: 'json', status: 200, schema: EditedCourse, description: 'Applied' },
     errors: [400, 403, 404, 409, 413, 503],
   },
   moveCourse: {
@@ -601,6 +856,52 @@ export const operations = {
     command: true,
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 503],
+  },
+  copyCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/copy',
+    tag: 'courses',
+    summary: 'Copy a course the owner can read into their library',
+    description:
+      'The receipt names the new course, which is private and in no folder. It has its own pages, agents and media; conversations, learning progress and materials are not copied. 409 COURSE_COPY_UNSUPPORTED for a course with projects, 409 COURSE_GENERATING, 429 COPY_LIMIT_REACHED, 507 ASSET_QUOTA_EXCEEDED.',
+    params: CourseParams,
+    body: CopyCourseBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new course'),
+    errors: [400, 403, 404, 409, 413, 429, 503, 507],
+  },
+  publishCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/publish',
+    tag: 'courses',
+    summary: 'Make a course public',
+    description:
+      'Needs the `course:publish` role: 403 without it. An anonymous owner has to sign in first (401).',
+    params: CourseParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  unpublishCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/unpublish',
+    tag: 'courses',
+    summary: 'Make a course private',
+    description: 'Refused as publishing is.',
+    params: CourseParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  getCourseIssues: {
+    method: 'GET',
+    path: '/v1/courses/{id}/issues',
+    tag: 'courses',
+    summary: 'What is wrong with a course as it is saved',
+    params: CourseParams,
+    response: { kind: 'json', status: 200, schema: CourseIssues, description: 'The problems' },
+    errors: [403, 404, 503],
   },
   listFolders: {
     method: 'GET',
@@ -786,7 +1087,7 @@ export const operations = {
     tag: 'materials',
     summary: 'Register a file to upload',
     description:
-      'The receipt names the new material, which counts towards the limits from now on. Then send the parts and complete it; its snapshot has the size of a part and the time the upload is given up. 413 INVALID_SIZE for a file larger than its type may be; 415 UNSUPPORTED_TYPE; 429 MATERIAL_QUOTA_EXCEEDED; 404 FOLDER_NOT_FOUND.',
+      'The receipt names the new material, which counts towards the limits from now on. Then send the parts and complete it; its snapshot has the size of a part and the time the upload is given up. 413 INVALID_SIZE for a file larger than its type may be; 415 UNSUPPORTED_TYPE; 429 MATERIAL_QUOTA_EXCEEDED; 404 FOLDER_NOT_FOUND. A host may refuse a file with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no material in either case, and the key can be used again.',
     body: RegisterMaterialBody,
     maxBodyBytes: SMALL_BODY_BYTES,
     command: true,
@@ -953,17 +1254,147 @@ export const operations = {
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 503],
   },
+  listImports: {
+    method: 'GET',
+    path: '/v1/imports',
+    tag: 'imports',
+    summary: 'The owner’s course imports',
+    description:
+      'All of them in one answer, without pages: one is removed 30 minutes after it ended. Its course stays.',
+    response: { kind: 'json', status: 200, schema: ImportList, description: 'The imports' },
+    errors: [],
+  },
+  registerImport: {
+    method: 'POST',
+    path: '/v1/imports',
+    tag: 'imports',
+    summary: 'Register a course package to import',
+    description:
+      'The package is what a course is exported as (`.maic.zip`). The receipt names the new import; send the parts and complete it. 413 INVALID_SIZE for a package over 1 GiB; 404 FOLDER_NOT_FOUND when the owner has no such folder; 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold a package; 429 IMPORT_QUEUE_FULL; 429 ACTIVE_IMPORT_LIMIT while the owner has three unfinished imports. One whose upload is not complete does not stand in the way: it is cancelled to make room. A host may refuse a package with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no import in either case, and the key can be used again.',
+    body: RegisterImportBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new import'),
+    errors: [400, 403, 404, 409, 413, 429, 503],
+  },
+  putImportPart: {
+    method: 'PUT',
+    path: '/v1/imports/{id}/parts/{number}',
+    tag: 'imports',
+    summary: 'Send one part of the package',
+    description:
+      'In order. Part `number`, from 1, holds the bytes from `(number - 1) * partBytes`. A part already received may be sent again, and changes nothing. 409 UPLOAD_INCOMPLETE while a part before it is missing; 400 INVALID_PART for a part the package does not have, that has another size, or whose bytes are not those received before; 404 once the upload is complete or given up.',
+    params: Type.Object({
+      id: ImportId,
+      number: Type.String({ pattern: '^[1-9][0-9]{0,5}$' }),
+    }),
+    maxBodyBytes: RENDER_PART_BYTES,
+    response: { kind: 'json', status: 200, schema: ImportSnapshot, description: 'The import' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  completeImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/complete',
+    tag: 'imports',
+    summary: 'Complete the upload, and start the import',
+    description:
+      '409 UPLOAD_INCOMPLETE while parts are missing. 404 once it was given up. The package is read in the background: the snapshot says when the course is there, or why there is none.',
+    params: ImportParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  cancelImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/cancel',
+    tag: 'imports',
+    summary: 'Cancel an import, or give up its upload',
+    description: 'There will be no course. One that has ended stays as it is.',
+    params: ImportParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  getImportSnapshot: {
+    method: 'GET',
+    path: '/v1/imports/{id}/snapshot',
+    tag: 'imports',
+    summary: 'The current state of a course import',
+    description:
+      'Every read and command answers 404 alike for an import that does not exist, has expired or is another owner’s.',
+    params: ImportParams,
+    response: { kind: 'json', status: 200, schema: ImportSnapshot, description: 'The snapshot' },
+    errors: [404],
+  },
+  startExport: {
+    method: 'POST',
+    path: '/v1/courses/{id}/exports',
+    tag: 'exports',
+    summary: 'Export a course as a file',
+    description:
+      'Whoever may read the course may export it. The file has the course as it is now, whatever happens to it afterwards; the export and its file are the caller’s. The receipt names the new export: read its snapshot until it has ended, then its content. 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold the file; 501 RENDER_UNAVAILABLE for video and video-project while no render service of this version answers; 429 EXPORT_QUEUE_FULL; 429 ACTIVE_EXPORT_LIMIT while the owner has as many unfinished exports as it may have; what a render service makes is counted on its own.',
+    params: CourseParams,
+    body: StartExportBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new export'),
+    errors: [400, 403, 404, 409, 413, 429, 501, 503],
+  },
+  listExports: {
+    method: 'GET',
+    path: '/v1/exports',
+    tag: 'exports',
+    summary: 'The owner’s course exports',
+    description:
+      'All of them in one answer, without pages: one is removed 30 minutes after it ended.',
+    response: { kind: 'json', status: 200, schema: ExportList, description: 'The exports' },
+    errors: [],
+  },
+  getExportSnapshot: {
+    method: 'GET',
+    path: '/v1/exports/{id}/snapshot',
+    tag: 'exports',
+    summary: 'The current state of a course export',
+    description:
+      'Every read and command answers 404 alike for an export that does not exist, has expired or is another owner’s.',
+    params: ExportParams,
+    response: { kind: 'json', status: 200, schema: ExportSnapshot, description: 'The snapshot' },
+    errors: [404],
+  },
+  getExportContent: {
+    method: 'GET',
+    path: '/v1/exports/{id}/content',
+    tag: 'exports',
+    summary: 'The file',
+    description:
+      'As a download. 404 unless the export has succeeded. A request with one `Range` is answered 206 with those bytes, so an interrupted download can go on; 416 for a range the file does not have.',
+    params: ExportParams,
+    response: { kind: 'bytes', description: 'The file' },
+    errors: [404, 416],
+  },
+  cancelExport: {
+    method: 'POST',
+    path: '/v1/exports/{id}/cancel',
+    tag: 'exports',
+    summary: 'Cancel an export',
+    description: 'There will be no file. One that has ended stays as it is.',
+    params: ExportParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials and material folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports, course imports and course exports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 403, 429],
   },
+  ...accountOperations,
 } as const satisfies Record<string, OperationDefinition>;
 
 export type OperationId = keyof typeof operations;

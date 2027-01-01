@@ -11,6 +11,9 @@
  *      nginx) don't kill the connection during long LLM calls.
  */
 
+import type { CallConnection } from '@/lib/server/connection-text';
+
+import { modelFailureEvent, sentFailureEvent } from './model-failure';
 import type {
   PBLProjectV2,
   PBLChatMessage,
@@ -158,6 +161,8 @@ export interface SSEErrorEvent {
   type: 'error';
   code: string;
   message: string;
+  /** The error itself, for `createSSEResponse`; never sent. */
+  cause?: unknown;
 }
 
 /** Terminal — always exactly one per stream. */
@@ -207,13 +212,19 @@ const HEARTBEAT = `: keepalive\n\n`;
  *     knows the stream finished cleanly.
  *   - If the generator throws, an `error` + `done` event are emitted
  *     before the stream closes.
+ *   - The text of an error leaves out the keys and addresses of
+ *     `connections`, the ones its model calls use.
  */
 export function createSSEResponse(
   generator: AsyncGenerator<PBLSSEEvent, void, void>,
-  options: { heartbeatMs?: number; signal?: AbortSignal } = {},
+  options: {
+    heartbeatMs?: number;
+    signal?: AbortSignal;
+    connections?: readonly CallConnection[];
+  } = {},
 ): Response {
   const heartbeatMs = options.heartbeatMs ?? 15_000;
-  const signal = options.signal;
+  const { signal, connections = [] } = options;
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -260,15 +271,13 @@ export function createSSEResponse(
       try {
         for await (const event of generator) {
           if (closed) break;
-          enqueueText(encodeEvent(event));
+          enqueueText(
+            encodeEvent(event.type === 'error' ? sentFailureEvent(event, connections) : event),
+          );
         }
       } catch (err) {
         enqueueText(
-          encodeEvent({
-            type: 'error',
-            code: 'STREAM_ERROR',
-            message: err instanceof Error ? err.message : String(err),
-          }),
+          encodeEvent(sentFailureEvent(modelFailureEvent(err, 'STREAM_ERROR'), connections)),
         );
         enqueueText(encodeEvent({ type: 'done' }));
       } finally {

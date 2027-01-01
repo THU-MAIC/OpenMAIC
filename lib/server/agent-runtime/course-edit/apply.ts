@@ -598,7 +598,7 @@ export function applyStrReplace<T>(root: T, input: StrReplaceInput): StrReplaceR
   }
   const replaced = input.replaceAll
     ? current.split(input.oldText).join(input.newText)
-    : current.replace(input.oldText, input.newText);
+    : current.replace(input.oldText, () => input.newText);
   Object.defineProperty(parent, key, {
     value: replaced,
     writable: true,

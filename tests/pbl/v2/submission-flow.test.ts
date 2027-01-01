@@ -1,3 +1,4 @@
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -110,7 +111,7 @@ describe('PBL v2 — post-submission flow', () => {
       evaluation: taskEval(45, ['补充程序运行结果', '修正输入字段缺失']),
       instructorId: 'role-i',
       microtaskId: 'mt-1',
-      language: 'zh-CN',
+      copy: zhCN.pbl.v2.submission,
     });
 
     expect(message?.content).toContain('先别急着往下走');

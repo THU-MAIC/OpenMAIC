@@ -40,6 +40,7 @@ export interface EditorLabels {
     readonly orUrl: string;
     readonly urlPlaceholder: string;
     readonly insert: string;
+    readonly invalidImage: string;
     readonly invalidType: string;
     readonly readFailed: string;
   };
@@ -141,6 +142,7 @@ const BUILT_IN_EDITOR_LABELS: Record<BuiltInEditorLocale, EditorLabels> = {
       orUrl: '或粘贴文件 URL',
       urlPlaceholder: 'https://...',
       insert: '插入',
+      invalidImage: '此文件不是有效的图片。',
       invalidType: '文件类型不受支持',
       readFailed: '无法读取文件',
     },
@@ -227,6 +229,7 @@ const BUILT_IN_EDITOR_LABELS: Record<BuiltInEditorLocale, EditorLabels> = {
       orUrl: 'or paste a file URL',
       urlPlaceholder: 'https://...',
       insert: 'Insert',
+      invalidImage: 'This file is not a valid image.',
       invalidType: 'Unsupported file type',
       readFailed: 'Unable to read file',
     },
@@ -336,6 +339,7 @@ export function resolveEditorLabels(
       orUrl: tx('asset.orUrl', base.asset.orUrl),
       urlPlaceholder: tx('asset.urlPlaceholder', base.asset.urlPlaceholder),
       insert: tx('asset.insert', base.asset.insert),
+      invalidImage: tx('asset.invalidImage', base.asset.invalidImage),
       invalidType: tx('asset.invalidType', base.asset.invalidType),
       readFailed: tx('asset.readFailed', base.asset.readFailed),
     },
@@ -511,7 +515,7 @@ export const DEFAULT_TEXT_TOOLBAR_FONTS: readonly TextToolbarFont[] = Object.fre
   { label: '思源黑体', value: 'Noto Sans SC' },
   { label: '思源宋体', value: 'Noto Serif SC' },
   { label: '霞鹜文楷', value: 'LXGW WenKai' },
-  { label: '站酷快乐体', value: 'ZCOOL KuaiLe' },
+  { label: '龙藏体', value: 'Long Cang' },
   { label: 'Arial', value: 'Arial' },
   { label: 'Inter', value: 'Inter' },
   { label: 'Roboto', value: 'Roboto' },

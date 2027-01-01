@@ -172,6 +172,7 @@ describe('PBL v2 runtime under server persistence', () => {
 
     await expect(
       synchronizePBLProjectRuntime({
+        store,
         stageId: STAGE_ID,
         sceneId: SCENE_ID,
         project: makeProject(),
@@ -188,6 +189,7 @@ describe('PBL v2 runtime under server persistence', () => {
     const { drainProjectRuntime } = await import('@/lib/pbl/v2/runtime/drain');
 
     await hydratePBLProjectFromRuntime({
+      store,
       stageId: STAGE_ID,
       sceneId: SCENE_ID,
       project: makeProject(),

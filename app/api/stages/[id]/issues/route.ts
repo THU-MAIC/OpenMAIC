@@ -14,7 +14,7 @@
  *
  * Reads follow the course itself. They go through the owner-bound document
  * store, where a course id is the capability to read it (`GET
- * /api/stages/[id]` answers whoever has the id), and a course the store
+ * /api/persistence/documents/[id]` answers whoever has the id), and a course the store
  * refuses — missing, deleted, an id no course can have — answers its plain
  * 404. Server persistence gates the route like the rest of `/api/stages/**`:
  * without a DATABASE_URL it answers the same.
@@ -48,9 +48,10 @@ async function narrationCapabilities(ownerId: string) {
 export async function GET(req: NextRequest, { params }: Params) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const { ownerId } = principal;
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(ownerId);
+    const store = await getOwnerScopedDocumentStore(principal);
     const document = await store.loadDocument(id);
     if (!document) return ownerNotFound(responseHeaders);
     const issues = collectServerCourseIssues(

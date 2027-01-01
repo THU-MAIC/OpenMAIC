@@ -1,36 +1,29 @@
 import { create } from 'zustand';
-import { createSelectors } from '@/lib/utils/create-selectors';
-import type { TextAttrs } from '@/lib/prosemirror/utils';
-import { defaultRichTextAttrs } from '@/lib/prosemirror/utils';
-import type { TextFormatPainter, ShapeFormatPainter, CreatingElement } from '@/lib/types/edit';
-import type { PercentageGeometry } from '@/lib/types/action';
 import type { Whiteboard } from '@openmaic/dsl';
+import { createSelectors } from '@/lib/utils/create-selectors';
+import { defaultRichTextAttrs, type TextAttrs } from '@/lib/prosemirror/utils';
+import type { CreatingElement, ShapeFormatPainter, TextFormatPainter } from '@/lib/types/edit';
+import type { PercentageGeometry } from '@/lib/types/action';
 
-/**
- * Spotlight options
- */
+/** Visual options for the classroom spotlight overlay. */
 export interface SpotlightOptions {
-  radius?: number; // Spotlight radius (pixels)
-  dimness?: number; // Background dimming level (0-1)
-  transition?: number; // Transition animation duration (milliseconds)
+  radius?: number;
+  dimness?: number;
+  transition?: number;
 }
 
-/**
- * Highlight overlay options
- */
+/** Visual options for highlighting one or more slide elements. */
 export interface HighlightOverlayOptions {
-  color?: string; // Highlight color
-  opacity?: number; // Highlight opacity (0-1)
-  borderWidth?: number; // Border width
-  animated?: boolean; // Whether to animate
+  color?: string;
+  opacity?: number;
+  borderWidth?: number;
+  animated?: boolean;
 }
 
-/**
- * Laser pointer options
- */
+/** Visual options for the classroom laser pointer overlay. */
 export interface LaserOptions {
-  color?: string; // Laser pointer color, default red
-  duration?: number; // Duration (milliseconds)
+  color?: string;
+  duration?: number;
 }
 
 /** Canvas selection intent shared by the narration timeline and edit dock. */
@@ -43,157 +36,125 @@ export type PickTarget =
       ownerSessionId: string;
     };
 
-/**
- * Canvas Store - Manages all UI state of the Canvas editor
- *
- * Responsibilities:
- * - Element selection state (selected, handling, editing)
- * - Canvas viewport state (zoom, drag, ruler, grid)
- * - Toolbar and panel state
- * - Element being created
- * - Rich text editing state
- * - Format painter state
- *
- * Note: Does not manage slide data (elements, background, etc.), which is managed by Scene Context
- */
+export interface RuntimeWhiteboardProjection {
+  stageId: string;
+  lastSeq: number | null;
+  whiteboard: Whiteboard | null;
+}
 
-// ==================== Store Interface ====================
+export type CanvasToolbarState = 'design' | 'ai' | 'elAnimation';
 
-interface CanvasState {
-  // ===== Element selection state =====
-  activeElementIdList: string[]; // Currently selected element IDs
-  handleElementId: string; // Element being operated (drag, resize, etc.)
-  activeGroupElementId: string; // Selected child element within a group
-  editingElementId: string; // Element being edited (e.g., text editing)
-  hiddenElementIdList: string[]; // Hidden element IDs
+interface CanvasStateData {
+  // Selection
+  activeElementIdList: string[];
+  handleElementId: string;
+  activeGroupElementId: string;
+  editingElementId: string;
+  hiddenElementIdList: string[];
 
-  // ===== Teaching feature state =====
-  spotlightElementId: string; // Element focused by spotlight
-  spotlightOptions: SpotlightOptions | null; // Spotlight configuration
-  spotlightMode: 'pixel' | 'percentage'; // Spotlight mode: pixel or percentage
-  spotlightPercentageGeometry: PercentageGeometry | null; // Percentage mode geometry info
-  highlightedElementIds: string[]; // Highlighted element IDs
-  highlightOptions: HighlightOverlayOptions | null; // Highlight configuration
-  laserElementId: string; // Element focused by laser pointer
-  laserOptions: LaserOptions | null; // Laser pointer configuration
-  zoomTarget: { elementId: string; scale: number } | null; // Zoom target
-  // Timeline "pick element on canvas" mode: when set, the editor canvas lets the
-  // user click an element to bind it to the given scene action (ActionsBar cue).
-  // Keyed by actionId (not a positional index) so reorder/delete while armed
-  // can't rebind the wrong action.
+  // Teaching overlays and canvas picking
+  spotlightElementId: string;
+  spotlightOptions: SpotlightOptions | null;
+  spotlightMode: 'pixel' | 'percentage';
+  spotlightPercentageGeometry: PercentageGeometry | null;
+  highlightedElementIds: string[];
+  highlightOptions: HighlightOverlayOptions | null;
+  laserElementId: string;
+  laserOptions: LaserOptions | null;
+  zoomTarget: { elementId: string; scale: number } | null;
   pickTarget: PickTarget | null;
 
-  // ===== Canvas viewport state =====
-  canvasScale: number; // Canvas actual zoom scale
-  canvasPercentage: number; // Canvas percentage (used to calculate canvasScale)
-  viewportSize: number; // Viewport width base (default 1000px)
-  viewportRatio: number; // Viewport aspect ratio (default 0.5625, i.e. 16:9)
-  canvasDragged: boolean; // Whether canvas is being dragged
+  // Viewport geometry
+  canvasScale: number;
+  canvasPercentage: number;
+  viewportSize: number;
+  viewportRatio: number;
+  canvasDragged: boolean;
 
-  // ===== Display aids =====
-  showRuler: boolean; // Show ruler
-  gridLineSize: number; // Grid line size (0 means hidden)
+  // Guides and chrome panels
+  showRuler: boolean;
+  gridLineSize: number;
+  toolbarState: CanvasToolbarState;
+  showSelectPanel: boolean;
+  showSearchPanel: boolean;
 
-  // ===== Toolbar and panels =====
-  toolbarState: 'design' | 'ai' | 'elAnimation'; // Right toolbar state
-  showSelectPanel: boolean; // Selection panel
-  showSearchPanel: boolean; // Find and replace panel
+  // Element creation and active editing
+  creatingElement: CreatingElement | null;
+  creatingCustomShape: boolean;
+  isScaling: boolean;
+  clipingImageElementId: string;
+  richTextAttrs: TextAttrs;
+  textFormatPainter: TextFormatPainter | null;
+  shapeFormatPainter: ShapeFormatPainter | null;
 
-  // ===== Element creation =====
-  creatingElement: CreatingElement | null; // Element being created (needs draw-to-insert)
-  creatingCustomShape: boolean; // Drawing custom shape (arbitrary polygon)
+  // Media playback
+  playingVideoElementId: string;
 
-  // ===== Editing state =====
-  isScaling: boolean; // Element scaling in progress
-  clipingImageElementId: string; // Image being cropped
-  richTextAttrs: TextAttrs; // Rich text editing state
-
-  // ===== Format painter =====
-  textFormatPainter: TextFormatPainter | null; // Text format painter
-  shapeFormatPainter: ShapeFormatPainter | null; // Shape format painter
-
-  // ===== Video playback =====
-  playingVideoElementId: string; // Video element currently playing
-
-  // ===== Whiteboard =====
-  whiteboardOpen: boolean; // Whether whiteboard is open
-  whiteboardClearing: boolean; // Whiteboard clear animation in progress
+  // Whiteboard state
+  whiteboardOpen: boolean;
+  whiteboardClearing: boolean;
   whiteboardManualVisibilityRevision: number;
-  runtimeWhiteboardProjection: {
-    stageId: string;
-    lastSeq: number | null;
-    whiteboard: Whiteboard | null;
-  } | null;
+  runtimeWhiteboardProjection: RuntimeWhiteboardProjection | null;
   runtimeWhiteboardProjectionGeneration: number;
 
-  // ===== Other =====
-  thumbnailsFocus: boolean; // Whether left thumbnail area is focused
-  editorAreaFocus: boolean; // Whether editor area is focused
-  disableHotkeys: boolean; // Whether hotkeys are disabled
-  selectedTableCells: string[]; // Selected table cells
+  // Focus and table selection
+  thumbnailsFocus: boolean;
+  editorAreaFocus: boolean;
+  disableHotkeys: boolean;
+  selectedTableCells: string[];
+}
 
-  // ===== Actions =====
-
-  // ----- Element selection -----
+interface CanvasStateActions {
+  // Selection
   setActiveElementIdList: (ids: string[]) => void;
   setHandleElementId: (id: string) => void;
   setActiveGroupElementId: (id: string) => void;
   setEditingElementId: (id: string) => void;
   setHiddenElementIdList: (ids: string[]) => void;
-  clearSelection: () => void; // Clear all selections
+  clearSelection: () => void;
 
-  // ----- Canvas viewport -----
+  // Viewport
   setCanvasScale: (scale: number) => void;
   setCanvasPercentage: (percentage: number) => void;
   setViewportSize: (size: number) => void;
   setViewportRatio: (ratio: number) => void;
   setCanvasDragged: (dragged: boolean) => void;
 
-  // ----- Display aids -----
+  // Guides and chrome panels
   setRulerState: (show: boolean) => void;
   setGridLineSize: (size: number) => void;
-
-  // ----- Toolbar and panels -----
   setToolbarState: (state: 'design' | 'ai') => void;
   setSelectPanelState: (show: boolean) => void;
   setSearchPanelState: (show: boolean) => void;
 
-  // ----- Element creation -----
+  // Element creation and active editing
   setCreatingElement: (element: CreatingElement | null) => void;
   setCreatingCustomShapeState: (creating: boolean) => void;
-
-  // ----- Editing state -----
   setScalingState: (isScaling: boolean) => void;
   setClipingImageElementId: (id: string) => void;
   setRichtextAttrs: (attrs: TextAttrs) => void;
-
-  // ----- Format painter -----
   setTextFormatPainter: (painter: TextFormatPainter | null) => void;
   setShapeFormatPainter: (painter: ShapeFormatPainter | null) => void;
 
-  // ----- Video playback -----
+  // Media playback
   playVideo: (elementId: string) => void;
   pauseVideo: () => void;
 
-  // ----- Whiteboard -----
+  // Whiteboard
   setWhiteboardOpen: (open: boolean) => void;
   setWhiteboardOpenManually: (open: boolean) => void;
   setWhiteboardClearing: (clearing: boolean) => void;
   beginRuntimeWhiteboardProjection: (stageId: string) => number;
-  setRuntimeWhiteboardProjection: (projection: {
-    stageId: string;
-    lastSeq: number | null;
-    whiteboard: Whiteboard | null;
-  }) => void;
+  setRuntimeWhiteboardProjection: (projection: RuntimeWhiteboardProjection) => void;
   clearRuntimeWhiteboardProjection: () => void;
 
-  // ----- Other -----
+  // Focus and table selection
   setThumbnailsFocus: (focus: boolean) => void;
   setEditorAreaFocus: (focus: boolean) => void;
   setDisableHotkeysState: (disable: boolean) => void;
   setSelectedTableCells: (cells: string[]) => void;
 
-  // ----- Teaching features -----
+  // Teaching overlays and canvas picking
   setSpotlight: (elementId: string, options?: SpotlightOptions) => void;
   clearSpotlight: () => void;
   setSpotlightPercentage: (
@@ -210,69 +171,46 @@ interface CanvasState {
   clearZoom: () => void;
   clearAllEffects: () => void;
 
-  // ----- Batch operations -----
-  resetCanvasState: () => void; // Reset Canvas state (used when switching scenes)
+  // Lifecycle reset
+  resetCanvasState: () => void;
 }
 
-// ==================== Initial State ====================
+type CanvasState = CanvasStateData & CanvasStateActions;
 
-const initialState = {
-  // Element selection
-  activeElementIdList: [],
-  handleElementId: '',
-  activeGroupElementId: '',
-  editingElementId: '',
-  hiddenElementIdList: [],
+const DEFAULT_SPOTLIGHT_OPTIONS: Required<SpotlightOptions> = {
+  radius: 200,
+  dimness: 0.7,
+  transition: 300,
+};
 
-  // Canvas viewport
-  canvasScale: 1,
-  canvasPercentage: 90,
-  viewportSize: 1000,
-  viewportRatio: 0.5625, // 16:9
-  canvasDragged: false,
+const DEFAULT_HIGHLIGHT_OPTIONS: Required<HighlightOverlayOptions> = {
+  color: '#ff6b6b',
+  opacity: 0.3,
+  borderWidth: 3,
+  animated: true,
+};
 
-  // Display aids
-  showRuler: false,
-  gridLineSize: 0,
+const DEFAULT_LASER_OPTIONS: Required<LaserOptions> = {
+  color: '#ff0000',
+  duration: 3000,
+};
 
-  // Toolbar and panels
-  toolbarState: 'ai' as const,
-  showSelectPanel: false,
-  showSearchPanel: false,
-
-  // Element creation
-  creatingElement: null,
-  creatingCustomShape: false,
-
-  // Editing state
-  isScaling: false,
-  clipingImageElementId: '',
-  richTextAttrs: defaultRichTextAttrs,
-
-  // Format painter
-  textFormatPainter: null,
-  shapeFormatPainter: null,
-
-  // Video playback
-  playingVideoElementId: '',
-
-  // Whiteboard
-  whiteboardOpen: false,
-  whiteboardClearing: false,
-  whiteboardManualVisibilityRevision: 0,
-  runtimeWhiteboardProjection: null,
-  runtimeWhiteboardProjectionGeneration: 0,
-
-  // Other: false,
-  editorAreaFocus: false,
-  thumbnailsFocus: false,
-  disableHotkeys: false,
-  selectedTableCells: [],
-
-  // Teaching features
+const CLEARED_EFFECTS: Pick<
+  CanvasStateData,
+  | 'spotlightElementId'
+  | 'spotlightOptions'
+  | 'spotlightMode'
+  | 'spotlightPercentageGeometry'
+  | 'highlightedElementIds'
+  | 'highlightOptions'
+  | 'laserElementId'
+  | 'laserOptions'
+  | 'zoomTarget'
+  | 'pickTarget'
+> = {
   spotlightElementId: '',
   spotlightOptions: null,
-  spotlightMode: 'pixel' as const,
+  spotlightMode: 'pixel',
   spotlightPercentageGeometry: null,
   highlightedElementIds: [],
   highlightOptions: null,
@@ -282,98 +220,101 @@ const initialState = {
   pickTarget: null,
 };
 
-// ==================== Store Implementation ====================
+const INITIAL_CANVAS_STATE: CanvasStateData = {
+  activeElementIdList: [],
+  handleElementId: '',
+  activeGroupElementId: '',
+  editingElementId: '',
+  hiddenElementIdList: [],
+
+  canvasScale: 1,
+  canvasPercentage: 90,
+  viewportSize: 1000,
+  viewportRatio: 0.5625,
+  canvasDragged: false,
+
+  showRuler: false,
+  gridLineSize: 0,
+  toolbarState: 'ai',
+  showSelectPanel: false,
+  showSearchPanel: false,
+
+  creatingElement: null,
+  creatingCustomShape: false,
+  isScaling: false,
+  clipingImageElementId: '',
+  richTextAttrs: defaultRichTextAttrs,
+  textFormatPainter: null,
+  shapeFormatPainter: null,
+
+  playingVideoElementId: '',
+
+  whiteboardOpen: false,
+  whiteboardClearing: false,
+  whiteboardManualVisibilityRevision: 0,
+  runtimeWhiteboardProjection: null,
+  runtimeWhiteboardProjectionGeneration: 0,
+
+  thumbnailsFocus: false,
+  editorAreaFocus: false,
+  disableHotkeys: false,
+  selectedTableCells: [],
+
+  ...CLEARED_EFFECTS,
+};
 
 const useCanvasStoreBase = create<CanvasState>((set, get) => ({
-  ...initialState,
+  ...INITIAL_CANVAS_STATE,
 
-  // ===== Element Selection Actions =====
-
-  setActiveElementIdList: (ids) => {
-    set({ activeElementIdList: ids });
-    // Auto-set handleElementId: set to that element for single select, empty for multi-select or none
-    if (ids.length === 1) {
-      set({ handleElementId: ids[0] });
-    } else if (ids.length === 0) {
-      set({ handleElementId: '' });
-    }
-    // Auto-switch to design panel when elements are selected
-    if (ids.length > 0) {
-      set({ toolbarState: 'design' });
-    }
-  },
+  // Selection
+  setActiveElementIdList: (ids) =>
+    set((state) => ({
+      activeElementIdList: ids,
+      handleElementId: ids.length === 1 ? ids[0] : ids.length === 0 ? '' : state.handleElementId,
+      toolbarState: ids.length > 0 ? 'design' : state.toolbarState,
+    })),
 
   setHandleElementId: (id) => set({ handleElementId: id }),
-
   setActiveGroupElementId: (id) => set({ activeGroupElementId: id }),
-
   setEditingElementId: (id) => set({ editingElementId: id }),
-
   setHiddenElementIdList: (ids) => set({ hiddenElementIdList: ids }),
 
-  clearSelection: () => {
+  clearSelection: () =>
     set({
       activeElementIdList: [],
       handleElementId: '',
       activeGroupElementId: '',
       editingElementId: '',
-    });
-  },
+    }),
 
-  // ===== Canvas Viewport Actions =====
-
+  // Viewport
   setCanvasScale: (scale) => set({ canvasScale: scale }),
-
   setCanvasPercentage: (percentage) => set({ canvasPercentage: percentage }),
-
   setViewportSize: (size) => set({ viewportSize: size }),
-
   setViewportRatio: (ratio) => set({ viewportRatio: ratio }),
-
   setCanvasDragged: (dragged) => set({ canvasDragged: dragged }),
 
-  // ===== Display Aids Actions =====
-
+  // Guides and chrome panels
   setRulerState: (show) => set({ showRuler: show }),
-
   setGridLineSize: (size) => set({ gridLineSize: size }),
-
-  // ===== Toolbar and Panel Actions =====
-
   setToolbarState: (toolbarState) => set({ toolbarState }),
-
   setSelectPanelState: (show) => set({ showSelectPanel: show }),
-
   setSearchPanelState: (show) => set({ showSearchPanel: show }),
 
-  // ===== Element Creation Actions =====
-
+  // Element creation and active editing
   setCreatingElement: (element) => set({ creatingElement: element }),
-
   setCreatingCustomShapeState: (creating) => set({ creatingCustomShape: creating }),
-
-  // ===== Editing State Actions =====
-
   setScalingState: (isScaling) => set({ isScaling }),
-
   setClipingImageElementId: (id) => set({ clipingImageElementId: id }),
-
   setRichtextAttrs: (attrs) => set({ richTextAttrs: attrs }),
-
-  // ===== Format Painter Actions =====
-
   setTextFormatPainter: (painter) => set({ textFormatPainter: painter }),
-
   setShapeFormatPainter: (painter) => set({ shapeFormatPainter: painter }),
 
-  // ===== Video Playback Actions =====
-
+  // Media playback
   playVideo: (elementId) => set({ playingVideoElementId: elementId }),
-
   pauseVideo: () => set({ playingVideoElementId: '' }),
 
-  // ===== Whiteboard Actions =====
-
+  // Whiteboard
   setWhiteboardOpen: (open) => set({ whiteboardOpen: open }),
   setWhiteboardOpenManually: (open) =>
     set((state) => ({
@@ -382,14 +323,14 @@ const useCanvasStoreBase = create<CanvasState>((set, get) => ({
     })),
   setWhiteboardClearing: (clearing) => set({ whiteboardClearing: clearing }),
   beginRuntimeWhiteboardProjection: (stageId) => {
-    const generation = get().runtimeWhiteboardProjectionGeneration + 1;
+    const nextGeneration = get().runtimeWhiteboardProjectionGeneration + 1;
     set((state) => ({
-      runtimeWhiteboardProjectionGeneration: generation,
+      runtimeWhiteboardProjectionGeneration: nextGeneration,
       ...(state.runtimeWhiteboardProjection?.stageId === stageId
         ? {}
         : { runtimeWhiteboardProjection: null }),
     }));
-    return generation;
+    return nextGeneration;
   },
   setRuntimeWhiteboardProjection: (projection) => set({ runtimeWhiteboardProjection: projection }),
   clearRuntimeWhiteboardProjection: () =>
@@ -398,144 +339,88 @@ const useCanvasStoreBase = create<CanvasState>((set, get) => ({
       runtimeWhiteboardProjectionGeneration: state.runtimeWhiteboardProjectionGeneration + 1,
     })),
 
-  // ===== Other Actions =====
-
+  // Focus and table selection
   setThumbnailsFocus: (focus) => set({ thumbnailsFocus: focus }),
-
   setEditorAreaFocus: (focus) => set({ editorAreaFocus: focus }),
-
   setDisableHotkeysState: (disable) => set({ disableHotkeys: disable }),
-
   setSelectedTableCells: (cells) => set({ selectedTableCells: cells }),
 
-  // ===== Teaching Feature Actions =====
-
-  setSpotlight: (elementId, options = {}) => {
+  // Teaching overlays and canvas picking
+  setSpotlight: (elementId, options = {}) =>
     set({
       spotlightElementId: elementId,
       spotlightMode: 'pixel',
-      spotlightOptions: {
-        radius: 200,
-        dimness: 0.7,
-        transition: 300,
-        ...options,
-      },
+      spotlightOptions: { ...DEFAULT_SPOTLIGHT_OPTIONS, ...options },
       spotlightPercentageGeometry: null,
-    });
-  },
+    }),
 
-  setSpotlightPercentage: (elementId, geometry, options = {}) => {
+  setSpotlightPercentage: (elementId, geometry, options = {}) =>
     set({
       spotlightElementId: elementId,
       spotlightMode: 'percentage',
       spotlightPercentageGeometry: geometry,
       spotlightOptions: {
-        dimness: 0.7,
-        transition: 300,
+        dimness: DEFAULT_SPOTLIGHT_OPTIONS.dimness,
+        transition: DEFAULT_SPOTLIGHT_OPTIONS.transition,
         ...options,
       },
-    });
-  },
+    }),
 
-  clearSpotlight: () => {
+  clearSpotlight: () =>
     set({
       spotlightElementId: '',
       spotlightOptions: null,
       spotlightMode: 'pixel',
       spotlightPercentageGeometry: null,
-    });
-  },
+    }),
 
-  setHighlight: (elementIds, options = {}) => {
+  setHighlight: (elementIds, options = {}) =>
     set({
       highlightedElementIds: elementIds,
-      highlightOptions: {
-        color: '#ff6b6b',
-        opacity: 0.3,
-        borderWidth: 3,
-        animated: true,
-        ...options,
-      },
-    });
-  },
+      highlightOptions: { ...DEFAULT_HIGHLIGHT_OPTIONS, ...options },
+    }),
 
-  clearHighlight: () => {
+  clearHighlight: () =>
     set({
       highlightedElementIds: [],
       highlightOptions: null,
-    });
-  },
+    }),
 
-  setLaser: (elementId, options = {}) => {
+  setLaser: (elementId, options = {}) =>
     set({
       laserElementId: elementId,
-      laserOptions: {
-        color: '#ff0000',
-        duration: 3000,
-        ...options,
-      },
-    });
-  },
+      laserOptions: { ...DEFAULT_LASER_OPTIONS, ...options },
+    }),
 
-  clearLaser: () => {
+  clearLaser: () =>
     set({
       laserElementId: '',
       laserOptions: null,
-    });
-  },
+    }),
 
   setPickTarget: (target) => set({ pickTarget: target }),
 
-  setZoom: (elementId, scale) => {
-    set({
-      zoomTarget: { elementId, scale },
-    });
-  },
+  setZoom: (elementId, scale) => set({ zoomTarget: { elementId, scale } }),
 
-  clearZoom: () => {
-    set({
-      zoomTarget: null,
-    });
-  },
+  clearZoom: () => set({ zoomTarget: null }),
 
-  clearAllEffects: () => {
-    set({
-      spotlightElementId: '',
-      spotlightOptions: null,
-      spotlightMode: 'pixel',
-      spotlightPercentageGeometry: null,
-      highlightedElementIds: [],
-      highlightOptions: null,
-      laserElementId: '',
-      laserOptions: null,
-      zoomTarget: null,
-      pickTarget: null,
-      // Note: playingVideoElementId intentionally NOT cleared here.
-      // Video playback has its own lifecycle (playVideo/pauseVideo/onEnded)
-      // and must not be interrupted by visual effect auto-clear timers.
-    });
-  },
+  clearAllEffects: () =>
+    // Keep playingVideoElementId intact so visual effect timers never stop active playback.
+    set({ ...CLEARED_EFFECTS }),
 
-  // ===== Batch Operations =====
-
-  resetCanvasState: () => {
-    const runtimeWhiteboardProjection = get().runtimeWhiteboardProjection;
-    const runtimeWhiteboardProjectionGeneration = get().runtimeWhiteboardProjectionGeneration;
-    const whiteboardManualVisibilityRevision = get().whiteboardManualVisibilityRevision;
-    set({
-      ...initialState,
-      // Preserve viewport settings. The percentage belongs to whoever hosts the
-      // canvas (the workbench pane sets 100 for as long as it is mounted), not to
-      // the course or the mode this reset is leaving.
-      canvasPercentage: get().canvasPercentage,
-      viewportSize: get().viewportSize,
-      viewportRatio: get().viewportRatio,
-      runtimeWhiteboardProjection,
-      runtimeWhiteboardProjectionGeneration,
-      whiteboardManualVisibilityRevision,
-    });
-  },
+  // Lifecycle reset
+  resetCanvasState: () =>
+    set((state) => ({
+      ...INITIAL_CANVAS_STATE,
+      // Preserve host-owned viewport dimensions and whiteboard projection continuity.
+      canvasPercentage: state.canvasPercentage,
+      viewportSize: state.viewportSize,
+      viewportRatio: state.viewportRatio,
+      runtimeWhiteboardProjection: state.runtimeWhiteboardProjection,
+      runtimeWhiteboardProjectionGeneration: state.runtimeWhiteboardProjectionGeneration,
+      whiteboardManualVisibilityRevision: state.whiteboardManualVisibilityRevision,
+    })),
 }));
 
-// Enhance store with selectors, supporting store.use.xxx() syntax
+/** Zustand canvas editor UI store with generated `.use.<field>()` selectors. */
 export const useCanvasStore = createSelectors(useCanvasStoreBase);

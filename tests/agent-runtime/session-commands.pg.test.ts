@@ -146,6 +146,15 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
     return { id, questionSeq };
   }
 
+  it('keeps distinct command keys on identical opening and follow-up messages', async () => {
+    const owner = visitor();
+    const message = { text: 'Read this', materialIds: [await material(owner.ownerId)] };
+    const { id } = await createSessionOnce(owner, 'first', message, headers);
+    await sendMessageOnce(owner, 'second', id, message, headers);
+    await sendMessageOnce(owner, 'second', id, message, headers);
+    expect((await said(id)).map((data) => data.clientRequestId)).toEqual(['first', 'second']);
+  });
+
   it('creates a conversation that is queued with its first message in place', async () => {
     const owner = visitor();
     const materialId = await material(owner.ownerId);

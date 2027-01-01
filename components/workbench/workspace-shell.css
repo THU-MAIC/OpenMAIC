@@ -55,9 +55,9 @@
        faint   2.5:1  DECORATION ONLY — separators, rules. Never text.
 
      The palette is unchanged: these are all slate steps, just further apart. */
-  --ws-ink: #0f172a; /* slate-900 */
-  --ws-ink-soft: #334155; /* slate-700 */
-  --ws-ink-mute: #64748b; /* slate-500 */
+  --ws-ink: var(--ui-ink); /* slate-900 */
+  --ws-ink-soft: var(--ui-ink-soft); /* slate-700 */
+  --ws-ink-mute: var(--ui-ink-mute); /* slate-500 */
   --ws-ink-faint: #94a3b8; /* slate-400 */
 
   --ws-line: rgba(15, 23, 42, 0.11);
@@ -170,9 +170,9 @@
      Everything dark gains from this pass it gains from usage, not from the
      ramp: counts and labels moved off `faint`, and the rail's buttons stopped
      resting at 45% opacity. */
-  --ws-ink: #f8fafc; /* slate-50  */
-  --ws-ink-soft: #cbd5e1; /* slate-300 */
-  --ws-ink-mute: #94a3b8; /* slate-400 */
+  --ws-ink: var(--ui-ink); /* slate-50  */
+  --ws-ink-soft: var(--ui-ink-soft); /* slate-300 */
+  --ws-ink-mute: var(--ui-ink-mute); /* slate-400 */
   --ws-ink-faint: #64748b; /* slate-500 — decoration only */
 
   --ws-line: rgba(255, 255, 255, 0.12);
@@ -697,6 +697,24 @@
 @media (max-width: 767px) {
   .ws-home-first {
     --ws-home-chrome: 48px;
+  }
+
+  /* The composer rests at the bottom of the first screen, over the tab bar. */
+  .ws-canvas[data-bottom-composer] > .ws-home-content {
+    display: flex;
+    min-height: 100%;
+    flex-direction: column;
+    padding-bottom: 0;
+
+    > .ws-home-first {
+      flex: 1 0 auto;
+      gap: 32px;
+      padding-bottom: 16px;
+    }
+
+    .ws-home-composer {
+      margin-top: auto;
+    }
   }
 
   /* Keep the header, lockup and editor in one frame as Safari pans over the keyboard. */
@@ -1984,8 +2002,8 @@
   gap: 10px;
   height: 36px;
   padding: 0 10px;
-  border-radius: 9px;
-  font-size: 13.5px;
+  border-radius: var(--ui-nav-radius);
+  font-size: var(--ui-nav-size);
   color: var(--ws-ink-soft);
   text-align: left;
   transition:
@@ -2448,8 +2466,8 @@
 
 /* ── Pages in the main area (my courses, host pages) ── */
 .ws-page-title {
-  font-size: 26px;
-  font-weight: 700;
+  font-size: var(--ui-page-size);
+  font-weight: var(--ui-page-weight);
   letter-spacing: -0.01em;
   color: var(--ws-ink);
 }
@@ -2514,8 +2532,8 @@
 }
 
 .ws-section-title {
-  font-size: 16px;
-  font-weight: 650;
+  font-size: var(--text-base);
+  font-weight: var(--ui-section-weight);
   color: var(--ws-ink);
 }
 
@@ -2714,7 +2732,6 @@
   flex-shrink: 0;
   align-items: center;
   gap: 6px;
-  margin-right: 6px;
   padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--ws-accent-thread);
@@ -3148,4 +3165,71 @@
   .ws-classroom-pane .classroom-pane-loading-speech {
     display: none;
   }
+}
+
+/* ── The phone's bottom tabs, and the My page behind the last one ───────── */
+.ws-mobile-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 4px max(16px, var(--safe-area-right)) max(8px, var(--safe-area-bottom))
+    max(16px, var(--safe-area-left));
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  backdrop-filter: blur(16px);
+}
+
+.ws-mobile-tab {
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ws-mobile-tab[aria-current='page'] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ws-mobile-my {
+  overscroll-behavior: contain;
+  padding: 16px max(16px, var(--safe-area-right)) 24px max(16px, var(--safe-area-left));
+}
+
+.ws-mobile-my-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding-block: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.ws-mobile-my-sign-out {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--background);
+  color: var(--destructive);
+  font-size: 14px;
+}
+
+:is(.ws-mobile-tab, .ws-mobile-my-entry, .ws-mobile-my-sign-out):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }

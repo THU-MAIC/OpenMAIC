@@ -52,7 +52,7 @@ ${selector} li {
 
 export const SLIDE_RENDERER_STYLES = `
 ${createTextProseStyles('.slide-renderer-prose')}
-/* Table cell inner container — matches the classroom (Vue) .cell-text design:
+/* Table cell inner container — matches the classroom .cell-text layout:
    tight base line-height, and a small spacing between adjacent <p> siblings
    so multi-paragraph cells don't collapse into a single visual block. The
    <p> margin reset above sets the baseline to 0; this rule re-adds spacing
@@ -62,6 +62,11 @@ ${createTextProseStyles('.slide-renderer-prose')}
 .slide-renderer-cell-text p + p,
 .slide-renderer-cell-text .ProseMirror p + p {
   margin-top: 0.4em;
+}
+/* An element takes no pointer input, except on a link that can be followed. */
+.slide-element[data-links] a:is([href^="#slide-"], [href^="http:"], [href^="https:"], [href^="mailto:"]) {
+  pointer-events: auto;
+  cursor: pointer;
 }
 @keyframes slide-renderer-pulse {
   50% { opacity: 0.5; }

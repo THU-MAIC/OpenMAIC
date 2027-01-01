@@ -16,11 +16,14 @@ import { promisify } from 'node:util';
 import { Pool } from 'pg';
 import { PgAssetStore, ensureAssetSchema } from '@openmaic/storage/asset/pg';
 import { PgAssetByteStore } from '@openmaic/storage/asset/pg-bytes';
+import { ensureSchema as ensureRuntimeSchema } from '@openmaic/storage/runtime/pg';
 import { PgDocumentStore, ensureDocumentSchema } from '@openmaic/storage/document/pg';
 import { ensureStageMetaSchema, claimStageMeta } from '@/lib/persistence/stage-meta';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { ensurePBLProjectSchema } from '@/lib/persistence/pbl-projects';
+import { callerScope } from '@/lib/server/service-calls/scope';
+import type { ServiceCaller } from '@/lib/server/service-calls/types';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import {
   packageBuiltin,
@@ -38,9 +41,13 @@ import type { ModelMessage } from 'ai';
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
 import { listAgentUserMessages } from '@/lib/server/agent-runtime/user-messages';
 import { visibleProductLabels } from '@/lib/server/pbl-v3/ui-labels';
+import { refuseCourseReads } from '../../helpers/course-access';
 // This file runs real PostgreSQL and local Python I/O. Explicit race/lock deadlines stay intact.
 vi.setConfig({ testTimeout: 15_000 });
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/server/courses/access', async (original) =>
+  (await import('../../helpers/course-access')).revocableCourseAccess(original),
+);
 const mocked = vi.hoisted(() => ({
   pool: undefined as unknown,
   agents: undefined as unknown,
@@ -820,6 +827,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     pool = new Pool({ connectionString: url, options: `-c search_path=${schema}`, max: 12 });
     mocked.pool = pool;
     await ensureOwnerMergeSchema(pool);
+    // The shared study reader resolves the learner's private session before
+    // consulting the programming project store, as in the Runtime bootstrap.
+    await ensureRuntimeSchema(pool);
     await ensureDocumentSchema(pool);
     await ensureStageMetaSchema(pool);
     await ensureAssetSchema(pool);
@@ -4042,7 +4052,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         ]);
         // The planner reads and writes the plan, and nothing else in the project.
         await expect(invoke(config, 'read_file', { path: 'greeting.py' })).rejects.toThrow(
-          'outside the learning project',
+          /planning.*PLAN\.md/i,
         );
         await expect(
           invoke(config, 'write_file', {
@@ -6735,9 +6745,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       revision: row.revision,
     });
     const submitted = await store.get(id, principal.ownerId);
-    await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
-      row.stage_id,
-    ]);
+    await pool.query(
+      "UPDATE stage_meta SET owner_id='other-author', deleted_at=now() WHERE stage_id=$1",
+      [row.stage_id],
+    );
     await ageStudy(id);
     const service = await SandboxService.forOwner(principal);
     await createLearningLifecyclePass()(true);
@@ -6750,24 +6761,47 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   it('recovers one expired report from its saved input without a sandbox or client', async () => {
     const row = await completedStudyWithoutSandbox();
     expect(row.environment_id).toBeNull();
-    mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+    let caller: ServiceCaller | undefined;
+    mocked.reportAnalysis.mockReset().mockImplementation(async () => {
+      caller = callerScope()?.caller;
+      return { findings: [], omitted: false };
+    });
     const signal = new AbortController().signal;
     // Drop the scheduled callback as if the process stopped after committing the claim.
     await generateLearningReport(principal, row.id, signal, () => {});
     await recoverLearningReport();
     expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    // A workspace checkpoint moves the revision, but the completed work is unchanged.
+    const checkpoint = await store.transaction((db) =>
+      store.commit(db, row, { state: row.state, events: [] }),
+    );
+    expect(checkpoint.revision).toBeGreaterThan(row.revision);
     const {
       rows: [saved],
     } = await pool.query(
-      "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1 RETURNING document",
+      "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1 RETURNING document,attempt",
       [row.id],
     );
+    expect(saved.document.revision).toBe(checkpoint.revision);
     expect((await learningReport(principal, row.id)).analysis?.status).toBe('generating');
     expect(mocked.reportAnalysis).not.toHaveBeenCalled();
     await Promise.all([recoverLearningReport(), recoverLearningReport()]);
     await recoverLearningReport();
     expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
     expect(mocked.reportAnalysis.mock.calls[0][1]).toEqual(saved.document);
+    const {
+      rows: [recovered],
+    } = await pool.query('SELECT attempt FROM pbl_v3_reports WHERE study_id=$1', [row.id]);
+    expect(recovered.attempt).not.toBe(saved.attempt);
+    expect(caller).toEqual({
+      ownerId: principal.ownerId,
+      courseId: row.stage_id,
+      pbl: {
+        studyId: row.id,
+        stepId: `report:${row.state.lastSequence}`,
+        attemptId: recovered.attempt,
+      },
+    });
     expect((await learningReport(principal, row.id)).analysis?.status).toBe('ready');
   });
 
@@ -6775,10 +6809,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const { pblReportHandlers } = await import('@/runtime/handlers/pbl-report');
     await ensureRuntimeCommandSchema(pool);
     const row = await completedStudyWithoutSandbox();
-    mocked.reportAnalysis
-      .mockReset()
-      .mockRejectedValueOnce(new Error('Unavailable'))
-      .mockResolvedValueOnce({ findings: [], omitted: false });
+    const attempts: ServiceCaller[] = [];
+    mocked.reportAnalysis.mockReset().mockImplementation(async () => {
+      attempts.push(callerScope()!.caller);
+      if (attempts.length === 1) throw new Error('Unavailable');
+      return { findings: [], omitted: false };
+    });
     const key = randomUUID();
     const context = {
       caller: { principal, channel: 'local' as const },
@@ -6818,6 +6854,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
     await submit(randomUUID());
     await vi.waitFor(async () => expect(await status()).toBe('ready'));
+    expect(attempts).toHaveLength(2);
+    for (const caller of attempts) {
+      expect(caller.pbl).toEqual({
+        studyId: row.id,
+        stepId: `report:${row.state.lastSequence}`,
+        attemptId: expect.any(String),
+      });
+    }
+    expect(attempts[0].pbl!.attemptId).not.toBe(attempts[1].pbl!.attemptId);
     await pool.query('UPDATE stage_meta SET deleted_at=now() WHERE stage_id=$1', [row.stage_id]);
     expect(await read()).toMatchObject({ status: 404 });
     expect(await submit(key)).toMatchObject({ status: 404 });
@@ -11574,9 +11619,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await learningView(principal, reopened.id, { passive: true })).roleVoices).toEqual(
         java ? undefined : { mentor: mentorVoice, coder: coderVoice },
       );
-      await expect(
-        openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene'),
-      ).rejects.toMatchObject({ status: 404 });
+      // Someone else with the link starts a study of their own.
+      const other = await openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene');
+      expect(other.id).not.toBe(created.id);
       await documents.deleteScene(stageId, 'scene');
       expect((await openStudy(principal, stageId, 'scene')).id).toBe(created.id);
       const lookup = vi.spyOn(catalog, 'installedProject');
@@ -11942,27 +11987,17 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     });
 
     async function share(id: string, durable = false) {
-      const { configurePersistenceHooks } = await import('@/lib/server/persistence-hooks');
-      const { resetPersistenceHooksForTests } =
-        await import('@/lib/server/persistence-hooks/registry');
       await ensureRuntimeCommandSchema(pool);
       const row = await store.get(id, principal.ownerId);
       await registerStudyCourse(row.stage_id);
       await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
         row.stage_id,
       ]);
-      resetPersistenceHooksForTests();
-      onTestFinished(() => resetPersistenceHooksForTests());
-      configurePersistenceHooks({
-        name: 'test-host',
-        library: {
-          name: 'shared',
-          list: async ({ principal: actor }) =>
-            actor.ownerId === principal.ownerId && (durable || actor.assurance === 'verified')
-              ? [row.stage_id]
-              : [],
-        },
-      });
+      onTestFinished(() => refuseCourseReads());
+      refuseCourseReads(
+        (ownerId, assurance) =>
+          ownerId === principal.ownerId && !durable && assurance !== 'verified',
+      );
       const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
       const learner = await LearningStore.open(principal);
       const get = () => learner.get(id, principal.ownerId);
@@ -12184,9 +12219,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const { id } = await freshStudy();
     const row = await store.get(id, principal.ownerId);
     await registerStudyCourse(row.stage_id);
-    await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
-      row.stage_id,
-    ]);
+    await pool.query(
+      "UPDATE stage_meta SET owner_id='other-author', deleted_at=now() WHERE stage_id=$1",
+      [row.stage_id],
+    );
     await expect(store.get(id, principal.ownerId)).rejects.toMatchObject({ code: 'PBL_NOT_FOUND' });
     await ageStudy(id);
     await maintainStudy(store, id, principal.ownerId);
@@ -14677,6 +14713,101 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(restored.environment_id).not.toBe(row.environment_id);
     expect(restored.archive_discard?.checkpointRevision).toBe(0);
   });
+
+  it('recovers a formal assessment after losing the browser response and restarting the Runtime', async () => {
+    const { startRuntime } = await import('@/runtime/start');
+    const { sendStudyAction } = await import('@/lib/pbl/v3/study-actions');
+    const { ensureRuntimeCommandSchema } = await import('@/lib/persistence/runtime-commands');
+    const { loseStudyResponse, studyCli } = await import('./study-clients');
+    await ensureRuntimeCommandSchema(pool);
+    const { id } = await freshStudy();
+    releaseStudyEnvironments(id);
+    await advanceTo(id, 4);
+    const { revision, stage_id: stageId, state } = await store.get(id, principal.ownerId);
+    const documents = new PgDocumentStore<
+      import('@/lib/types/stage').Scene,
+      import('@/lib/types/stage').Stage
+    >(pool, { withTransaction: (fn) => store.transaction(fn) });
+    await documents.saveDocument({
+      stage: { id: stageId, name: 'Programming project', createdAt: 1, updatedAt: 1 },
+      scenes: [],
+    });
+    await claimStageMeta(pool, stageId, principal.ownerId);
+
+    const key = randomUUID();
+    const serviceKey = 's'.repeat(40);
+    const env = {
+      OPENMAIC_RUNTIME_CONNECTION_FILE: join(mocked.root, 'connection.json'),
+      OPENMAIC_RUNTIME_SERVICE_KEY: serviceKey,
+    };
+    const { OWNER_SINGLE_USER, OWNER_SINGLE_USER_ID } = process.env;
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    vi.stubEnv('OWNER_SINGLE_USER_ID', principal.ownerId);
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const dispatch = vi.spyOn(provider, 'startCommand');
+    const interrupted = vi
+      .spyOn(provider, 'readCommand')
+      .mockRejectedValueOnce(new Error('Interrupted after dispatch'));
+    onTestFinished(() => {
+      interrupted.mockRestore();
+      dispatch.mockRestore();
+      vi.stubEnv('OWNER_SINGLE_USER', OWNER_SINGLE_USER);
+      vi.stubEnv('OWNER_SINGLE_USER_ID', OWNER_SINGLE_USER_ID);
+    });
+
+    const first = await startRuntime({ workers: false, env });
+    let seq;
+    try {
+      seq = await loseStudyResponse(
+        { url: first.url, serviceKey },
+        '/' + id + '/evaluate',
+        key,
+        () =>
+          sendStudyAction({
+            studyId: id,
+            id: key,
+            revision,
+            type: 'evaluate',
+            uiLocale: 'en-US',
+            payload: {},
+          }),
+      );
+    } finally {
+      await first.close();
+    }
+
+    const second = await startRuntime({ workers: false, env });
+    onTestFinished(() => second.close());
+    const scores = async () =>
+      (
+        await pool.query(
+          `SELECT 1 FROM pbl_v3_events WHERE study_id=$1 AND event->>'type'='evaluation.recorded'
+       AND event->'evaluation'->>'id'=$2`,
+          [id, key],
+        )
+      ).rowCount;
+    // Run the restarted worker before either client reconnects.
+    expect(await scores()).toBe(0);
+    await maintainLearningEnvironments();
+    expect(await scores()).toBe(1);
+    const result = await studyCli(second.connectionFile, 'show', id);
+    expect(result.view.state.collected.greeting.tests).toMatchObject({ id: key, status: 'passed' });
+    const retry = await studyCli(
+      second.connectionFile,
+      'evaluate',
+      id,
+      '--revision',
+      String(revision),
+      '--locale',
+      'en-US',
+      '--key',
+      key,
+    );
+    expect(retry).toMatchObject({ idempotencyKey: key, duplicate: true, seq });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(await scores()).toBe(1);
+    expect((await store.get(id, principal.ownerId)).state.position).toEqual(state.position);
+  }, 30_000);
 
   it('does not destroy a workspace if the durable discard record cannot be saved', async () => {
     const fresh = await freshStudy();

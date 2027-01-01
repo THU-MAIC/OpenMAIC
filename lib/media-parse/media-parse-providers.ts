@@ -20,6 +20,7 @@ import type { MediaArtifact, MediaKeyframe, MediaTranscriptSegment } from '@/lib
 import type { MediaParseInput, MediaParseResult } from './types';
 import { MEDIA_PARSE_PROVIDERS } from './constants';
 import { createLogger } from '@/lib/logger';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('MediaParseProviders');
 
@@ -36,7 +37,9 @@ export async function parseMedia(input: MediaParseInput): Promise<MediaParseResu
   let artifact: MediaArtifact;
   switch (input.config.providerId) {
     case 'alidocmind':
-      artifact = await parseWithAliDocMind(input);
+      artifact = await runServiceCall({ kind: 'document', purpose: 'media-parsing' }, () =>
+        parseWithAliDocMind(input),
+      );
       break;
     default: {
       const exhaustive: never = input.config.providerId;

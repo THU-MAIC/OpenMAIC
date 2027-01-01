@@ -5,8 +5,7 @@
  *   app's persistence seams. Documents and runtime go through the package's
  *   validating stores (over an isolated fake-indexeddb factory) and are
  *   wrapped with the server's ownership answers: ids are global, reads by id
- *   are open, writes to another owner's course answer 403, writes to a course
- *   this owner deleted answer 404, runtime is partitioned by learner key.
+ *   are open, a course is added once and never over another one, runtime is partitioned by learner key.
  *   Assets are a map with an optional per-owner quota. Every operation can be
  *   made to fail through `failWith`.
  * - Seeders for the four legacy databases, in the shapes earlier builds wrote.
@@ -30,6 +29,7 @@ import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
 import Dexie from 'dexie';
 import { IDBFactory } from 'fake-indexeddb';
 
+import type { StoredCourses } from '@/lib/course-saving/stored-course';
 import type { AppDocument, AppStage } from '@/lib/document-store/persistence-types';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import type { ImportClients } from '@/lib/legacy-browser-import/server';
@@ -38,6 +38,7 @@ import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators
 import type { FolderRecord } from '@/lib/types/folder';
 import type { AppScene } from '@/lib/types/stage';
 import { FolderNameError } from '@/lib/utils/folder-name-validation';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 export const OWNER_A = 'anon:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const OWNER_B = 'anon:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -140,44 +141,34 @@ export class FakeServer {
       if (this.deleted.has(stageId)) return null;
       return this.docs.loadDocument(stageId);
     },
-    saveDocument: async (document) => {
+  } as DocumentStore<AppScene, AppStage>;
+
+  readonly courses: StoredCourses = {
+    add: async (document) => {
       const stageId = document.stage.id;
-      this.check('saveDocument', stageId);
+      this.check('add', stageId);
       const owner = this.stageOwners.get(stageId);
-      if (owner !== undefined && owner !== this.owner) {
-        throw new HttpDocumentStoreError(403, 'FORBIDDEN', 'forbidden');
-      }
-      if (owner !== undefined && this.deleted.has(stageId)) {
-        throw new HttpDocumentStoreError(404, 'DOCUMENT_NOT_FOUND', 'document not found');
+      if (owner !== undefined) {
+        const code =
+          owner !== this.owner
+            ? 'COURSE_ID_TAKEN'
+            : this.deleted.has(stageId)
+              ? 'COURSE_DELETED'
+              : 'COURSE_EXISTS';
+        throw new RuntimeApiError(409, code, code);
       }
       await this.docs.saveDocument(document);
       this.stageOwners.set(stageId, this.owner);
     },
-    listDocuments: async () => {
-      throw new HttpDocumentStoreError(403, 'FORBIDDEN_DOCUMENTS', 'listing is refused');
+    change: async (stageId, change) => {
+      this.check('change', stageId);
+      if (this.stageOwners.get(stageId) !== this.owner || this.deleted.has(stageId)) return false;
+      const document = (await this.docs.loadDocument(stageId))!;
+      if (!change(document as Parameters<typeof change>[0])) return false;
+      await this.docs.saveDocument(document);
+      return true;
     },
-    deleteDocument: async (stageId) => {
-      this.check('deleteDocument', stageId);
-      this.writable(stageId);
-      this.deleted.add(stageId);
-    },
-    putStage: async (stageId, stage) => {
-      this.check('putStage', stageId);
-      this.writable(stageId);
-      await this.docs.putStage(stageId, stage);
-    },
-    putScene: async (stageId, scene) => {
-      this.check('putScene', stageId);
-      this.writable(stageId);
-      await this.docs.putScene(stageId, scene);
-    },
-    getScene: async (stageId, sceneId) => this.docs.getScene(stageId, sceneId),
-    deleteScene: async (stageId, sceneId) => {
-      this.check('deleteScene', stageId);
-      this.writable(stageId);
-      await this.docs.deleteScene(stageId, sceneId);
-    },
-  } as DocumentStore<AppScene, AppStage>;
+  };
 
   private ownSession(session: RuntimeSession | undefined): RuntimeSession | undefined {
     return session && session.learnerKey === this.owner ? session : undefined;
@@ -413,6 +404,7 @@ export class FakeServer {
       },
       learnerKey: fenced('learnerKey', async () => ownerOf()),
       documents: fenceAll(this.documents),
+      courses: fenceAll(this.courses),
       runtime: fenceAll(this.runtime),
       putAsset: fenced(
         'putAsset',

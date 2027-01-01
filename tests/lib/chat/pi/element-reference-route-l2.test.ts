@@ -300,6 +300,7 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       providerId: 'test',
       modelInfo: { outputWindow: 1024, contextWindow: 8192 },
       thinkingConfig: { mode: 'disabled', enabled: false },
+      resolution: { registryId: 'openai' },
     });
     // Load the fresh route in setup so its first module transform is outside the request timeout.
     POST = (await import('@/app/api/chat/pi/route')).POST;

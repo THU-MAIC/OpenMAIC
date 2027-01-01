@@ -132,6 +132,7 @@ import {
   DEEPSEEK_TOOLS_DEFAULT_BASE_URL,
   deepseekToolsEndpoint,
 } from '@/lib/web-search/deepseek-endpoint';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('TTSProviders');
 
@@ -315,10 +316,11 @@ export function throwIfTtsRateLimited(
  * cancel aborts the in-flight fetch within seconds and a hung provider fails
  * with {@link TTSRequestTimeoutError} instead of hanging forever.
  */
-export async function generateTTS(
-  config: TTSModelConfig,
-  text: string,
-): Promise<TTSGenerationResult> {
+export function generateTTS(config: TTSModelConfig, text: string): Promise<TTSGenerationResult> {
+  return runServiceCall({ kind: 'tts', purpose: 'speech' }, () => synthesize(config, text));
+}
+
+async function synthesize(config: TTSModelConfig, text: string): Promise<TTSGenerationResult> {
   const provider = TTS_PROVIDERS[config.providerId as keyof typeof TTS_PROVIDERS];
 
   // Validate API key if required (only for built-in providers with known config)
@@ -650,8 +652,7 @@ async function validateTTSAudioResponse(
     firstByte === 0x3c; // '<'
 
   if (isHtml) {
-    const textSnippet = new TextDecoder('utf-8').decode(bytes).slice(0, 300);
-    log.warn(`${provider} TTS returned HTML instead of audio: ${textSnippet}`);
+    log.warn(`${provider} TTS returned HTML instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       provider,
       `${provider} TTS returned an HTML response instead of audio. Check provider base URL.`,
@@ -664,8 +665,7 @@ async function validateTTSAudioResponse(
     firstByte === 0x5b; // '['
 
   if (isJson) {
-    const textSnippet = new TextDecoder('utf-8').decode(bytes).slice(0, 300);
-    log.warn(`${provider} TTS returned JSON instead of audio: ${textSnippet}`);
+    log.warn(`${provider} TTS returned JSON instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       provider,
       `${provider} TTS returned a JSON response instead of audio.`,
@@ -673,8 +673,7 @@ async function validateTTSAudioResponse(
   }
 
   if (lowerContentType.includes('text/plain')) {
-    const textSnippet = new TextDecoder('utf-8').decode(bytes).slice(0, 300);
-    log.warn(`${provider} TTS returned text/plain instead of audio: ${textSnippet}`);
+    log.warn(`${provider} TTS returned text/plain instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       provider,
       `${provider} TTS returned text/plain instead of audio.`,
@@ -1349,64 +1348,80 @@ function sampleRateFromL16Mime(mime: unknown): number {
   return Number.isFinite(rate) && rate > 0 ? rate : 24_000;
 }
 
+const ELEVENLABS_OUTPUT_FORMATS: Readonly<Record<string, string>> = {
+  mp3: 'mp3_44100_128',
+  opus: 'opus_48000_96',
+  pcm: 'pcm_44100',
+  wav: 'wav_44100',
+  ulaw: 'ulaw_8000',
+  alaw: 'alaw_8000',
+};
+
+const ELEVENLABS_DEFAULT_MODEL = 'eleven_multilingual_v2';
+const ELEVENLABS_MIN_SPEED = 0.7;
+const ELEVENLABS_MAX_SPEED = 1.2;
+
+function clampElevenLabsSpeed(speed: number | undefined): number {
+  const numericSpeed = speed || 1.0;
+  return Math.min(ELEVENLABS_MAX_SPEED, Math.max(ELEVENLABS_MIN_SPEED, numericSpeed));
+}
+
+function isElevenLabsVoiceNotFoundError(rawErrorBody: string): boolean {
+  try {
+    const parsed = JSON.parse(rawErrorBody) as {
+      detail?: { code?: unknown; status?: unknown };
+    };
+    const errorCode = parsed?.detail?.code ?? parsed?.detail?.status;
+    return errorCode === 'voice_not_found';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * ElevenLabs TTS implementation (direct API call with voice-specific endpoint)
+ * ElevenLabs TTS synthesis via the voice-scoped text-to-speech REST endpoint.
  */
 async function generateElevenLabsTTS(
   config: TTSModelConfig,
   text: string,
   signal: AbortSignal,
 ): Promise<TTSGenerationResult> {
-  const baseUrl = config.baseUrl || TTS_PROVIDERS['elevenlabs-tts'].defaultBaseUrl;
-  const requestedFormat = config.format || 'mp3';
-  const clampedSpeed = Math.min(1.2, Math.max(0.7, config.speed || 1.0));
-  const outputFormatMap: Record<string, string> = {
-    mp3: 'mp3_44100_128',
-    opus: 'opus_48000_96',
-    pcm: 'pcm_44100',
-    wav: 'wav_44100',
-    ulaw: 'ulaw_8000',
-    alaw: 'alaw_8000',
-  };
-  const outputFormat = outputFormatMap[requestedFormat] || outputFormatMap.mp3;
-
-  const response = await ttsFetch(
-    config,
-    `${baseUrl}/text-to-speech/${encodeURIComponent(config.voice)}?output_format=${outputFormat}`,
-    {
-      method: 'POST',
-      headers: {
-        'xi-api-key': config.apiKey!,
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify({
-        text,
-        model_id: config.modelId || 'eleven_multilingual_v2',
-        voice_settings: {
-          stability: 0.5,
-          similarity_boost: 0.75,
-          speed: clampedSpeed,
-        },
-      }),
-      signal,
-    },
+  const baseUrl = (config.baseUrl || TTS_PROVIDERS['elevenlabs-tts'].defaultBaseUrl || '').replace(
+    /\/+$/,
+    '',
   );
+  const requestedFormat = config.format || 'mp3';
+  const wireFormat = ELEVENLABS_OUTPUT_FORMATS[requestedFormat] ?? ELEVENLABS_OUTPUT_FORMATS.mp3;
+  const endpointUrl = `${baseUrl}/text-to-speech/${encodeURIComponent(config.voice)}?output_format=${wireFormat}`;
+
+  const response = await ttsFetch(config, endpointUrl, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': config.apiKey!,
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+    body: JSON.stringify({
+      text,
+      model_id: config.modelId || ELEVENLABS_DEFAULT_MODEL,
+      voice_settings: {
+        stability: 0.5,
+        similarity_boost: 0.75,
+        speed: clampElevenLabsSpeed(config.speed),
+      },
+    }),
+    signal,
+  });
 
   if (!response.ok) {
     throwIfTtsRateLimited('ElevenLabs', response.status, response.headers?.get('retry-after'));
-    const errorText = await response.text().catch(() => response.statusText);
-    let code: unknown;
-    try {
-      const detail = JSON.parse(errorText)?.detail;
-      code = detail?.code ?? detail?.status;
-    } catch {
-      // A gateway may send a plain-text error.
+    const errorBody = await response.text().catch(() => response.statusText);
+    if (isElevenLabsVoiceNotFoundError(errorBody)) {
+      throw new TTSVoiceUnavailableError();
     }
-    if (code === 'voice_not_found') throw new TTSVoiceUnavailableError();
-    throw new Error(`ElevenLabs TTS API error: ${errorText || response.statusText}`);
+    throw new Error(`ElevenLabs TTS API error: ${errorBody || response.statusText}`);
   }
 
-  return await validateTTSAudioResponse(response, 'ElevenLabs', requestedFormat);
+  return validateTTSAudioResponse(response, 'ElevenLabs', requestedFormat);
 }
 
 // Re-export from constants for convenience
@@ -1799,8 +1814,7 @@ async function generateDeepSeekTTS(
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (findFirstNonWhitespaceByte(bytes) === 0x7b) {
     // A JSON body on a 200 (a gateway's error envelope): never audio.
-    const snippet = new TextDecoder('utf-8').decode(bytes.subarray(0, 300));
-    log.warn(`DeepSeek TTS returned JSON instead of audio: ${snippet}`);
+    log.warn(`DeepSeek TTS returned JSON instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       'DeepSeek',
       'DeepSeek TTS returned a JSON response instead of audio.',
@@ -1811,9 +1825,8 @@ async function generateDeepSeekTTS(
 }
 
 /**
- * Olive: an OpenAI-shaped speech request, without a format to ask for. The
- * answer is either the audio itself or `{ audioUrl, format }`, a short-lived
- * link to it.
+ * Olive: an OpenAI-shaped speech request asking for `mp3`. The answer is either
+ * the audio itself or `{ audioUrl, format }`, a short-lived link to it.
  */
 async function generateOliveTTS(
   config: TTSModelConfig,
@@ -1834,6 +1847,7 @@ async function generateOliveTTS(
         model: config.modelId || provider.defaultModelId,
         input: text,
         voice: config.voice || DEFAULT_TTS_VOICES['olive-tts'],
+        response_format: 'mp3',
       }),
       signal,
     },

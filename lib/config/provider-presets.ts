@@ -46,8 +46,12 @@ export interface PresetCapabilityTarget {
   baseUrl?: string;
   /** Models offered through this preset, best first (token plans). */
   models?: readonly string[];
+  /** Names of the offered models the registry entry does not list (token plans). */
+  modelNames?: Readonly<Record<string, string>>;
   /** The model a provider-only reference means (token plans); else the registry's default. */
   defaultModel?: string;
+  /** False when the endpoint has no model list to probe (chat of a token plan). */
+  supportsModelDiscovery?: false;
 }
 
 export interface ProviderPreset {
@@ -179,7 +183,9 @@ export function tokenPlanToPreset(plan: TokenPlanPreset): ProviderPreset {
       registryId: target.providerId,
       baseUrl: target.baseUrl,
       ...(target.defaultModels ? { models: target.defaultModels } : {}),
+      ...(target.modelNames ? { modelNames: target.modelNames } : {}),
       ...(lead ? { defaultModel: lead } : {}),
+      ...(target.supportsModelDiscovery === false ? { supportsModelDiscovery: false } : {}),
     };
     const root = capability === 'chat' ? 'llm' : capability;
     if (lead) recommended[root as SlotId] = lead;
@@ -290,6 +296,7 @@ export interface CatalogueModel {
 type RegistryModel = {
   id: string;
   name?: string;
+  legacy?: true;
   capabilities?: CatalogueModel['capabilities'];
   contextWindow?: number;
   outputWindow?: number;
@@ -321,25 +328,38 @@ export function catalogueModel(
   };
 }
 
+/** One model as a preset serves it, whether or not the preset still offers it. */
+export function presetModel(
+  preset: ProviderPreset,
+  capability: SlotCapability,
+  id: string,
+): CatalogueModel {
+  const target = preset.capabilities[capability]!;
+  const name = target.modelNames?.[id];
+  return catalogueModel(
+    capability,
+    target.registryId,
+    id,
+    registryModels(capability, target.registryId).find((model) => model.id === id) ??
+      (capability === 'chat' ? getModelInfo(target.registryId as ProviderId, id) : undefined) ??
+      (name ? { id, name } : undefined),
+  );
+}
+
 /**
  * The models a preset offers for a capability, best first: a token plan's own
- * list, else the registry's catalogue. Empty for a capability without one
+ * list, else the registry's catalogue without its older models. Empty for a capability without one
  * (web search, document extraction) or a preset that does not offer it.
  */
 export function presetModels(preset: ProviderPreset, capability: SlotCapability): CatalogueModel[] {
   const target = preset.capabilities[capability];
   if (!target) return [];
-  const known = registryModels(capability, target.registryId);
-  const ids = target.models ?? known.map((model) => model.id);
-  return ids.map((id) =>
-    catalogueModel(
-      capability,
-      target.registryId,
-      id,
-      known.find((model) => model.id === id) ??
-        (capability === 'chat' ? getModelInfo(target.registryId as ProviderId, id) : undefined),
-    ),
-  );
+  const ids =
+    target.models ??
+    registryModels(capability, target.registryId)
+      .filter((model) => !model.legacy)
+      .map((model) => model.id);
+  return ids.map((id) => presetModel(preset, capability, id));
 }
 
 /** The models a capability's registry entry lists. */

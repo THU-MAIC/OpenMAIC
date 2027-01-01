@@ -26,7 +26,10 @@ vi.mock('@/lib/document-store', async (importOriginal) => ({
     },
     readOnlyLegacy: false,
   }),
-  loadCurrentScene: vi.fn().mockResolvedValue({ sceneId: 'deleted-scene' }),
+}));
+vi.mock('@/lib/playback/position', () => ({
+  loadPosition: vi.fn().mockResolvedValue({ sceneId: 'deleted-scene', actionIndex: 0 }),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
 }));
 
 const stageId = 'stage-1';

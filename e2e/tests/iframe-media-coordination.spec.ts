@@ -100,7 +100,7 @@ const pauseInteractiveMedia=${sourceFunction(playbackPath, 'pauseInteractiveMedi
 const scene={id:'s',actions:[{id:'first',type:'speech',text:'First narration',audioId:'first'},{id:'second',type:'speech',text:'Second narration',audioId:'second'}]};
 const activeSceneIdRef={current:'s'};
 const engine=new PlaybackEngine([scene],{clearEffects(){},execute(){}},new AudioPlayer(),{beforeSpeech:pauseInteractiveMedia,onSpeechStart:text=>window.speech=text});const engineRef={current:engine};
-const onMediaPlay=${sourceFunction(playbackPath, 'pauseForInteractiveMedia')};window.mode=()=>engine.getMode();window.caption=()=>window.speech;
+const onMediaPlay=${sourceFunction(playbackPath, 'pauseForMedia')};window.mode=()=>engine.getMode();window.caption=()=>window.speech;
 function App(){const [visible,setVisible]=useState(true);return <><button onClick={()=>engine.getMode()==='idle'?engine.start():engine.resume()}>Narrate</button><button onClick={()=>engine.pause()}>Pause</button><button onClick={()=>{engine.stop();setVisible(!visible)}}>Navigate scene</button><PooledIframe onMediaPlay={onMediaPlay} sceneId="s" entry={{srcDoc:html,rect:{left:0,top:100,width:1280,height:720},clip:{left:0,top:100,width:1280,height:720},owner:'o'}} visible={visible} playbackArmed={false}/></>}
 `
 }
@@ -192,6 +192,18 @@ for (const surface of ['app', 'standalone'] as const) {
           .toBe(true);
       });
     }
+
+    test('leaving the page stops its media', async ({ page }) => {
+      const frame = page.frames()[1];
+      await page.frameLocator('iframe').locator('#audio').click();
+      const paused = () =>
+        frame.evaluate(() => (document.querySelector('audio') as HTMLMediaElement).paused);
+      await expect.poll(paused).toBe(false);
+      await page.getByRole('button', { name: 'Navigate scene' }).click();
+      // The classroom keeps the frame of the page that was left; the exported file drops it.
+      if (surface === 'app') await expect.poll(paused).toBe(true);
+      else await expect(page.locator('iframe')).toHaveCount(0);
+    });
 
     test('retains the opaque sandbox and rejects a play signal from the parent window', async ({
       page,

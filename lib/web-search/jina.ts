@@ -11,6 +11,7 @@ import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import { JINA_SEARCH_DEFAULT_BASE_URL, jinaEndpoint } from './jina-endpoint';
 import { normalizeWebSearchQuery } from './utils';
+import { searchRefusal } from './errors';
 
 function mapJinaResult(result: unknown, index: number): WebSearchSource | undefined {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return undefined;
@@ -65,7 +66,7 @@ export async function searchWithJina(params: {
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
     // Do not relay vendor messages, which can echo credentials or request data.
-    throw new Error(`Jina AI API error (HTTP ${res.status})`);
+    throw searchRefusal('Jina AI', res.status, `Jina AI API error (HTTP ${res.status})`);
   }
 
   let payload: unknown;
@@ -79,7 +80,7 @@ export async function searchWithJina(params: {
   }
   const { code, data } = payload as { code?: unknown; data?: unknown };
   if (typeof code === 'number' && code >= 400) {
-    throw new Error(`Jina AI API error (HTTP ${code})`);
+    throw searchRefusal('Jina AI', code, `Jina AI API error (HTTP ${code})`);
   }
   if (code !== undefined && code !== 200) {
     throw new Error('Invalid Jina AI search response');

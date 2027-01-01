@@ -22,7 +22,7 @@ import { modelSettingsClient } from '@/lib/model-settings/client';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useDiscussionTTS } from '@/lib/hooks/use-discussion-tts';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
-import { modelSettingsViewFor } from '../helpers/model-settings-view';
+import { modelSettingsAnswer, modelSettingsViewFor } from '../helpers/model-settings-view';
 
 const owner = vi.hoisted(() => ({ key: 'test-owner-A' }));
 const readProfile = vi.hoisted(() =>
@@ -41,8 +41,7 @@ vi.mock('@/lib/device-storage/owner-key', async (importOriginal) => ({
   knownDeviceOwnerKey: () => owner.key,
 }));
 
-const url =
-  '/api/generate/voice?providerId=minimax-tts&expectedServiceId=narration&expectedRevision=1';
+const url = '/api/v1/voices?provider=minimax-tts&service=narration&expectedSeq=1';
 const clone = 'openmaic-12345678-1234-4123-8123-0123456789ab';
 let root: Root | undefined;
 
@@ -101,15 +100,11 @@ function mount(
 }
 
 function json(body: unknown): Response {
-  return Object.assign(new Response(), { json: async () => body });
+  return Response.json(body);
 }
 
 function reply(id: string) {
-  return json({
-    success: true,
-    voices: [{ id, name: id, kind: 'clone' }],
-    canDeleteRemote: true,
-  });
+  return json({ voices: [{ id, name: id, kind: 'clone' }], canDelete: true });
 }
 
 function savedClone(accountScope: string): VoiceProfileRecord {
@@ -258,9 +253,9 @@ it('does not offer or speak an unselected local clone missing from the personal 
   const catalogue = Promise.withResolvers<Response>();
   const spoken: string[] = [];
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
-    if (input.startsWith('/api/generate/voice?')) return catalogue.promise;
-    if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
-    spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+    if (input.startsWith('/api/v1/voices?')) return catalogue.promise;
+    if (input !== '/api/v1/speech') throw new Error('Unexpected request: ' + input);
+    spoken.push(JSON.parse(String(init?.body)).voice);
     return new Promise<Response>((_, reject) =>
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
     );
@@ -280,9 +275,7 @@ it('does not offer or speak an unselected local clone missing from the personal 
   const host = mount(createElement(Classroom));
   await act(async () => {});
   expect(host.textContent).toContain(id);
-  await act(async () =>
-    catalogue.resolve(json({ success: true, voices: [], canDeleteRemote: true })),
-  );
+  await act(async () => catalogue.resolve(json({ voices: [], canDelete: true })));
   expect(host.textContent).not.toContain(id);
   await act(async () => host.querySelector('button')!.click());
   expect(spoken).toHaveLength(1);
@@ -344,8 +337,8 @@ it.each([
     const spoken: string[] = [];
     vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
       if (input === url) return catalogue.promise;
-      if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
-      spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+      if (input !== '/api/v1/speech') throw new Error('Unexpected request: ' + input);
+      spoken.push(JSON.parse(String(init?.body)).voice);
       return new Promise<Response>((_, reject) =>
         init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
       );
@@ -401,7 +394,7 @@ it('forgets voices on sign-in even when the incoming owner uses the same provide
   let finish!: (response: Response) => void;
   let owner = 'previous-owner';
   const fetch = vi.fn((input: string) => {
-    if (input !== url) return Promise.resolve(json(view));
+    if (input !== url) return Promise.resolve(json(modelSettingsAnswer(view)));
     if (owner === 'previous-owner') return Promise.resolve(reply(owner));
     return new Promise<Response>((resolve) => {
       finish = resolve;
@@ -437,7 +430,7 @@ it('asks only for the new service when an old preview refreshes after a switch',
   await act(async () => host.querySelector('button')!.click());
   expect(fetch.mock.calls.map(([input]) => input)).toEqual([
     url,
-    '/api/generate/voice?providerId=minimax-tts&expectedServiceId=personal&expectedRevision=1',
+    '/api/v1/voices?provider=minimax-tts&service=personal&expectedSeq=1',
   ]);
 });
 
@@ -572,7 +565,7 @@ it('keeps watching sign-in while an inactive settings panel unmounts', async () 
   let id = 'before-sign-in';
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string) => (input === url ? reply(id) : json(view))),
+    vi.fn(async (input: string) => (input === url ? reply(id) : json(modelSettingsAnswer(view)))),
   );
   function InactiveReader() {
     useAccountVoices(false);
@@ -596,7 +589,7 @@ it('does not apply another signed-in owner’s pending local preference on the s
   modelSettingsClient.adopt(view);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => json(view)),
+    vi.fn(async () => json(modelSettingsAnswer(view))),
   );
   const host = mount();
   const pending = 'openmaic-12345678-1234-4123-8123-0123456789ab';
@@ -615,8 +608,7 @@ it('does not apply another signed-in owner’s pending local preference on the s
 
 it('refreshes the personal catalogue and retains a newly bound roster clone until lookup settles', async () => {
   const providerId = 'elevenlabs-tts';
-  const elevenUrl =
-    '/api/generate/voice?providerId=elevenlabs-tts&expectedServiceId=narration&expectedRevision=1';
+  const elevenUrl = '/api/v1/voices?provider=elevenlabs-tts&service=narration&expectedSeq=1';
   modelSettingsClient.adopt(settings(1, { registryId: providerId }));
   const initial = Promise.withResolvers<Response>();
   const postRegister = Promise.withResolvers<Response>();
@@ -626,8 +618,8 @@ it('refreshes the personal catalogue and retains a newly bound roster clone unti
   const spoken: string[] = [];
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
     if (input === elevenUrl) return lookups[lookupCount++]!;
-    if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
-    spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+    if (input !== '/api/v1/speech') throw new Error('Unexpected request: ' + input);
+    spoken.push(JSON.parse(String(init?.body)).voice);
     return new Promise<Response>((_, reject) =>
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
     );

@@ -1,8 +1,8 @@
 /**
- * The course and folder commands of the Runtime contract: `./commands.ts`,
- * each applied once per idempotency key. The key's record and the change share
- * one transaction (`lib/persistence/runtime-commands.ts`), so every refusal
- * throws, and gives the key back:
+ * The course and folder commands of the Runtime contract, each applied once per
+ * idempotency key. The key's record and the change share one transaction
+ * (`lib/persistence/runtime-commands.ts`), so every refusal throws, and gives
+ * the key back:
  *
  * - `CommandKeyReusedError`: the key was accepted for another command.
  * - `DocumentNotFoundError`: no such course of the owner's, whether it is
@@ -18,6 +18,7 @@ import {
   type OwnerScopedDocumentStore,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import type { AppDocument } from '@/lib/document-store/persistence-types';
 import { FolderNameError, validateFolderName } from '@/lib/utils/folder-name-validation';
 
 import { authorizeCourseWriteIn } from './access';
@@ -68,6 +69,21 @@ export function createCourseOnce(
   return once(principal, command, async (documents, tx) =>
     courseReceipt(tx, (await createCourseIn(documents, course)).id),
   );
+}
+
+/** Create the course `document` holds, under its own id. */
+export function createCourseWithIdOnce(
+  principal: OwnerPrincipal,
+  key: string,
+  document: AppDocument,
+  request: unknown,
+): Promise<AcceptedCommand> {
+  const { id } = document.stage;
+  const command = { type: 'course', action: 'add', target: id, key, request };
+  return once(principal, command, async (documents, tx) => {
+    await documents.createDocument(document);
+    return courseReceipt(tx, id);
+  });
 }
 
 export function renameCourseOnce(

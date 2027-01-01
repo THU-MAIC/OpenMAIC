@@ -3,8 +3,9 @@
  * the deployment or the workspace's own configuration, with the stored key,
  * and the request carries no key or endpoint.
  */
-import type { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { check, listModels } from '@/tests/helpers/model-settings-handlers';
 
 const mocks = vi.hoisted(() => ({
   testImageConnectivity: vi.fn(),
@@ -19,10 +20,6 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 vi.mock('@/lib/persistence/owner-merges', () => ({
   isOwnerRetired: async () => false,
   canonicalizeStoredOwner: async (ownerId: string) => ownerId,
-}));
-vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
-  requestWorkspaceId: async () => 'user:alice',
 }));
 vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
@@ -55,12 +52,6 @@ const { savedProviderRef, savedProviderResponse, savedMediaConnection, SavedProv
 
 type Config = import('@/lib/server/model-config/openmaic-yml').ModelConfigFile;
 const workspaces = new Map<string, Config>();
-const request = (body?: unknown) =>
-  new Request('http://localhost/api/test', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  }) as unknown as NextRequest;
 
 beforeEach(() => {
   vi.stubEnv('DATABASE_URL', 'postgres://test');
@@ -150,7 +141,7 @@ describe('saved provider requests', () => {
 
   it('keeps the media rules: a self-hosted preset is not a workspace provider', async () => {
     workspaces.set('user:alice', { providers: { cu: { preset: 'comfyui-image' } } });
-    await expect(savedMediaConnection(request(), 'image', 'cu')).rejects.toBeInstanceOf(
+    await expect(savedMediaConnection('user:alice', 'image', 'cu')).rejects.toBeInstanceOf(
       WorkspaceEndpointError,
     );
   });
@@ -160,8 +151,7 @@ describe('saved provider requests', () => {
       providers: { seed: { preset: 'seedream', apiKey: 'sk-image' } },
     });
     mocks.testImageConnectivity.mockResolvedValue({ success: true, message: 'ok' });
-    const { POST } = await import('@/app/api/verify-image-provider/route');
-    const response = await POST(request({ provider: 'seed' }));
+    const response = await check('seed', 'image');
     expect(response.status).toBe(200);
     expect(mocks.testImageConnectivity).toHaveBeenCalledWith(
       expect.objectContaining({ providerId: 'seedream', apiKey: 'sk-image' }),
@@ -169,9 +159,12 @@ describe('saved provider requests', () => {
   });
 
   it('answers 400 for an image provider the workspace does not have', async () => {
-    const { POST } = await import('@/app/api/verify-image-provider/route');
-    const response = await POST(request({ provider: 'missing' }));
+    const response = await check('missing', 'image');
     expect(response.status).toBe(400);
+    expect((await response.json()).error).toEqual({
+      code: 'MISSING_PROVIDER',
+      message: 'No such image provider is configured',
+    });
     expect(mocks.testImageConnectivity).not.toHaveBeenCalled();
   });
 
@@ -180,8 +173,7 @@ describe('saved provider requests', () => {
       providers: { mine: { preset: 'openai', apiKey: 'sk-workspace' } },
     });
     mocks.callLLM.mockResolvedValue({ text: 'OK' });
-    const { POST } = await import('@/app/api/verify-model/route');
-    const response = await POST(request({ provider: 'mine', model: 'gpt-5' }));
+    const response = await check('mine', 'chat', 'gpt-5');
     expect(response.status).toBe(200);
     expect(mocks.callLLM).toHaveBeenCalledTimes(1);
     expect(mocks.getModel).toHaveBeenCalledWith(
@@ -200,17 +192,28 @@ describe('saved provider requests', () => {
       },
     });
     mocks.fetchModels.mockResolvedValue([{ id: 'gpt-x' }]);
-    const { POST } = await import('@/app/api/provider/probe-models/route');
-    const response = await POST(request({ provider: 'mine' }));
+    const response = await listModels('mine');
     expect(response.status).toBe(200);
     expect(mocks.fetchModels).toHaveBeenCalledWith('https://llm.example/v1', 'sk-workspace');
   });
 
   it("does not list a deployment provider's models (not the workspace's to edit)", async () => {
     mocks.fetchModels.mockResolvedValue([]);
-    const { POST } = await import('@/app/api/provider/probe-models/route');
-    const response = await POST(request({ provider: 'operator' }));
+    const response = await listModels('operator');
     expect(response.status).toBe(400);
     expect(mocks.fetchModels).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for an id no provider can have', async () => {
+    for (const response of [
+      await check('https://evil.example', 'chat', 'gpt-5'),
+      await listModels('https://evil.example'),
+    ]) {
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toEqual({
+        code: 'INVALID_REQUEST',
+        message: 'Invalid provider id',
+      });
+    }
   });
 });

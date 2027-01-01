@@ -12,7 +12,7 @@
 **v1 范围限定为只读画布**（对应主仓 `Editor/ScreenCanvas.tsx` 子树）。编辑能力（`Editor/Canvas/*`、`Operate/*`、ProseMirror live editor）留给 v2。
 
 理由：
-1. 闭环最小可用，跟 `pptxtojson-pro` 形成「产 Slide → 渲 Slide」对子。
+1. 闭环最小可用，跟 `@openmaic/importer` 形成「产 Slide → 渲 Slide」对子。
 2. 编辑器接口面（选中态、命令、撤销、剪贴板、协作）定型后难改，第一版强行定下来大概率返工。
 3. 只读包本身有独立价值（嵌课件、报告、回放、PDF 导出预览等）。
 
@@ -27,7 +27,7 @@
 | D5 | 业务耦合元素 | **暴露 renderImage / renderVideo 插槽**，包内默认渲原生标签 | 包不感知业务，消费者按需注入 |
 | D6 | i18n | 包不带文案 | UI 文案下放给消费者 |
 | D7 | ProseMirror | v1 不依赖 | 只读用 dangerouslySetInnerHTML 就够，体积大幅缩小 |
-| D8 | 包发布 | workspace 包，未来可发 npm；当前名 `maic-renderer`（同 `pptxtojson-pro` 风格） | 一致性 |
+| D8 | 包发布 | workspace 包，未来可发 npm；当前名 `@openmaic/renderer` | 一致性 |
 
 ## 3. 对外 API
 
@@ -37,7 +37,7 @@
 import { SlideCanvas, type SlideCanvasProps } from 'maic-renderer';
 
 interface SlideCanvasProps {
-  /** 单页幻灯片数据（PPTist 风格） */
+  /** 单页幻灯片数据（OpenMAIC Slide DSL） */
   slide: Slide;
   /** 画布缩放，默认 1 */
   scale?: number;
@@ -187,7 +187,7 @@ packages/maic-renderer/
 
 ## 6. 构建
 
-跟 `pptxtojson-pro` 完全一致：
+跟 `@openmaic/importer` 构建方式一致：
 
 ```bash
 pnpm build    # rollup -c && tsc --emitDeclarationOnly
@@ -251,5 +251,5 @@ dist/
 |------|------|------|
 | Chart 库依赖不明，包体积可能膨胀 | 中 | T10 阶段确认；若 >200KB gz 改 peerDep |
 | Tailwind 4 强依赖筛掉很多消费者 | 中 | README 显著说明；v3 再考虑编译 CSS |
-| 主仓 `Slide` 类型未来演进，包内拷贝版会漂移 | 低 | 后续可通过 `pptxtojson-pro` 已有的 `openmaic/types/slides.ts` 三方共享 |
+| 主仓 `Slide` 类型未来演进，包内拷贝版会漂移 | 低 | 后续通过 `@openmaic/dsl` 三方共享 |
 | BaseImageElement 砍业务后主仓现有页面会丢功能 | **无影响** | 本次任务不替换主仓调用，主仓继续用自己的 `BaseImageElement` |

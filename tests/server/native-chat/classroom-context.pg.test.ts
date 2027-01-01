@@ -11,10 +11,18 @@ import { admitClassroomCommand } from '@/lib/server/native-chat/run-classroom';
 import { startClassroomTurn, controlClassroomTurn } from '@/lib/server/native-chat/admission';
 import { classroomState } from '@/lib/server/native-chat/classroom-context';
 
+import type { WhiteboardPreview } from '@/lib/chat/pi/whiteboard-preview';
+import * as fold from '@/lib/whiteboard/runtime/fold';
+import { sha256Canonical } from '@/lib/whiteboard/runtime/validate';
+import { createWhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
+import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
+import { classroomReader, type Delivery } from '@/lib/server/native-chat/read';
+import type { TurnEvent } from '@/lib/server/native-chat/events';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
 import {
   interrupt,
   lockedTurn,
+  TurnConflict,
   Unavailable,
   type Provider,
 } from '@/lib/server/native-chat/turn-log';
@@ -35,9 +43,15 @@ const principal = {
   roles: new Set<string>(),
   assurance: 'verified' as const,
 };
+const preview = vi.hoisted(() => vi.fn<WhiteboardPreview>());
+vi.mock('@/lib/server/render-service', () => ({
+  getRenderServiceCapability: async () => ({ enabled: true }),
+}));
+vi.mock('@/lib/chat/pi/whiteboard-preview', () => ({ createWhiteboardPreview: () => preview }));
 vi.mock('@/lib/server/resolve-model', () => ({
   resolveModel: async () => ({
     model: { provider: 'test.provider', modelId: 'offline' },
+    modelInfo: { capabilities: { vision: true } },
     providerId: 'test',
     apiKey: 'offline',
   }),
@@ -184,6 +198,7 @@ describe.skipIf(!url)('Native classroom context', () => {
     vi.unstubAllEnvs();
   });
   beforeEach(async () => {
+    preview.mockReset();
     stageId = randomUUID();
     selection = { sceneId: stageId + '-scene', agents: [{ source: 'builtin', id: 'default-1' }] };
     await storeFor(db, author).saveDocument(
@@ -358,5 +373,645 @@ describe.skipIf(!url)('Native classroom context', () => {
     expect(quiz.questions[0].analysis).toBe('ZANALYSIS');
     const forged = JSON.parse(JSON.stringify(classroomState(a.material)));
     expect(Object.getOwnPropertySymbols(forged)).toEqual([]);
+  });
+  describe('private whiteboard', () => {
+    const events = async (id: string) =>
+      (await records(id)).flatMap(
+        ({ payload }) => (payload.events as TurnEvent[] | undefined) ?? [],
+      );
+    const board = () =>
+      createWhiteboardRuntimeService({
+        store: provider.runtimeStore,
+        resolveLearnerKey: () => principal.ownerId,
+      });
+    const externalEdit = () =>
+      board().append({
+        stageId,
+        expectedLastSeq: null,
+        payload: {
+          payloadVersion: 1,
+          operationId: randomUUID(),
+          operation: {
+            kind: 'element_added',
+            element: {
+              id: 'outside',
+              type: 'text',
+              left: 10,
+              top: 50,
+              width: 300,
+              height: 40,
+              rotate: 0,
+              content: '<p>EXTERNAL</p>',
+              defaultFontName: 'Arial',
+              defaultColor: '#333333',
+            },
+          },
+        },
+      });
+    const call = (toolName: string, input: Record<string, unknown> = {}) => ({
+      type: 'tool-call',
+      toolName,
+      toolCallId: randomUUID(),
+      input,
+    });
+    const delegate = (agentId = 'default-1') =>
+      call('call_agent', { agentId, instruction: 'Explain' });
+    const draw = () => call('wb_draw_text', { content: 'ZPRIVATE', x: 20, y: 40 });
+    function play(...steps: (ReturnType<typeof call>[] | string)[]) {
+      prompts = [];
+      stream.mockImplementation((params, source) => {
+        prompts.push({ source, text: JSON.stringify(params.messages) });
+        const step = steps.shift();
+        if (!step) throw new Error('Unexpected model request');
+        return {
+          fullStream: (async function* () {
+            if (typeof step === 'string') yield { type: 'text-delta', text: step };
+            else yield* step;
+            yield {
+              type: 'finish',
+              finishReason: typeof step === 'string' ? 'stop' : 'tool-calls',
+              totalUsage: { inputTokens: 0, outputTokens: 0 },
+            };
+          })(),
+          usage: new Promise(() => {}),
+        };
+      });
+    }
+
+    const replace = (id: string, f: { seq: number; event: number }, offset: number) =>
+      host({
+        instanceId: id,
+        control: {
+          type: 'replace',
+          commandId: randomUUID(),
+          controllerId: 'page',
+          turnSeq: 0,
+          controlSeq: 0,
+          selection,
+          question: 'Next?',
+          position: { seq: f.seq - 1, event: f.event, offset },
+        },
+      });
+
+    it('keeps an earlier scene read when a displayed reply also used private tools', async () => {
+      const {
+        receipt: { id },
+        run,
+      } = await launch('Draw', selection);
+      play(
+        [call('read_scene', { sceneId: 'missing' })],
+        [delegate()],
+        [call('wb_read')],
+        'Visible',
+        [call('cue_user')],
+      );
+      await run!();
+      const reader = classroomReader(provider, scope(id));
+      const snap = await reader.snapshot(await reader.current(), new AbortController().signal);
+      const f = snap.fragments.find((f) => f.text === 'Visible')!;
+      const next = await replace(id, f, f.text.length);
+      script();
+      await next.run!();
+      for (const director of [true, false]) {
+        expect(sent(director)).toContain('read_scene → error');
+        expect(sent(director)).not.toMatch(/ZPRIVATE|wb_(?:read|draw_text) →/);
+      }
+    });
+
+    it.each(['ambiguous', 'inactive'] as const)(
+      'answers without using an %s board',
+      async (reason) => {
+        const now = new Date().toISOString();
+        const count = reason === 'ambiguous' ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          await provider.runtimeStore.createSession({
+            id: randomUUID(),
+            stageId,
+            learnerKey: principal.ownerId,
+            kind: 'whiteboard',
+            status: reason === 'ambiguous' ? 'active' : 'archived',
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        const {
+          receipt: { id },
+          run,
+        } = await launch('Explain', selection);
+        script();
+        await run!();
+        expect((await inspectTurn(provider, scope(id))).status).toBe('generated');
+        expect((await events(id)).some((e) => e.type.startsWith('whiteboard_'))).toBe(false);
+        expect(preview).not.toHaveBeenCalled();
+        const sessions = (
+          await provider.runtimeStore.listSessions(stageId, principal.ownerId)
+        ).filter((s) => s.kind === 'whiteboard');
+        expect(sessions).toHaveLength(count);
+        for (const session of sessions)
+          expect(await provider.runtimeStore.listRecords(session.id)).toHaveLength(0);
+      },
+    );
+
+    it('keeps a read-only rehearsal pinned when another page draws after wb_read', async () => {
+      let childRequests = 0;
+      preview.mockImplementation(async (_, context) => {
+        if (context.actor === 'child' && ++childRequests === 2) await externalEdit();
+        return undefined;
+      });
+      const {
+        receipt: { id },
+        run,
+      } = await launch('Look again', selection);
+      play([delegate()], [call('wb_read')], [call('wb_read')], 'Explanation', [call('cue_user')]);
+      await run!();
+      const log = await events(id);
+      expect(log.filter((e) => e.type.startsWith('whiteboard_'))).toEqual([
+        {
+          type: 'whiteboard_base',
+          basePin: null,
+          sessionId: null,
+          lastSeq: null,
+          digest: await sha256Canonical(null),
+        },
+      ]);
+      expect(log.filter((e) => e.type === 'tool_start' && e.toolName === 'wb_read')).toHaveLength(
+        2,
+      );
+      expect((await board().read(stageId)).lastSeq).toBe(0);
+      for (const director of [true, false]) expect(sent(director)).not.toContain('EXTERNAL');
+    });
+
+    it('shares rehearsals across roles but keeps drawing data out of playback and the next turn', async () => {
+      selection.agents.push({ source: 'builtin', id: 'default-2' });
+      const key = randomUUID();
+      const {
+        receipt: { id },
+        run,
+      } = await launch('Draw', selection, key);
+      play(
+        [delegate()],
+        'Seen TAIL',
+        [delegate()],
+        [call('wb_open'), draw()],
+        'HIDDEN',
+        [delegate('default-2')],
+        [call('wb_read'), call('wb_clear')],
+        'ZSECOND',
+        [call('cue_user')],
+      );
+      await run!();
+      const log = await events(id);
+      expect(log[0]).toMatchObject({ type: 'whiteboard_base', sessionId: null, lastSeq: null });
+      expect(log.filter((e) => e.type === 'whiteboard_panel')).toMatchObject([{ effect: 'open' }]);
+      const edits = log.filter((e) => e.type === 'whiteboard_edit');
+      expect(edits.map((e) => e.payload.operation.kind)).toEqual([
+        'element_added',
+        'elements_cleared',
+      ]);
+      for (const edit of edits) {
+        const { runId, stepSeq, attemptSeq, toolCallId } = edit.attempt;
+        const pair = log.filter(
+          (e) =>
+            (e.type === 'tool_start' || e.type === 'tool_end') &&
+            e.stepKey.runId === runId &&
+            e.stepKey.stepSeq === stepSeq &&
+            e.attemptSeq === attemptSeq &&
+            e.toolCallId === toolCallId,
+        );
+        expect(pair).toMatchObject([
+          { type: 'tool_start', rehearsal: true },
+          { type: 'tool_end', outcome: 'ok' },
+        ]);
+        expect(log.indexOf(edit)).toBeGreaterThan(log.indexOf(pair[0]));
+        expect(log.indexOf(edit)).toBeLessThan(log.indexOf(pair[1]));
+      }
+      expect(sent(true)).toContain('ZPRIVATE');
+      expect(prompts.filter((p) => p.source === 'pi-chat-native-child')[3].text).toContain(
+        'ZPRIVATE',
+      );
+      expect(sent(false)).not.toContain('committedSeq');
+      expect(sent(true)).toContain('private_rehearsal');
+      expect(sent(true)).toContain(String.raw`whiteboardPanel\":\"unknown`);
+      expect((await board().read(stageId)).lastSeq).toBeNull();
+      expect(await launch('Draw', selection, key)).toEqual({
+        receipt: { id, seq: 1, duplicate: true },
+      });
+      const reader = classroomReader(provider, scope(id));
+      const tail = await reader.current();
+      const snap = await reader.snapshot(tail, new AbortController().signal);
+      const frames: unknown[] = [];
+      await reader.follow(
+        0,
+        tail,
+        new AbortController().signal,
+      )((d) => {
+        frames.push(d.frame);
+        return true;
+      });
+      expect(snap.status).toBe('generated');
+      expect(JSON.stringify(frames)).toContain('Seen');
+      expect(snap.actions?.map((a) => a.kind)).toEqual(
+        log.filter((e) => e.type.startsWith('whiteboard_')).map((e) => e.type),
+      );
+      expect(JSON.stringify([snap, frames])).not.toMatch(
+        /ZPRIVATE|operationId|basePin|sessionId|wb_draw/,
+      );
+      const f = snap.fragments.find((f) => f.text.startsWith('Seen'))!;
+      const hidden = snap.fragments.find((f) => f.text === 'HIDDEN')!;
+      await expect(replace(id, hidden, 0)).rejects.toThrow(TurnConflict);
+      const next = await replace(id, f, 4);
+      script();
+      await next.run!();
+      for (const director of [true, false]) {
+        expect(sent(director)).toContain('Seen');
+        expect(sent(director)).not.toMatch(/ZPRIVATE|HIDDEN|ZSECOND|Seen TAIL/);
+      }
+    });
+    it('previews the private state for both models and never reuses it for another execution', async () => {
+      const image = Buffer.from('private preview').toString('base64');
+      preview.mockImplementation(async (state) => {
+        if (!JSON.stringify(state?.whiteboard).includes('ZPRIVATE')) return;
+        return {
+          image: { type: 'image', mimeType: 'image/png', data: image },
+          bytes: 15,
+          notes: [],
+        };
+      });
+      const {
+        receipt: { id },
+        run,
+      } = await launch('Draw', selection);
+      play([delegate()], [draw()], 'Explanation', [call('cue_user')]);
+      await run!();
+      for (const director of [true, false]) expect(sent(director)).toContain(image);
+      expect(JSON.stringify(await records(id))).not.toContain(image);
+      expect((await board().read(stageId)).lastSeq).toBeNull();
+
+      const next = await launch('What is on the board?', selection);
+      script();
+      await next.run!();
+      for (const director of [true, false]) {
+        expect(sent(director)).not.toContain(image);
+        expect(sent(director)).not.toContain('ZPRIVATE');
+      }
+    });
+
+    async function claimAnonymousEdits() {
+      const { claimOwner } = await import('@/lib/persistence/owner-claims');
+      const persistence = await getServerPersistenceProvider(schema, () => db);
+      const ownerId = 'anon:' + randomUUID();
+      const {
+        receipt: { id },
+        run,
+      } = await admitClassroomCommand(
+        persistence,
+        { ...principal, ownerId, kind: 'anonymous', assurance: 'minted' },
+        {
+          start: {
+            stageId,
+            commandId: randomUUID(),
+            controllerId: 'anon-page',
+            question: 'Draw',
+            selection,
+          },
+        },
+        { shutdown: new AbortController().signal, workspaceId: null, timeoutMs: 15000 },
+      );
+      const edit = call('wb_edit_code', { operation: 'replace_lines', content: 'y = 3' });
+      preview.mockImplementation(async (state) => {
+        const code = state?.whiteboard?.elements[0];
+        if (state?.lastSeq === 0 && code?.type === 'code') {
+          Object.assign(edit.input, { elementId: code.id, lineIds: [code.lines[1].id] });
+        }
+        return undefined;
+      });
+      play(
+        [delegate()],
+        [call('wb_draw_code', { language: 'python', code: 'x = 1\ny = 2', x: 10, y: 20 })],
+        [edit],
+        'Finished',
+        [call('cue_user')],
+      );
+      await run!();
+      const frames = [0, 1].map(
+        (seq) => preview.mock.calls.find(([s]) => s?.lastSeq === seq)?.[0]?.whiteboard,
+      );
+      expect(frames.map((f) => f?.elements)).toMatchObject([
+        [{ type: 'code', lines: [{ content: 'x = 1' }, { content: 'y = 2' }] }],
+        [{ type: 'code', lines: [{ content: 'x = 1' }, { content: 'y = 3' }] }],
+      ]);
+      const log = await records(id);
+      const edits = log.flatMap(({ seq, payload }) =>
+        ((payload.events as TurnEvent[] | undefined) ?? []).flatMap((e, event) =>
+          e.type === 'whiteboard_edit' ? [{ source: { seq, event }, payload: e.payload }] : [],
+        ),
+      );
+      expect(edits.map(({ payload }) => payload.operation.kind)).toEqual([
+        'element_added',
+        'code_lines_edited',
+      ]);
+      const before = await inspectTurn(provider, { ...scope(id), learnerKey: ownerId });
+      expect(before).toMatchObject({ anonymous: true, status: 'generated' });
+      expect((await events(id))[0]).toMatchObject({ type: 'whiteboard_base', sessionId: null });
+      await claimOwner(ownerId, principal.ownerId, { provider: persistence });
+      // The same page token yields a different controller ID after the owner changes.
+      const controllerId = 'signed-in-page';
+      await expect(
+        publishWhiteboardEdit(provider, principal, {
+          stageId,
+          instanceId: id,
+          commandId: randomUUID(),
+          controllerId,
+          turnSeq: before.turnSeq,
+          controlSeq: before.controlSeq,
+          ...edits[0]!.source,
+        }),
+      ).rejects.toBeInstanceOf(TurnConflict);
+      async function takeOver() {
+        const transfer = await host({
+          instanceId: id,
+          control: {
+            type: 'continue',
+            controllerId,
+            commandId: randomUUID(),
+            turnSeq: before.turnSeq,
+            controlSeq: before.controlSeq,
+          },
+        });
+        expect(transfer.run).toBeUndefined();
+        const current = await inspectTurn(provider, scope(id));
+        expect(current).toMatchObject({
+          controllerId,
+          executionId: before.executionId,
+          status: 'generated',
+        });
+        expect(current.controlSeq).toBeGreaterThan(before.controlSeq);
+        return current;
+      }
+      return { id, edits, frames, takeOver };
+    }
+
+    it('preserves existing account content when a claimed anonymous edit was rehearsed without a board', async () => {
+      const { state } = await externalEdit();
+      const original = await provider.runtimeStore.listRecords(state.sessionId!);
+      expect(original).toHaveLength(1);
+      const { id, edits, takeOver } = await claimAnonymousEdits();
+      const { controllerId, turnSeq, controlSeq } = await takeOver();
+      const commandId = randomUUID();
+      await expect(
+        publishWhiteboardEdit(provider, principal, {
+          stageId,
+          instanceId: id,
+          controllerId,
+          turnSeq,
+          controlSeq,
+          commandId,
+          ...edits[0]!.source,
+        }),
+      ).rejects.toBeInstanceOf(TurnConflict);
+      expect(await board().read(stageId)).toEqual(state);
+      expect(await provider.runtimeStore.listRecords(state.sessionId!)).toEqual(original);
+      expect(
+        (await records(id)).some(({ payload }) => payload.type === 'whiteboard_published'),
+      ).toBe(false);
+      expect(
+        (await db.query('SELECT 1 FROM runtime_commands WHERE idempotency_key=$1', [commandId]))
+          .rows,
+      ).toHaveLength(0);
+    });
+
+    it('publishes dependent code edits once after an anonymous turn is claimed and taken over', async () => {
+      const { whiteboardRuntimeSessionId } = await import('@/lib/whiteboard/runtime/store');
+      const { id, edits, frames, takeOver } = await claimAnonymousEdits();
+      const reader = classroomReader(provider, scope(id));
+      const signal = new AbortController().signal;
+      const initial = await reader.current();
+      const pending: Delivery[] = [];
+      const follow = reader.follow(initial.seq + 1, initial, signal);
+      const collect = (d: Delivery) => {
+        pending.push(d);
+        return true;
+      };
+      await follow(collect);
+      const { controllerId, turnSeq, controlSeq, executionId } = await takeOver();
+      expect((await board().read(stageId)).sessionId).toBeNull();
+
+      await follow(collect);
+      expect(pending.map((d) => d.frame.type)).toEqual(['caught_up', 'turn']);
+      const sessionId = whiteboardRuntimeSessionId(stageId, principal.ownerId);
+      for (const [boardSeq, { source, payload }] of edits.entries()) {
+        const command = {
+          stageId,
+          instanceId: id,
+          controllerId,
+          turnSeq,
+          controlSeq,
+          ...source,
+          commandId: randomUUID(),
+        };
+        const receipt = await publishWhiteboardEdit(provider, principal, command);
+        const saved = (await records(id)).at(-1)!;
+        expect(receipt).toEqual({ id, seq: saved.seq + 1, duplicate: false });
+        const state = await board().read(stageId);
+        expect(state).toMatchObject({ sessionId, lastSeq: boardSeq });
+        // A first stroke after sign-in derives the board ID from the new owner.
+        expect(state.whiteboard?.elements).toEqual(frames[boardSeq]!.elements);
+        expect(saved.payload).toMatchObject({
+          type: 'whiteboard_published',
+          executionId,
+          source,
+          operationId: payload.operationId,
+          sessionId,
+          boardSeq,
+          digest: await sha256Canonical(state.whiteboard),
+        });
+        expect(await publishWhiteboardEdit(provider, principal, command)).toEqual({
+          ...receipt,
+          duplicate: true,
+        });
+        expect(
+          await publishWhiteboardEdit(provider, principal, { ...command, commandId: randomUUID() }),
+        ).toEqual(receipt);
+        if (boardSeq === 0) {
+          // A handoff is no longer the last public frame once an edit commits.
+          expect((await reader.deliver(pending[1], signal, async () => {})).done).toBe(false);
+        }
+        await controlClassroomTurn(provider, principal, id, {
+          type: 'progress',
+          controllerId,
+          turnSeq,
+          controlSeq,
+          commandId: randomUUID(),
+          position: null,
+          frame: {
+            kind: 'displayed',
+            publicationSeq: receipt.seq,
+            digest: await sha256Canonical(state.whiteboard),
+          },
+        });
+      }
+      // Each publication and confirmation updates the original source, in order.
+      await follow(collect);
+      expect(pending).toHaveLength(2 + edits.length * 2);
+      for (const [i, { source }] of edits.entries()) {
+        const published = pending[2 + i * 2].frame;
+        const action = { kind: 'whiteboard_edit', seq: source.seq + 1, event: source.event };
+        if (published.type !== 'turn') throw Error('Missing publication frame');
+        const publication = { publicationSeq: published.seq };
+        expect(published).toMatchObject({ type: 'turn', actions: [{ ...action, publication }] });
+        expect(pending[3 + i * 2].frame).toMatchObject({
+          type: 'turn',
+          actions: [{ ...action, publication: { ...publication, confirmation: 'displayed' } }],
+        });
+      }
+      for (const [i, d] of pending.entries()) {
+        expect((await reader.deliver(d, signal, async () => {})).done).toBe(
+          i === pending.length - 1,
+        );
+      }
+      const snap = await reader.snapshot(await reader.current(), signal);
+      expect(snap.position).toBeNull();
+      expect(await provider.runtimeStore.listRecords(sessionId)).toMatchObject(
+        edits.map(({ payload }, seq) => ({ seq, id: payload.operationId, payload })),
+      );
+      expect(
+        (await records(id)).filter(({ payload }) => payload.type === 'whiteboard_published'),
+      ).toHaveLength(2);
+
+      const f = snap.fragments.find((f) => f.text === 'Finished')!;
+      const next = await host({
+        instanceId: id,
+        control: {
+          type: 'replace',
+          commandId: randomUUID(),
+          controllerId,
+          turnSeq,
+          controlSeq,
+          selection,
+          question: 'Next?',
+          position: { seq: f.seq - 1, event: f.event, offset: f.text.length },
+        },
+      });
+      script();
+      await next.run!();
+      for (const director of [true, false]) {
+        expect(sent(director)).toContain('Finished');
+        expect(sent(director)).not.toContain('whiteboard_published');
+      }
+    });
+
+    it('rejects a large edit before recording it and can still rehearse a smaller one', async () => {
+      const {
+        receipt: { id },
+        run,
+      } = await launch('Sketch', selection);
+      play(
+        [delegate()],
+        [call('wb_draw_code', { language: 'python', code: 'x'.repeat(33000), x: 10, y: 20 })],
+        [draw()],
+        'Finished',
+        [call('cue_user')],
+      );
+      await run!();
+      expect(sent(false)).toContain('nothing was written');
+      const edits = (await events(id)).filter((e) => e.type === 'whiteboard_edit');
+      expect(edits).toHaveLength(1);
+      expect(JSON.stringify(edits)).toContain('ZPRIVATE');
+      expect((await board().read(stageId)).lastSeq).toBeNull();
+    });
+    it('drops a stalled private attempt and pins the current board on explicit continue', async () => {
+      const {
+        receipt: { id },
+        run,
+      } = await launch('Draw', selection);
+      play([delegate()], [draw()], 'Not delivered', [call('cue_user')]);
+      const release = Promise.withResolvers<void>();
+      const apply = fold.applyWhiteboardRuntimeOperation;
+      const stalled = vi
+        .spyOn(fold, 'applyWhiteboardRuntimeOperation')
+        .mockImplementationOnce(async (...args) => {
+          await release.promise;
+          return apply(...args);
+        });
+      const old = run!().catch((e: unknown) => e);
+      try {
+        await expect
+          .poll(
+            async () =>
+              (await events(id)).some(
+                (e) => e.type === 'tool_start' && e.toolName === 'wb_draw_text',
+              ),
+            { timeout: 5000 },
+          )
+          .toBe(true);
+        expect((await inspectTurn(provider, scope(id))).pendingTools).toEqual([]);
+        await halt(id);
+        const { state } = await externalEdit();
+        const { turnSeq, controlSeq } = await inspectTurn(provider, scope(id));
+        const next = await host({
+          instanceId: id,
+          control: {
+            type: 'continue',
+            controllerId: 'other',
+            commandId: randomUUID(),
+            turnSeq,
+            controlSeq,
+          },
+        });
+        release.resolve();
+        expect(await old).toBeInstanceOf(Error);
+        play([delegate()], [call('wb_read')], 'Explanation', [call('cue_user')]);
+        await next.run!();
+        expect((await inspectTurn(provider, scope(id))).status).toBe('generated');
+        const log = await events(id);
+        expect(log.filter((e) => e.type === 'whiteboard_edit')).toEqual([]);
+        expect(log.filter((e) => e.type === 'whiteboard_base')).toEqual([
+          expect.objectContaining({ lastSeq: null }),
+          {
+            type: 'whiteboard_base',
+            basePin: expect.any(String),
+            sessionId: state.sessionId,
+            lastSeq: 0,
+            digest: await sha256Canonical(state.whiteboard),
+          },
+        ]);
+        for (const director of [true, false]) {
+          expect(sent(director)).toContain('EXTERNAL');
+          expect(sent(director)).not.toContain('ZPRIVATE');
+          expect(sent(director)).not.toContain(state.sessionId);
+        }
+        expect(await board().read(stageId)).toEqual(state);
+      } finally {
+        release.resolve();
+        stalled.mockRestore();
+        await old;
+      }
+    });
+    it.each(['whiteboard_base', 'whiteboard_edit'])(
+      'stops generation if the writer loses %s',
+      async (type) => {
+        const {
+          receipt: { id },
+          run,
+        } = await launch('Draw', selection);
+        play([delegate()], [draw()], 'Do not announce success', [call('cue_user')]);
+        // Reject the actual log write, leaving independent reads and interruption available.
+        await db.query(`ALTER TABLE runtime_records ADD CONSTRAINT refuse_board
+        CHECK (NOT (data->'payload'->'events' @> '[{"type":"${type}"}]'::jsonb)) NOT VALID`);
+        try {
+          await expect(run!()).rejects.toThrow();
+          expect((await inspectTurn(provider, scope(id))).status).toBe('interrupted');
+          expect(prompts.map((p) => p.source)).toEqual(
+            type === 'whiteboard_base' ? [] : ['pi-chat-director', 'pi-chat-native-child'],
+          );
+          expect((await events(id)).some((e) => e.type === type || e.type === 'generated')).toBe(
+            false,
+          );
+          expect((await board().read(stageId)).lastSeq).toBeNull();
+        } finally {
+          await db.query('ALTER TABLE runtime_records DROP CONSTRAINT refuse_board');
+        }
+      },
+    );
   });
 });

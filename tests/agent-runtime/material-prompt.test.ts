@@ -194,3 +194,10 @@ it('loads the chapter navigation, disclosure, clarification and read-coverage gu
   );
   expect(prompt).toContain('Never claim to have read parts you have not read');
 });
+
+it('distinguishes targeted reading from full coverage and rechecking after compaction', () => {
+  const prompt = materialsPromptBlock([]);
+  expect(prompt).toContain('snippetStart');
+  expect(prompt).toContain('full coverage');
+  expect(prompt).toContain('re-read');
+});

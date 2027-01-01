@@ -75,6 +75,9 @@ export async function migrateLocal(databaseUrl: string) {
     });
   } catch (error) {
     if (error instanceof Refusal) throw error;
+    if (error instanceof Error && error.name === 'SchemaAheadConfigError') {
+      throw new Refusal(error.message);
+    }
     const e = error as { message?: string; cause?: { code?: string }; code?: string };
     const version = e.message?.match(/schema migration (\d+) /)?.[1];
     const code = e.cause?.code ?? e.code;

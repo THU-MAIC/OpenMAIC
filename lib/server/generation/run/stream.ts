@@ -1,7 +1,6 @@
 /**
- * What a run event stream sends, apart from how: the reads behind the web's
- * SSE route (`GET /api/generation-runs/:id/events`) and the Runtime kernel's
- * streams, as frames that no transport has encoded yet.
+ * What a run event stream sends, apart from how: the reads behind the Runtime
+ * kernel's streams, as frames that no transport has encoded yet.
  *
  * A read hands its frames to `write` in order and stops at the first one that
  * is refused; its cursor stays behind that frame, so the next read goes on
@@ -12,6 +11,7 @@ import {
   type AgentEventWakeupRoute,
 } from '@/lib/server/agent-runtime/event-notify-bus';
 import { createLogger } from '@/lib/logger';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 
 import { readGenerationRunEvents } from './store';
 import type { GenerationRunEvent } from './types';
@@ -117,7 +117,9 @@ export async function* followFrames<Frame>(
           return true;
         });
       } catch (error) {
-        log.warn('A stream read failed; it is tried again', error);
+        if (!isDatabaseConnectionError(error)) {
+          log.warn('A stream read failed; it is tried again', error);
+        }
       }
       for (const frame of batch) {
         if (signal.aborted) return;

@@ -9,6 +9,7 @@
 import 'server-only';
 
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 import type {
   ImageGenerationConfig,
   ImageGenerationOptions,
@@ -36,10 +37,6 @@ import {
   generateWithMiniMaxImage,
   testMiniMaxImageConnectivity,
 } from '@/lib/media/adapters/minimax-image-adapter';
-import {
-  generateWithGrokImage,
-  testGrokImageConnectivity,
-} from '@/lib/media/adapters/grok-image-adapter';
 import {
   generateWithGlmImage,
   testGlmImageConnectivity,
@@ -95,10 +92,6 @@ export const IMAGE_REGISTRY: Record<ImageProviderId, ImageRegistryEntry> = {
     catalog: IMAGE_PROVIDERS['minimax-image'],
     adapter: { generate: generateWithMiniMaxImage, testConnectivity: testMiniMaxImageConnectivity },
   },
-  'grok-image': {
-    catalog: IMAGE_PROVIDERS['grok-image'],
-    adapter: { generate: generateWithGrokImage, testConnectivity: testGrokImageConnectivity },
-  },
   'glm-image': {
     catalog: IMAGE_PROVIDERS['glm-image'],
     adapter: { generate: generateWithGlmImage, testConnectivity: testGlmImageConnectivity },
@@ -142,7 +135,9 @@ export async function testImageConnectivity(
       message: `Unsupported image provider: ${config.providerId}`,
     };
   }
-  return provider.adapter.testConnectivity(config);
+  return runServiceCall({ kind: 'image', purpose: 'connection-test' }, () =>
+    provider.adapter.testConnectivity(config),
+  );
 }
 
 export async function generateImage(
@@ -151,5 +146,7 @@ export async function generateImage(
 ): Promise<ImageGenerationResult> {
   const provider = getImageProvider(config.providerId);
   if (!provider) throw new Error(`Unsupported image provider: ${config.providerId}`);
-  return provider.adapter.generate(config, options);
+  return runServiceCall({ kind: 'image', purpose: 'image' }, () =>
+    provider.adapter.generate(config, options),
+  );
 }

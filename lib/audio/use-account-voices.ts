@@ -8,6 +8,7 @@ import {
   voiceAccountFor,
   type AccountVoiceCatalogue,
 } from '@/lib/audio/voice-account';
+import { speechErrorCode, speechRuntime } from '@/lib/speech-client';
 import { db } from '@/lib/device-storage/database';
 import { deviceOwnerKey } from '@/lib/device-storage/owner-key';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@/lib/model-settings/client';
 import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
 import { useSettingsStore } from '@/lib/store/settings';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 interface AccountVoiceList {
   voices: AccountVoice[];
@@ -26,6 +28,7 @@ interface AccountVoiceList {
   unverifiedProviderId?: string;
   canDeleteRemote: boolean;
   loading: boolean;
+  /** The code of the failure. */
   error: string | null;
 }
 
@@ -64,17 +67,17 @@ async function missingPreference(
 }
 
 async function fetchAccountList(target: TargetView, revision: number, signal: AbortSignal) {
-  const query = new URLSearchParams({
-    providerId: target.registryId,
-    expectedServiceId: target.providerId,
-    expectedRevision: String(revision),
-  });
-  const response = await fetch(`/api/generate/voice?${query}`, { cache: 'no-store', signal });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !body.success) {
-    throw new Error(body.error || `HTTP ${response.status}`, { cause: response.status });
-  }
-  return body as Pick<AccountVoiceList, 'voices' | 'canDeleteRemote'>;
+  const { voices, canDelete } = await speechRuntime.listVoices(
+    { provider: target.registryId, service: target.providerId, expectedSeq: revision },
+    { signal },
+  );
+  return {
+    voices: voices.map(({ canDelete: canDeleteRemote, ...voice }) => ({
+      ...voice,
+      ...(canDeleteRemote === undefined ? {} : { canDeleteRemote }),
+    })),
+    canDeleteRemote: canDelete,
+  };
 }
 
 function createVoiceList(view?: ModelSettingsView, target?: TargetView, canList = false) {
@@ -148,14 +151,13 @@ function createVoiceList(view?: ModelSettingsView, target?: TargetView, canList 
     } catch (error) {
       if (current()) {
         // A transient outage can leave a voice playing. A refused or changed account drops its rows.
-        const status = error instanceof Error ? error.cause : undefined;
-        const temporary =
-          typeof status !== 'number' || status >= 500 || status === 408 || status === 429;
+        const status = error instanceof RuntimeApiError ? error.status : undefined;
+        const temporary = status === undefined || status >= 500 || status === 408 || status === 429;
         publish({
           ...(temporary ? snapshot : empty),
           canDeleteRemote: false,
           loading: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: speechErrorCode(error) ?? 'UNKNOWN',
         });
       }
     }

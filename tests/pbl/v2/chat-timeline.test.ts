@@ -12,6 +12,7 @@ import {
   buildTimeline,
   displayAgentName,
   handoverForMilestoneEvaluation,
+  needsStandaloneHandover,
   shouldShowStreamingDraft,
   stripLeakedToolJsonPreview,
   streamingEvaluationPreview,
@@ -309,6 +310,24 @@ describe('PBL v2 — milestone handover binding', () => {
     nextMilestoneTitle: '阶段二',
     consumed: true,
   };
+
+  it('offers a single way forward after an interrupted handover, without inventing a grade', () => {
+    const pendingHandover = { ...consumedHandover, consumed: false };
+    const earlier = { ...ev('a', 'yesterday', 'milestone'), milestoneId: 'ms-0' };
+    const current = { ...earlier, id: 'b', milestoneId: 'ms-1' };
+    expect(needsStandaloneHandover({ pendingHandover, evaluations: [earlier] })).toBe(true);
+    expect(needsStandaloneHandover({ pendingHandover, evaluations: [current] })).toBe(false);
+    expect(needsStandaloneHandover({ pendingHandover: consumedHandover, evaluations: [] })).toBe(
+      false,
+    );
+    expect(
+      needsStandaloneHandover({
+        pendingHandover,
+        evaluations: [],
+        scenario: { setting: 'room', characters: [] },
+      }),
+    ).toBe(false);
+  });
 
   it('binds a handover only to the milestone evaluation that created it', () => {
     const ev = {

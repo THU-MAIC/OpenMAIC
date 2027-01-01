@@ -5,18 +5,22 @@
  * POST https://api.minimaxi.com/v1/coding_plan/search
  */
 
-import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
+import { searchRefusal } from './errors';
 
 const MINIMAX_DEFAULT_BASE_URL = 'https://api.minimaxi.com';
 
 /**
- * MiniMax plan and balance exhaustion, as opposed to its rate limits:
- * 1008 insufficient balance, 2056 usage limit exceeded (the plan's window).
+ * MiniMax plan and balance exhaustion: 1008 insufficient balance, 2053
+ * insufficient credit, 2056 usage limit exceeded (the plan's window), 2067
+ * usage limit reached without credits to go on.
  * https://platform.minimax.io/docs/api-reference/errorcode
  */
-const MINIMAX_QUOTA_STATUS_CODES = new Set(['1008', '2056']);
+const MINIMAX_QUOTA_STATUS_CODES = new Set(['1008', '2053', '2056', '2067']);
+
+/** Its rate limits: requests, concurrency, growth of requests and connections, the plan's rate. */
+const MINIMAX_RATE_LIMIT_STATUS_CODES = new Set(['1002', '1045', '2045', '2047', '2062']);
 
 function buildMiniMaxWebSearchUrl(baseUrl?: string): string {
   const trimmed = (baseUrl || MINIMAX_DEFAULT_BASE_URL).replace(/\/$/, '');
@@ -68,11 +72,19 @@ function errorBodyStatusCode(errorText: string): string | number | undefined {
   }
 }
 
-/** A failed search, as the provider-neutral quota error when MiniMax reports a quota code. */
-function searchError(statusCode: string | number | undefined, message: string): Error {
-  return statusCode !== undefined && MINIMAX_QUOTA_STATUS_CODES.has(String(statusCode))
-    ? new ProviderQuotaExhaustedError('MiniMax', message)
-    : new Error(message);
+/** A failed search: MiniMax's own code says more than the HTTP status, which can be 200. */
+function searchError(
+  httpStatus: number,
+  statusCode: string | number | undefined,
+  message: string,
+): Error {
+  const code = String(statusCode);
+  return searchRefusal(
+    'MiniMax',
+    MINIMAX_RATE_LIMIT_STATUS_CODES.has(code) ? 429 : httpStatus,
+    message,
+    MINIMAX_QUOTA_STATUS_CODES.has(code),
+  );
 }
 
 function getOrganicResults(raw: MiniMaxSearchResponse): MiniMaxOrganicResult[] {
@@ -106,6 +118,7 @@ export async function searchWithMiniMax(params: {
   if (!res.ok) {
     const errorText = await res.text().catch(() => '');
     throw searchError(
+      res.status,
       errorBodyStatusCode(errorText),
       formatMiniMaxError(res.status, res.statusText, errorText),
     );
@@ -115,6 +128,7 @@ export async function searchWithMiniMax(params: {
   const baseResp = getMiniMaxBaseResp(raw);
   if (baseResp?.status_code !== undefined && String(baseResp.status_code) !== '0') {
     throw searchError(
+      res.status,
       baseResp.status_code,
       `MiniMax Web Search API error (${baseResp.status_code}): ${
         baseResp.status_msg || 'Request failed'

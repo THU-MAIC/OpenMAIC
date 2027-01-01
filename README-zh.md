@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  一键生成沉浸式多智能体互动课堂。
+  基于主题或学习资料，构建并运行多智能体互动课堂。
 </p>
 
 <p align="center">
@@ -49,10 +49,18 @@
 
 ## 🗞️ 动态
 
-- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0)：**全新四环节 PBL 课堂，自己生成可运行的编程项目**——每个项目里程碑从七步改为四个环节（讨论与决策、审阅计划、编写并测试代码、复盘与测验），学生准备好就往下走；导师、规划师、程序员三位 AI 伙伴分工陪学，支持白板讲解与代码高亮、助手缩成头像、讲解可暂停续听或随时插话；工作台里 agent 可以生成可运行的编程项目，在离线沙箱中验证通过后才发布。另新增 PPTX 本地抽取、ElevenLabs 音色克隆、MiniMax-M4 与小米 MiMo Token Plan 预设，图片和视频参数按模型校验（升级前请阅读 **Breaking Changes**）。
-- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：**工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复**——新增工作台缩略图附件区与任意文件粘贴拖拽、对话触及上下文上限后的「新对话」恢复入口，以及 GLM-5.4 / MiniMax Flash 推理强度控制；移除已下线图片模型并为 Seedance 和 Kling 增加按模型视频参数校验（升级前请阅读 **Behavior Changes**），同时修复收起 Chat 时的失败提示、Pi Director 重复拒绝循环、agent-runtime 优雅停机、PBL 多副本沙箱维护与畸形表格渲染崩溃。
-- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板、持久化视频导出队列与纯组件化幻灯片渲染**——新增 PBL 导师陪伴与项目讲解白板、可选的 PostgreSQL 视频导出持久队列（`RENDER_DURABLE_QUEUE`）、Token Plan 额度展示、工作台语音听写与 MiniMax 音色管理；移除旧版内置幻灯片渲染器，并退役旧版 provider 环境变量与请求头（升级前请阅读 **Breaking Changes**）。
-- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新首页，体验全面升级**——首页就是工作台：课程在对话旁边长出来，一个全屏课堂里既能学也能改，手机上也能用。默认不开启（`NEXT_PUBLIC_WORKBENCH_ENABLED`）；启用 agent runtime 的部署升级不可回退。
+- **2027-01-01** — [v1.8.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.1)：**默认直出创作与三栏设置**——工作台默认直出页面，重构三栏设置页，升级课堂工具栏、字幕与导出体验。
+- **2026-12-30** — [v1.8.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.0)：**独立 Runtime 与免装数据库**——统一 `/api/v1` Runtime、新增 `openmaic` CLI 与内置 PostgreSQL 16，支持 PPT 导入及 Node 24 镜像。
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1)：**服务商传输层安全修复**——新增解压后响应体大小限制，无配置或数据变动，建议所有部署升级。
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0)：**四环节 PBL 与可生成编程项目**——三位 AI 伙伴陪学，工作台生成经沙箱校验的编程项目，新增 PPTX 本地抽取。
+
+<details>
+<summary>更早版本</summary>
+
+- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复。
+- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板**、持久化视频导出队列、语音听写与纯组件化幻灯片渲染。
+- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新工作台首页**——对话与课程并排、统一全屏课堂与移动端适配（默认关闭，升级不可回退）。
+
 - **2026-11-09** — [v1.4.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.2)：**课程级撤销**，覆盖手动编辑和 agent 修改；沙箱对所有准入用户开放。
 - **2026-11-05** — [v1.4.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.1)：后台同步不再丢失编辑和学习进度；慢速网络下课程打开更快。
 - **2026-11-04** — [v1.4.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.0)：**PBL v3**——在 AI 导师带领下按里程碑做出一个能跑的项目。升级不可回退。
@@ -60,10 +68,6 @@
 - **2026-10-29** — [v1.3.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.3.0)：**知识库**——上传的资料长期保存、可建文件夹、可用 `@` 引用；升级不可回退。
 - **2026-10-18** — [v1.2.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.2.1)：联网调研——Kimi、DeepSeek、Firecrawl 搜索，以及托管的 `webFetch` 网页读取。
 - **2026-10-16** — [v1.2.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.2.0)：**服务端优先正式发布**——关页面不中断生成，模型统一在 `openmaic.yml` 配置，课堂可导出为 PPTX 和 HTML。
-
-<details>
-<summary>更早版本</summary>
-
 - **2026-10-05** — [v1.1.3](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.1.3)：安全更新——`/api/persistence` 返回的课程文档只保留净化后的幻灯片 HTML（[GHSA-6c52-8h4v-5xvg](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-6c52-8h4v-5xvg)）。
 - **2026-09-28** — [v1.1.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.1.2)：安全更新——provider 请求只连接已校验地址并拒绝重定向（[GHSA-g87c-cm4q-cw5x](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-g87c-cm4q-cw5x)）。
 - **2026-09-27** — [v1.1.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.1.1)：安全更新——加固 MinerU Cloud 文档解析（[GHSA-cpjc-vgjh-c5jp](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-cpjc-vgjh-c5jp)）。
@@ -87,18 +91,18 @@
 
 ## 📖 项目简介
 
-**OpenMAIC**（Open Multi-Agent Interactive Classroom）是一个开源的 AI 互动课堂平台，能够将任何主题或文档转化为丰富的互动学习体验。基于多智能体协作引擎，它可以自动生成演示幻灯片、测验、交互式模拟实验和项目制学习活动——由 AI 教师和 AI 同学进行语音讲解、白板绘图，并与你展开实时讨论。内置 OpenMAIC Skill，可以在 [OpenClaw](https://github.com/openclaw/openclaw) 以及 Codex、DeepSeek、WorkBuddy 等 Agent 工作台中使用，直接在飞书、Slack、Telegram 等聊天应用或 IDE 里生成课堂。
+**OpenMAIC**（Open Multi-Agent Interactive Classroom）是一个开源的多智能体互动课堂平台，可将任意主题或上传资料转化为可授课、可交互、可编辑的完整课程。平台基于独立 Runtime、对话式 Agent 工作台与可扩展的多智能体课堂引擎构建，支持生成带旁白的幻灯片、即时判分测验、交互式 HTML 模拟实验以及四环节项目制学习（PBL）工作空间——由 AI 老师和 AI 同学通过语音讲解、共享白板推演和实时问答陪你完成学习。配合内置的 `openmaic` 命令行工具与标准 OpenMAIC Skill（`skills/openmaic/`），你也可以在终端、IDE（如 Codex、DeepSeek、WorkBuddy）或 [OpenClaw](https://github.com/openclaw/openclaw) 接入的聊天应用中直接生成和管理课堂。
 
 https://github.com/user-attachments/assets/f4a2f1be-6615-4330-aea1-b86ccf42045e
 
 ### 核心亮点
 
-- **一键生成课堂** — 描述一个主题或附上学习材料，AI 几分钟内构建完整课堂
-- **多智能体课堂** — AI 老师和智能体同学实时授课、讨论、互动
-- **丰富的场景类型** — 幻灯片、测验、HTML 交互式模拟、项目制学习（PBL）
-- **白板 & 语音** — 智能体实时绘制图表、书写公式、语音讲解
-- **[灵活导出](packages/docs/content/docs/getting-started.zh-cn.mdx#导出课堂)** — 保留全部场景的 `.pptx`、能离线播放整堂课的单个 `.html` 文件，或用于迁移到其他部署的课堂 ZIP
-- **[Agent 工作台集成](#-agent-工作台集成)** — OpenMAIC Skill 支持 OpenClaw、Codex、DeepSeek、WorkBuddy 等，在飞书、Slack、Telegram 等 20+ 聊天应用或 IDE 里直接生成课堂
+- **独立 Runtime 与免装数据库启动** — 独立 Runtime 进程统一承载 `/api/v1`、OpenAPI / TypeScript SDK 与 `openmaic` CLI，macOS、Linux（glibc）和 Windows（x64）安装依赖后即可自动启用内置 PostgreSQL 16
+- **对话式 Agent 工作台** — 规划系列课程、增量编辑与检查课程问题（支持一键 **用 AI 修复**）、保留版式导入 `.pptx`，并在离线沙箱中验证可运行的编程项目
+- **多智能体互动课堂** — AI 教师与同学配合语音合成、聚光灯/激光笔、共享白板实时绘图和自由讨论开展授课
+- **四类核心教学场景** — 旁白幻灯片、AI 判分测验、响应式 HTML 交互实验以及四环节 PBL 项目制学习（编程、引导式项目与角色扮演）
+- **[多格式导出](packages/docs/content/docs/getting-started.zh-cn.mdx#导出课堂)** — 导出可编辑 `.pptx`、单文件离线 `.html` 播放器、讲稿与字幕、服务端 MP4 视频或跨部署可迁移的 `.maic.zip` 课程包
+- **[Agent 工作台集成](#-agent-工作台集成)** — 在 OpenClaw、Codex、DeepSeek、WorkBuddy 等工作台中加载 `skills/openmaic/`，直接通过聊天工具或 IDE 触发建课
 
 ## 🚀 快速开始
 
@@ -107,7 +111,7 @@ https://github.com/user-attachments/assets/f4a2f1be-6615-4330-aea1-b86ccf42045e
 - **Node.js** >= 24
 - **pnpm** >= 10
 
-不需要先装数据库：macOS、Linux（glibc）和 Windows（x64）在 `pnpm install` 时会自动装好。Alpine Linux 和 ARM 版 Windows 请使用[自己的数据库](#你的数据)或 [Docker](#docker-部署)。
+在 macOS、Linux（glibc）和 Windows（x64）上无需提前安装数据库：`pnpm install` 会自动准备内置 PostgreSQL 16。Alpine Linux 与 Windows on ARM 环境请连接[自己的 PostgreSQL 16 数据库](#你的数据)或使用 [Docker 部署](#docker-部署)。
 
 ### 1. 克隆 & 安装
 
@@ -120,8 +124,8 @@ pnpm install
 ### 2. 配置
 
 ```bash
-cp .env.example .env.local            # API Key 与服务端选项
-cp openmaic.example.yml openmaic.yml  # 服务端使用哪些模型
+cp .env.example .env.local            # API Key、密钥与运行时环境变量
+cp openmaic.example.yml openmaic.yml  # 服务端模型服务商与能力槽位配置
 ```
 
 复制出的示例只需要在 `.env.local` 中设置 `OPENAI_API_KEY`（也可以把其中的服务商换成你有 key 的那家）；其余内容都已注释，需要时再打开。`openmaic.yml` 声明服务端可以调用的**服务商**（账号），并为每个**槽位**（一处用到 AI 的地方：大纲、幻灯片内容、语音合成、联网搜索……）指定模型。Key 留在 `.env.local` 里，通过 `${VAR}` 引用：
@@ -150,10 +154,10 @@ slots:
 | 升级：将旧服务商配置和模型路由迁移到 `openmaic.yml` 或模型设置 | [从旧配置迁移](packages/docs/content/docs/configuration.zh-cn.mdx#从旧配置迁移) |
 | 用户可选哪些模型：由服务端持有 key、并选择上游模型的服务商只提供其 `models` 列表中的模型，以及槽位、默认和回退模型 | [模型授权](packages/docs/content/docs/configuration.zh-cn.mdx#服务端托管服务商的模型授权) |
 
-**支持的服务商：** OpenAI、Azure OpenAI、Anthropic、Amazon Bedrock、Google Gemini、DeepSeek、通义千问 Qwen、Kimi、MiniMax、Grok (xAI)、OpenRouter、TokenDance、豆包、腾讯混元 / TokenHub、小米 MiMo、智谱 GLM、Ollama、[Lemonade](#lemonade-local-ai) 与 [FunASR](#funasr-local-asr)（本地），以及任何兼容 OpenAI API 的服务。
+**支持的服务商与 Token Plan：** OpenAI、Azure OpenAI、Anthropic、Amazon Bedrock、Google Gemini、DeepSeek、通义千问 Qwen、Kimi、MiniMax、Grok (xAI)、OpenRouter、TokenDance、豆包 / 火山方舟、腾讯混元 / TokenHub、小米 MiMo、智谱 GLM、Jina AI（联网搜索与网页抓取）、Ollama、[Lemonade](#lemonade-local-ai) 与 [FunASR](#funasr-local-asr)（本地），以及任何兼容 OpenAI API 的对话或生图服务。在 **设置 → 模型与服务** 中，既可以填写自己的 API Key（BYOK）或接入单 Key 的 Token Plan（TokenDance、MiniMax、火山方舟 Agent Plan、小米 MiMo、Kimi、DeepSeek），也可以通过账号登录连接 **Olive**（可选的外部托管服务，独立于 THU-MAIC，无需 API Key，按订阅额度统一覆盖六项能力）；自托管部署可在 `openmaic.yml` 中设置 `allowAccountPlans: false` 隐藏内置账号登录型套餐。
 
 > [!TIP]
-> **推荐配置：** 打开全部模态时 OpenMAIC 效果最好——配图、语音讲解、视频片段、联网检索与网页抓取都会参与生成。Token Plan 可以用一个 Key 配置该套餐支持的能力（见下方示例），默认模型选 `deepseek-v4.1-flash` 这类速度快、长上下文的模型即可。
+> **推荐配置：** 打开全部模态时 OpenMAIC 效果最好，配图、语音讲解、视频片段、联网检索与网页抓取都会参与生成。可以在 **设置 → 模型与服务** 中登录 **Olive**（可选的外部托管服务，独立于 THU-MAIC），或用单个 Key 配置支持的 Token Plan（见下方示例），默认模型选 `deepseek-v4.1-flash` 这类速度快、长上下文的模型即可。
 
 <details>
 <summary><b>更多示例</b>：Token Plan、小米 MiMo 与智谱 GLM、Amazon Bedrock</summary>
@@ -232,7 +236,7 @@ Bedrock 使用 AWS 环境凭证或 AWS SDK 凭证链，区域取自 `BEDROCK_REG
 pnpm dev
 ```
 
-打开终端里显示的地址 **http://127.0.0.1:3000** 开始学习！首次启动会为这份检出创建一个数据库，以后启动会继续使用它。
+打开终端打印的地址 **http://127.0.0.1:3000** 即可进入 OpenMAIC。启动器会同时拉起 Next.js Web 服务与独立 Runtime 进程，并在未设置 `DATABASE_URL` 时自动为当前检出初始化内置 PostgreSQL 数据库。
 
 #### 你的数据
 
@@ -260,7 +264,29 @@ pnpm dev
 pnpm build && pnpm start
 ```
 
-没有设置 `DATABASE_URL` 时，它和 `pnpm dev` 使用同一个数据库，只供你在这台电脑上使用。给其他人使用的服务器需要设置 `DATABASE_URL`。
+没有设置 `DATABASE_URL` 时，它和 `pnpm dev` 使用同一个本地数据库，只供你在这台电脑上使用。面向他人提供服务时请配置 `DATABASE_URL`。
+
+`pnpm dev` 和 `pnpm start` 会同时拉起两个进程：Web 服务，以及负责后台任务并提供统一 HTTP API 的独立 Runtime（详见 [`runtime/README.md`](runtime/README.md)）。两个进程联动启停，任意一个异常退出时另一个也会停止。Runtime 默认监听 `127.0.0.1`，并把连接地址和本地令牌写入 `data/runtime/connection.json`（或本地数据库目录旁），仅当前用户可读。
+
+如果需要分别启动和重启两个进程，请先配置 `DATABASE_URL`，在 `.env.local` 中加入以下三项，并在同一目录的第二个终端运行 `pnpm runtime`：
+
+```bash
+OPENMAIC_RUNTIME_PORT=4000
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
+OPENMAIC_RUNTIME_SERVICE_KEY=   # 用 openssl rand -base64 48 生成
+```
+
+两个进程需共享同一个数据库、持久化的 `data/` 目录、实例密钥、模型配置、存储设置和功能开关。Runtime 不可用时，创建和跟踪课程会返回 `503`，恢复后即可继续。删掉 `OPENMAIC_RUNTIME_URL` 即可回到单命令同时启动。详见[部署指南](packages/docs/content/docs/deployment.mdx#the-runtime)（英文）。
+
+`openmaic` 命令行工具通过同一套 Runtime API 运行，无需打开网页即可使用：
+
+```bash
+pnpm openmaic serve                                     # 若尚未运行，则启动 Runtime
+pnpm openmaic generate "Teach photosynthesis" --follow  # 在另一个终端生成课程
+pnpm openmaic runs confirm <id>                         # 确认大纲
+```
+
+关闭终端不会中断正在进行的生成任务，`pnpm openmaic runs follow <id>` 可重新接入查看。命令行还支持课程、文件夹、资料、工作台对话、项目制学习、导出、模型配置、技能和学习者资料管理，详见 [`cli/README.md`](cli/README.md)。
 
 请让服务作为常驻进程运行（进程管理器或容器）：课程生成在其中进行，浏览器离开页面后仍会继续。必需配置和从 1.1.x 升级的步骤见[部署指南](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
@@ -276,6 +302,8 @@ pnpm build && pnpm start
   mkdir ~\openmaic-backup
   cp -Recurse ~\.openmaic\local\<id>, data ~\openmaic-backup
   ```
+
+  请把备份放在自己的用户文件夹里。如果恢复后 OpenMAIC 提示其他账户有访问权限，无法启动，请运行提示中的两条 `icacls` 命令。
 
 - **生产环境构建**：依次执行这两条命令：
 
@@ -297,11 +325,11 @@ pnpm build && pnpm start
 
 ```bash
 cp .env.example .env.local
-# 编辑 .env.local 填入你的 API Key，然后：
+# 在 .env.local 中填入 API Key 或 Olive / Token Plan 配置，然后启动：
 docker compose up --build
 ```
 
-打开 **http://localhost:3000**。整套服务是两个容器：应用和 PostgreSQL。课程、生成的媒体和运行时会话保存在命名卷 `openmaic-postgres` 与 `openmaic-data` 中，`docker compose down` 和重新构建后依然保留；`docker compose down -v` 会删除它们。如需用 `openmaic.yml` 配置模型，请从 `openmaic.example.yml` 复制出该文件，并取消 `docker-compose.yml` 中对应挂载行的注释；否则启动后在模型设置里接入模型服务即可。
+打开 **http://localhost:3000**。Compose 栈包含两个容器：OpenMAIC 应用（基于 Node.js 24 的 Debian slim 镜像，联动管理 Web 与 Runtime）以及 PostgreSQL 16。课程数据、媒体资产和运行时会话保存在命名卷 `openmaic-postgres` 与 `openmaic-data` 中，重启和重建不会丢失（执行 `docker compose down -v` 会清空）。如需通过 `openmaic.yml` 声明服务端模型配置，请从 `openmaic.example.yml` 复制一份并取消 `docker-compose.yml` 中对应挂载行注释；也可在启动后直接进入 **设置 → 模型服务** 配置。
 
 Compose 文件默认是**个人安装**：以[单用户模式](#服务端持久化postgresql)运行（所有浏览器看到同一个课程库），且只监听 `127.0.0.1:3000`。要让其他机器访问，请先加上保护：
 
@@ -313,7 +341,7 @@ Compose 文件默认是**个人安装**：以[单用户模式](#服务端持久�
    OPENMAIC_PUBLISH_ADDRESS=0.0.0.0 docker compose up -d --build
    ```
 
-`OPENMAIC_PUBLISH_ADDRESS`、`OPENMAIC_PORT` 和 `PERSISTENCE_POSTGRES_PASSWORD` 来自 shell 或 `docker-compose.yml` 旁边的 `.env` 文件，而不是 `.env.local`。覆盖 Compose 默认值、轮换数据库密码以及完整的升级说明见 [Hosting and identity](packages/docs/content/docs/hosting.mdx#docker-compose-as-a-personal-installation)（英文）。
+`OPENMAIC_PUBLISH_ADDRESS`、`OPENMAIC_PORT` 和 `PERSISTENCE_POSTGRES_PASSWORD` 来自 shell 或 `docker-compose.yml` 旁边的 `.env` 文件，而不是 `.env.local`。如果未设置 `ACCESS_CODE` 的单用户部署通过自定义域名访问（非 `localhost`、IP 地址或 `.local`、`.localhost`、`.internal`、`.lan`、`.home.arpa` 等局域网域名），请在 `.env.local` 中设置 `OPENMAIC_APP_ORIGIN` 为你的站点地址。覆盖 Compose 默认值、轮换数据库密码以及完整的升级说明见 [Hosting and identity](packages/docs/content/docs/hosting.mdx#docker-compose-as-a-personal-installation)（英文）。
 
 > [!IMPORTANT]
 > **升级已有的 Compose 部署？** 现在总会启动 PostgreSQL，应用只发布在 `127.0.0.1` 上，所有访客都是同一个所有者。如果 `.env.local` 设置了 `PERSISTENCE_SHARED_OWNER_ID`，请同时设置 `OWNER_SINGLE_USER=false`，否则应用拒绝启动。升级前请先阅读 [Upgrading a Compose deployment](packages/docs/content/docs/hosting.mdx#upgrading-a-compose-deployment)（英文）。
@@ -322,9 +350,9 @@ Compose 文件默认是**个人安装**：以[单用户模式](#服务端持久�
 <summary><b>慢速网络 / 中国大陆构建加速</b></summary>
 
 Docker 构建支持两个可选参数。两者默认均为空，因此上面的标准命令仍会使用
-Alpine 和 npm 的上游软件源。
+Debian 和 npm 的上游软件源。
 
-- `ALPINE_MIRROR` 接收不带 `https://` 的 Alpine 镜像站主机名。
+- `DEBIAN_MIRROR` 接收不带 `http://` 的 Debian 镜像站主机名。
 - `NPM_REGISTRY` 接收完整的 npm registry URL。
 
 这些构建参数仅用于公共镜像地址。请勿在其中嵌入用户名、密码或访问令牌，因为
@@ -333,7 +361,7 @@ Docker 可能把构建参数记录到镜像元数据或构建证明中。
 使用 Docker Compose：
 
 ```bash
-ALPINE_MIRROR=mirrors.tuna.tsinghua.edu.cn \
+DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn \
 NPM_REGISTRY=https://registry.npmmirror.com \
 docker compose up --build
 ```
@@ -342,13 +370,13 @@ docker compose up --build
 
 ```bash
 docker build \
-  --build-arg ALPINE_MIRROR=mirrors.tuna.tsinghua.edu.cn \
+  --build-arg DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn \
   --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
   -t openmaic:local .
 ```
 
 这些参数不会加速 Docker Hub 拉取，包括 Dockerfile frontend 和
-`node:24-alpine` 基础镜像。若这些步骤较慢，需要单独配置 Docker daemon 的
+`node:24-trixie-slim` 基础镜像。若这些步骤较慢，需要单独配置 Docker daemon 的
 registry mirror。同一个 BuildKit builder 会在常规缓存清理前跨构建复用 pnpm
 store；缓存只用于提升性能，不是正确完成构建的必要条件。
 
@@ -366,7 +394,7 @@ Serverless 部署支持到 OpenMAIC 1.1.x。从 1.2.0 起，课程生成在服�
 
 ### 服务端持久化（PostgreSQL）
 
-OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史、学习者会话和生成的媒体保存在 PostgreSQL 中（媒体也可放在 S3），由应用自身在 `/api/persistence` 提供服务。浏览器只保留属于该设备的数据，如设置、播放进度和缓存；**设置 → 清除本地缓存**不会动服务端的任何数据。
+OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史、学习进度、测验结果、学习者资料、运行时会话、知识库资料和生成的媒体都保存在 PostgreSQL 中（媒体也可放在 S3），通过 Runtime（`/api/v1`）与持久化接口提供服务。浏览器只保留属于当前设备的数据，如音量、界面布局和本地缓存；**设置 → 清除本地缓存**不会动服务端的任何数据。
 
 - **`DATABASE_URL`** 指定使用哪个数据库。Compose 会自动设置。没有设置时，`pnpm dev`、`pnpm start` 和 `openmaic serve` 使用[自带的数据库](#你的数据)；部署（例如 Docker 镜像，或设置了 `ACCESS_CODE` 的服务器）会输出修复方法并以退出码 `1` 退出。
 - **旧版本保存在浏览器中的课程**会在每个浏览器首次打开升级后的应用时自动导入一次，浏览器中的原始数据保持不变。
@@ -379,17 +407,18 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 | 单用户（Compose 和自带数据库的默认） | `OWNER_SINGLE_USER=true` | 所有能访问服务的人共用一个；请用 `ACCESS_CODE` 或回环地址保护 |
 | 共享团队 | `PERSISTENCE_SHARED_OWNER_ID=<id>`，并同时设置 `ACCESS_CODE` | 访问码背后的团队共用一个 |
 | 匿名（使用自己的 `DATABASE_URL` 时的默认） | 无 | 每个浏览器 cookie 一个；换一个浏览器看到的是空课程库 |
-| 自有账号 | 在 `lib/server/instrumentation-node.ts` 中注册所有者认证方法 | 每个登录账号一个 |
+| 自有账号 | 在 `host/server.ts`（`registerHost`）中注册所有者认证方法 | 每个登录账号一个 |
 
 请在首次启动 1.2.0 之前设置好身份模式：1.1.x 以文件形式保存的课堂会导入给届时配置的所有者。各类部署的升级步骤见[从 1.1.x 升级](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
 为他人运行 OpenMAIC，或把它嵌入自己的产品？[Hosting and identity](packages/docs/content/docs/hosting.mdx)（英文）介绍了：
 
-- [谁能读写存储的数据](packages/docs/content/docs/hosting.mdx#who-can-read-and-write-stored-data)，以及已移除的 `PERSISTENCE_DEV_TOKEN`；
+- [`host/` 私有部署目录](packages/docs/content/docs/hosting.mdx#the-host-directory)：无需修改核心文件即可注册认证、钩子、UI 扩展、代理规则与 Next.js 配置；
+- [谁能读写存储的数据](packages/docs/content/docs/hosting.mdx#who-can-read-and-write-stored-data)；
 - [资产回收、配额与 S3 出站](packages/docs/content/docs/hosting.mdx#asset-storage)（`ASSET_*`）；
 - [全部启动检查](packages/docs/content/docs/hosting.mdx#startup-checks)；
 - [所有者身份](packages/docs/content/docs/hosting.mdx#owner-identity)：[单用户模式](packages/docs/content/docs/hosting.mdx#single-user-mode)、[注册认证方法](packages/docs/content/docs/hosting.mdx#registering-owner-auth-methods)、[签名 JWT 网关示例](packages/docs/content/docs/hosting.mdx#recipe-accounts-through-an-identity-gateway-signed-jwt)和[认领匿名工作](packages/docs/content/docs/hosting.mdx#claiming-anonymous-work)；
-- [宿主扩展钩子](packages/docs/content/docs/hosting.mdx#host-extension-hooks)：课程创建、课程库、上传和资产字节存储。
+- [宿主扩展钩子](packages/docs/content/docs/hosting.mdx#host-extension-hooks)：课程访问控制、服务调用拦截、上传审核、自定义错误文案与资产字节存储。
 
 ### 可选：ACCESS_CODE（共享部署）
 
@@ -400,6 +429,27 @@ ACCESS_CODE=your-secret-code
 ```
 
 请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`proxy.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
+
+### 可选：Agent 工作台与运行时
+
+工作台（从首页直接进入的对话式建课界面）默认关闭。同时打开前端构建开关和服务端 Agent 运行时即可启用，复用同一套 PostgreSQL：
+
+```env
+NEXT_PUBLIC_WORKBENCH_ENABLED=true
+OPENMAIC_AGENT_RUNTIME_ENABLED=true
+```
+
+Agent 使用 `agent` 槽位（未单独配置时跟随默认对话模型），需要支持工具调用的模型：
+
+```yaml
+slots:
+  llm: openai:gpt-5.5
+  agent:
+    model: openai:gpt-5.5
+    api: openai-completions        # 或 openai-responses
+```
+
+`agent` 槽位不可配置 `thinking.effort`。路由与运行参数见 [Hosting and identity](packages/docs/content/docs/hosting.mdx#agent-workbench-and-runtime)（英文）。
 
 <a id="lemonade-local-ai"></a>
 
@@ -459,9 +509,15 @@ slots:
 
 纯 CPU 环境可运行 `funasr-server --device cpu --model sensevoice`。生产部署方式参见 [FunASR 部署指南](https://github.com/modelscope/FunASR#deploy)。
 
+### 可选：本地音视频抽取
+
+OpenMAIC 支持在本地抽取带时间戳的音视频转写文本与视频关键帧。安装系统 `ffmpeg`（确保 `ffmpeg` 和 `ffprobe` 在 `PATH` 中可执行）并配置 `asr` 槽位（例如 FunASR、Lemonade 或 OpenAI）即可使用；`ffmpeg` 不是 npm 依赖，不安装也不影响启动和正常使用 OpenMAIC。
+
+未安装 `ffmpeg` 时会自动跳过本地抽取；若配置了 AliDocMind，仍可走云端抽取路径。两者均未配置时，音视频资料会给出明确的配置指引，不会卡死或静默产出空文本。
+
 ### 可选：MP4 视频导出（渲染服务）
 
-“导出视频”菜单在浏览器内构建一个自包含的 [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) 项目。要把它变成 MP4 需要 Chromium + FFmpeg（Node 24），因此运行在独立的 `render-service` 容器中，而不在应用内。
+把课堂导出为 MP4，或导出为可自行渲染的 [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) 项目，需要 Chromium + FFmpeg（Node 24），因此运行在独立的 `render-service` 容器中，而不在应用内。没有该服务时，导出菜单只提供字幕。
 
 它是可选的，通过 `video-export` compose profile 启动：
 
@@ -469,7 +525,7 @@ slots:
 docker compose --profile video-export up --build
 ```
 
-升级时，请在升级应用的同时或之前升级渲染服务：渲染任务绑定到所有者，新旧版本混用时会拒绝请求。
+应用通过 `RENDER_SERVICE_URL`（已在 `docker-compose.yml` 中预设）自动检测渲染服务并开放 MP4 与 Hyperframes 导出；独立部署与并发调优见 [`render-service/README.md`](render-service/README.md)。升级时，请在升级应用的同时或之前升级渲染服务：渲染服务比应用旧时，菜单不提供视频导出。
 
 ### 可选：MinerU（增强文档解析）
 
@@ -543,15 +599,33 @@ slots:
 
 ## ✨ 功能特性
 
-### 深度交互模式（新功能）
+### Agent 工作台
 
-**被动听讲？❌  动手探索！✅**
+工作台为 OpenMAIC 提供对话式建课智能体。会话持久化在 Runtime 中，服务重启后可继续恢复，运行中支持随时插话纠偏，并向界面推送可回放的事件流。
 
-爱因斯坦说过：*"玩耍是最高形式的研究。"*
+开启后，工作台即为首页（`/`，也可通过 `/workspace` 访问）。侧栏聚合搜索、我的课程、知识库、会话与课程列表以及账户设置；主区左侧对话、右侧课堂多标签页并排展示（手机端提供底部 **首页** 与 **我的** 导航）。课堂支持全屏切换学习与编辑，编辑器顶部汇总课程问题列表并提供一键 **用 AI 修复**，课程改动按增量保存，不覆盖其他标签页或智能体的并发修改。未开启时仍保留经典首页。
 
-**标准模式**快速生成课堂内容，而**深度交互模式**更进一步——创建交互式、可探索、动手的学习体验。学生不只是观看知识，而是调整实验、观察模拟、主动探索原理。
+| 能力领域 | 支持的操作 |
+| --- | --- |
+| **规划与整理** | 规划系列课程大纲；创建课程与文件夹；重命名与移动课程 |
+| **构建与编辑** | 读取和检索课程 DSL；原子化修改单页；生成、复制、插入、删除与重排页面；编辑旁白；检查并修复课程问题 |
+| **构建编程项目** | 编写可运行的 Python / Java 编程项目，在离线沙箱验证通过后发布到四环节 PBL 课堂 |
+| **利用学习资料** | 上传并抽取文档、音频和视频；检索抽取文本；视觉模型按资产 ID 查阅图片；抓取网页；复用资料素材 |
+| **生成多媒体** | 通过已配置的服务端能力生成配图、视频与旁白语音 |
+| **导入与检查** | 保留版式导入 `.pptx` 为可编辑课程；按需渲染页面预览做视觉检查 |
+| **课堂配置** | 查看可用音色、调整智能体角色名单，并在语音服务支持时克隆或注册音色 |
 
-#### 五种交互界面
+内置技能（见 [skills/README.md](skills/README.md)）覆盖课程规划、深度调研、交互实验、讲授、工作坊、手账风（Journal Style）、立体书（Papercraft GenUI）、PPT 导入与编辑等，同时也支持按用户持久化保存自定义技能。
+
+### 可插拔存储
+
+OpenMAIC 将课程文档、学习进度、测验、知识库资料、用户技能、会话与资产统一保存在服务端 PostgreSQL 中。`@openmaic/storage` 抽象了这些存储接口（提供 PostgreSQL 实现及面向嵌入场景的浏览器实现），资产二进制可存在 PostgreSQL 或 S3 中；浏览器仅保留音量、布局和本地缓存等设备级状态。
+
+### 深度交互模式
+
+**标准模式**适合快速生成结构化幻灯片讲授内容，而**深度交互模式**会生成沙箱化的交互式 HTML 学习模块，让学习者在课堂内直接调节参数、验证假设并观察即时反馈。
+
+#### 五类交互形态
 
 <table>
 <tr>
@@ -559,7 +633,7 @@ slots:
 
 **🌐 3D 可视化**
 
-三维可视化呈现，让抽象结构更直观。
+可旋转缩放的三维模型与空间视图，帮助直观理解复杂几何与物理结构。
 
 <img src="assets/interactive_mode/3D_interactive.gif" width="100%"/>
 
@@ -568,7 +642,7 @@ slots:
 
 **⚙️ 模拟实验**
 
-流程模拟和实验环境，观察动态变化和结果。
+可调参数的仿真环境与过程模型，实时观察变量变化带来的结果演进。
 
 <img src="assets/interactive_mode/simulation_interactive.gif" width="100%"/>
 
@@ -579,7 +653,7 @@ slots:
 
 **🎮 游戏**
 
-知识小游戏，通过交互挑战加深理解和记忆。
+围绕核心知识点设计的闯关与交互小游戏，通过动手练习巩固理解。
 
 <img src="assets/interactive_mode/game_interactive.gif" width="100%"/>
 
@@ -588,7 +662,7 @@ slots:
 
 **🧭 思维导图**
 
-结构化知识组织，帮助学习者建立整体概念框架。
+可展开浏览的知识图谱，帮助梳理概念层级与前置关联。
 
 <img src="assets/interactive_mode/mindmap_interactive.gif" width="100%"/>
 
@@ -599,7 +673,7 @@ slots:
 
 **💻 在线编程**
 
-浏览器内编码和即时运行，边写边学边迭代。
+浏览器内直接编写、运行与迭代代码，面向算法与程序设计课程的动手实践。
 
 <img src="assets/interactive_mode/code_interactive.gif" width="100%"/>
 
@@ -610,15 +684,15 @@ slots:
 </tr>
 </table>
 
-#### AI 教师引导
+#### AI 教师联动引导
 
-AI 教师可以主动操作界面引导学生——高亮关键区域、设置条件、提供提示、在恰当时机引导注意力。
+授课过程中，AI 教师可以直接操作交互组件——高亮关键控件、切换实验条件，并将画面变化与语音讲解同步呈现。
 
 <img src="assets/interactive_mode/teacher_action_interative.gif" width="100%"/>
 
-#### 多设备适配
+#### 跨设备响应式体验
 
-所有生成的交互界面完全响应式——桌面、平板、手机均可使用。
+生成的交互模块自动适配桌面浏览器、平板与手机屏幕。
 
 <table>
 <tr>
@@ -648,20 +722,17 @@ AI 教师可以主动操作界面引导学生——高亮关键区域、设置�
 </tr>
 </table>
 
-#### 需要更完整、更专业的 UI 生成体验？
-如果你希望获得功能维度更丰富、交互能力更强，并面向高质量教育界面生产进行深度优化的完整版本，欢迎访问 [MAIC-UI](https://github.com/THU-MAIC/MAIC-UI)。
+#### 寻找面向教育界面生产的专用版本？
+如果需要更丰富的交互模板和面向高质量教育 UI 生成的深度优化版本，欢迎了解 [MAIC-UI](https://github.com/THU-MAIC/MAIC-UI)。
 
 ### 课堂生成
 
-描述你想学习的内容，或附上参考材料。OpenMAIC 的两阶段流水线自动完成剩余工作：
+输入学习主题或上传参考资料——PDF、Word、PowerPoint、电子表格、纯文本、图片、音频和视频均可进入统一资料抽取管线。独立 Runtime 在后台执行两阶段生成流程，关闭浏览器标签页后任务仍会继续推进：
 
 | 阶段 | 说明 |
 |------|------|
-| **大纲生成** | AI 分析你的输入，生成结构化的课堂大纲 |
-| **场景生成** | 每个大纲条目生成为丰富的场景——幻灯片、测验、交互模块或 PBL 活动 |
-
-<!-- PLACEHOLDER: 生成流水线 GIF -->
-<!-- <img src="assets/generation-pipeline.gif" width="100%"/> -->
+| **大纲生成** | 解析你的主题与抽取资料，生成可编辑的结构化课程大纲 |
+| **场景生成** | 按大纲逐项编译幻灯片、测验、交互模拟或 PBL 里程碑，并配齐媒体与旁白 |
 
 ### 课堂组件
 
@@ -671,7 +742,7 @@ AI 教师可以主动操作界面引导学生——高亮关键区域、设置�
 
 **🎓 幻灯片（Slides）**
 
-AI 老师配合聚光灯和激光笔动作进行语音讲解——如同真实课堂。
+支持同步 TTS 语音讲解、聚光灯、激光笔动画、内嵌视频与直接画布编辑。
 
 <img src="assets/slides.gif" width="100%"/>
 
@@ -680,7 +751,7 @@ AI 老师配合聚光灯和激光笔动作进行语音讲解——如同真实�
 
 **🧪 测验（Quiz）**
 
-交互式测验（单选 / 多选 / 简答），支持 AI 实时判分和反馈。
+由 Runtime 支撑的单选、多选与简答题测验，提供 AI 即时判分与跨设备进度记录。
 
 <img src="assets/quiz.gif" width="100%"/>
 
@@ -691,7 +762,7 @@ AI 老师配合聚光灯和激光笔动作进行语音讲解——如同真实�
 
 **🔬 交互式模拟（Interactive）**
 
-基于 HTML 的交互实验，用于可视化、动手学习——物理模拟器、流程图等。
+沙箱化 HTML 实验组件（物理仿真、流程图等），支持课上实时探索与离线导出。
 
 <img src="assets/interactive.gif" width="100%"/>
 
@@ -700,7 +771,7 @@ AI 老师配合聚光灯和激光笔动作进行语音讲解——如同真实�
 
 **🏗️ 项目制学习（PBL）**
 
-选择一个角色，与 AI 智能体协作完成结构化项目，包含里程碑和交付物。
+四环节学习者自主推进的项目工作空间（编程、引导式项目与角色扮演），配备导师、规划师与程序员 AI 伙伴。
 
 <img src="assets/pbl.gif" width="100%"/>
 
@@ -714,10 +785,10 @@ AI 老师配合聚光灯和激光笔动作进行语音讲解——如同真实�
 <tr>
 <td valign="top">
 
-- **课堂讨论** — 智能体主动发起讨论话题，你可以随时加入或被点名互动
-- **圆桌辩论** — 多个不同人设的智能体围绕话题展开讨论，配合白板讲解
-- **自由问答** — 随时提问，AI 老师通过幻灯片、图表或白板进行解答
-- **白板** — AI 智能体在共享白板上实时绘图——逐步推导方程、绘制流程图、直观讲解概念
+- **课堂讨论** — 由服务端导演循环驱动的多智能体对话，支持随时暂停、续播或插话参与
+- **圆桌辩论** — 多位不同人设的智能体从不同视角剖析议题，并配合白板演示重点
+- **元素级问答** — 可直接引用任意幻灯片元素、交互组件或白板内容发起针对性提问
+- **共享白板** — 智能体在可平移缩放的白板上绘制图表、推导 LaTeX 公式、展示代码，并自动记录可恢复的历史快照
 
 </td>
 <td width="360" valign="top">
@@ -734,9 +805,9 @@ AI 老师配合聚光灯和激光笔动作进行语音讲解——如同真实�
 <tr>
 <td valign="top">
 
-OpenMAIC 的技能包（`skills/openmaic/`）采用标准 SKILL.md 格式，可被各类 Agent 工作台加载——除了 OpenClaw，也包括 **Codex**、**DeepSeek**、**WorkBuddy** 等。它是一份引导式 SOP：覆盖在线体验、本地部署、课堂生成和基于 `@openmaic/*` SDK 的二次开发。
+OpenMAIC 内置遵循 `SKILL.md` 标准的可移植技能包（`skills/openmaic/`），可接入 [OpenClaw](https://github.com/openclaw/openclaw)、**Codex**、**DeepSeek**、**WorkBuddy** 等 Agent 工作台，分步骤引导完成在线体验、本地部署、异步建课以及基于 `@openmaic/*` SDK 的二次开发。
 
-其中 [OpenClaw](https://github.com/openclaw/openclaw) 是一个连接你日常使用的消息平台（飞书、Slack、Discord、Telegram、WhatsApp 等）的个人 AI 助手。通过这个集成，你可以**直接在聊天应用中生成和查看互动课堂**，无需碰命令行。
+通过 [OpenClaw](https://github.com/openclaw/openclaw) 接入后，你可以**直接在飞书、Slack、Discord、Telegram、WhatsApp 等聊天应用中发起建课并获取课堂链接**，无需手动操作终端。
 
 </td>
 <td width="360" valign="top">
@@ -747,38 +818,36 @@ OpenMAIC 的技能包（`skills/openmaic/`）采用标准 SKILL.md 格式，可�
 </tr>
 </table>
 
-只需告诉你的 Agent 助手你想学什么——剩下的它来搞定：
+只需描述你想学或想讲的内容，技能包会在每个关键步骤征得确认后推进：
 
-- **托管模式** — 在 [open.maic.chat](https://open.maic.chat/) 获取访问码，保存到配置文件，即可直接生成课堂——无需本地部署
-- **本地部署模式** — clone、安装依赖、配置 API Key、启动服务——Skill 逐步引导你完成
-- **跟踪进度** — 自动轮询异步生成任务，完成后把链接发给你
-- **二次开发** — 引导你在 OpenMAIC 基础上做二开：基于 `@openmaic/*` SDK 构建自己的应用（详见 skill 内的 extend 系列文档）
-
-每一步都会先征求你的确认，不会黑盒执行。
+- **托管模式** — 使用 [open.maic.chat](https://open.maic.chat/) 的访问码直接调用云端生成，无需本地环境
+- **自托管模式** — 引导完成拉取仓库、安装依赖、配置模型与启动服务
+- **异步进度追踪** — 向 Runtime API 提交生成任务，轮询进度并在完成后推送课程链接
+- **SDK 二开指引** — 提供基于 `@openmaic/dsl`、`@openmaic/renderer`、`@openmaic/editor`、`@openmaic/exporter` 与 `@openmaic/storage` 的扩展文档
 
 <table><tr><td>
 
-**已上架 ClawHub** — 一行命令安装：
+**通过 ClawHub 一行安装：**
 
 ```bash
 clawhub install openmaic
 ```
 
-或在 Codex、DeepSeek、WorkBuddy 等其他 Agent 工作台中，把仓库中的 `skills/openmaic/` 文件夹（或打包后的 zip）导入对应智能体工作台即可使用：
+或在 Codex、DeepSeek、WorkBuddy 等支持 `SKILL.md` 的工作台中，直接导入仓库内的 `skills/openmaic/` 目录（或其压缩包）：
 
 </td></tr></table>
 
 <details>
 <summary>配置与详情</summary>
 
-| 阶段 | skill 会做什么 |
+| 阶段 | 技能包负责内容 |
 |------|------|
-| **Clone** | 检测现有仓库，或在执行 clone / 安装依赖前征求确认 |
-| **启动** | 在 `pnpm dev`、`pnpm build && pnpm start`、Docker 之间选择 |
-| **Provider Key** | 推荐配置路径，引导你自己编辑 `.env.local` |
-| **生成** | 提交异步生成任务，轮询进度直到完成 |
+| **检出与安装** | 检测本地已有仓库，或在执行 clone 与安装依赖前征求确认 |
+| **服务启动** | 根据场景选择 `pnpm dev`、`pnpm build && pnpm start` 或 Docker Compose |
+| **模型配置** | 提供配置建议，由你亲自编辑 `.env.local` 与 `openmaic.yml` |
+| **课程生成** | 提交异步生成任务并持续轮询直至产出结果 |
 
-可选配置 `~/.openclaw/openclaw.json`：
+OpenClaw 可选配置（`~/.openclaw/openclaw.json`）：
 
 ```jsonc
 {
@@ -786,9 +855,9 @@ clawhub install openmaic
     "entries": {
       "openmaic": {
         "config": {
-          // 托管模式：粘贴从 open.maic.chat 获取的访问码
+          // 托管模式：填写从 open.maic.chat 获取的访问码
           "accessCode": "sk-xxx",
-          // 本地部署模式：本地仓库路径和地址
+          // 本地部署模式：本地仓库目录与访问地址
           "repoDir": "/path/to/OpenMAIC",
           "url": "http://localhost:3000"
         }
@@ -804,24 +873,28 @@ clawhub install openmaic
 
 | 格式 | 说明 |
 |------|------|
-| **PowerPoint (.pptx)** | 可编辑的幻灯片，包含图片、图表和 LaTeX 公式；互动、测验和 PBL 场景可以保留为原位置的占位页，带**在线打开**按钮和二维码 |
-| **教学资源包** | 上述 PPTX，加上每个互动场景的独立网页 |
-| **离线 HTML** | 一个无需联网即可播放整堂课的文件：带字幕的旁白、聚光灯与激光笔、幻灯片视频、测验和互动场景；可选含旁白或不含旁白 |
-| **课堂 ZIP** | 完整课堂导出（课程结构 + 媒体文件），可备份或分享 |
+| **PowerPoint (.pptx)** | 可编辑幻灯片，保留图片、图表与 Office Math 公式；测验、交互与 PBL 场景可选保留为带**在线打开**链接与二维码的占位页 |
+| **教学资源包** | 包含上述 `.pptx` 以及每个交互场景的独立可运行网页 |
+| **离线 HTML** | 单个无需联网即可完整播放课堂的 HTML 文件：含旁白与字幕、聚光灯/激光笔、幻灯片视频、测验与交互场景（可选是否包含音频） |
+| **讲稿与字幕** | 导出 Markdown / Word（`.docx`）讲稿，或单独导出 `.srt` / `.vtt` 字幕文件 |
+| **MP4 视频 / Hyperframes** | 服务端持久化渲染 MP4 视频或 Hyperframes 工程包（需启用可选的 `render-service`） |
+| **课堂 ZIP** | 包含课程结构与全部媒体资产的可迁移压缩包，适用于备份、分享与跨部署迁移 |
 
-各选项的区别、超过 400 MB 的课堂会导出为 ZIP、以及如何在手机上打开导出的文件，见[导出课堂](packages/docs/content/docs/getting-started.zh-cn.mdx#导出课堂)。
+各导出选项差异、超过 400 MB 课程自动打包为 ZIP 的规则以及移动端打开方式，见[导出课堂](packages/docs/content/docs/getting-started.zh-cn.mdx#导出课堂)。
 
-导入课堂 ZIP 会先将包内音频、图片、视频及封面保存到服务器资源池，再保存课程，因此其他浏览器无需导入端的本地缓存即可读取这些资源。ZIP 也可用于在部署之间迁移课程：从一处导出，在另一处导入。
+课堂 ZIP 的导出与导入均由 Runtime 在后台异步执行（上传完成后可关闭页面），单包上限 1 GB，单个媒体文件上限 200 MB。也可通过命令行 `openmaic export <课程 id>`（搭配 `--format`）直接导出各类格式。
 
-**离线 / 内网课堂：** 导出课堂（`.maic.zip`）或资源包时，OpenMAIC 会把互动场景引用的外部资源（KaTeX、Three.js 含 `three/addons`、Tailwind CDN、Google Fonts、图片）以 `data:` URI 形式内联进导出的 HTML。导出的课程在导入到内网/离线实例后即可完全离线播放，播放时不再访问任何公网 CDN。导出时无法抓取的资源（如开启了 CORS 限制的图床）会被记录并保留为原始 URL。本功能上线*之前*导出的课堂仍引用 CDN，需要重新导出才能离线播放。
+**离线 / 内网课堂：** 导出课堂（`.maic.zip`）或教学资源包时，OpenMAIC 会将交互场景引用的外部依赖（KaTeX、Three.js 含 `three/addons`、Tailwind CDN、Google Fonts 与图片）以 `data:` URI 内联进导出 HTML，导入离线或内网实例后播放无需访问公网 CDN。导出时受 CORS 等限制无法拉取的资源会被记录并保留原链接；在该能力上线前导出的旧包需重新导出以获得离线播放能力。
 
 ### 更多功能
 
-- **语音合成（TTS）** — 多种语音服务商，支持自定义音色
-- **语音识别** — 通过麦克风与 AI 老师对话
-- **网络搜索** — 智能体在课堂中搜索网络获取最新信息
-- **国际化** — 界面支持 11 种语言、12 个区域设置：简体中文、繁体中文、英文、日文、韩文、俄文、阿拉伯文、葡萄牙文（巴西）、西班牙文（墨西哥）、法文、越南文、德文
-- **暗色模式** — 深夜学习更护眼
+- **语音合成与音色克隆** — 支持多家服务端 TTS 服务商、按智能体定制音色及可选音色克隆
+- **语音识别** — 课堂讨论与工作台输入支持麦克风实时语音转写
+- **联网搜索与网页读取** — 智能体可在建课与课堂问答期间实时检索资料并读取网页
+- **显式服务商治理** — 服务端能力探测、槽位解析、强制关闭开关与启动期强校验，确保部署行为透明可控
+- **课程实时同步** — 按页修订号、SSE 变更通知与增量保存保证多标签页及工作台视图实时一致
+- **国际化（i18n）** — 界面覆盖 11 种语言、12 个区域设置：简体中文、繁体中文、英文、日文、韩文、俄文、阿拉伯文、葡萄牙文（巴西）、西班牙文（墨西哥）、法文、越南文与德文
+- **浅色 / 暗色主题** — 自适应明暗界面主题，兼顾日常与夜间学习场景
 
 ---
 
@@ -866,23 +939,33 @@ clawhub install openmaic
 
 ## 🤝 参与贡献
 
-我们欢迎社区的贡献！无论是 Bug 报告、功能建议还是 Pull Request，都非常感谢。
+欢迎来自社区的各类贡献，无论是提交 Bug 报告、完善文档，还是新增服务商适配与功能 PR。本地开发与校验规范请参考 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 项目结构
 
 ```
 OpenMAIC/
+├── runtime/                    # 独立 Runtime 内核与公开 /api/v1 契约
+│   ├── contract/               #   TypeBox Schema 与自动生成的 OpenAPI / TypeScript SDK
+│   ├── handlers/               #   生成、课程、文件夹、会话、资料、项目制学习、导出、设置、套餐等
+│   └── server/                 #   HTTP/SSE 传输、本地令牌与服务密钥鉴权
+│
+├── cli/                        # `openmaic` 命令行工具（Runtime SDK 客户端）
+├── launcher/                   # dev/start 进程守护与内置 PostgreSQL 16 管理
+├── host/                       # 私有部署扩展目录（server、web、proxy、next）
+│
 ├── app/                        # Next.js App Router
-│   ├── api/                    #   服务端 API 路由（26 个端点组）
-│   │   ├── generate/           #     图片、视频、TTS 与音色注册
+│   ├── api/                    #   Web 侧 API 路由
+│   │   ├── v1/                 #     鉴权并转发至独立 Runtime
 │   │   ├── generate-classroom/ #     异步课堂生成提交与轮询
-│   │   ├── chat/               #     多智能体讨论（SSE 流式传输）
+│   │   ├── chat/               #     多智能体课堂讨论（SSE 流式传输）
 │   │   ├── pbl/                #     项目制学习端点
+│   │   ├── stages/[id]/        #     课程复制、问题检查、发布/取消发布与角色名单
 │   │   ├── persistence/        #     内嵌持久化服务（Runtime/Document Store HTTP 契约）
-│   │   ├── export-video/       #     MP4 视频导出（对接 render-service）
-│   │   └── ...                 #     generation-runs, materials, quiz-grade, parse-pdf, transcription 等
-│   ├── classroom/[id]/         #   课堂回放页面
-│   └── page.tsx                #   首页（生成输入）
+│   │   └── ...                 #     access-code、identity、stage-meta、proxy-media、sandbox、parse-pdf 等
+│   ├── classroom/[id]/         #   课堂回放与编辑页面
+│   ├── workspace/              #   Agent 工作台页面
+│   └── page.tsx                #   首页（工作台或经典生成入口）
 │
 ├── lib/                        # 核心业务逻辑
 │   ├── generation/             #   两阶段课堂生成流水线
@@ -895,8 +978,10 @@ OpenMAIC/
 │   ├── types/                  #   集中式 TypeScript 类型定义
 │   ├── audio/                  #   TTS & ASR 服务商
 │   ├── media/                  #   图片 & 视频生成服务商
-│   ├── export/                 #   PPTX & HTML 导出
-│   ├── hooks/                  #   React 自定义 Hooks（55+）
+│   ├── persistence/            #   浏览器/服务端持久化接入与 PostgreSQL 适配
+│   ├── server/agent-runtime/   #   持久化 Agent 运行器、技能、资料与建课工具
+│   ├── export/                 #   PPTX、HTML、讲稿与视频导出协调
+│   ├── hooks/                  #   React 自定义 Hooks
 │   ├── i18n/                   #   国际化（zh-CN, zh-TW, en-US, ja-JP, ko-KR, ru-RU, ar-SA, pt-BR, es-MX, fr-FR, vi-VN, de-DE）
 │   └── ...                     #   prosemirror, storage, pdf, web-search, utils
 │
@@ -906,8 +991,9 @@ OpenMAIC/
 │   │   └── components/element/ #     元素渲染器（文本、图片、形状、表格、图表…）
 │   ├── scene-renderers/        #   测验、交互、PBL 场景渲染器
 │   ├── generation/             #   课堂生成工具栏和进度
+│   ├── workbench/              #   工作台对话与课程引用界面
 │   ├── chat/                   #   聊天区域和会话管理
-│   ├── settings/               #   设置面板（服务商、TTS、ASR、媒体…）
+│   ├── settings/               #   设置面板（服务商、Token Plan、TTS、ASR、媒体…）
 │   ├── whiteboard/             #   基于 SVG 的白板绘图
 │   ├── agent/                  #   智能体头像、配置、信息栏
 │   ├── ui/                     #   基础 UI 组件（shadcn/ui + Radix）
@@ -915,14 +1001,15 @@ OpenMAIC/
 │
 ├── packages/                   # 工作区子包
 │   ├── @openmaic/              #   OpenMAIC SDK 系列（已发布至 npm）
-│   │   ├── dsl/                #     课程 DSL 定义与资产清单
-│   │   ├── generation/         #     两阶段课堂生成流水线
-│   │   ├── renderer/           #     课程渲染
-│   │   ├── importer/           #     课堂导入
-│   │   ├── editor/             #     幻灯片编辑
+│   │   ├── dsl/                #     版本化课程/幻灯片 DSL 契约与校验
+│   │   ├── geometry/           #     共享幻灯片布局与几何基础库
+│   │   ├── generation/         #     两阶段课堂生成流水线与提示词资产
+│   │   ├── renderer/           #     课程渲染器
+│   │   ├── editor/             #     幻灯片编辑核心与 React 组件
+│   │   ├── importer/           #     PPTX → OpenMAIC 幻灯片导入
+│   │   ├── exporter/           #     OpenMAIC 课堂 → PPTX、HTML、讲稿与 ZIP 导出
 │   │   └── storage/            #     Runtime/Document/资产存储层（Postgres、S3 等）
-│   ├── pptxgenjs/              #   定制化 PowerPoint 生成
-│   └── mathml2omml/            #   MathML → Office Math 转换
+│   └── pptxgenjs/              #   定制化 PowerPoint 生成
 │
 ├── render-service/             # MP4 视频导出渲染服务（Chromium + FFmpeg，独立容器）
 │
@@ -940,31 +1027,34 @@ OpenMAIC/
 
 ### 核心架构
 
+- **独立 Runtime 与公开契约** (`runtime/`, `cli/`) — 独立 Node 进程提供 `/api/v1/*` 接口及自动生成的 OpenAPI 与 TypeScript SDK，由 Web 应用和 `openmaic` 命令行共用
+- **启动器与内置 PostgreSQL** (`launcher/`) — 联动守护 Web 服务与 Runtime，未配置 `DATABASE_URL` 时自动管理本地 PostgreSQL 16 实例
 - **生成流水线** (`@openmaic/generation`) — 两阶段：大纲生成 → 场景内容生成
+- **Agent 运行时** (`lib/server/agent-runtime/`) — 基于 PostgreSQL 的持久会话，支持租约调度、断点恢复、运行中纠偏、技能、资料与建课工具
 - **多智能体编排** (`lib/chat/pi/`) — 服务端 Pi 导演循环，通过 `call_agent` 把每轮课堂对话交给各智能体
-- **回放引擎** (`lib/playback/`) — 驱动课堂回放和实时互动的状态机
-- **动作引擎** (`lib/action/`) — 执行 21 种动作类型（语音、白板绘图/文字/形状/图表、聚光灯、激光笔…）
-- **存储层** (`@openmaic/storage`) — Runtime/Document/资产存储抽象，附 Postgres 参考实现，HTTP 契约可对接任意外部存储服务
+- **回放与动作引擎** (`lib/playback/`, `lib/action/`) — 回放状态机与动作执行器（语音、白板绘图/文字/形状/图表、聚光灯、激光笔…）
+- **存储层** (`@openmaic/storage`) — 可插拔的课程文档、学习进度、资产、Agent 会话、资料与用户技能存储层（PostgreSQL 及可选 S3）
+- **宿主扩展层** (`host/`) — 集中承接私有部署的认证、钩子、UI 扩展、代理规则和 Next.js 配置，无需修改核心代码
 
 ### 贡献流程
 
-1. Fork 本仓库
-2. 创建你的功能分支 (`git checkout -b feature/amazing-feature`)
-3. 提交你的更改 (`git commit -m 'Add amazing feature'`)
-4. 推送到分支 (`git push origin feature/amazing-feature`)
-5. 提交 Pull Request
+1. Fork 本仓库并克隆到本地
+2. 从 `main` 切出功能分支（例如 `git checkout -b feat/your-feature`）
+3. 在本地运行格式化、静态检查、类型校验与相关测试（`pnpm format`、`pnpm lint`、`npx tsc --noEmit`）
+4. 按 Conventional Commits 规范提交更改并推送至你的 Fork
+5. 向 `main` 发起 Pull Request
 
 ---
 
 ## 💼 商业合作
 
-本项目基于 MIT 协议开源，可免费商用。商业合作或共建请联系：**thu_maic@mail.tsinghua.edu.cn**
+OpenMAIC 基于 MIT 协议开源，允许免费用于商业场景。机构合作或技术共建请联系：**thu_maic@mail.tsinghua.edu.cn**。
 
 ---
 
 ## 📝 引用
 
-如果 OpenMAIC 对您的研究有帮助，请考虑引用：
+如果 OpenMAIC 对你的研究或教学工作有所帮助，欢迎引用：
 
 ```bibtex
 @Article{JCST-2509-16000,
@@ -991,13 +1081,12 @@ OpenMAIC/
 
 ## 📄 许可证
 
-本项目基于 [MIT License](LICENSE) 开源。
+OpenMAIC 遵循 [MIT License](LICENSE) 开源发布。
 
 ### 第三方组件
 
-仓库内置的以下工作区子包**不**受根目录 MIT 许可证覆盖，各自保留原有协议：
+仓库中内置的以下工作区子包保持其各自原有许可证，不适用根目录的 MIT 协议：
 
-- `packages/mathml2omml` —— [LGPL-3.0-or-later](packages/mathml2omml/LICENSE)
 - `packages/pptxgenjs` —— [MIT](packages/pptxgenjs/package.json)（第三方）
 
-整体再分发本仓库时，上述子包内文件适用其各自的协议。
+整体分发本仓库时，上述子包内的文件须遵循其各自协议条款。

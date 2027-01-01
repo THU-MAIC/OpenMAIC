@@ -35,7 +35,7 @@ const eslintConfig = defineConfig([
     'next-env.d.ts',
     // Third-party / vendored packages (not our code):
     'packages/docs/**',
-    'packages/mathml2omml/**',
+    'packages/@openmaic/exporter/src/vendor/**',
     'packages/pptxgenjs/**',
     // Our own @openmaic/* packages: lint the source, but skip build output,
     // installed deps, and the vendored JS sources under importer/src1.
@@ -167,19 +167,19 @@ const eslintConfig = defineConfig([
         },
         {
           selector:
-            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/(dsl|geometry)(\\/|$)|(jsonrepair|katex|nanoid|parse5|partial-json|es-module-lexer|postcss|postcss-value-parser)(\\/|$)|node:|\\.\\.?\\/).+/]',
+            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/(dsl|geometry)(\\/|$)|(acorn|jsonrepair|katex|nanoid|parse5|partial-json|es-module-lexer|postcss|postcss-value-parser)(\\/|$)|node:|\\.\\.?\\/).+/]',
           message:
             '@openmaic/generation may import only from @openmaic/dsl, @openmaic/geometry, approved leaf runtime dependencies, Node built-ins, or relative modules (./… or ../…).',
         },
         {
           selector:
-            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/(dsl|geometry)(\\/|$)|(jsonrepair|katex|nanoid|parse5|partial-json|es-module-lexer|postcss|postcss-value-parser)(\\/|$)|node:|\\.\\.?\\/).+/]',
+            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/(dsl|geometry)(\\/|$)|(acorn|jsonrepair|katex|nanoid|parse5|partial-json|es-module-lexer|postcss|postcss-value-parser)(\\/|$)|node:|\\.\\.?\\/).+/]',
           message:
             '@openmaic/generation may re-export only from @openmaic/dsl, @openmaic/geometry, approved leaf runtime dependencies, Node built-ins, or relative modules (./… or ../…).',
         },
         {
           selector:
-            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/(dsl|geometry)(\\/|$)|(jsonrepair|katex|nanoid|parse5|partial-json|es-module-lexer|postcss|postcss-value-parser)(\\/|$)|node:|\\.\\.?\\/).+/]',
+            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/(dsl|geometry)(\\/|$)|(acorn|jsonrepair|katex|nanoid|parse5|partial-json|es-module-lexer|postcss|postcss-value-parser)(\\/|$)|node:|\\.\\.?\\/).+/]',
           message:
             '@openmaic/generation may re-export only from @openmaic/dsl, @openmaic/geometry, approved leaf runtime dependencies, Node built-ins, or relative modules (./… or ../…).',
         },
@@ -254,7 +254,7 @@ const eslintConfig = defineConfig([
   //   1. NO `@/…` host-app path-alias string — it authors none; it depends only
   //      on @openmaic/dsl (types + the fire-and-forget partition) and relative
   //      siblings. The app and exporter import it, never the reverse.
-  //   2. NO React / DOM / render-backend runtime import (react, react-dom, gsap,
+  //   2. NO React / DOM / render-backend runtime import (react, react-dom,
   //      framer-motion, motion) — these are bare specifiers the `@/` rule can't
   //      see. A descriptor describes animation; it never renders it.
   {
@@ -319,14 +319,12 @@ const eslintConfig = defineConfig([
                 'react-dom',
                 'react/*',
                 'react-dom/*',
-                'gsap',
-                'gsap/*',
                 'framer-motion',
                 'motion',
                 'motion/*',
               ],
               message:
-                'lib/choreography must stay render-backend-agnostic (pure Node): no React / DOM / GSAP / framer-motion. It describes timing and animation as data; the app effect components and the exporter render it.',
+                'lib/choreography must stay render-backend-agnostic (pure Node): no React / DOM / framer-motion. It describes timing and animation as data; the app effect components and the exporter render it.',
             },
           ],
         },
@@ -405,14 +403,12 @@ const eslintConfig = defineConfig([
                 'react-dom',
                 'react/*',
                 'react-dom/*',
-                'gsap',
-                'gsap/*',
                 'framer-motion',
                 'motion',
                 'motion/*',
               ],
               message:
-                'lib/video-export must stay render-backend-agnostic (pure Node): no React / DOM / GSAP / framer-motion. The compiler emits the IR as data; the downstream Hyperframes emitter renders it.',
+                'lib/video-export must stay render-backend-agnostic (pure Node): no React / DOM / framer-motion. The compiler emits the IR as data; the downstream Hyperframes emitter renders it.',
             },
           ],
         },
@@ -482,14 +478,12 @@ const eslintConfig = defineConfig([
                 'react-dom',
                 'react/*',
                 'react-dom/*',
-                'gsap',
-                'gsap/*',
                 'framer-motion',
                 'motion',
                 'motion/*',
               ],
               message:
-                'lib/video-export must stay render-backend-agnostic (pure Node): no React / DOM / GSAP / framer-motion. The compiler emits the IR as data; the downstream Hyperframes emitter renders it.',
+                'lib/video-export must stay render-backend-agnostic (pure Node): no React / DOM / framer-motion. The compiler emits the IR as data; the downstream Hyperframes emitter renders it.',
             },
           ],
         },

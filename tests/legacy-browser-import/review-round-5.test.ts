@@ -132,7 +132,7 @@ describe('a browser another owner holds', () => {
   it('asks the server once per recheck delay and never opens the old databases', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE
+      operation === 'add' && subject === TABLES_COURSE
         ? Object.assign(new Error('BAD'), { status: 502, code: 'BAD' })
         : undefined;
     await runLegacyBrowserImport(server.options(storage));
@@ -229,7 +229,7 @@ describe('the read budget', () => {
 
     hooks.brokenDocuments.clear();
     server.failWith = (operation) =>
-      operation === 'saveDocument' ? Object.assign(new Error('x'), { status: 502 }) : undefined;
+      operation === 'add' ? Object.assign(new Error('x'), { status: 502 }) : undefined;
     await runLegacyBrowserImport(at(NOW + 20 * HOUR));
     expect(loadLedgerCourse()?.readFailures).toBeUndefined();
 

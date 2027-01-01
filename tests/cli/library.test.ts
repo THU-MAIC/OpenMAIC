@@ -212,8 +212,11 @@ describe('courses list', () => {
 
 it('shows a course with its pages', async () => {
   const scenes = Array.from({ length: 10 }, (_, index) => ({
-    id: `s${index}`,
-    ...{ order: index, seq: 1, title: `Page\n${index + 1}`, type: 'slide' },
+    id: index === 1 ? 's1\nproject' : `s${index}`,
+    order: index,
+    seq: 1,
+    title: `Page\n${index + 1}`,
+    type: index === 1 ? 'pbl' : 'slide',
   }));
   await runtime({
     'GET /v1/courses/c1/snapshot': [
@@ -238,6 +241,7 @@ it('shows a course with its pages', async () => {
     'Pages:       10',
   ]);
   expect(lines[7]).toBe('   1.  Page 1 (slide)');
+  expect(lines[8]).toBe('   2.  Page 2 (pbl)  scene: s1 project');
   expect(lines[16]).toBe('  10.  Page 10 (slide)');
 });
 

@@ -45,7 +45,8 @@ import {
 } from '@/lib/types/material-extraction-failure';
 import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { hostErrorText } from '@/lib/i18n/error-text';
+import { errorText, hostErrorText } from '@/lib/i18n/error-text';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -213,12 +214,12 @@ function StatusLabel({
   // The host's sentence for its own refusal opens like a reason's explanation;
   // the chip itself has room for a label only.
   const host = status === 'failed' ? hostErrorText(t, errorCode) : undefined;
-  const reasonCode = host ? undefined : material.extraction.reasonCode;
-  const label = t(extractionLabelKey(status, reasonCode, textless));
+  const { reasonCode, reasonValues } = material.extraction;
+  const label = t(extractionLabelKey(status, reasonCode, textless, host !== undefined));
   const failure =
     host ??
     (status === 'failed' && reasonCode
-      ? failureExplanation(t, reasonCode, material.extraction.reasonValues)
+      ? failureExplanation(t, reasonCode, reasonValues)
       : undefined);
   const tone =
     STATUS_TONE[
@@ -451,9 +452,11 @@ function useLibraryUploads(onUploaded: () => void) {
         const message =
           error instanceof WorkbenchMaterialUploadError
             ? error.userMessage(t, locale)
-            : error instanceof Error
-              ? error.message
-              : t('workbench.material.uploadFailed', { name: file.name });
+            : errorText(
+                t,
+                error instanceof UploadRefusedError ? error.code : undefined,
+                'workbench.material.uploadFailedShort',
+              );
         setEntries((current) =>
           current.map((item) => (item.id === entry.id ? { ...item, error: message } : item)),
         );

@@ -6,6 +6,7 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 import { inMemoryDocumentStore } from '@/tests/helpers/in-memory-document-store';
 
 const LEARNER_KEY = 'anon:persistence-roundtrip';
@@ -152,9 +153,10 @@ async function createHarness(label: string) {
 
   const documentStoreModule = await import('@/lib/document-store');
   const runtimeStoreModule = await import('@/lib/runtime/store');
-  const documentStore = documentStoreModule.getDocumentStore({
-    store: inMemoryDocumentStore(`pbl-persistence-roundtrip-documents-${label}`, documentIndexedDB),
-  });
+  const documentStore = inMemoryDocumentStore(
+    `pbl-persistence-roundtrip-documents-${label}`,
+    documentIndexedDB,
+  );
   const runtimeStore = new BrowserRuntimeStore({
     indexedDB: runtimeIndexedDB,
     dbName: `pbl-persistence-roundtrip-runtime-${label}`,
@@ -182,7 +184,21 @@ afterEach(() => {
 });
 
 describe('PBL persistence boundary roundtrip', () => {
-  it('saves a design template and restores learner state from the real runtime store', async () => {
+  it('leaves embedded work and the learner log alone on initial load and autosave', async () => {
+    const stageId = 'course-handoff';
+    const scene = makePBLScene(stageId, 'scene', makeProject());
+    const { runtimeStore } = await createHarness('handoff');
+    const { preparePBLScenesForDocumentPersistence: save } =
+      await import('@/lib/pbl/v2/runtime/document-persistence');
+    const { hydratePBLScenesFromRuntime: load } = await import('@/lib/pbl/v2/runtime/hydration');
+    const read = vi.spyOn(runtimeStore, 'listSessions');
+    expect(await load(stageId, [scene])).toEqual([scene]);
+    expect(await save(stageId, [scene])).toEqual([scene]);
+    expect(read).not.toHaveBeenCalled();
+    expect(await runtimeStore.listSessions(stageId, LEARNER_KEY)).toEqual([]);
+  });
+
+  it('transfers embedded work to the supplied store on one-way import', async () => {
     const stageId = 'stage-full-roundtrip';
     const sceneId = 'scene-full-roundtrip';
     const project = makeProject();
@@ -192,7 +208,12 @@ describe('PBL persistence boundary roundtrip', () => {
       await import('@/lib/pbl/v2/runtime/document-persistence');
     const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
 
-    const persistedScenes = await preparePBLScenesForDocumentPersistence(stageId, [scene]);
+    const imported = { store: runtimeStore, learnerKey: LEARNER_KEY };
+    const persistedScenes = await preparePBLScenesForDocumentPersistence(
+      stageId,
+      [scene],
+      imported,
+    );
     await documentStore.saveDocument({ stage: makeStage(stageId), scenes: persistedScenes });
     const reloaded = await documentStore.loadDocument(stageId);
 
@@ -203,7 +224,7 @@ describe('PBL persistence boundary roundtrip', () => {
     expect(storedProject.submissions).toEqual([]);
     expect(storedProject.milestones[0]!.microtasks[0]!.status).toBe('todo');
 
-    const hydratedScenes = await hydratePBLScenesFromRuntime(stageId, reloaded!.scenes);
+    const hydratedScenes = await hydratePBLScenesFromRuntime(stageId, reloaded!.scenes, imported);
     const hydratedProject = pblProject(hydratedScenes[0]!);
     expect(extractLearnerState(hydratedProject)).toEqual(extractLearnerState(project));
     expect(hydratedProject.threads[0]!.messages).toEqual(project.threads[0]!.messages);
@@ -215,47 +236,61 @@ describe('PBL persistence boundary roundtrip', () => {
     expect(await runtimeStore.listRecords(sessions[0]!.id, { sceneId })).not.toHaveLength(0);
   });
 
-  it('round-trips learner state through the real incremental single-scene save path', async () => {
-    const stageId = 'stage-incremental-roundtrip';
-    const sceneId = 'scene-incremental-roundtrip';
-    const stage = makeStage(stageId);
-    const project = makeProject();
-    const designScene = makePBLScene(stageId, sceneId, stripToDesignTemplate(project));
-    const learnerScene = makePBLScene(stageId, sceneId, project);
-    const untouchedLegacy = {
-      ...structuredClone(legacyPBLSceneFixture),
-      id: 'scene-incremental-legacy',
-      stageId,
-      order: 1,
-    } as Scene;
-    const { documentStore } = await createHarness('incremental');
-    await documentStore.saveDocument({ stage, scenes: [designScene, untouchedLegacy] });
+  it.each([false, true])(
+    'renames a project without sending or erasing private work (embedded: %s)',
+    async (embedded) => {
+      const stageId = 'stage-incremental-roundtrip';
+      const sceneId = 'scene-incremental-roundtrip';
+      const stage = makeStage(stageId);
+      const project = makeProject();
+      const designScene = makePBLScene(stageId, sceneId, stripToDesignTemplate(project));
+      const learnerScene = makePBLScene(stageId, sceneId, project);
+      const untouchedLegacy = {
+        ...structuredClone(legacyPBLSceneFixture),
+        id: 'scene-incremental-legacy',
+        stageId,
+        order: 1,
+      } as Scene;
+      const { runtimeStore } = await createHarness('incremental');
+      const runtime = new FakeCourseRuntime();
+      const original = embedded ? learnerScene : designScene;
+      runtime.seed(stage, [original, untouchedLegacy]);
+      vi.stubGlobal('fetch', runtime.fetch);
+      const documentStorage = await import('@/lib/document-store/store');
+      documentStorage.resetDocumentStorageForTests();
+      documentStorage.configureDocumentStorage({ store: runtime as never });
 
-    const { saveStageDataIncremental } = await import('@/lib/utils/stage-storage');
-    const { stageDeletionEpoch } = await import('@/lib/utils/deleted-stages');
-    await saveStageDataIncremental(
-      stageId,
-      [{ kind: 'scene', sceneId }],
-      {
-        stage,
-        scenes: [learnerScene, untouchedLegacy],
-        currentSceneId: sceneId,
-        chats: [],
-        outline: { outlines: [], createdAt: 1, updatedAt: 1 },
-      },
-      stageDeletionEpoch(stageId),
-    );
+      const { saveStageDataIncremental } = await import('@/lib/utils/stage-storage');
+      const { stageDeletionEpoch } = await import('@/lib/utils/deleted-stages');
+      await saveStageDataIncremental(
+        stageId,
+        [{ kind: 'scene', sceneId }],
+        {
+          stage,
+          scenes: [{ ...learnerScene, title: 'Renamed project' }, untouchedLegacy],
+          currentSceneId: sceneId,
+          chats: [],
+          outline: { outlines: [], createdAt: 1, updatedAt: 1 },
+        },
+        stageDeletionEpoch(stageId),
+      );
 
-    const reloaded = await documentStore.loadDocument(stageId);
-    expect(reloaded).not.toBeNull();
-    expect(pblProject(reloaded!.scenes[0]!)).toEqual(stripToDesignTemplate(project));
-    expect(reloaded!.scenes[1]).toEqual(untouchedLegacy);
+      const reloaded = await runtime.loadDocument(stageId);
+      expect(reloaded).not.toBeNull();
+      // The learner's part never leaves with the course, not even to be stripped there.
+      expect(JSON.stringify(runtime.edits)).not.toContain('That explanation is complete.');
+      expect(runtime.edits[0]?.scenes?.[0]?.changed).toEqual(['title']);
+      expect(pblProject(reloaded!.scenes[0]!)).toEqual(pblProject(original));
+      expect(reloaded!.scenes[1]).toEqual(untouchedLegacy);
 
-    const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
-    const hydrated = await hydratePBLScenesFromRuntime(stageId, reloaded!.scenes);
-    expect(extractLearnerState(pblProject(hydrated[0]!))).toEqual(extractLearnerState(project));
-    expect(hydrated[1]).toEqual(untouchedLegacy);
-  });
+      expect(reloaded!.scenes[0]!.title).toBe('Renamed project');
+      const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
+      const hydrated = await hydratePBLScenesFromRuntime(stageId, reloaded!.scenes);
+      expect(pblProject(hydrated[0]!)).toEqual(pblProject(original));
+      expect(await runtimeStore.listSessions(stageId, LEARNER_KEY)).toEqual([]);
+      expect(hydrated[1]).toEqual(untouchedLegacy);
+    },
+  );
 
   it('keeps legacy-only and damaged-hybrid scenes byte-identical end to end', async () => {
     const stageId = 'stage-legacy-hybrid-roundtrip';

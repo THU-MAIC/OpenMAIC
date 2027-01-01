@@ -19,16 +19,10 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
  * `document_asset_refs` and commits the pending allocation inside the same
  * transaction as the write that names the id (#1473).
  *
- * It exists as one helper rather than as two inline call sites because the
- * refusal branch is the whole point: a store with no room must fail the tool
- * call, not fall back to a second storage model. `lib/server/classroom-media-bytes.ts`
- * remains for the flows that still serve legacy `/api/classroom-media` paths.
+ * A full store fails the allocation. Generated media has no disk fallback.
  */
 
-/**
- * Which slot of a media element these bytes are for. Recorded on the entry.
- * `audio` is a material's audio copied into a course (`use_material_media`).
- */
+/** The media slot recorded on the entry, including narration as audio. */
 export type GeneratedAssetKind = 'image' | 'video' | 'poster' | 'audio';
 
 export interface StoreGeneratedAssetInput {
@@ -43,6 +37,8 @@ export interface StoreGeneratedAssetInput {
   bytes: Uint8Array;
   mimeType: string;
   kind: GeneratedAssetKind;
+  /** The length of audio, where it is known. */
+  durationSeconds?: number;
   /**
    * The store to allocate in. Defaults to this deployment's PostgreSQL asset
    * store. Injected by tests so the refusal branch can be exercised without a
@@ -163,7 +159,12 @@ export async function storeGeneratedAsset(
   // stage→asset fact is the reference table the document write maintains; this
   // is provenance on the entry itself, for a server-side writer that has no
   // other place to put it.
-  const meta = { contentType: input.mimeType, stageId: input.stageId, kind: input.kind };
+  const meta = {
+    contentType: input.mimeType,
+    stageId: input.stageId,
+    kind: input.kind,
+    ...(input.durationSeconds === undefined ? {} : { durationSeconds: input.durationSeconds }),
+  };
   // A `Buffer` from a bounded download is a `Uint8Array` over an
   // `ArrayBufferLike`, which `BlobPart` does not admit. This is a view over the
   // same bytes rather than a copy of them: a generated video is up to 200 MiB.

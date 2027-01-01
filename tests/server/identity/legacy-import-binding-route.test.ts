@@ -232,9 +232,9 @@ describe('the legacy import binding and its fence', () => {
         scenes: [],
       } as never);
       const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
-      const { GET: listStages } = await import('@/app/api/stages/route');
+      const { GET: readRoster } = await import('@/app/api/stages/[id]/roster/route');
       // A read the anonymous tab sent before the claim; its answer arrives after.
-      const lateRead = new Request('http://localhost/api/stages', {
+      const lateRead = new Request('http://localhost/api/stages/anon-course/roster', {
         headers: { ...SAME_ORIGIN_JSON, cookie: ANON_COOKIE },
       });
 
@@ -252,7 +252,9 @@ describe('the legacy import binding and its fence', () => {
       ]);
 
       // The late answer renews the retired value: the browser holds it again.
-      const late = await listStages(lateRead as never);
+      const late = await readRoster(lateRead as never, {
+        params: Promise.resolve({ id: 'anon-course' }),
+      });
       expect(late.headers.getSetCookie()).toEqual([
         expect.stringMatching(new RegExp(`^anonymous_id=${ANON_UUID};.*Max-Age=34560000`)),
       ]);
@@ -268,12 +270,17 @@ describe('the legacy import binding and its fence', () => {
 
       // Its next writes, alone or beside the account, write nothing under it.
       const retiredWrite = await handlePersistenceRequest(
-        new Request('http://localhost/api/persistence/documents/after-claim', {
-          method: 'PUT',
+        new Request('http://localhost/api/persistence/runtime/sessions', {
+          method: 'POST',
           headers: { ...SAME_ORIGIN_JSON, cookie: ANON_COOKIE },
           body: JSON.stringify({
-            stage: { id: 'after-claim', name: 'y', createdAt: 2, updatedAt: 2 },
-            scenes: [],
+            id: 'after-claim',
+            kind: 'chat',
+            stageId: 'after-claim',
+            learnerKey: `anon:${ANON_UUID}`,
+            status: 'active',
+            createdAt: new Date(2).toISOString(),
+            updatedAt: new Date(2).toISOString(),
           }),
         }),
       );
@@ -295,7 +302,7 @@ describe('the legacy import binding and its fence', () => {
       expect(beside.headers.getSetCookie().some((value) => value.includes(ANON_UUID))).toBe(false);
 
       expect(
-        (await pool.query("SELECT stage_id FROM stage_meta WHERE stage_id = 'after-claim'")).rows,
+        (await pool.query("SELECT id FROM runtime_sessions WHERE id = 'after-claim'")).rows,
       ).toEqual([]);
       expect(
         (await pool.query('SELECT owner_id FROM stage_meta WHERE owner_id = $1', [ANON])).rows,
@@ -328,6 +335,7 @@ describe('the legacy import binding and its fence', () => {
     const bodies: Record<string, unknown> = {
       'POST /api/v1/folders': { name: 'Fence' },
       'POST /api/v1/courses/:id/move': { folderId: null },
+      'POST /api/v1/courses/:id/create': { stage: {}, scenes: [] },
     };
     const body = bodies[`${endpoint.method} ${endpoint.path}`] ?? {};
     const request = new Request(url, {
@@ -422,21 +430,31 @@ describe('the legacy import binding and its fence', () => {
     }
   });
 
-  it('fences the course library requests, which the generated SDK builds', async () => {
+  it('fences the course requests, which the generated SDK builds', async () => {
     const sent: string[] = [];
+    const stage = { id: 'fence-course', name: 'x', createdAt: 1, updatedAt: 1 };
     const clients = connectImportServer(BROWSER, async (url, init) => {
       expect(new Headers(init?.headers).get(LEGACY_IMPORT_HEADER)).toBe(BROWSER);
       sent.push(`${init?.method} ${new URL(String(url), 'http://localhost').pathname}`);
-      return Response.json({ courses: [], folders: [], resource: { type: 'folder', id: 'f' } });
+      return Response.json({
+        ...{ courses: [], folders: [], resource: { type: 'folder', id: 'f' } },
+        ...{ owned: true, scenes: [], stage },
+      });
     });
 
     await clients.listOwnedStages();
     await clients.folders.list();
     await clients.folders.create('Folder');
     await clients.folders.setMembership('fence-course', 'f');
+    await clients.courses.add({ stage, scenes: [] } as never);
+    await clients.courses.change('fence-course', (content) => {
+      content.stage.style = 'plain';
+      return true;
+    });
 
     const fenced = FENCED_ENDPOINTS.filter(({ path }) => path.startsWith('/api/v1/'));
-    expect(sent.sort()).toEqual(
+    const sdk = sent.filter((request) => request.includes('/api/v1/'));
+    expect(sdk.sort()).toEqual(
       fenced.map(({ method, path }) => `${method} ${concrete(path)}`).sort(),
     );
   });

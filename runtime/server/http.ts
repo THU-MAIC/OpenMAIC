@@ -4,8 +4,11 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import {
+  AUDIO_BODY_BYTES,
   operations,
   PRINCIPAL_HEADER,
   type ErrorBody,
@@ -13,8 +16,12 @@ import {
 } from '@/runtime/contract';
 import type { RuntimeCredentials } from '@/runtime/extensions';
 import { createLogger } from '@/lib/logger';
+import { httpCloseGraceMs } from '@/lib/server/request-drain';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
+import { withServiceCaller } from '@/lib/server/service-calls/scope';
 
 import { authenticate, type Authenticator } from './auth';
+import { BodyBudget } from './body-budget';
 import { readBearer } from './credentials';
 import type { ErrorResult, HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
 import { readBody, readCursor, readIdempotencyKey, readQuery } from './request';
@@ -22,6 +29,12 @@ import { matchRoute } from './router';
 import { sendSse } from './sse';
 
 const log = createLogger('Runtime');
+
+/**
+ * The recordings this process holds at once, from before a body is read until
+ * its handler is done: four of the largest, and hundreds of the usual ones.
+ */
+const RECORDING_BUDGET_BYTES = 4 * AUDIO_BODY_BYTES;
 
 function headersOf(req: IncomingMessage): Record<string, string | undefined> {
   const headers: Record<string, string | undefined> = {};
@@ -72,8 +85,8 @@ function sendError(
 }
 
 function sendRefusal(res: ServerResponse, { status, error, headers }: ErrorResult) {
-  const { code, message, reason } = error;
-  send(res, status, { error: { code, message, reason } } satisfies ErrorBody, headers);
+  const { code, message, reason, messageKey } = error;
+  send(res, status, { error: { code, message, reason, messageKey } } satisfies ErrorBody, headers);
 }
 
 export interface RuntimeHttpOptions {
@@ -81,11 +94,16 @@ export interface RuntimeHttpOptions {
   readonly handlers: HandlerTable;
 }
 
-/** `streams` holds the open streams: aborting one ends it. */
+/**
+ * `streams` holds the open streams: aborting one ends it. One that opens while
+ * the runtime is `stopping` ends at once.
+ */
 export function createRuntimeRequestListener(
   { authenticator, handlers }: RuntimeHttpOptions,
   streams = new Set<AbortController>(),
+  stopping = () => false,
 ) {
+  const recordings = new BodyBudget(RECORDING_BUDGET_BYTES);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const abort = new AbortController();
     const { signal } = abort;
@@ -93,6 +111,7 @@ export function createRuntimeRequestListener(
       streams.delete(abort);
       abort.abort();
     });
+    let release: (() => void) | undefined;
     try {
       const headers = headersOf(req);
       const credentials: RuntimeCredentials = {
@@ -133,45 +152,59 @@ export function createRuntimeRequestListener(
       if ('refusal' in cursor) return sendRefusal(res, cursor.refusal);
       const query = readQuery(url.searchParams, operation);
       if ('refusal' in query) return sendRefusal(res, query.refusal);
+      if ((operation.maxBodyBytes ?? 0) >= AUDIO_BODY_BYTES) {
+        // A body over the limit is refused unread.
+        const length = Number(headers['content-length'] ?? AUDIO_BODY_BYTES);
+        if (length <= AUDIO_BODY_BYTES) release = await recordings.hold(length, signal);
+      }
       const body = await readBody(req, operation);
       if ('refusal' in body) return sendRefusal(res, body.refusal);
-      const result = await handler({
-        caller: auth.caller,
-        params: route.params,
-        body: body.value,
-        query: query.value,
-        idempotencyKey: key.value,
-        afterSeq: cursor.value,
-        headers: withoutCredentials(headers),
-        signal,
-      } as RuntimeRequestContext<typeof route.operationId>);
-      if (result.kind === 'error') return sendRefusal(res, result);
-      if (result.kind === 'json') return send(res, result.status, result.body);
-      if (result.kind === 'bytes') {
-        res.setHeaders(result.headers).end(result.bytes);
-        return;
-      }
-      streams.add(abort);
-      await sendSse(res, result.frames, signal);
+      // The service calls the operation makes while it answers are the caller's.
+      await withServiceCaller({ ownerId: auth.caller.principal.ownerId }, async () => {
+        const result = await handler({
+          caller: auth.caller,
+          params: route.params,
+          body: body.value,
+          query: query.value,
+          idempotencyKey: key.value,
+          afterSeq: cursor.value,
+          headers: withoutCredentials(headers),
+          signal,
+        } as RuntimeRequestContext<typeof route.operationId>);
+        if (result.kind === 'error') return sendRefusal(res, result);
+        if (result.kind === 'json') return send(res, result.status, result.body);
+        if (result.kind === 'bytes') {
+          const { bytes, headers } = result;
+          res.statusCode = result.status ?? 200;
+          res.setHeaders(headers);
+          if (bytes instanceof Uint8Array) return void res.end(bytes);
+          // Without a buffer of its own, which would hold several pieces.
+          await pipeline(Readable.from(bytes, { objectMode: false, highWaterMark: 1 }), res);
+          return;
+        }
+        streams.add(abort);
+        if (stopping()) abort.abort();
+        await sendSse(res, result.frames, signal);
+      });
     } catch (error) {
       // The caller went away: nobody is left to answer.
       if (signal.aborted) return void res.destroy();
+      const refusal = serviceCallRefusal(error);
+      if (refusal && !res.headersSent) {
+        const { status, code, message, headers } = refusal;
+        return sendError(res, status, code, message, Object.fromEntries(headers));
+      }
       log.error(`${req.method} ${req.url} failed:`, error);
       if (res.headersSent) {
         res.destroy();
       } else {
         sendError(res, 500, 'INTERNAL_ERROR', 'Internal error');
       }
+    } finally {
+      release?.();
     }
   };
 }
-
-/**
- * How long a stopping listener lets open answers finish: as long as the web
- * server lets open requests finish, whose forwarded commands these are. A
- * process that has drained earlier exits earlier.
- */
-const CLOSE_GRACE_MS = 10_000;
 
 /**
  * Node's default is 16 KiB for a browser's whole request. The web server
@@ -181,17 +214,25 @@ const MAX_HEADER_BYTES = 32 * 1024;
 
 /**
  * Stop listening: the open streams end (their clients see the end of the
- * stream and reconnect with their cursor), other answers get a moment to
- * finish, and what is left is cut.
+ * stream and reconnect with their cursor), other answers get `graceMs` to
+ * finish, and what is left is cut: a caller that lost its connection sends the
+ * request again, one that got an error would not.
  */
-function closeListener(server: Server, streams: ReadonlySet<AbortController>): Promise<void> {
+function closeListener(
+  server: Server,
+  streams: ReadonlySet<AbortController>,
+  answers: ReadonlySet<ServerResponse>,
+  graceMs: number,
+): Promise<void> {
   return new Promise((resolve) => {
-    const cut = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);
+    const cut = setTimeout(() => server.closeAllConnections(), graceMs);
     server.close(() => {
       clearTimeout(cut);
       resolve();
     });
     for (const stream of streams) stream.abort();
+    // A connection kept for a next request would hold the listener for seconds.
+    for (const answer of answers) answer.shouldKeepAlive = false;
     server.closeIdleConnections();
   });
 }
@@ -199,7 +240,8 @@ function closeListener(server: Server, streams: ReadonlySet<AbortController>): P
 export interface RuntimeListener {
   readonly server: Server;
   readonly address: AddressInfo;
-  close(): Promise<void>;
+  /** `graceMs`: how long open requests may finish; by default as long as the web server's. */
+  close(graceMs?: number): Promise<void>;
 }
 
 /** Listen and resolve once bound; rejects when the address cannot be bound. */
@@ -209,11 +251,14 @@ export function listen(
   port: number,
 ): Promise<RuntimeListener> {
   const streams = new Set<AbortController>();
-  const listener = createRuntimeRequestListener(options, streams);
-  const server = createServer(
-    { maxHeaderSize: MAX_HEADER_BYTES },
-    (req, res) => void listener(req, res),
-  );
+  const answers = new Set<ServerResponse>();
+  const listener = createRuntimeRequestListener(options, streams, () => !server.listening);
+  const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (req, res) => {
+    answers.add(res);
+    res.once('close', () => answers.delete(res));
+    if (!server.listening) res.shouldKeepAlive = false;
+    void listener(req, res);
+  });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen({ host, port }, () => {
@@ -221,7 +266,7 @@ export function listen(
       resolve({
         server,
         address: server.address() as AddressInfo,
-        close: () => closeListener(server, streams),
+        close: (graceMs = httpCloseGraceMs()) => closeListener(server, streams, answers, graceMs),
       });
     });
   });

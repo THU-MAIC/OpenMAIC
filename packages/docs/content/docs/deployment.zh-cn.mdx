@@ -46,11 +46,10 @@ docker compose up --build
 docker exec -u root <container> chown -R 1001:1001 /app/data
 ```
 
-`NEXT_PUBLIC_*` 功能开关会在 Docker 构建时注入，不能只写在运行时的 `.env.local` 中。例如启用视频导出和实验性 PPTX 导入：
+`NEXT_PUBLIC_*` 功能开关会在 Docker 构建时注入，不能只写在运行时的 `.env.local` 中。例如启用视频导出：
 
 ```bash
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true \
 docker compose --profile video-export up --build
 ```
 
@@ -101,7 +100,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 **`OPENMAIC_SECRET_KEY`** 用于加密在模型设置中保存的服务商 key。不设置时，每个实例会在 `data/instance-secret.key` 中生成自己的密钥，共用数据库的实例之间就无法读取彼此保存的 key。请把它和数据库备份放在一起，见[密钥与 OPENMAIC_SECRET_KEY](./configuration.mdx#密钥与-openmaic_secret_key)。
 
-**多个实例**共用数据库时，还需要共用同一个持久化数据目录（工作目录下的 `data/`，镜像中为 `/app/data`；例如在每个实例上挂载同一个卷或网络文件系统）。课程文档和生成的课程媒体保存在 PostgreSQL（设置 `ASSET_S3_BUCKET` 时为 S3）中，但每个进程会把以下文件放在自己的数据目录里：上传的资料文件及其提取结果、由智能体编辑的课程的讲解与资料媒体（`data/classrooms`，或 `OPENMAIC_CLASSROOMS_DIR`）、用量记录（`data/usage`）以及自动生成的实例密钥。由另一个实例接手的生成任务会从这里读取上传的资料。
+**多个实例**共用数据库时，还需要共用同一个持久化数据目录（工作目录下的 `data/`，镜像中为 `/app/data`；例如在每个实例上挂载同一个卷或网络文件系统）。课程文档保存在 PostgreSQL 中。生成的媒体、智能体生成的讲解音频和复制到课程的资料媒体都存入资源池，保存在 PostgreSQL 或 S3（`ASSET_S3_BUCKET`）中。数据目录仍存放会话文件、早期上传的资料及其提取结果、用量记录（`data/usage`）和自动生成的实例密钥。请保留 `data/classrooms`（或 `OPENMAIC_CLASSROOMS_DIR`），供旧版课堂导入和仍引用 `/api/classroom-media/` 的课程使用。
 
 ## 生成任务
 
@@ -160,7 +159,7 @@ Serverless 部署支持到 OpenMAIC 1.1.x，[仓库 README](https://github.com/T
 
 ## 可选：MP4 视频导出
 
-“导出视频”功能会先在浏览器中生成自包含的 Hyperframes 项目，再由独立的 `render-service` 使用 Chromium 和 FFmpeg 渲染为 MP4。该服务是可选的，不影响普通课堂生成。
+视频由独立的 `render-service` 使用 Chromium 和 FFmpeg 制作，可以把课堂导出为 MP4，或导出为可自行渲染的 Hyperframes 项目。该服务是可选的，不影响普通课堂生成。
 
 启用 `video-export` profile：
 
@@ -168,7 +167,7 @@ Serverless 部署支持到 OpenMAIC 1.1.x，[仓库 README](https://github.com/T
 docker compose --profile video-export up --build
 ```
 
-Compose 会通过 `RENDER_SERVICE_URL` 让 OpenMAIC 连接渲染服务。未启用该 profile，或渲染服务不可用时，导出会退化为下载项目 ZIP，供本地 CLI 渲染。渲染服务使用隔离网络，启动时需要 `NET_ADMIN` capability；更多限制和独立部署方式见仓库的 [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md)。升级时，请在升级应用的同时或之前升级渲染服务。
+Compose 会通过 `RENDER_SERVICE_URL` 让 OpenMAIC 连接渲染服务。未启用该 profile，或渲染服务不可用时，导出菜单不提供视频，只提供字幕。渲染服务使用隔离网络，启动时需要 `NET_ADMIN` capability；更多限制和独立部署方式见仓库的 [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md)。升级时，请在升级应用的同时或之前升级渲染服务。
 
 ## 环境变量
 

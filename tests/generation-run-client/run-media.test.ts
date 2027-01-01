@@ -4,9 +4,9 @@ vi.mock('@/lib/device-storage/database', () => ({
   mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
   db: {
     mediaFiles: {
-      put: vi.fn(),
-      delete: vi.fn(),
-      get: vi.fn(),
+      put: async () => {},
+      delete: async () => {},
+      get: async () => undefined,
       where: () => ({ equals: () => ({ toArray: async () => [] }) }),
     },
   },
@@ -17,6 +17,7 @@ import {
   mediaTaskOfRun,
   registerRunMediaRetry,
 } from '@/lib/generation-run-client/run-media';
+import { noteStageGenerationOwnership } from '@/lib/classroom/generation-permission';
 import { resolveMediaRef } from '@/lib/media/resolve-media-ref';
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { allocatedMediaReference } from '@/lib/media/pending-media-allocations';
@@ -101,6 +102,7 @@ describe('a run’s media in the classroom', () => {
   });
 
   it('sends Retry to the run, not to a provider', async () => {
+    noteStageGenerationOwnership(stageId, 'owner');
     const retry = vi.fn(async () => {});
     const unregister = registerRunMediaRetry(stageId, retry);
     applyRunMedia(

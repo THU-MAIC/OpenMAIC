@@ -120,24 +120,24 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
     } as VideoOptionChoices,
   ],
   [
-    'grok-video',
-    'grok-imagine-video',
+    'olive-video',
+    'olive-video',
     {
       source: 'model',
-      aspectRatios: ['16:9', '1:1', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'],
-      resolutions: ['480p', '720p'],
-      durations: { min: 1, max: 15 },
-      defaults: { resolution: '480p', aspectRatio: '16:9', duration: 6 },
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['720p'],
+      durations: { min: 4, max: 12 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
     } as VideoOptionChoices,
   ],
   [
-    'happyhorse',
-    'happyhorse-1.0-t2v',
+    'olive-video',
+    'custom-model',
     {
-      source: 'model',
-      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
-      resolutions: ['480p', '720p', '1080p'],
-      durations: { min: 3, max: 15 },
+      source: 'provider',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['720p'],
+      durations: { min: 4, max: 12 },
       defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
     } as VideoOptionChoices,
   ],
@@ -218,6 +218,8 @@ describe('describeVideoOptionChoice', () => {
     expect(describeVideoOptionChoice('duration', seedance)).toBe(
       'whole seconds 4–15, or -1 (the model chooses)',
     );
+    const olive = videoOptionChoices('olive-video', 'olive-video');
+    expect(describeVideoOptionChoice('duration', olive)).toBe('whole seconds 4–12');
   });
 
   it('describes a one-value range plus extras as a list of lengths', () => {

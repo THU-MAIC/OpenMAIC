@@ -48,7 +48,6 @@ This index summarizes the skills currently shipped in the repository. Because sk
 | [`deep-research`](agent-runtime/deep-research/SKILL.md) | 深度调研 | Evidence-grounded courses for current or external facts, verified against live sources with a claim-to-source ledger. | `outline-constraints.json` |
 | [`lecture-style`](agent-runtime/lecture-style/SKILL.md) | 大师讲授 | Continuous masterclass lecturing carried by dense slides, long argument-building narration, and deliberate checkpoints. | `outline-constraints.json` |
 | [`workshop-style`](agent-runtime/workshop-style/SKILL.md) | 互动工作坊 | Hands-on learn-by-doing workshops with frequent exercises/checks and a closing mini-project. | `outline-constraints.json` |
-| [`vocational`](agent-runtime/vocational/SKILL.md) | 职业实训 | Occupational and technical training built around real work tasks, equipment state, safety boundaries, and GO/STOP decisions. | `outline-constraints.json` |
 | [`teacher-style-clone`](agent-runtime/teacher-style-clone/SKILL.md) | 名师风格 | Captures a teacher's speaking and teaching style from uploaded classroom recordings or handouts. | `outline-constraints.json` |
 
 #### Pedagogical Frameworks

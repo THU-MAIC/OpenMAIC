@@ -15,6 +15,7 @@ import type {
 import { createLogger } from '@/lib/logger';
 import { PROVIDERS } from './providers';
 import { thinkingContext } from './thinking-context';
+import { inModelCall } from '@/lib/server/service-calls/scope';
 import { isEmptyLlmOutput, shouldFallbackFor, logFallbackFired } from '@/lib/server/llm-fallback';
 import {
   isNonRetryableHostFailure,
@@ -376,7 +377,12 @@ export async function callLLM<T extends GenerateTextParams>(
       // can read the config and inject vendor-specific body params for
       // OpenAI-compatible providers.
       const result = await thinkingContext.run(effectiveThinking, () =>
-        generateText(withRetryGate(injectedParams)),
+        inModelCall(source, () =>
+          generateText({
+            ...withRetryGate(injectedParams),
+            experimental_download: passUrlsToProvider,
+          }),
+        ),
       );
 
       // Record before validating: every attempt that got this far was billed,
@@ -628,6 +634,21 @@ function withRetryGate<T extends GenerateTextParams | StreamTextParams>(params: 
   }
   return gated as T;
 }
+
+/**
+ * The SDK's `experimental_download` for every call of this module. A file URL
+ * the model accepts goes to its provider as it is (`null`), and a data URL is
+ * already inline. The SDK would fetch any other one from this server, and that
+ * is refused: content for such a model is sent inline.
+ */
+const passUrlsToProvider: NonNullable<GenerateTextParams['experimental_download']> = async (
+  files,
+) => {
+  if (files.some((file) => !file.isUrlSupportedByModel && file.url.protocol !== 'data:')) {
+    throw new Error('This model does not accept file URLs. Send the file content inline.');
+  }
+  return files.map(() => null);
+};
 
 /** Parts a stream may send before its first content (or error). */
 const PREAMBLE_PARTS = new Set(['stream-start', 'response-metadata']);
@@ -883,7 +904,9 @@ export function streamLLM<T extends StreamTextParams>(
 
   const injectedParams = injectProviderOptions(wrappedParams, effectiveThinking);
   const result = thinkingContext.run(effectiveThinking, () =>
-    streamText(withRetryGate(injectedParams)),
+    inModelCall(source, () =>
+      streamText({ ...withRetryGate(injectedParams), experimental_download: passUrlsToProvider }),
+    ),
   );
 
   return result;

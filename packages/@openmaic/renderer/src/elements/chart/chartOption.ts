@@ -2,13 +2,13 @@ import type { ComposeOption } from 'echarts/core';
 import type { GridComponentOption } from 'echarts/components';
 import type {
   BarSeriesOption,
-  PictorialBarSeriesOption,
   LineSeriesOption,
+  PictorialBarSeriesOption,
   PieSeriesOption,
-  ScatterSeriesOption,
   RadarSeriesOption,
+  ScatterSeriesOption,
 } from 'echarts/charts';
-import type { ChartData, ChartType, ImportedChartStyle, ImportedChartAxis } from '@openmaic/dsl';
+import type { ChartData, ChartType, ImportedChartAxis, ImportedChartStyle } from '@openmaic/dsl';
 
 type EChartOption = ComposeOption<
   | PictorialBarSeriesOption
@@ -32,362 +32,526 @@ export interface ChartOptionPayload {
   importedStyle?: ImportedChartStyle;
 }
 
-// ECharts paints pictorial symbols in a square SVG image box. A square wrapper
-// with an explicitly stretched inner image preserves Office's stretch fill.
-function stretchedPictureSymbol(src: string): string {
-  const escaped = src.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><image href="${escaped}" x="0" y="0" width="400" height="400" preserveAspectRatio="none"/></svg>`;
-  return `image://data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+const DEFAULT_AXIS_COLOR = '#333333';
+const DEFAULT_GRIDLINE_COLOR = '#e0e6f1';
+const PERCENT_FORMAT_RE = /^0(?:\.0+)?%$/;
+const PERCENT_STACK_TYPES: ReadonlySet<ChartType> = new Set(['bar', 'column', 'line', 'area']);
+
+interface ChartSharedContext {
+  data: ChartData;
+  plotSeries: number[][];
+  themeColors: string[];
+  textColor?: string;
+  textStyle: { color?: string };
+  axisLine: { lineStyle: { color: string } } | undefined;
+  axisLabel: { show: boolean; color: string };
+  categoryAxisLabel: { show: boolean; color: string; interval: 0 | 'auto' };
+  horizontalEndpointAlignment: {
+    alignMinLabel?: 'left';
+    alignMaxLabel?: 'right';
+  };
+  splitLine: { lineStyle?: { color: string } };
+  legend: { top: 'bottom'; textStyle: { color?: string } } | undefined;
+  cartesianLegend:
+    | { type: 'scroll'; bottom: number; left: string; right: string; textStyle: { color?: string } }
+    | undefined;
+  grid: GridComponentOption;
+  normalize: boolean;
+  rawLabelOption: (seriesIndex: number) => {
+    formatter?: (params: { dataIndex: number }) => string;
+  };
 }
 
-export const getChartOption = ({
-  type,
-  data,
-  themeColors,
-  textColor,
-  lineColor,
-  lineSmooth,
-  stack,
-  percentStack,
-  importedStyle,
-}: ChartOptionPayload): EChartOption | null => {
-  if (!Array.isArray(data?.series) || data.series.length === 0 || !Array.isArray(data.labels)) {
-    return null;
+/**
+ * Wrap an image href in a square SVG container with explicit non-uniform scaling
+ * so ECharts pictorial bars stretch image fills across arbitrary bar dimensions.
+ */
+function createStretchedPictureSymbol(src: string): string {
+  const safeHref = src.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const markup =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">` +
+    `<image href="${safeHref}" x="0" y="0" width="400" height="400" preserveAspectRatio="none"/>` +
+    `</svg>`;
+  return `image://data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+}
+
+function isPercentageNumberFormat(numberFormat: string | undefined): boolean {
+  return PERCENT_FORMAT_RE.test(numberFormat ?? '');
+}
+
+function formatPercentageValue(value: number | string, numberFormat: string): string {
+  const decimalSegment = numberFormat.split('.')[1]?.split('%')[0] ?? '';
+  return `${(Number(value) * 100).toFixed(decimalSegment.length)}%`;
+}
+
+function computeNormalizedSeries(series: number[][]): number[][] {
+  const maxLength = series.reduce((acc, row) => Math.max(acc, row.length), 0);
+  const columnTotals = Array.from({ length: maxLength }, (_, colIdx) =>
+    series.reduce((sum, row) => sum + Math.abs(row[colIdx] ?? 0), 0),
+  );
+  return series.map((row) =>
+    row.map((value, colIdx) => (columnTotals[colIdx] ? value / columnTotals[colIdx] : 0)),
+  );
+}
+
+function buildCartesianGrid(
+  type: ChartType,
+  importedStyle: ImportedChartStyle | undefined,
+  hasCartesianLegend: boolean,
+): GridComponentOption {
+  const plotArea = importedStyle?.plotArea;
+  if (plotArea) {
+    return {
+      left: `${plotArea.x * 100}%`,
+      top: `${plotArea.y * 100}%`,
+      width: `${plotArea.w * 100}%`,
+      height: `${plotArea.h * 100}%`,
+      containLabel: false,
+      outerBoundsMode: 'none',
+    };
   }
-  const textStyle = textColor ? { color: textColor } : {};
-  const normalize = stack && percentStack && ['bar', 'column', 'line', 'area'].includes(type);
-  const totals = normalize
-    ? Array.from({ length: Math.max(0, ...data.series.map((values) => values.length)) }, (_, i) =>
-        data.series.reduce((sum, values) => sum + Math.abs(values[i] ?? 0), 0),
-      )
-    : [];
-  const plotSeries = normalize
-    ? data.series.map((values) => values.map((value, i) => (totals[i] ? value / totals[i] : 0)))
-    : data.series;
-  const originalValueLabel = (seriesIndex: number) =>
-    normalize
-      ? {
-          formatter: ({ dataIndex }: { dataIndex: number }) =>
-            String(data.series[seriesIndex][dataIndex]),
-        }
-      : {};
 
-  const axisLine = textColor ? { lineStyle: { color: textColor } } : undefined;
-  const axisLabel = { show: true, color: textColor ?? '#333333' };
-  // Preserve explicit imported layouts; ordinary endpoints face into the plot.
-  const horizontalEndpointAlignment = importedStyle?.plotArea
-    ? {}
-    : { alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const };
-  const splitLine = lineColor ? { lineStyle: { color: lineColor } } : {};
+  return {
+    left: '4%',
+    right: '4%',
+    top: type === 'line' || type === 'area' ? 22 : '8%',
+    bottom: hasCartesianLegend && type !== 'scatter' ? 26 : '12%',
+    containLabel: true,
+  };
+}
 
-  const categoryAxisLabel = {
-    ...axisLabel,
-    interval: data.labels.length <= 8 ? 0 : ('auto' as const),
+function buildBarAxisOptions(
+  axisStyle: ImportedChartAxis | undefined,
+  isCategory: boolean,
+  ctx: ChartSharedContext,
+) {
+  const baseLabel = isCategory ? ctx.categoryAxisLabel : ctx.axisLabel;
+  const percentFormat =
+    !isCategory && isPercentageNumberFormat(axisStyle?.numberFormat)
+      ? axisStyle!.numberFormat!
+      : undefined;
+
+  const mergedLabel = {
+    ...baseLabel,
+    ...(percentFormat
+      ? { formatter: (value: number | string) => formatPercentageValue(value, percentFormat) }
+      : {}),
+    ...(axisStyle?.labelVisible !== undefined ? { show: axisStyle.labelVisible } : {}),
+    ...(axisStyle?.labelColor ? { color: axisStyle.labelColor } : {}),
+    ...(axisStyle?.labelFontSize !== undefined ? { fontSize: axisStyle.labelFontSize } : {}),
+    ...(axisStyle?.labelBold !== undefined
+      ? { fontWeight: axisStyle.labelBold ? ('bold' as const) : ('normal' as const) }
+      : {}),
   };
 
-  const legend = data.series.length > 1 ? { top: 'bottom' as const, textStyle } : undefined;
-
-  const cartesianLegend = legend
-    ? { type: 'scroll' as const, bottom: 0, left: '4%', right: '4%', textStyle }
-    : undefined;
-  const plot = importedStyle?.plotArea;
-  // Preserve an imported plot rectangle exactly; ordinary charts reflow with
-  // the container and keep axis labels and the legend out of the plot. Text
-  // headroom and a single legend row need fixed pixels, not percent heights.
-  const grid: GridComponentOption = plot
+  const resolvedAxisLine = axisStyle
     ? {
-        left: `${plot.x * 100}%`,
-        top: `${plot.y * 100}%`,
-        width: `${plot.w * 100}%`,
-        height: `${plot.h * 100}%`,
-        containLabel: false,
-        outerBoundsMode: 'none',
+        show: axisStyle.lineVisible ?? true,
+        lineStyle: { color: axisStyle.lineColor ?? ctx.textColor ?? DEFAULT_AXIS_COLOR },
       }
-    : {
-        left: '4%',
-        right: '4%',
-        top: type === 'line' || type === 'area' ? 22 : '8%',
-        bottom: cartesianLegend && type !== 'scatter' ? 26 : '12%',
-        containLabel: true,
-      };
+    : ctx.axisLine;
 
-  if (type === 'bar' || type === 'column') {
-    const importedSeries = importedStyle?.series ?? [];
-    const hasPicture =
-      !stack && importedSeries.some((s) => Object.keys(s.pointImages ?? {}).length > 0);
-    const axisOptions = (style: ImportedChartAxis | undefined, category: boolean) => ({
-      ...(style?.show !== undefined ? { show: style.show } : {}),
-      axisLine: style
-        ? {
-            show: style.lineVisible ?? true,
-            lineStyle: { color: style.lineColor ?? textColor ?? '#333333' },
-          }
-        : axisLine,
-      axisLabel: {
-        ...(category ? categoryAxisLabel : axisLabel),
-        ...(!category && /^0(?:\.0+)?%$/.test(style?.numberFormat ?? '')
-          ? {
-              formatter: (value: number | string) =>
-                `${(Number(value) * 100).toFixed((style?.numberFormat?.split('.')[1]?.split('%')[0] ?? '').length)}%`,
-            }
-          : {}),
-        ...(style?.labelVisible !== undefined ? { show: style.labelVisible } : {}),
-        ...(style?.labelColor ? { color: style.labelColor } : {}),
-        ...(style?.labelFontSize !== undefined ? { fontSize: style.labelFontSize } : {}),
-        ...(style?.labelBold !== undefined
-          ? { fontWeight: style.labelBold ? ('bold' as const) : ('normal' as const) }
-          : {}),
-      },
-      splitLine:
-        style?.gridlines !== undefined
-          ? { show: style.gridlines, lineStyle: { color: style.gridlineColor ?? '#e0e6f1' } }
-          : category
-            ? undefined
-            : splitLine,
-      ...(category
-        ? {}
-        : {
-            min:
-              style?.min ??
-              (style?.majorUnit && style.majorUnit > 0
-                ? ({ min }: { min: number }) =>
-                    Math.floor(Math.min(0, min) / style.majorUnit!) * style.majorUnit!
-                : undefined),
-            max:
-              style?.max ??
-              (style?.majorUnit && style.majorUnit > 0
-                ? ({ max }: { max: number }) =>
-                    Math.ceil(Math.max(0, max) / style.majorUnit!) * style.majorUnit!
-                : undefined),
-            interval: style?.majorUnit,
-          }),
-    });
-    const category = {
-      type: 'category' as const,
-      data: data.labels,
-      ...axisOptions(importedStyle?.categoryAxis, true),
-    };
-    const value = { type: 'value' as const, ...axisOptions(importedStyle?.valueAxis, false) };
-    // Picture-filled percent columns use an extra automatic tick above the peak,
-    // matching Office's automatic range while honoring explicit scale settings.
-    if (
-      hasPicture &&
-      value.max === undefined &&
-      !importedStyle?.valueAxis?.majorUnit &&
-      /^0(?:\.0+)?%$/.test(importedStyle?.valueAxis?.numberFormat ?? '')
-    ) {
-      value.max = ({ max }: { max: number }) => {
-        if (max <= 0) return 0;
-        const magnitude = 10 ** Math.floor(Math.log10(max / 6));
-        const unit = [1, 2, 5, 10].find((n) => n * magnitude >= max / 6)! * magnitude;
-        return (Math.floor(max / unit + 1e-9) + 1) * unit;
-      };
-    }
-    return {
-      color: themeColors,
-      textStyle,
-      legend: cartesianLegend,
-      grid,
-      xAxis:
-        type === 'bar'
-          ? category
-          : { ...value, axisLabel: { ...value.axisLabel, ...horizontalEndpointAlignment } },
-      yAxis: type === 'bar' ? value : category,
-      series: plotSeries.map((item, index) => {
-        const style = importedSeries[index];
-        // ECharts lays out bar and pictorialBar independently. Keep every
-        // unstacked series in the same layout when any point uses a picture;
-        // points without images retain a rectangular symbol.
-        const picture = !!hasPicture;
-        const seriesItem: BarSeriesOption | PictorialBarSeriesOption = {
-          data:
-            style || picture
-              ? item.map((n, i) => ({
-                  value: n,
-                  ...(picture
-                    ? {
-                        symbol: style?.pointImages?.[String(i)]
-                          ? stretchedPictureSymbol(style.pointImages[String(i)])
-                          : 'rect',
-                      }
-                    : {}),
-                  itemStyle: {
-                    color:
-                      style?.pointFills?.[String(i)] ??
-                      style?.fill ??
-                      themeColors[index % themeColors.length],
-                  },
-                }))
-              : item,
-          name: data.legends[index],
-          type: picture ? 'pictorialBar' : 'bar',
-          ...(picture
-            ? {
-                symbolSize: ['100%', '100%'],
-                symbolRepeat: false,
-                symbolClip: false,
-                // Override pictorialBar's overlapping/unclipped defaults.
-                barGap: '20%',
-                clip: true,
-              }
-            : {}),
-          label: { show: style?.showValue ?? true, ...originalValueLabel(index) },
-          itemStyle: {
-            borderRadius: importedStyle ? 0 : type === 'bar' ? [2, 2, 0, 0] : [0, 2, 2, 0],
-          },
-        };
-        // OOXML gapWidth is the gap as a percentage of a bar's width.
-        // For a single/stacked series, convert to percentage of a category band.
-        if (importedStyle?.gapWidth !== undefined && (data.series.length === 1 || stack)) {
-          const gap = Math.max(0, importedStyle.gapWidth);
-          seriesItem.barCategoryGap = `${(gap / (100 + gap)) * 100}%`;
+  const resolvedSplitLine =
+    axisStyle?.gridlines !== undefined
+      ? {
+          show: axisStyle.gridlines,
+          lineStyle: { color: axisStyle.gridlineColor ?? DEFAULT_GRIDLINE_COLOR },
         }
-        if (stack) seriesItem.stack = 'A';
-        return seriesItem;
-      }),
+      : isCategory
+        ? undefined
+        : ctx.splitLine;
+
+  const majorUnit = axisStyle?.majorUnit;
+  const hasPositiveUnit = typeof majorUnit === 'number' && majorUnit > 0;
+
+  return {
+    ...(axisStyle?.show !== undefined ? { show: axisStyle.show } : {}),
+    axisLine: resolvedAxisLine,
+    axisLabel: mergedLabel,
+    splitLine: resolvedSplitLine,
+    ...(isCategory
+      ? {}
+      : {
+          min:
+            axisStyle?.min ??
+            (hasPositiveUnit
+              ? ({ min }: { min: number }) => Math.floor(Math.min(0, min) / majorUnit) * majorUnit
+              : undefined),
+          max:
+            axisStyle?.max ??
+            (hasPositiveUnit
+              ? ({ max }: { max: number }) => Math.ceil(Math.max(0, max) / majorUnit) * majorUnit
+              : undefined),
+          interval: majorUnit,
+        }),
+  };
+}
+
+function buildBarOrColumnOption(
+  type: 'bar' | 'column',
+  ctx: ChartSharedContext,
+  stack: boolean | undefined,
+  importedStyle: ImportedChartStyle | undefined,
+): EChartOption {
+  const importedSeries = importedStyle?.series ?? [];
+  const usePictorialLayout =
+    !stack && importedSeries.some((entry) => Object.keys(entry.pointImages ?? {}).length > 0);
+
+  const categoryAxis = {
+    type: 'category' as const,
+    data: ctx.data.labels,
+    ...buildBarAxisOptions(importedStyle?.categoryAxis, true, ctx),
+  };
+  const valueAxis = {
+    type: 'value' as const,
+    ...buildBarAxisOptions(importedStyle?.valueAxis, false, ctx),
+  };
+
+  // Add one automatic tick above the peak for percentage pictorial charts when
+  // no explicit maximum or major unit was authored.
+  if (
+    usePictorialLayout &&
+    valueAxis.max === undefined &&
+    !importedStyle?.valueAxis?.majorUnit &&
+    isPercentageNumberFormat(importedStyle?.valueAxis?.numberFormat)
+  ) {
+    valueAxis.max = ({ max }: { max: number }) => {
+      if (max <= 0) return 0;
+      const magnitude = 10 ** Math.floor(Math.log10(max / 6));
+      const unit = [1, 2, 5, 10].find((factor) => factor * magnitude >= max / 6)! * magnitude;
+      return (Math.floor(max / unit + 1e-9) + 1) * unit;
     };
   }
-  if (type === 'line') {
-    return {
-      color: themeColors,
-      textStyle,
-      legend: cartesianLegend,
-      grid,
-      xAxis: {
-        type: 'category',
-        data: data.labels,
-        axisLine,
-        axisLabel: categoryAxisLabel,
+
+  const defaultCornerRadius: [number, number, number, number] =
+    type === 'bar' ? [2, 2, 0, 0] : [0, 2, 2, 0];
+
+  const series = ctx.plotSeries.map((values, seriesIdx) => {
+    const seriesStyle = importedSeries[seriesIdx];
+    const fallbackColor = ctx.themeColors[seriesIdx % ctx.themeColors.length];
+
+    const seriesData =
+      seriesStyle || usePictorialLayout
+        ? values.map((numericValue, pointIdx) => {
+            const pointKey = String(pointIdx);
+            const pointImage = seriesStyle?.pointImages?.[pointKey];
+            return {
+              value: numericValue,
+              ...(usePictorialLayout
+                ? { symbol: pointImage ? createStretchedPictureSymbol(pointImage) : 'rect' }
+                : {}),
+              itemStyle: {
+                color: seriesStyle?.pointFills?.[pointKey] ?? seriesStyle?.fill ?? fallbackColor,
+              },
+            };
+          })
+        : values;
+
+    const entry: BarSeriesOption | PictorialBarSeriesOption = {
+      name: ctx.data.legends[seriesIdx],
+      type: usePictorialLayout ? 'pictorialBar' : 'bar',
+      data: seriesData,
+      ...(usePictorialLayout
+        ? {
+            symbolSize: ['100%', '100%'],
+            symbolRepeat: false,
+            symbolClip: false,
+            barGap: '20%',
+            clip: true,
+          }
+        : {}),
+      label: {
+        show: seriesStyle?.showValue ?? true,
+        ...ctx.rawLabelOption(seriesIdx),
       },
-      yAxis: { type: 'value', axisLine, axisLabel, splitLine },
-      series: plotSeries.map((item, index) => {
-        const seriesItem: LineSeriesOption = {
-          data: item,
-          name: data.legends[index],
-          type: 'line',
-          smooth: lineSmooth,
-          label: { show: true, ...originalValueLabel(index) },
-        };
-        if (stack) seriesItem.stack = 'A';
-        return seriesItem;
-      }),
+      itemStyle: {
+        borderRadius: importedStyle ? 0 : defaultCornerRadius,
+      },
     };
-  }
-  if (type === 'pie') {
-    const series0 = data.series[0];
-    if (!Array.isArray(series0)) return null;
-    return {
-      color: themeColors,
-      textStyle,
-      legend: { top: 'bottom' as const, textStyle },
-      series: [
-        {
-          data: series0.map((item, index) => ({ value: item, name: data.labels[index] })),
-          label: textColor ? { color: textColor } : {},
+
+    if (importedStyle?.gapWidth !== undefined && (ctx.data.series.length === 1 || stack)) {
+      const gap = Math.max(0, importedStyle.gapWidth);
+      entry.barCategoryGap = `${(gap / (100 + gap)) * 100}%`;
+    }
+    if (stack) {
+      entry.stack = 'A';
+    }
+    return entry;
+  });
+
+  return {
+    color: ctx.themeColors,
+    textStyle: ctx.textStyle,
+    legend: ctx.cartesianLegend,
+    grid: ctx.grid,
+    xAxis:
+      type === 'bar'
+        ? categoryAxis
+        : {
+            ...valueAxis,
+            axisLabel: { ...valueAxis.axisLabel, ...ctx.horizontalEndpointAlignment },
+          },
+    yAxis: type === 'bar' ? valueAxis : categoryAxis,
+    series,
+  };
+}
+
+function buildLineOption(
+  ctx: ChartSharedContext,
+  lineSmooth: boolean | undefined,
+  stack: boolean | undefined,
+): EChartOption {
+  return {
+    color: ctx.themeColors,
+    textStyle: ctx.textStyle,
+    legend: ctx.cartesianLegend,
+    grid: ctx.grid,
+    xAxis: {
+      type: 'category',
+      data: ctx.data.labels,
+      axisLine: ctx.axisLine,
+      axisLabel: ctx.categoryAxisLabel,
+    },
+    yAxis: {
+      type: 'value',
+      axisLine: ctx.axisLine,
+      axisLabel: ctx.axisLabel,
+      splitLine: ctx.splitLine,
+    },
+    series: ctx.plotSeries.map((values, seriesIdx) => {
+      const item: LineSeriesOption = {
+        name: ctx.data.legends[seriesIdx],
+        type: 'line',
+        data: values,
+        smooth: lineSmooth,
+        label: { show: true, ...ctx.rawLabelOption(seriesIdx) },
+      };
+      if (stack) item.stack = 'A';
+      return item;
+    }),
+  };
+}
+
+function buildAreaOption(
+  ctx: ChartSharedContext,
+  stack: boolean | undefined,
+  hasCustomPlotArea: boolean,
+): EChartOption {
+  return {
+    color: ctx.themeColors,
+    textStyle: ctx.textStyle,
+    legend: ctx.cartesianLegend,
+    grid: ctx.grid,
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: ctx.data.labels,
+      axisLine: ctx.axisLine,
+      axisLabel: { ...ctx.categoryAxisLabel, ...ctx.horizontalEndpointAlignment },
+    },
+    yAxis: {
+      type: 'value',
+      axisLine: ctx.axisLine,
+      axisLabel: ctx.axisLabel,
+      splitLine: ctx.splitLine,
+    },
+    series: ctx.plotSeries.map((values, seriesIdx) => {
+      const seriesData = hasCustomPlotArea
+        ? values
+        : values.map((value, pointIdx) => ({
+            value,
+            label: {
+              align:
+                pointIdx === 0
+                  ? ('left' as const)
+                  : pointIdx === values.length - 1
+                    ? ('right' as const)
+                    : ('center' as const),
+            },
+          }));
+      const item: LineSeriesOption = {
+        name: ctx.data.legends[seriesIdx],
+        type: 'line',
+        data: seriesData,
+        areaStyle: {},
+        label: { show: true, ...ctx.rawLabelOption(seriesIdx) },
+      };
+      if (stack) item.stack = 'A';
+      return item;
+    }),
+  };
+}
+
+function buildPieOrRingOption(type: 'pie' | 'ring', ctx: ChartSharedContext): EChartOption | null {
+  const firstSeries = ctx.data.series[0];
+  if (!Array.isArray(firstSeries)) return null;
+
+  const pieData = firstSeries.map((value, idx) => ({
+    value,
+    name: ctx.data.labels[idx],
+  }));
+  const labelStyle = ctx.textColor ? { color: ctx.textColor } : {};
+
+  const pieSeries: PieSeriesOption =
+    type === 'pie'
+      ? {
           type: 'pie',
+          data: pieData,
+          label: labelStyle,
           radius: '70%',
           emphasis: {
-            itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0, 0, 0, 0.5)' },
+            itemStyle: {
+              shadowBlur: 10,
+              shadowOffsetX: 0,
+              shadowColor: 'rgba(0, 0, 0, 0.5)',
+            },
             label: { show: true, fontSize: 14, fontWeight: 'bold' },
           },
-        },
-      ],
-    };
-  }
-  if (type === 'ring') {
-    const series0 = data.series[0];
-    if (!Array.isArray(series0)) return null;
-    return {
-      color: themeColors,
-      textStyle,
-      legend: { top: 'bottom' as const, textStyle },
-      series: [
-        {
-          data: series0.map((item, index) => ({ value: item, name: data.labels[index] })),
-          label: textColor ? { color: textColor } : {},
+        }
+      : {
           type: 'pie',
+          data: pieData,
+          label: labelStyle,
           radius: ['40%', '70%'],
           padAngle: 1,
           avoidLabelOverlap: false,
           itemStyle: { borderRadius: 4 },
-          emphasis: { label: { show: true, fontSize: 14, fontWeight: 'bold' } },
-        },
-      ],
-    };
-  }
-  if (type === 'area') {
-    return {
-      color: themeColors,
-      textStyle,
-      legend: cartesianLegend,
-      grid,
-      xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: data.labels,
-        axisLine,
-        axisLabel: { ...categoryAxisLabel, ...horizontalEndpointAlignment },
-      },
-      yAxis: { type: 'value', axisLine, axisLabel, splitLine },
-      series: plotSeries.map((item, index) => {
-        const seriesItem: LineSeriesOption = {
-          // Area points sit on the plot edges; turn endpoint values inward.
-          data: plot
-            ? item
-            : item.map((value, dataIndex) => ({
-                value,
-                label: {
-                  align:
-                    dataIndex === 0 ? 'left' : dataIndex === item.length - 1 ? 'right' : 'center',
-                },
-              })),
-          name: data.legends[index],
-          type: 'line',
-          areaStyle: {},
-          label: { show: true, ...originalValueLabel(index) },
+          emphasis: {
+            label: { show: true, fontSize: 14, fontWeight: 'bold' },
+          },
         };
-        if (stack) seriesItem.stack = 'A';
-        return seriesItem;
-      }),
-    };
-  }
-  if (type === 'radar') {
-    return {
-      color: themeColors,
-      textStyle,
-      legend,
-      radar: {
-        indicator: data.labels.map((item) => ({ name: item })),
-        splitLine,
-        axisLine: lineColor ? { lineStyle: { color: lineColor } } : undefined,
+
+  return {
+    color: ctx.themeColors,
+    textStyle: ctx.textStyle,
+    legend: { top: 'bottom', textStyle: ctx.textStyle },
+    series: [pieSeries],
+  };
+}
+
+function buildRadarOption(ctx: ChartSharedContext, lineColor: string | undefined): EChartOption {
+  return {
+    color: ctx.themeColors,
+    textStyle: ctx.textStyle,
+    legend: ctx.legend,
+    radar: {
+      indicator: ctx.data.labels.map((name) => ({ name })),
+      splitLine: ctx.splitLine,
+      axisLine: lineColor ? { lineStyle: { color: lineColor } } : undefined,
+    },
+    series: [
+      {
+        type: 'radar',
+        data: ctx.data.series.map((values, idx) => ({
+          value: values,
+          name: ctx.data.legends[idx],
+        })),
       },
-      series: [
-        {
-          data: data.series.map((item, index) => ({ value: item, name: data.legends[index] })),
-          type: 'radar',
-        },
-      ],
-    };
-  }
-  if (type === 'scatter') {
-    const series0 = data.series[0];
-    if (!Array.isArray(series0)) return null;
-    const formatedData: number[][] = [];
-    for (let i = 0; i < series0.length; i++) {
-      const x = series0[i];
-      const y = data.series[1]?.[i] ?? x;
-      formatedData.push([x, y]);
-    }
+    ],
+  };
+}
 
-    return {
-      color: themeColors,
-      textStyle,
-      grid,
-      xAxis: { axisLine, axisLabel: { ...axisLabel, ...horizontalEndpointAlignment }, splitLine },
-      yAxis: { axisLine, axisLabel, splitLine },
-      series: [{ symbolSize: 12, data: formatedData, type: 'scatter' }],
-    };
+function buildScatterOption(ctx: ChartSharedContext): EChartOption | null {
+  const xSeries = ctx.data.series[0];
+  if (!Array.isArray(xSeries)) return null;
+
+  const ySeries = ctx.data.series[1];
+  const points = xSeries.map((x, idx) => [x, ySeries?.[idx] ?? x]);
+
+  return {
+    color: ctx.themeColors,
+    textStyle: ctx.textStyle,
+    grid: ctx.grid,
+    xAxis: {
+      axisLine: ctx.axisLine,
+      axisLabel: { ...ctx.axisLabel, ...ctx.horizontalEndpointAlignment },
+      splitLine: ctx.splitLine,
+    },
+    yAxis: {
+      axisLine: ctx.axisLine,
+      axisLabel: ctx.axisLabel,
+      splitLine: ctx.splitLine,
+    },
+    series: [{ type: 'scatter', symbolSize: 12, data: points }],
+  };
+}
+
+export function getChartOption(payload: ChartOptionPayload): EChartOption | null {
+  const {
+    type,
+    data,
+    themeColors,
+    textColor,
+    lineColor,
+    lineSmooth,
+    stack,
+    percentStack,
+    importedStyle,
+  } = payload;
+
+  if (!Array.isArray(data?.series) || data.series.length === 0 || !Array.isArray(data.labels)) {
+    return null;
   }
 
-  return null;
-};
+  const normalize = Boolean(stack && percentStack && PERCENT_STACK_TYPES.has(type));
+  const plotSeries = normalize ? computeNormalizedSeries(data.series) : data.series;
+  const textStyle = textColor ? { color: textColor } : {};
+  const axisLine = textColor ? { lineStyle: { color: textColor } } : undefined;
+  const axisLabel = { show: true, color: textColor ?? DEFAULT_AXIS_COLOR };
+  const categoryAxisLabel = {
+    ...axisLabel,
+    interval: data.labels.length <= 8 ? (0 as const) : ('auto' as const),
+  };
+  const horizontalEndpointAlignment = importedStyle?.plotArea
+    ? {}
+    : { alignMinLabel: 'left' as const, alignMaxLabel: 'right' as const };
+  const splitLine = lineColor ? { lineStyle: { color: lineColor } } : {};
+  const legend = data.series.length > 1 ? { top: 'bottom' as const, textStyle } : undefined;
+  const cartesianLegend = legend
+    ? { type: 'scroll' as const, bottom: 0, left: '4%', right: '4%', textStyle }
+    : undefined;
+  const grid = buildCartesianGrid(type, importedStyle, Boolean(cartesianLegend));
+
+  const ctx: ChartSharedContext = {
+    data,
+    plotSeries,
+    themeColors,
+    textColor,
+    textStyle,
+    axisLine,
+    axisLabel,
+    categoryAxisLabel,
+    horizontalEndpointAlignment,
+    splitLine,
+    legend,
+    cartesianLegend,
+    grid,
+    normalize,
+    rawLabelOption: (seriesIndex: number) =>
+      normalize
+        ? {
+            formatter: ({ dataIndex }: { dataIndex: number }) =>
+              String(data.series[seriesIndex][dataIndex]),
+          }
+        : {},
+  };
+
+  switch (type) {
+    case 'bar':
+    case 'column':
+      return buildBarOrColumnOption(type, ctx, stack, importedStyle);
+    case 'line':
+      return buildLineOption(ctx, lineSmooth, stack);
+    case 'area':
+      return buildAreaOption(ctx, stack, Boolean(importedStyle?.plotArea));
+    case 'pie':
+    case 'ring':
+      return buildPieOrRingOption(type, ctx);
+    case 'radar':
+      return buildRadarOption(ctx, lineColor);
+    case 'scatter':
+      return buildScatterOption(ctx);
+    default:
+      return null;
+  }
+}

@@ -40,6 +40,7 @@ import { Pool } from 'pg';
 
 import { resolveAssetCollectionGraceMs } from '@/lib/persistence/asset-collection-grace';
 import { resolveConfiguredAssetByteStore } from '@/lib/persistence/asset-byte-store';
+import { isDatabaseConnectionError, survivingPool } from '@/lib/persistence/database-connection';
 import { assetReferencePrincipalsForOwner } from '@/lib/persistence/owner-assets';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -133,8 +134,10 @@ export function startAssetCollectorSchedule(
   // indirect byte egress safely.
   const graceMs = resolveAssetCollectionGraceMs();
 
-  const pool = (deps.poolFactory ?? ((value) => new Pool({ connectionString: value, max: 2 })))(
-    connectionString,
+  const pool = survivingPool(
+    (deps.poolFactory ?? ((value) => new Pool({ connectionString: value, max: 2 })))(
+      connectionString,
+    ),
   );
   const queryable = pool as unknown as ConnectableQueryable;
 
@@ -280,7 +283,7 @@ export function startAssetCollectorSchedule(
           `Asset collection pass gave up waiting on a lock (${error.reason}); ` +
             `retrying on the next interval`,
         );
-      } else {
+      } else if (!isDatabaseConnectionError(error)) {
         // A failed pass must not take the process down or end the schedule: an
         // unreachable database and a revoked bucket credential are both
         // transient. Log it and let the next tick try again.

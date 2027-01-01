@@ -1,6 +1,8 @@
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
-import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
-import { runGenerationExecution } from '@/lib/server/generation-run-hooks/runtime';
+import {
+  hostNeedsCurrentOwner,
+  runGenerationExecution,
+} from '@/lib/server/generation-run-hooks/runtime';
 import { backgroundWorkspaceId } from '@/lib/server/model-config/runtime';
 import { createLogger } from '@/lib/logger';
 import {
@@ -41,13 +43,12 @@ async function generateAndCommit(
 ): Promise<void> {
   let title: string | null;
   try {
-    const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
     const execution = await runGenerationExecution(
       {
         kind: 'session-title',
         sessionId,
         ownerId,
-        currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+        currentOwnerId: hostNeedsCurrentOwner() ? await canonicalizeStoredOwner(ownerId) : ownerId,
       },
       async () => generateConversationTitle(visibleUserText, await backgroundWorkspaceId(ownerId)),
     );

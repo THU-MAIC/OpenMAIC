@@ -11,13 +11,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  mutateDocument: vi.fn(),
   saveStageDataIncremental: vi.fn(),
   saveStageData: vi.fn(),
 }));
 
-vi.mock('@/lib/document-store', () => ({
-  mutateDocument: mocks.mutateDocument,
+vi.mock('@/lib/document-store/store', () => ({
+  getDocumentStore: () => ({ loadDocument: async () => null }),
 }));
 
 vi.mock('@/lib/utils/stage-storage', () => ({
@@ -28,6 +27,7 @@ vi.mock('@/lib/utils/stage-storage', () => ({
 import { persistGeneratedMediaReference } from '@/lib/media/persist-media-reference';
 import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 
 const stageId = 'autosave-stage';
 const placeholder = 'gen_img_A';
@@ -79,7 +79,6 @@ describe('a queued autosave cannot revert the write-back', () => {
     saves = [];
     mocks.saveStageDataIncremental.mockReset();
     mocks.saveStageData.mockReset().mockResolvedValue(undefined);
-    mocks.mutateDocument.mockReset().mockResolvedValue(undefined);
 
     useStageStore.setState({
       stage: { id: stageId, name: 'Course', createdAt: 0, updatedAt: 0 } as never,
@@ -114,14 +113,18 @@ describe('a queued autosave cannot revert the write-back', () => {
     expect(imageSrcOf(saves[0].scenes[0])).toBe(placeholder);
 
     // The media commit lands while that round is still in flight.
-    await expect(
-      persistGeneratedMediaReference({ stageId, placeholderRef: placeholder, assetId: 'ast_A' }),
-    ).resolves.toBe('written');
+    const writing = persistGeneratedMediaReference({
+      stageId,
+      placeholderRef: placeholder,
+      assetId: 'ast_A',
+    });
+    await settle();
     expect(imageSrcOf(useStageStore.getState().scenes[0])).toBe('ast_A');
 
     firstSave.resolve({ failedChanges: [] });
     await vi.runAllTimersAsync();
     await flushing;
+    expect(await writing).toBe('written');
 
     // The stale round wrote the placeholder, and a corrective round followed it
     // with the allocated id. Without the dirty mark there would be exactly one
@@ -131,6 +134,7 @@ describe('a queued autosave cannot revert the write-back', () => {
   });
 
   it('marks nothing when the rewrite matched no live scene', async () => {
+    vi.stubGlobal('fetch', new FakeCourseRuntime().fetch);
     mocks.saveStageDataIncremental.mockResolvedValue({ failedChanges: [] });
     useStageStore.setState({ scenes: [sceneWithImage('ast_other')] });
 
@@ -140,5 +144,6 @@ describe('a queued autosave cannot revert the write-back', () => {
 
     await vi.runAllTimersAsync();
     expect(mocks.saveStageDataIncremental).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

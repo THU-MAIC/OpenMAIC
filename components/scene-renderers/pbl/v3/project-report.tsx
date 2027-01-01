@@ -23,7 +23,7 @@ import {
 } from '@/lib/pbl/v3/report';
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { ReportShareDialog } from './report-share-dialog';
-import { readReportResponse, ReportResponseError } from '@/lib/pbl/v3/report-client';
+import { readProjectReport, ReportResponseError } from '@/lib/pbl/v3/report-client';
 
 function recapLabel(outcome: NonNullable<LearningReport['outcomes']>[number]) {
   if (outcome.recapStatus === 'discussed') return 'pblV3.journey.recapDiscussed';
@@ -73,15 +73,9 @@ export function ProjectReport({
       setPending(true);
       setError('');
       try {
-        const response = await fetch(`/api/pbl/v3/report?id=${encodeURIComponent(studyId)}`, {
-          method,
-          headers: { 'x-openmaic-sandbox': '1', 'content-type': 'application/json' },
-          cache: 'no-store',
-          signal,
-        });
-        const data = await readReportResponse(response, studyId);
+        const data = await readProjectReport(studyId, signal, method === 'POST');
         if (!signal.aborted) setReport(data);
-        return data as LearningReport;
+        return data;
       } catch (error) {
         if (!signal.aborted)
           setError(

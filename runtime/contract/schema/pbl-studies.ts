@@ -44,8 +44,10 @@ export const PblProject = Type.Object({
     gains: Type.Optional(Type.Array(Type.String())),
     learningObjective: Type.Optional(Type.String()),
     finishedWork: Type.Optional(Type.String()),
+    scenario: Type.Optional(Type.Object({ characterName: Type.String(), roleplayCount: Seq })),
   }),
   started: Type.Boolean(),
+  signInRequired: Type.Optional(Type.Boolean()),
   studyId: Type.Union([StudyId, Type.Null()]),
   reportAvailable: Type.Boolean(),
   companions: Type.Boolean(),
@@ -216,6 +218,17 @@ const view = Type.Object({
   }),
   stage: Type.Object({ kind: Type.String() }),
   role: Type.Union([Type.String(), Type.Null()]),
+  guided: Type.Optional(
+    Type.Object({
+      // A read-only rendering of the lesson and the caller's own work. No command
+      // accepts this document, an evaluation, or a learner-supplied progress patch.
+      project: Type.Record(Type.String(), Type.Unknown()),
+      currentTaskId: Type.Optional(Type.String()),
+      phase: Type.Optional(Type.String()),
+      retryable: Type.Boolean(),
+      failureCode: Type.Optional(Type.String()),
+    }),
+  ),
   files: Type.Optional(Type.Array(Type.String())),
   environmentId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   environment: Type.Optional(
@@ -300,9 +313,20 @@ export const PblStudy = Type.Object(
   },
 );
 export type PblStudy = Static<typeof PblStudy>;
+const draftSpeaker = Type.Union([Type.Literal('narration'), Type.Literal('character')]);
 export const PblStudyFrame = Type.Union([
   Type.Object({ type: Type.Literal('snapshot'), ...PblStudy.properties }),
-  Type.Object({ type: Type.Literal('observed') }),
+  Type.Object({
+    type: Type.Literal('observed'),
+    draft: Type.Optional(
+      Type.Object({
+        revision: Seq,
+        text: Type.String(),
+        speaker: Type.Optional(draftSpeaker),
+        previous: Type.Optional(Type.Object({ speaker: draftSpeaker, text: Type.String() })),
+      }),
+    ),
+  }),
 ]);
 export const PblStudyReceipt = Type.Object({
   ...CommandReceipt.properties,
@@ -318,7 +342,30 @@ const progress = { revision: Seq, uiLocale: Type.Optional(Type.String()) };
 const text = Type.String({ maxLength: 64_000 });
 const expectedTurn = Type.Optional(turn);
 const strict = { additionalProperties: false };
+const taskId = Type.String({ minLength: 1, maxLength: 1024 });
 export const studyBodies = {
+  launch: Type.Object(progress, strict),
+  message: Type.Object({ ...progress, microtaskId: taskId, text }, strict),
+  submit: Type.Object(
+    {
+      ...progress,
+      microtaskId: taskId,
+      kind: Type.Union([Type.Literal('text'), Type.Literal('file')]),
+      content: Type.String(),
+      filename: Type.Optional(Type.String({ maxLength: 1024 })),
+      mimeType: Type.Optional(Type.String({ maxLength: 256 })),
+      fileAssetId: Type.Optional(Type.String({ minLength: 1 })),
+      materialId: Type.Optional(
+        Type.String({
+          minLength: 1,
+          description:
+            'An image or PDF in the learner’s library, instead of a file asset or inline image.',
+        }),
+      ),
+      fileUrl: Type.Optional(Type.String()),
+    },
+    strict,
+  ),
   progress: Type.Object(progress, strict),
   begin: Type.Object({ ...progress, resumeOpening: Type.Optional(Type.Literal(true)) }, strict),
   chat: Type.Object(

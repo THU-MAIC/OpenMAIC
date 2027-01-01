@@ -40,6 +40,8 @@ export interface TokenPlanModalityTarget {
   /**
    * LLM only: explicit /models URL override (optional). */
   modelsUrl?: string;
+  /** LLM only: false when the plan's endpoint has no /models route to probe. */
+  supportsModelDiscovery?: false;
   /**
    * Model ids the plan offers in this modality, listed best-first. These are
    * seeded directly into the provider config as the plan's curated catalogue —
@@ -48,6 +50,8 @@ export interface TokenPlanModalityTarget {
    * them; we never silently drop a model the user paid for.
    */
   defaultModels?: string[];
+  /** Display names of the plan's own models, for ids its registry entry does not list. */
+  modelNames?: Record<string, string>;
   /**
    * LLM/TTS: the plan's recommended default model — for LLM the mainline model
    * (defaults to `defaultModels[0]`), for TTS the model the plan enables.
@@ -100,7 +104,7 @@ export interface TokenPlanPreset {
   icon?: string;
   category: PresetCategory;
   /**
-   * The region whose accounts the plan's endpoints serve: the Token Plan page
+   * The region whose accounts the plan's endpoints serve: the Subscriptions page
    * lists a plan under that region only. Unset for a vendor with one global
    * endpoint, listed under both. A vendor whose domestic and international
    * sites take different keys has one plan per region, each with its own
@@ -111,10 +115,10 @@ export interface TokenPlanPreset {
   modalities: Partial<Record<TokenPlanModality, TokenPlanModalityTarget>>;
 }
 
-/** The two sides of the Token Plan page: mainland China accounts, and the rest. */
+/** The two sides of the Subscriptions page: mainland China accounts, and the rest. */
 export type TokenPlanRegion = 'domestic' | 'international';
 
-/** Whether the Token Plan page lists a plan under a region. */
+/** Whether the Subscriptions page lists a plan under a region. */
 export function tokenPlanInRegion(plan: TokenPlanPreset, region: TokenPlanRegion): boolean {
   return !plan.region || plan.region === region;
 }
@@ -164,7 +168,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
     account: {
       origin: OLIVE_ORIGIN,
       clientId: 'openmaic-self-hosted',
-      scope: 'model:invoke subscription:read subscription:purchase',
+      scope: 'model:invoke subscription:read',
     },
     icon: '/logos/olive.svg',
     category: 'token_plan',
@@ -180,6 +184,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         providerId: 'openai-image',
         baseUrl: OLIVE_API_BASE_URL,
         defaultModels: ['olive-image'],
+        modelNames: { 'olive-image': 'Olive Image' },
       },
       video: {
         providerId: 'olive-video',
@@ -191,6 +196,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         providerId: 'openai-whisper',
         baseUrl: OLIVE_API_BASE_URL,
         defaultModels: ['olive-asr'],
+        modelNames: { 'olive-asr': 'Olive Transcribe' },
       },
       document: { providerId: 'olive-document', baseUrl: OLIVE_API_BASE_URL },
       webSearch: { providerId: 'olive', baseUrl: OLIVE_API_BASE_URL },
@@ -247,7 +253,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
       image: {
         providerId: 'seedream',
         baseUrl: 'https://tokendance.space/gateway/ark/v3',
-        defaultModels: ['seedream-5.0-lite', 'seedream-5.0-pro'],
+        defaultModels: ['seedream-5.0-flash', 'seedream-5.0-pro'],
       },
       video: {
         providerId: 'minimax-video',
@@ -281,19 +287,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         providerId: 'minimax',
         baseUrl: 'https://api.minimaxi.com/anthropic/v1',
         apiFormat: 'anthropic',
-        defaultModels: [
-          'MiniMax-M4',
-          'MiniMax-M3.1-Flash',
-          'DeepSeek-Flash',
-          'MiniMax-M3',
-          'MiniMax-M2.7',
-          'MiniMax-M2.7-highspeed',
-          'MiniMax-M2.5',
-          'MiniMax-M2.5-highspeed',
-          'MiniMax-M2.1',
-          'MiniMax-M2.1-highspeed',
-          'MiniMax-M2',
-        ],
+        defaultModels: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'],
       },
       image: {
         providerId: 'minimax-image',
@@ -325,7 +319,6 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
     // MiniMax's international site (platform.minimax.io): the same APIs on
     // api.minimax.io, authenticated by the M Plan key (`sk-cp-`); a
     // pay-as-you-go key (`sk-api-`) is charged to the account balance instead.
-    // The international site no longer serves MiniMax-M2.1 or MiniMax-M2.
     // Lower tiers may include no video model; generation then reports the
     // tier, as with the domestic plan.
     id: 'minimax-intl',
@@ -340,16 +333,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         providerId: 'minimax',
         baseUrl: 'https://api.minimax.io/anthropic/v1',
         apiFormat: 'anthropic',
-        defaultModels: [
-          'MiniMax-M4',
-          'MiniMax-M3.1-Flash',
-          'DeepSeek-Flash',
-          'MiniMax-M3',
-          'MiniMax-M2.7',
-          'MiniMax-M2.7-highspeed',
-          'MiniMax-M2.5',
-          'MiniMax-M2.5-highspeed',
-        ],
+        defaultModels: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'],
       },
       image: {
         providerId: 'minimax-image',
@@ -384,7 +368,8 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
     // against the dedicated /api/plan endpoint (OpenAI-compatible at
     // /api/plan/v3); the general /api/v3 and Coding Plan /api/coding endpoints
     // reject it ("API key format is incorrect"). The plan exposes no /models
-    // list (404), so we carry the published model set as the curated catalogue.
+    // route (it answers 401, even to a valid key), so discovery is off and we
+    // carry the published model set as the curated catalogue.
     // ark-code-latest is an auto-routing alias valid on every tier; lower tiers
     // may not include every model below — those simply error at generation, no
     // silent pruning.
@@ -400,18 +385,16 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         providerId: 'doubao',
         baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3',
         apiFormat: 'openai',
+        supportsModelDiscovery: false,
         defaultModels: [
           'doubao-seed-2.1-pro',
           'doubao-seed-2.1-lite',
           'ark-code-latest',
           'doubao-seed-2.0-mini',
           'deepseek-v4-pro',
-          'deepseek-v4-flash',
-          'minimax-m3',
-          'glm-5.3',
-          'kimi-k3',
-          'kimi-k2.8-preview',
-          'kimi-k2.7-code',
+          'deepseek-v4.1-flash',
+          'glm-5.4',
+          'kimi-k3.1-pro',
         ],
         defaultModelId: 'doubao-seed-2.1-pro',
       },
@@ -659,6 +642,18 @@ export function tokenPlanSeedFingerprint(preset: TokenPlanPreset): string {
 /** Whether a provider preset is a plan connected by signing in, which takes no typed key. */
 export function isAccountPlanPreset(presetId: string): boolean {
   return TOKEN_PLAN_PRESETS.some((plan) => plan.account && tokenPlanPresetId(plan.id) === presetId);
+}
+
+/** Whether an address is the service of a plan connected by signing in. */
+export function isAccountPlanAddress(baseUrl: string | undefined): boolean {
+  return (
+    !!baseUrl &&
+    TOKEN_PLAN_PRESETS.some(
+      (plan) =>
+        plan.account &&
+        Object.values(plan.modalities).some((modality) => modality?.baseUrl === baseUrl),
+    )
+  );
 }
 
 /**

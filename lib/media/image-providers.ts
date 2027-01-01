@@ -220,16 +220,6 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     imageSize: MINIMAX_IMAGE_RULES,
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
-  'grok-image': {
-    id: 'grok-image',
-    name: 'Grok Image (xAI)',
-    requiresApiKey: true,
-    defaultBaseUrl: 'https://api.x.ai/v1',
-    models: [{ id: 'grok-imagine-image', name: 'Grok Imagine Image' }],
-    // Grok is sent the ratio and documents no pixel sizes for it.
-    imageSize: {},
-    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
-  },
   'glm-image': {
     id: 'glm-image',
     name: 'GLM Image (Zhipu)',

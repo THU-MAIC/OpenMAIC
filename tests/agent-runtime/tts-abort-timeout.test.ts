@@ -1,7 +1,6 @@
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TTSRequestTimeoutError } from '@/lib/audio/tts-providers';
 import { buildCourseAudioAndDeckTools } from '@/lib/server/agent-runtime/course-edit/tools';
 import type { CourseDocument, CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import { synthesizeSceneNarration } from '@/lib/server/agent-runtime/scene-tts';
@@ -31,8 +30,8 @@ vi.mock('@/lib/server/model-config/media', async (original) => ({
   serverMediaConnection: async () => mocks.providers(),
 }));
 
-vi.mock('@/lib/server/classroom-media-bytes', () => ({
-  persistClassroomMediaBytes: mocks.persist,
+vi.mock('@/lib/server/store-generated-asset', () => ({
+  storeGeneratedAssetOrThrow: mocks.persist,
 }));
 
 const scene = {
@@ -104,33 +103,38 @@ describe('TTS abort propagation and per-request timeout', () => {
       userEndpoint: false,
       origin: 'configuration',
     });
-    mocks.persist.mockResolvedValue('https://openmaic.test/audio.mp3');
+    mocks.persist.mockResolvedValue('ast_speech');
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('rejects at the per-request timeout with the retryable error when the provider hangs', async () => {
+  it('degrades the line into the failed list when the provider times out on every retry', async () => {
     const previous = process.env.TTS_REQUEST_TIMEOUT_MS;
     process.env.TTS_REQUEST_TIMEOUT_MS = '80';
     const captured: AbortSignal[] = [];
     hungTransport(captured);
     try {
-      const error = await synthesizeSceneNarration({
+      // A zero budget makes every retry sleep throw immediately (budget
+      // exceeded), so the test completes without real wall-clock waits.
+      const summary = await synthesizeSceneNarration({
         scene: structuredClone(scene),
         force: false,
-      }).catch((err: unknown) => err);
+        ownerId: 'user:alice',
+        budgetMs: 0,
+        sleep: async () => {},
+      });
 
-      // The hung provider fails the tool call with a clear timeout error
-      // advising against blind retries instead of wedging the session.
-      expect(error).toBeInstanceOf(TTSRequestTimeoutError);
-      expect(String(error)).toContain('timed out');
-      expect(String(error)).not.toContain('Retry the tool call');
-      expect(String(error)).toContain('TTS_REQUEST_TIMEOUT_MS');
+      // The speech line stays silent but the tool call succeeds: the course
+      // publishes with that line unvoiced instead of wedging the session.
+      expect(summary.available).toBe(true);
+      expect(summary.generated).toBe(0);
+      expect(summary.failed).toHaveLength(1);
+      expect(summary.failed[0]?.id).toBe('speech-a');
       expect(mocks.persist).not.toHaveBeenCalled();
-      // The underlying request was aborted by the timeout bound.
-      expect(captured).toHaveLength(1);
+      // At least one provider request was attempted and aborted.
+      expect(captured.length).toBeGreaterThanOrEqual(1);
       expect(captured[0]?.aborted).toBe(true);
     } finally {
       if (previous === undefined) delete process.env.TTS_REQUEST_TIMEOUT_MS;
@@ -147,6 +151,7 @@ describe('TTS abort propagation and per-request timeout', () => {
     const promise = synthesizeSceneNarration({
       scene: structuredClone(scene),
       force: false,
+      ownerId: 'user:alice',
       signal: controller.signal,
     });
 
@@ -165,6 +170,7 @@ describe('TTS abort propagation and per-request timeout', () => {
     hungTransport(captured);
     const store = makeStore(courseDoc());
     const tools = buildCourseAudioAndDeckTools({
+      ownerId: 'user:alice',
       store,
       onCheckpoint: vi.fn(),
     } as never);

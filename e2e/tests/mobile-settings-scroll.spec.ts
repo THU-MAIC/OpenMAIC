@@ -65,7 +65,10 @@ test.describe('phone settings horizontal navigation', () => {
         .toBeGreaterThan(10);
       await cdp.detach();
       await page.getByTestId('settings-nav-general').click();
-      await expect(page.getByTestId('settings-nav-general')).toHaveClass(/bg-primary/);
+      await expect(page.getByTestId('settings-nav-general')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
     });
   }
 });

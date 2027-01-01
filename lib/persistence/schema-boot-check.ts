@@ -19,10 +19,15 @@
 import { verifySchemaMigrations } from '@openmaic/storage/pg-migrations';
 import { Pool } from 'pg';
 
+import { isDatabaseConnectionError, survivingPool } from '@/lib/persistence/database-connection';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 
 /** Recognized by name, so a refusal thrown by another copy of the storage package counts. */
-const SCHEMA_REFUSALS = new Set(['SchemaVersionAheadError', 'SchemaMigrationChecksumError']);
+const SCHEMA_REFUSALS = new Set([
+  'SchemaAheadConfigError',
+  'SchemaVersionAheadError',
+  'SchemaMigrationChecksumError',
+]);
 
 export function isSchemaRefusal(error: unknown): boolean {
   return error instanceof Error && SCHEMA_REFUSALS.has(error.name);
@@ -49,7 +54,9 @@ export function startRuntimeSchemaMonitor(onSchemaRefusal: (error: unknown) => P
     } catch (error) {
       if (stopped) return;
       if (!isSchemaRefusal(error)) {
-        console.error('[persistence] Runtime schema check failed; retrying next interval', error);
+        if (!isDatabaseConnectionError(error)) {
+          console.error('[persistence] Runtime schema check failed; retrying next interval', error);
+        }
         return;
       }
       stopped = true;
@@ -77,11 +84,7 @@ export async function startSchemaBootCheck(
   connectionString: string,
   poolFactory: SchemaCheckPoolFactory = (value) => new Pool({ connectionString: value, max: 1 }),
 ): Promise<void> {
-  const pool = poolFactory(connectionString.trim());
-  // An idle connection that drops is reported here, not thrown at the process.
-  pool.on('error', (error) => {
-    console.error('[persistence] Schema check connection failed', error);
-  });
+  const pool = survivingPool(poolFactory(connectionString.trim()));
   try {
     await verifySchemaMigrations(pool, APP_SCHEMA_STORES);
   } catch (error) {

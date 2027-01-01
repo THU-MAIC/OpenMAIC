@@ -32,6 +32,8 @@ export interface RuntimeClientOptions {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Let the request finish when the page is left. Browsers limit its body to 64 KiB. */
+  keepalive?: boolean;
 }
 
 /** A non-2xx answer. */
@@ -39,13 +41,15 @@ export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly reason?: string;
+  readonly messageKey?: string;
 
-  constructor(status: number, code: string, message: string, reason?: string) {
+  constructor(status: number, code: string, message: string, reason?: string, messageKey?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.messageKey = messageKey;
   }
 }
 
@@ -59,6 +63,7 @@ export function encodePrincipal(principal: Principal): string {
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
   let reason: string | undefined;
+  let messageKey: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
@@ -66,18 +71,21 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
       if (typeof body.error.reason === 'string') reason = body.error.reason;
+      if (typeof body.error.messageKey === 'string') messageKey = body.error.messageKey;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message, reason);
+  return new RuntimeApiError(response.status, code, message, reason, messageKey);
 }
 
 /**
  * The frames of an open stream operation, parsed, until the stream ends or
  * the loop is left (which closes it). To go on after a lost connection, call
- * the operation again with `afterSeq` set to the last `seq` received.
+ * the operation again with `afterSeq` set to the last fully applied `seq`.
+ * A classroom chat stream can end normally before playback finishes. Do not
+ * automatically reconnect on EOF. See ClassroomChatStreamFrame.
  */
 export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
   if (!response.body) return;
@@ -146,7 +154,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
     if (operation.answer === 'sse') headers.accept = 'text/event-stream';
     let body: BodyInit | undefined;
-    if (operation.method === 'POST') {
+    if (operation.method === 'POST' || operation.json) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
     } else if (operation.method === 'PUT') {
@@ -158,6 +166,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       headers,
       body,
       signal: request.signal,
+      ...(request.keepalive ? { keepalive: true } : {}),
     });
     if (!response.ok) throw await errorOf(response);
     if (operation.answer !== 'json') return response;

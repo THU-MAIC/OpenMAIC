@@ -1,14 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentSessionMaterial } from '@openmaic/storage';
 
-const mocks = vi.hoisted(() => ({
-  persist: vi.fn(async () => '/api/classroom-media/stage-a/media/image.png'),
-}));
-
-vi.mock('@/lib/server/classroom-media-bytes', () => ({
-  persistClassroomMediaBytes: mocks.persist,
-}));
-
 import { buildMaterialMediaTool } from '@/lib/server/agent-runtime/material-media';
 import { buildScenePreviewTools } from '@/lib/server/agent-runtime/scene-preview';
 import { toModelMessages } from '@/lib/agent/runtime/stream-fn';
@@ -60,7 +52,6 @@ describe('generation media tools', () => {
       mimeType: 'image/png',
       kind: 'image',
     });
-    expect(mocks.persist).not.toHaveBeenCalled();
     expect(response.details).toMatchObject({ src: 'ast_course_copy', mimeType: 'image/png' });
   });
 
@@ -135,6 +126,18 @@ describe('generation media tools', () => {
     } as never);
     expect(refused).toMatchObject({ isError: true });
     expect(textOf(refused)).toContain('course not found or not owned');
+    const [deleted] = buildScenePreviewTools({
+      store: foreignStore,
+      stageAccess: async () => ({ kind: 'tombstoned' as const }),
+      ownerId: 'user:u1',
+      renderService: { url: 'http://render.test' },
+      fetchPreview: fetchPreview as typeof fetch,
+    });
+    expect(
+      textOf(
+        await deleted!.execute('deleted', { stageId: 'stage-c', sceneId: 'scene-a' } as never),
+      ),
+    ).toContain('The user deleted this course');
     // The owner probe refuses BEFORE the store is touched: the foreign call
     // added no render request beyond the successful owned call above.
     expect(fetchPreview).toHaveBeenCalledTimes(1);

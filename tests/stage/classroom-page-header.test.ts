@@ -25,19 +25,9 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock('@/lib/export/use-export-pptx', () => ({
-  useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
-}));
-vi.mock('@/lib/export/use-export-classroom', () => ({
-  useExportClassroom: () => ({ exporting: false, exportClassroomZip: vi.fn() }),
-}));
-vi.mock('@/lib/export/use-export-html', () => ({
-  classroomHasPlaybackMedia: () => false,
-  useExportHtml: () => ({ exporting: false, exportStandaloneHtml: vi.fn() }),
-}));
-vi.mock('@/lib/export/use-export-script', () => ({
-  isScriptExportReady: () => false,
-  useExportScript: () => ({ exporting: false, exportScriptDocx: vi.fn(), exportScriptMd: vi.fn() }),
+vi.mock('@/lib/export/export-course', () => ({
+  exportCourse: vi.fn(),
+  resumeExports: vi.fn(),
 }));
 vi.mock('@/components/language-switcher', () => ({
   LanguageSwitcher: () => createElement('span', { 'data-testid': 'language-switcher' }),
@@ -104,6 +94,19 @@ describe('the classroom page header with the workbench', () => {
     expect(html).toContain('classroom-make-own-course');
     expect(html).not.toContain('workbench-mode-editing');
     expect(html).not.toContain('classroom-open-in-workspace');
+  });
+
+  it('omits header controls while exiting into edit mode so CommandBar stays the sole instance', () => {
+    const workbenchHtml = render({
+      mode: 'edit',
+      workbenchControls: true,
+      onToggleEditMode: vi.fn(),
+    });
+    expect(workbenchHtml).toContain('data-testid="classroom-full-header"');
+    expect(workbenchHtml).not.toContain('classroom-more');
+
+    const classicHtml = render({ mode: 'edit', onToggleEditMode: vi.fn() });
+    expect(classicHtml).not.toContain('classroom-more');
   });
 });
 

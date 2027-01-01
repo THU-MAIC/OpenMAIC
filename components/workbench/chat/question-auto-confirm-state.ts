@@ -24,7 +24,8 @@
  *  - WHAT pauses it: the pointer resting on the form (the user is reading) and a
  *    hidden tab (nobody is there to see it). Both resume where they left off.
  *  - WHAT stops it for good: any deliberate input — a press or a key inside the
- *    form, or typing anywhere on the page.
+ *    form, or typing anywhere on the page — in any tab of this browser that shows
+ *    the question.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChatNode, QuestionOption } from '@/lib/workbench/session-store';
@@ -33,6 +34,7 @@ import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { useSettingsStore } from '@/lib/store/settings';
 import {
   AUTO_CONFIRM_SECONDS,
+  subscribeStoppedQuestions,
   useQuestionAutoConfirm,
 } from '@/lib/workbench/question-auto-confirm';
 import { isFreeTextOption, questionMode } from './question-card-state';
@@ -356,6 +358,7 @@ export function useAutoConfirmCountdown(input: {
   }, [boundaryRef, stop]);
 
   const optionId = option?.id ?? null;
+  useEffect(() => (optionId ? subscribeStoppedQuestions() : undefined), [optionId]);
   useEffect(() => {
     if (!eligible || !optionId) return;
     const hidden = () => document.visibilityState === 'hidden';

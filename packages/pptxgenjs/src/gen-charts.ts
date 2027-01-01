@@ -169,8 +169,9 @@ export async function createExcelWorksheet (chartObject: ISlideRelChart, zip: JS
 					}
 				})
 			} else {
-				data.forEach(objData => {
-					strSharedStrings += `<si><t>${encodeXmlEntities((objData.name || ' ').replace('X-Axis', 'X-Values'))}</t></si>`
+				data.forEach((objData, idx) => {
+					const xAxis = chartObject.opts._type === CHART_TYPE.SCATTER && idx === 0 && objData.name === 'X-Axis'
+					strSharedStrings += `<si><t>${encodeXmlEntities(xAxis ? 'X-Values' : objData.name || ' ')}</t></si>`
 				})
 			}
 

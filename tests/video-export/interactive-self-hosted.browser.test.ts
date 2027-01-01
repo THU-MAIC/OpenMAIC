@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { chromium, type Browser } from '@playwright/test';
 import { postProcessInteractiveHtml, interactiveLibraryUrl } from '@openmaic/generation/browser';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
-import { inlineSceneContent } from '@/lib/export/use-export-classroom';
+import { interactivePages } from '@/lib/server/course-export/interactive';
 import { prepareInteractiveHtmlScenes } from '@/lib/video-export-app/prepare-interactive-html';
+import { INTERACTIVE_READY_TIMEOUT_MS } from '@/lib/video-export/interactive-static';
 import type { Scene } from '@/lib/types/stage';
 import type { FetchAsset } from '@/lib/export/inline-assets';
 
@@ -199,12 +200,10 @@ describe.skipIf(!REQUIRED)('self-hosted interactive libraries in Chromium', () =
     async (kind) => {
       let html: string;
       if (kind === 'standalone') {
-        const result = await inlineSceneContent(
-          { type: 'interactive', url: '', html: math },
-          { fetcher: fetchAsset, baseUrl: ORIGIN },
-        );
-        expect(result.report.failed).toEqual([]);
-        html = (result.content as { html: string }).html;
+        const pages = interactivePages('owner', new AbortController().signal);
+        html = await pages.inline(math);
+        pages.close();
+        expect([...pages.unavailableHosts]).toEqual([]);
       } else {
         const scene = {
           id: 'math',
@@ -237,7 +236,9 @@ describe.skipIf(!REQUIRED)('self-hosted interactive libraries in Chromium', () =
         expect(requests.filter((url) => /^https?:/.test(url))).toEqual([]);
         if (kind === 'video')
           await expect
-            .poll(() => page.locator('html').getAttribute('data-openmaic-static-state'))
+            .poll(() => page.locator('html').getAttribute('data-openmaic-static-state'), {
+              timeout: INTERACTIVE_READY_TIMEOUT_MS,
+            })
             .toBe('frozen');
       } finally {
         await page.close();

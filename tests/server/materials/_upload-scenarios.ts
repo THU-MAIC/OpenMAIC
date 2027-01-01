@@ -32,7 +32,7 @@ import {
   deleteMaterialOnce,
   moveMaterialOnce,
   processMaterialOnce,
-  registerMaterialUploadOnce,
+  registerMaterialUploadOnce as registerWithHeaders,
   renameMaterialFolderOnce,
   renameMaterialOnce,
   stopMaterialProcessingOnce,
@@ -57,6 +57,11 @@ export { ACCOUNT, bootLibraryHarness } from '../../persistence/_material-library
 export type { LibraryHarness };
 
 const account = as(ACCOUNT);
+const registerMaterialUploadOnce = (
+  principal: OwnerPrincipal,
+  commandKey: string,
+  file: Parameters<typeof registerWithHeaders>[2],
+) => registerWithHeaders(principal, commandKey, file, new Headers());
 let keys = 0;
 export const key = () => `key-${(keys += 1)}`;
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');

@@ -36,52 +36,50 @@ body {
 }
 
 /*
- * Caption bar. Wide screens overlay the current speech line on the scene.
- * Narrow or short screens (phones, landscape phones) give it a strip of fixed
- * height below the scene instead, so it never covers scene content; a line
- * longer than the strip scrolls inside it.
+ * Caption bar: a transparent, fixed-height (~2-line) strip below the scene on
+ * every viewport width so captions never cover slide content. The text sits in
+ * a centered rounded pill inside it, and long speech lines switch automatically
+ * by chunk rather than scrolling.
  */
 .caption-bar {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0.75rem;
-  z-index: 20;
+  flex: none;
   display: flex;
+  align-items: center;
   justify-content: center;
-  padding-inline: 1.5rem;
-  pointer-events: none;
+  height: 4.25rem;
+  padding: 0.375rem 1rem;
+  overflow: hidden;
 }
-.caption-text {
+.caption-pill {
   max-width: 48rem;
   border-radius: 0.5rem;
   background: rgb(15 23 42 / 0.8);
-  padding: 0.5rem 1rem;
+  padding: 0.375rem 1rem;
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+}
+.caption-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   text-align: center;
   font-size: 15px;
-  line-height: 1.625;
+  line-height: 1.4;
   color: #fff;
-  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
 }
 @media (max-width: 639px), (max-height: 499px) {
   .caption-bar {
-    position: static;
-    flex: none;
-    align-items: center;
-    height: 5rem;
+    height: 3.75rem;
     padding: 0.375rem 0.75rem;
-    background: #0f172a;
-    pointer-events: auto;
+  }
+  .caption-pill {
+    padding: 0.25rem 0.75rem;
   }
   .caption-text {
-    max-height: 100%;
-    overflow-y: auto;
-    background: none;
-    padding: 0;
-    border-radius: 0;
-    box-shadow: none;
     font-size: 13px;
     line-height: 1.375;
-    pointer-events: auto;
-    overscroll-behavior: contain;
   }
 }

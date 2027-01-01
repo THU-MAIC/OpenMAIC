@@ -30,6 +30,7 @@ import type { SceneOutline } from '@/lib/types/generation';
 import type { WidgetType } from '@/lib/types/widgets';
 import { changeOutlineType } from '@openmaic/generation/browser';
 import { countBlockingOutlines, validateOutline } from '@/lib/edit/content-validation';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
 
 type SceneType = SceneOutline['type'];
 
@@ -770,6 +771,8 @@ function TypePill({
   connected?: boolean;
 }) {
   const { t } = useI18n();
+  const projectsHidden = useIsHidden('projects');
+  const types = SCENE_TYPES.filter((option) => option !== 'pbl' || !projectsHidden);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
@@ -788,7 +791,7 @@ function TypePill({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[140px]">
-        {SCENE_TYPES.map((option) => {
+        {types.map((option) => {
           const optionTheme = TYPE_THEME[option];
           return (
             <DropdownMenuItem

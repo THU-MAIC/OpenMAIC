@@ -35,6 +35,7 @@
 import { applySchemaMigrations, type SchemaMigrationSet } from '@openmaic/storage/pg-migrations';
 import type { Queryable, WithTransaction } from '@openmaic/storage/document/pg';
 
+import { extractionRefused } from './material-extraction-format';
 import type { OwnerExtractionResult } from './owner-material-extraction';
 import {
   OWNER_MATERIAL_COLUMNS,
@@ -429,7 +430,8 @@ export type AttachOwnerMaterialsOutcome =
  * owner's, then the sources, each of which must be the owner's ready,
  * undeleted source -- locked `FOR SHARE` so a deletion cannot commit between
  * the check and the link. A derivative or another owner's material makes the
- * whole call `unavailable`, and nothing is attached.
+ * whole call `unavailable`, as does one the host refused, and nothing
+ * is attached.
  *
  * A source the session already holds a copy of keeps that copy (see the
  * module docstring); every other source gets one link, and a link that
@@ -462,6 +464,7 @@ export async function attachOwnerMaterialsToSession(
     );
     if (sources.rows.length !== ids.length) return { status: 'unavailable' as const };
     const byId = new Map(sources.rows.map((row) => [row.id, ownerMaterialRowToRecord(row)]));
+    if ([...byId.values()].some(extractionRefused)) return { status: 'unavailable' as const };
 
     // The session's copies of these sources: rows that name the source, or
     // that the pre-upgrade binder keyed on the source id itself.

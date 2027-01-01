@@ -5,6 +5,7 @@
  */
 import { pendingClaimClearCookies } from '@/lib/server/identity/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { isFromThisSite } from '@/lib/server/request-origin';
 
 import {
   claimPendingOwner,
@@ -24,11 +25,7 @@ import {
  * - The body is declared `application/json`. An HTML form cannot send that
  *   content type, and a cross-site script can only send it after a CORS
  *   preflight, which this app does not grant.
- * - The browser's own provenance header agrees: `Sec-Fetch-Site` must be
- *   `same-origin` when present (every current browser sends it), and
- *   otherwise an `Origin`, when present, must name this host. A request with
- *   neither carries no browser metadata at all, so it did not come from a
- *   browser a third-party page controls.
+ * - The browser's own provenance headers agree (`isFromThisSite`).
  */
 export function isSameOriginJsonRequest(request: Request): boolean {
   const contentType = (request.headers.get('content-type') ?? '')
@@ -36,32 +33,7 @@ export function isSameOriginJsonRequest(request: Request): boolean {
     .trim()
     .toLowerCase();
   if (contentType !== 'application/json') return false;
-  const site = request.headers.get('sec-fetch-site');
-  if (site !== null) return site.trim().toLowerCase() === 'same-origin';
-  const origin = request.headers.get('origin');
-  if (origin === null) return true;
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-  const hosts = [
-    request.headers.get('host'),
-    request.headers.get('x-forwarded-host'),
-    safeUrlHost(request.url),
-  ]
-    .filter((value): value is string => typeof value === 'string' && value !== '')
-    .map((value) => value.split(',', 1)[0]!.trim().toLowerCase());
-  return hosts.includes(originHost);
-}
-
-function safeUrlHost(url: string): string | undefined {
-  try {
-    return new URL(url).host;
-  } catch {
-    return undefined;
-  }
+  return isFromThisSite(request);
 }
 
 /** The HTTP status each refusal answers with. */

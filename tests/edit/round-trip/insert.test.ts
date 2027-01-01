@@ -1,19 +1,13 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { collectSpeechText, exportPptx } from '@openmaic/exporter/pptx';
 import { applySlideEditOperation } from '@/lib/edit/slide-ops';
 import {
   createDefaultImageElement,
   createDefaultTextElement,
 } from '@/lib/edit/slide-edit-elements';
 import type { Scene, SlideContent } from '@/lib/types/stage';
-import {
-  makeSlideFixture,
-  RATIO_PX2_INCH,
-  RATIO_PX2_PT,
-  VIEWPORT_RATIO,
-  VIEWPORT_SIZE,
-} from './fixtures';
+import { makeSlideFixture } from './fixtures';
 
 /**
  * Round-trip gate: tests element.add on default text and image elements.
@@ -24,14 +18,7 @@ import {
  *     the real image round-trip (data-URL) is covered by image-data-url.test.ts.
  */
 async function exportSlideContent(content: SlideContent, scene: Scene): Promise<Blob> {
-  return buildPptxBlob(
-    [content.canvas],
-    [scene],
-    VIEWPORT_RATIO,
-    VIEWPORT_SIZE,
-    RATIO_PX2_INCH,
-    RATIO_PX2_PT,
-  );
+  return exportPptx([content.canvas], { speakerNotes: [collectSpeechText(scene)] });
 }
 
 async function readPptxEntry(blob: Blob, path: string): Promise<string> {

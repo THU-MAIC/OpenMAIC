@@ -42,6 +42,29 @@ export class MaterialSourceRefusedError extends MaterialExtractionError {
   }
 }
 
+/** The host's `authorizeMaterial` refused the file or its text; code and message are the host's own. */
+export class MaterialRefusedError extends MaterialExtractionError {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message, false, { reasonCode: 'refused' });
+    this.name = 'MaterialRefusedError';
+  }
+}
+
+/** A service answered with an error status, which decides whether to try again. */
+export class ServiceStatusError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'ServiceStatusError';
+  }
+}
+
 /** The host's `wrapExecution` did not let an extraction run; its message is the host's own. */
 export class ExtractionRefusedError extends Error {
   constructor(cause: unknown) {
@@ -132,7 +155,7 @@ export function isTransientExtractionError(error: unknown): boolean {
   }
   const status = numericStatus(error);
   if (status !== undefined) {
-    if (status >= 500 && status <= 599) return true;
+    if (status === 429 || (status >= 500 && status <= 599)) return true;
     if (status >= 400 && status <= 499) return false;
   }
   const candidate = error as { code?: unknown; name?: unknown; message?: unknown } | null;

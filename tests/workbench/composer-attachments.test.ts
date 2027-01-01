@@ -136,6 +136,13 @@ describe('what holds a send', () => {
     );
     expect(attachmentSendBlock(list)).toBeNull();
     expect(attachmentSendBlock([])).toBeNull();
+    // One the host refused cannot go with a message.
+    expect(attachmentSendBlock(list, { mat_a: { reasonCode: 'refused', errorCode: 'X' } })).toEqual(
+      {
+        kind: 'refused',
+        errorCode: 'X',
+      },
+    );
   });
 });
 

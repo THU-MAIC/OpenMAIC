@@ -15,6 +15,7 @@ export const MATERIAL_EXTRACTION_REASON_CODES = [
   'service_unreachable',
   'service_credentials',
   'file_unreadable',
+  'refused',
 ] as const;
 
 export type MaterialExtractionReasonCode = (typeof MATERIAL_EXTRACTION_REASON_CODES)[number];
@@ -36,6 +37,7 @@ const FAILURE_MESSAGES: Record<MaterialExtractionReasonCode, string> = {
   service_credentials:
     'The parsing service refused the configured key or its quota is used up; ask an administrator',
   file_unreadable: 'The file is damaged or password-protected',
+  refused: 'This file cannot be used',
 };
 
 export function extractionFailureMessage(code: MaterialExtractionReasonCode | undefined): string {

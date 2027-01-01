@@ -12,10 +12,19 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'generations',
   'courses',
   'folders',
-  // Only where the agent is enabled: nobody would answer otherwise.
-  ...(isAgentRuntimeConfigured() ? (['sessions'] as const) : []),
+  // Only where the agent is enabled: nobody would answer or follow them otherwise.
+  ...(isAgentRuntimeConfigured() ? (['sessions', 'skills', 'pbl-studies'] as const) : []),
   'materials',
+  'imports',
+  'exports',
+  'model-settings',
+  'agents',
+  'usage',
   'notifications',
+  'profile',
+  'preferences',
+  'speech',
+  'plans',
 ];
 
 export const getCapabilities: OperationHandler<'getCapabilities'> = async ({ caller }) =>

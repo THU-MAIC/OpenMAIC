@@ -4,14 +4,15 @@
  * POST /api/chat/pi - runs the in-class multi-agent chain as a single
  * server-side Pi agent loop.
  */
+import { connectionsOf, hideConnections } from '@/lib/server/connection-text';
+import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { PiGeminiNativeRequiredError } from '@/lib/server/model-config/pi-gemini-route';
-import { SlotRequirementError } from '@/lib/server/model-config/llm';
+import { ModelConfigurationError, SlotRequirementError } from '@/lib/server/model-config/llm';
 
 import { NextRequest } from 'next/server';
-import { isProviderKeyRequired } from '@/lib/ai/providers';
 import {
   isCoursewareReferenceEnabled,
   isPiNativeChildRuntimeEnabled,
@@ -47,6 +48,7 @@ import {
   ElementReferenceValidationError,
   resolveElementReference,
 } from '@/lib/chat/pi/element-reference';
+import { answerForOwner } from '@/lib/server/service-calls/request';
 
 const log = createLogger('Pi Chat API');
 
@@ -64,7 +66,9 @@ export async function POST(req: NextRequest) {
   // Every answer carries the resolution's cookies (the anonymous owner's
   // renewal), errors included; the stream gets them on its headers before
   // its body starts.
-  return attachOwnerCookies(await chat(req, owner.principal), owner.setCookies);
+  const { principal } = owner;
+  const answer = await answerForOwner(req, principal.ownerId, () => chat(req, principal));
+  return attachOwnerCookies(answer, owner.setCookies);
 }
 
 async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Response> {
@@ -166,10 +170,10 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
 
     const {
       model: languageModel,
-      apiKey: resolvedApiKey,
       providerId,
       modelInfo,
       thinkingConfig: resolvedThinkingConfig,
+      resolution,
     } = await resolveModel({
       stage: 'chat-adapter',
       requireToolCalling: true,
@@ -177,9 +181,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
     });
 
     chatModel = providerId;
-    if (isProviderKeyRequired(providerId) && !resolvedApiKey) {
-      return apiError('MISSING_API_KEY', 401, 'API Key is required');
-    }
 
     const agentConfigs = resolveAgentConfigs(body);
     const resolvedAgentIds = new Set(agentConfigs.map((agent) => agent.id));
@@ -353,6 +354,8 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
         log.error('Pi chat stream error:', error);
         try {
           const failure = providerActionRequired(error);
+          const told = hideConnections(error, connectionsOf({ resolution }));
+          const { errorCode } = runFailureCode(told);
           await send({
             type: 'error',
             data: failure
@@ -362,7 +365,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
                   messageKey: failure.messageKey,
                   message: failure.message,
                 }
-              : { message: error instanceof Error ? error.message : String(error) },
+              : { errorCode, message: told instanceof Error ? told.message : String(told) },
           });
           await writer.close();
         } catch {
@@ -391,11 +394,14 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
         'gemini_native_required',
       );
     }
+    if (error instanceof ModelConfigurationError && error.code === 'MISSING_API_KEY') {
+      return apiError(error.code, 401, 'API Key is required');
+    }
     if (error instanceof SlotRequirementError) {
       return apiError(
         'MODEL_CONFIG_INVALID',
         400,
-        'Pi classroom chat requires a model that supports tool calling. Select one for the classroom slot in Settings → Course Model Config, or contact your administrator if this setting is managed.',
+        'Pi classroom chat requires a model that supports tool calling. Change the default model in Settings → Models and services, or ask your administrator to check the classroom slot.',
         undefined,
         'tool_calling_required',
       );

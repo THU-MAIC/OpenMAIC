@@ -19,6 +19,7 @@ import { AtSign, Loader2, Paperclip, Sparkles } from 'lucide-react';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useASRAvailable } from '@/lib/hooks/use-asr-available';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -27,7 +28,12 @@ import {
   type WorkbenchMaterial,
   type ChatNode,
 } from '@/lib/workbench/session-store';
-import { skillTitle, useAgentSkills, type AgentSkillInfo } from '@/lib/workbench/agent-skills';
+import {
+  skillDescription,
+  skillTitle,
+  useAgentSkills,
+  type AgentSkillInfo,
+} from '@/lib/workbench/agent-skills';
 import {
   createMaterialUploadIdentityGate,
   MAX_COMPOSER_MATERIALS,
@@ -37,6 +43,7 @@ import {
   resolveWorkbenchMaterialMime,
   WORKBENCH_MATERIAL_ACCEPT,
 } from '@/lib/workbench/material-upload-policy';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 import {
   attachmentRoom,
   attachmentSendBlock,
@@ -64,6 +71,7 @@ import {
   materialMentionCandidates,
   type MaterialMentionCandidate,
 } from '@/lib/workbench/material-mention';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
 
 // ── Skills (the `/` and composer `+` menus) ──────────────────────────────────
 //
@@ -276,7 +284,7 @@ export function SkillSlashMenu({
                             </span>
                           </span>
                           <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                            {skill.description}
+                            {skillDescription(skill, t)}
                           </span>
                         </button>
                       </li>
@@ -353,8 +361,8 @@ export interface ComposerMaterials {
   remove: (materialId: string) => void;
   /**
    * Remove any attachment by its id, whatever its state. An upload still on
-   * its way is let go: it may finish into the library, but its card does not
-   * come back and its slot is free at once.
+   * its way is cancelled, so nothing of it is left in the library, and its
+   * slot is free at once.
    */
   removeAttachment: (id: string) => void;
   /** Remove only the staged objects accepted by this send. Later picks survive. */
@@ -442,6 +450,8 @@ export function useComposerMaterials(
   const enabled = gate === 'on';
   const seq = useRef(0);
   const nextId = () => `att-${seq.current++}`;
+  /** The uploads on their way, by the id of their entry. */
+  const uploads = useRef(new Map<string, AbortController>());
   // Every callback closes over its own bucket, including upload progress
   // and send completion. The home composer always uses the default bucket.
   const [buckets] = useState(() => new Map<object | null, AttachmentBucket>());
@@ -498,6 +508,10 @@ export function useComposerMaterials(
 
   /** Why an upload failed, and whether sending it again can help. */
   const failureOf = (err: unknown) => {
+    if (err instanceof UploadRefusedError) {
+      const reason = errorText(t, err.code, 'workbench.material.uploadFailedShort');
+      return { reason, brief: reason, retryable: false };
+    }
     const status = err instanceof WorkbenchMaterialUploadError ? err.status : undefined;
     const retryable = isRetryableUploadFailure(status);
     // The refusals the user can act on are said as such; anything else (a
@@ -528,13 +542,17 @@ export function useComposerMaterials(
         shown = percent;
         update((current) => withUploadProgress(current, id, percent / 100));
       };
+      const abort = new AbortController();
+      uploads.current.set(id, abort);
       try {
-        const staged = await uploadWorkbenchMaterial(file, { onProgress });
+        const staged = await uploadWorkbenchMaterial(file, { onProgress, signal: abort.signal });
         update((current) => withUploadStaged(current, id, staged));
         return true;
       } catch (err) {
         update((current) => withUploadFailed(current, id, failureOf(err)));
         return false;
+      } finally {
+        uploads.current.delete(id);
       }
     };
     void scheduleMaterialUploadBatch(list.identityGate, [...entries], upload);
@@ -653,6 +671,7 @@ export function useComposerMaterials(
 
   const removeAttachment = (id: string) => {
     update((current) => current.filter((entry) => entry.id !== id));
+    uploads.current.get(id)?.abort();
     setNotice(null);
   };
 
@@ -664,7 +683,7 @@ export function useComposerMaterials(
     extraction,
     notice: list.notice,
     dismissNotice: () => setNotice(null),
-    sendBlock: attachmentSendBlock(attachments),
+    sendBlock: attachmentSendBlock(attachments, extraction),
     retryFailed,
     retryExtraction,
     addFiles,
@@ -946,7 +965,9 @@ export function useMaterialMentions(input: {
   chat?: readonly ChatNode[];
   staged: readonly WorkbenchMaterial[];
 }): MaterialMentionCandidate[] | undefined {
-  const { open, enabled, query, chat, staged } = input;
+  const { open, query, chat, staged } = input;
+  const libraryHidden = useIsHidden('library');
+  const enabled = input.enabled && !libraryHidden;
   const [listing, setListing] = useState<{
     query: string;
     materials: Awaited<ReturnType<typeof searchMaterialLibrary>>;

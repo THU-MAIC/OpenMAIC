@@ -12,9 +12,9 @@
  * (`runtimeEnabled: true`, missing DATABASE_URL).
  *
  * `persistence` reports server persistence on its own (a non-empty
- * `DATABASE_URL`). The course library and folder routes (`/api/stages/**`,
- * `/api/folders/**`) gate on this, not on the runtime, so they serve whenever
- * it is true — with the agent runtime on or off.
+ * `DATABASE_URL`). The course routes (`/api/stages/**`, `/api/stage-meta/**`)
+ * gate on this, not on the runtime, so they serve whenever it is true — with
+ * the agent runtime on or off.
  */
 import {
   isAgentRuntimeConfigured,

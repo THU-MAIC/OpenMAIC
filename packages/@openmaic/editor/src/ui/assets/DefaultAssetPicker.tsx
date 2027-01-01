@@ -8,6 +8,7 @@ import { readImageDimensions } from './imageDimensions';
 export interface DefaultAssetPickerProps {
   readonly accept: string;
   readonly labels: EditorLabels['asset'];
+  readonly fileToSrc?: (file: File) => Promise<string>;
   readonly onPick: (asset: EditorAsset) => void;
   readonly onError?: (error: EditorError) => void;
 }
@@ -36,7 +37,13 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function DefaultAssetPicker({ accept, labels, onPick, onError }: DefaultAssetPickerProps) {
+export function DefaultAssetPicker({
+  accept,
+  labels,
+  fileToSrc,
+  onPick,
+  onError,
+}: DefaultAssetPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   const [url, setUrl] = useState('');
@@ -48,30 +55,42 @@ export function DefaultAssetPicker({ accept, labels, onPick, onError }: DefaultA
     };
   }, []);
 
-  const deliver = async (src: string, ext?: string) => {
-    const dimensions = accept.split(',').some((entry) => entry.trim().startsWith('image/'))
-      ? await readImageDimensions(src)
-      : undefined;
-    if (mountedRef.current) onPick({ src, ext, ...dimensions });
-  };
-
+  const isImage = accept.split(',').some((entry) => entry.trim().startsWith('image/'));
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
+    if (isImage && !file.type && file.name.toLowerCase().endsWith('.svg')) {
+      file = new File([file], file.name, { type: 'image/svg+xml' });
+    }
     if (!matchesAccept(file, accept)) {
       onError?.({ code: 'asset-type-mismatch', message: labels.invalidType });
       return;
     }
+    let preview: string | undefined;
     try {
-      await deliver(await fileToDataUrl(file), extensionFrom(file.name));
+      let dimensions;
+      if (isImage) {
+        preview = URL.createObjectURL(file);
+        dimensions = await readImageDimensions(preview);
+        if (!mountedRef.current) return;
+        if (!dimensions) {
+          onError?.({ code: 'asset-type-mismatch', message: labels.invalidImage });
+          return;
+        }
+      }
+      const src = await (fileToSrc ?? fileToDataUrl)(file);
+      if (mountedRef.current) onPick({ src, ext: extensionFrom(file.name), ...dimensions });
     } catch (cause) {
       onError?.({ code: 'asset-read-failed', message: labels.readFailed, cause });
+    } finally {
+      if (preview) URL.revokeObjectURL(preview);
     }
   };
 
-  const pickUrl = () => {
+  const pickUrl = async () => {
     const src = url.trim();
     if (!src) return;
-    void deliver(src, extensionFrom(src));
+    const dimensions = isImage ? await readImageDimensions(src) : undefined;
+    if (mountedRef.current) onPick({ src, ext: extensionFrom(src), ...dimensions });
   };
 
   return (

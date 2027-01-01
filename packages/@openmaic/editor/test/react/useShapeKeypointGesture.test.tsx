@@ -71,7 +71,7 @@ describe('useShapeKeypointGesture', () => {
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 200, clientY: 100 });
 
     expect(container.querySelector('output')?.getAttribute('data-preview')).toBe(
-      JSON.stringify({ keypoints: [0.5], path: 'M 200 100 0.5' }),
+      JSON.stringify({ keypoints: [0.5], path: 'M 200 100 0.5', viewBox: [200, 100] }),
     );
 
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 200, clientY: 100 });
@@ -81,7 +81,7 @@ describe('useShapeKeypointGesture', () => {
       {
         type: 'element.update',
         id: 'shape-1',
-        props: { keypoints: [0.5], path: 'M 200 100 0.5' },
+        props: { keypoints: [0.5], path: 'M 200 100 0.5', viewBox: [200, 100] },
       },
     ]);
   });

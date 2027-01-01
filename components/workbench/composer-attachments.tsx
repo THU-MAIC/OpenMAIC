@@ -89,6 +89,8 @@ type CardState =
       readonly reason: string;
       readonly brief: string;
       readonly retryable: boolean;
+      /** What the card says; that the upload failed when it is left out. */
+      readonly label?: string;
     }
   | { readonly kind: 'parsing'; readonly media: boolean }
   | {
@@ -96,8 +98,18 @@ type CardState =
       readonly reason: string;
       /** A host's sentence, which has no brief wording: it wraps instead. */
       readonly whole?: true;
+      /** The few words for a file no one can read, so nothing says it can still be sent. */
+      readonly unreadable?: string;
     }
   | { readonly kind: 'ready' };
+
+/** Why a file the host refused cannot be used: the host's sentence, or the general one. */
+function refusedSentence(
+  errorCode: string | undefined,
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  return hostErrorText(t, errorCode) ?? t('workspace.knowledgeBase.failure.refused.description');
+}
 
 function cardState(
   entry: ComposerAttachment,
@@ -120,9 +132,21 @@ function cardState(
   if (status === 'pending' || status === 'running') {
     return { kind: 'parsing', media: isMediaMime(entry.mime) };
   }
+  if (status === 'failed' && state?.reasonCode === 'refused') {
+    const reason = refusedSentence(state.errorCode, t);
+    const label = t('workspace.knowledgeBase.failure.refused.label');
+    return { kind: 'failed', reason, brief: reason, label, retryable: false };
+  }
   if (status === 'failed') {
     const host = hostErrorText(t, state?.errorCode)?.replace(/[\u3002.]$/u, '');
     if (host) return { kind: 'parse-failed', reason: host, whole: true };
+    if (state?.reasonCode === 'file_unreadable') {
+      return {
+        kind: 'parse-failed',
+        reason: t('workspace.knowledgeBase.failure.file_unreadable.description'),
+        unreadable: t('workspace.knowledgeBase.failure.file_unreadable.label'),
+      };
+    }
     return {
       kind: 'parse-failed',
       reason: t(
@@ -145,7 +169,7 @@ function statusText(
     case 'uploading':
       return t('toolbar.materialUploading', { percent: state.percent });
     case 'failed':
-      return t('workbench.material.uploadFailedShort');
+      return state.label ?? t('workbench.material.uploadFailedShort');
     case 'parse-failed':
       return t('workspace.knowledgeBase.status.failed');
     case 'parsing':
@@ -155,13 +179,14 @@ function statusText(
   }
 }
 
-/** A failed card's one line in its popover: why, and for a parse, that the file still goes. */
+/** A failed card's one line in its popover: why, and for a parse, that the file still goes if it can be read. */
 function failureLine(
   state: CardState,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   if (state.kind === 'failed') return state.reason;
   if (state.kind === 'parse-failed') {
+    if (state.unreadable) return state.reason;
     return t('workbench.material.parseFailedSendable', { reason: state.reason });
   }
   return '';
@@ -174,6 +199,7 @@ function failureBrief(
 ): string {
   if (state.kind === 'failed') return state.brief;
   if (state.kind === 'parse-failed') {
+    if (state.unreadable) return state.unreadable;
     return state.whole ? failureLine(state, t) : t('workbench.material.parseFailedBrief');
   }
   return '';
@@ -366,7 +392,7 @@ export function ComposerAttachments({
       size: entry.size,
       ...(state.kind === 'uploading'
         ? { caption: t('workbench.material.previewUploading', { percent: state.percent }) }
-        : state.kind === 'failed'
+        : entry.status === 'failed' && state.kind === 'failed'
           ? {
               caption: t('workbench.material.previewFailed', { reason: state.reason }),
               captionTone: 'error' as const,
@@ -471,6 +497,7 @@ export function blockSentence(
   block: AttachmentSendBlock,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
+  if (block.kind === 'refused') return refusedSentence(block.errorCode, t);
   return block.kind === 'failed'
     ? t('workbench.material.blockedFailed', { count: block.count })
     : t('workbench.material.blockedUploading', { count: block.count });

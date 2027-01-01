@@ -281,6 +281,19 @@ describe('sandbox recovery semantics', () => {
     await expect(service().reconcile(id)).rejects.toThrow('network');
     expect(row.state).toBe('running');
   });
+  it('keeps project credentials out of reservations and responses even on a provider error', async () => {
+    row.state = 'creating';
+    row.resource_id = null;
+    const secret = 'fake-private-value';
+    const launch = { hostname: 'models.example.org', envs: { OPENAI_API_KEY: secret } };
+    provider.create.mockRejectedValue(new Error(secret));
+    const result = await service().create(id, 'project', 'code', launch);
+    expect(provider.create).toHaveBeenCalledWith(id, 'code', launch);
+    expect(result.state).toBe('unknown');
+    expect(
+      JSON.stringify([result, store.reserve.mock.calls, store.transition.mock.calls]),
+    ).not.toContain(secret);
+  });
   it('retains unknown allocation instead of retrying create', async () => {
     row.state = 'creating';
     row.resource_id = null;

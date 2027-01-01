@@ -32,7 +32,8 @@ function applyMark(view: EditorView, markName: string, attrs?: Record<string, st
       if (!node.isInline || !node.isLeaf || !parent?.type.allowsMarkType(markType)) return;
       const start = Math.max(pos, from);
       const end = Math.min(pos + node.nodeSize, to);
-      tr.replaceWith(start, end, node.cut(start - pos, end - pos).mark(mark.addToSet(node.marks)));
+      const slice = node.isText ? node.cut(start - pos, end - pos) : node;
+      tr.replaceWith(start, end, slice.mark(mark.addToSet(node.marks)));
     });
     view.dispatch(tr);
     return;
@@ -63,11 +64,8 @@ function clearTextFormatting(view: EditorView) {
           // removeMark also visits enclosing inline nodes, including when its
           // range starts inside them. Replace just the selected leaf so undo
           // cannot restore a container mark onto its descendants.
-          tr.replaceWith(
-            from,
-            to,
-            node.cut(from - pos, to - pos).mark(type.removeFromSet(node.marks)),
-          );
+          const slice = node.isText ? node.cut(from - pos, to - pos) : node;
+          tr.replaceWith(from, to, slice.mark(type.removeFromSet(node.marks)));
         }
       });
     } else {

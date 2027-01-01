@@ -377,6 +377,26 @@ const ELEMENT_PICKER_SHIM = `<script data-iframe-element-picker-shim>
 })();
 </script>`;
 
+// Sandboxed frames can start with a zero or provisional viewport and miss
+// the native resize when layout settles. Re-run authored resize handlers from
+// inside the frame, once per usable viewport (not per content size change).
+const VIEWPORT_RESIZE_SHIM = `<script data-viewport-resize>
+document.addEventListener('DOMContentLoaded', function () {
+  var width, height;
+  function sync() {
+    var w = window.innerWidth, h = window.innerHeight;
+    if (w === width && h === height) return;
+    width = w;
+    height = h;
+    if (!w || !h) return;
+    window.dispatchEvent(new Event('resize'));
+  }
+  new ResizeObserver(function () {
+    window.requestAnimationFrame(sync);
+  }).observe(document.documentElement);
+}, { once: true });
+</script>`;
+
 /**
  * Patch embedded HTML to display correctly inside an iframe.
  *
@@ -396,7 +416,7 @@ const ELEMENT_PICKER_SHIM = `<script data-iframe-element-picker-shim>
 export function patchHtmlForIframe(
   html: string,
   observation?: ObservationIdentity,
-  options?: { processed?: boolean; mediaId?: string },
+  options?: { processed?: boolean; mediaId?: string; syncViewport?: boolean },
 ): string {
   if (!options?.processed) html = postProcessInteractiveHtml(html);
   const iframeCss = `<style data-iframe-patch>
@@ -425,6 +445,7 @@ export function patchHtmlForIframe(
     '\n' +
     STORAGE_SHIM +
     '\n' +
+    (options?.syncViewport ? VIEWPORT_RESIZE_SHIM : '') +
     (options?.mediaId ? mediaBridgeScript(options.mediaId) : '') +
     '\n' +
     iframeCss;

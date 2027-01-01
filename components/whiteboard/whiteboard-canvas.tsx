@@ -1,19 +1,16 @@
 'use client';
 
 import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  useEffect,
-  useLayoutEffect,
-  useCallback,
-  useMemo,
-  memo,
-  forwardRef,
-  useImperativeHandle,
 } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { useCanvasStore } from '@/lib/store/canvas';
-import { normalizeWhiteboardViewportRatio } from '@/lib/whiteboard/viewport';
 import {
   ElementTypes,
   type PPTElement,
@@ -23,14 +20,8 @@ import {
   type SlideTheme,
   type Whiteboard,
 } from '@openmaic/dsl';
-import { useI18n } from '@/lib/hooks/use-i18n';
 import { SLIDE_RENDERER_STYLES, SlideElement, SlideRendererProvider } from '@openmaic/renderer';
-import { useSceneData, useSceneSelector } from '@/lib/contexts/scene-context';
-import type { SceneContent } from '@/lib/types/stage';
-import {
-  useResolvedSlideMedia,
-  type ResolvedSlideMediaEntry,
-} from '@/components/slide-renderer/use-resolved-slide';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   PlaybackImageContent,
   PlaybackVideoContent,
@@ -39,71 +30,170 @@ import {
   SCREEN_ELEMENT_ID_PREFIX,
   maicElementIdAttributes,
 } from '@/components/slide-renderer/element-dom';
+import {
+  useResolvedSlideMedia,
+  type ResolvedSlideMediaEntry,
+} from '@/components/slide-renderer/use-resolved-slide';
+import { useSceneData, useSceneSelector } from '@/lib/contexts/scene-context';
+import { useI18n } from '@/lib/hooks/use-i18n';
+import { useCanvasStore } from '@/lib/store/canvas';
+import type { SceneContent } from '@/lib/types/stage';
+import { normalizeWhiteboardViewportRatio } from '@/lib/whiteboard/viewport';
 
-/**
- * The text color and font the board's elements fall back to when they set
- * neither: the current slide's theme, as on the slide itself.
- */
+const MIN_VIEW_ZOOM = 0.2;
+const MAX_VIEW_ZOOM = 5;
+const WHEEL_ZOOM_IN_RATIO = 1.1;
+const WHEEL_ZOOM_OUT_RATIO = 0.9;
+const RESET_ANIMATION_MS = 250;
+const MIN_EFFECTIVE_SCALE = 0.001;
+
 type WhiteboardTextTheme = Pick<SlideTheme, 'fontColor' | 'fontName'>;
 
-const FALLBACK_THEME: SlideTheme = {
+const DEFAULT_BOARD_THEME: SlideTheme = {
   backgroundColor: '#ffffff',
   themeColors: [],
   fontColor: '#333333',
   fontName: 'Microsoft YaHei',
 };
 
-type HostSlide = { readonly slideId: string; readonly theme: SlideTheme };
-
-function selectHostSlide(content: SceneContent): HostSlide {
-  return content?.type === 'slide'
-    ? { slideId: content.canvas.id, theme: content.canvas.theme ?? FALLBACK_THEME }
-    : { slideId: '', theme: FALLBACK_THEME };
+interface HostSlideInfo {
+  readonly slideId: string;
+  readonly theme: SlideTheme;
 }
 
-/** What the board's elements need from the scene that hosts it. */
-type WhiteboardElementHost = {
+interface WhiteboardElementHost {
   readonly media: Readonly<Record<string, ResolvedSlideMediaEntry>>;
   readonly sceneId: string;
   readonly slideId: string;
   readonly theme: WhiteboardTextTheme;
-};
+}
+
+interface ViewportMetrics {
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+  readonly containerWidth: number;
+  readonly containerHeight: number;
+  readonly containerScale: number;
+}
+
+interface ViewportTransform {
+  readonly zoom: number;
+  readonly panX: number;
+  readonly panY: number;
+}
+
+const IDENTITY_TRANSFORM: ViewportTransform = { zoom: 1, panX: 0, panY: 0 };
+
+function selectHostSlide(content: SceneContent): HostSlideInfo {
+  if (content?.type === 'slide') {
+    return {
+      slideId: content.canvas.id,
+      theme: content.canvas.theme ?? DEFAULT_BOARD_THEME,
+    };
+  }
+  return { slideId: '', theme: DEFAULT_BOARD_THEME };
+}
+
+function clampValue(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function clampZoom(zoom: number): number {
+  return clampValue(zoom, MIN_VIEW_ZOOM, MAX_VIEW_ZOOM);
+}
+
+function clampPanOffset(
+  panX: number,
+  panY: number,
+  zoom: number,
+  metrics: ViewportMetrics,
+): { x: number; y: number } {
+  const totalScale = Math.max(metrics.containerScale * zoom, MIN_EFFECTIVE_SCALE);
+  const limitX = metrics.canvasWidth / 2 + metrics.containerWidth / (2 * totalScale);
+  const limitY = metrics.canvasHeight / 2 + metrics.containerHeight / (2 * totalScale);
+  return {
+    x: clampValue(panX, -limitX, limitX),
+    y: clampValue(panY, -limitY, limitY),
+  };
+}
+
+function applyWheelZoom(
+  current: ViewportTransform,
+  deltaY: number,
+  cursorX: number,
+  cursorY: number,
+  metrics: ViewportMetrics,
+): ViewportTransform {
+  const factor = deltaY > 0 ? WHEEL_ZOOM_OUT_RATIO : WHEEL_ZOOM_IN_RATIO;
+  const nextZoom = clampZoom(current.zoom * factor);
+  const previousScale = Math.max(metrics.containerScale * current.zoom, MIN_EFFECTIVE_SCALE);
+  const nextScale = Math.max(metrics.containerScale * nextZoom, MIN_EFFECTIVE_SCALE);
+  const reciprocalDelta = 1 / nextScale - 1 / previousScale;
+
+  const targetPanX = current.panX + (cursorX - metrics.containerWidth / 2) * reciprocalDelta;
+  const targetPanY = current.panY + (cursorY - metrics.containerHeight / 2) * reciprocalDelta;
+  const clamped = clampPanOffset(targetPanX, targetPanY, nextZoom, metrics);
+
+  return { zoom: nextZoom, panX: clamped.x, panY: clamped.y };
+}
+
+function computeCanvasTransformCss(transform: ViewportTransform, metrics: ViewportMetrics): string {
+  const totalScale = metrics.containerScale * transform.zoom;
+  const offsetX =
+    (metrics.containerWidth - metrics.canvasWidth * totalScale) / 2 + transform.panX * totalScale;
+  const offsetY =
+    (metrics.containerHeight - metrics.canvasHeight * totalScale) / 2 + transform.panY * totalScale;
+  return `translate(${offsetX}px, ${offsetY}px) scale(${totalScale})`;
+}
+
+function measurePointerPairDistance(
+  pointers: ReadonlyMap<number, { x: number; y: number }>,
+): number {
+  const iterator = pointers.values();
+  const first = iterator.next().value;
+  const second = iterator.next().value;
+  if (!first || !second) {
+    return 0;
+  }
+  return Math.hypot(first.x - second.x, first.y - second.y);
+}
 
 export type WhiteboardCanvasHandle = {
   resetView: () => void;
-  /** Absolute zoom, clamped like the wheel. Available to touch-only layouts. */
+  /** Sets absolute zoom (clamped to the supported range) while keeping the viewport center anchored. */
   setZoom: (zoom: number) => void;
 };
 
-type InteractiveWhiteboardCanvasProps = {
-  canvasHeight: number;
-  canvasWidth: number;
-  containerWidth: number;
-  containerHeight: number;
-  containerScale: number;
-  elements: PPTElement[];
-  host: WhiteboardElementHost;
-  isClearing: boolean;
-  onViewModifiedChange?: (modified: boolean) => void;
-  onZoomChange?: (zoom: number) => void;
-  readyHintText: string;
-  readyText: string;
-};
+interface InteractiveWhiteboardCanvasProps {
+  readonly metrics: ViewportMetrics;
+  readonly elements: PPTElement[];
+  readonly host: WhiteboardElementHost;
+  readonly isClearing: boolean;
+  readonly onViewModifiedChange?: (modified: boolean) => void;
+  readonly onZoomChange?: (zoom: number) => void;
+  readonly readyHintText: string;
+  readonly readyText: string;
+}
 
-function AnimatedElementBase({
+function stopElementEventPropagation(event: React.SyntheticEvent) {
+  event.stopPropagation();
+}
+
+function AnimatedBoardElement({
   element,
   host,
   index,
   isClearing,
   totalElements,
 }: {
-  element: PPTElement;
-  host: WhiteboardElementHost;
-  index: number;
-  isClearing: boolean;
-  totalElements: number;
+  readonly element: PPTElement;
+  readonly host: WhiteboardElementHost;
+  readonly index: number;
+  readonly isClearing: boolean;
+  readonly totalElements: number;
 }) {
   const { media, sceneId, slideId, theme } = host;
+
   const renderImage = useCallback(
     (image: PPTImageElement, _src: string, defaultContent: React.ReactNode) => (
       <PlaybackImageContent
@@ -116,6 +206,7 @@ function AnimatedElementBase({
     ),
     [media, sceneId, slideId],
   );
+
   const renderVideo = useCallback(
     (video: PPTVideoElement) => (
       <PlaybackVideoContent
@@ -127,8 +218,9 @@ function AnimatedElementBase({
     ),
     [media, sceneId, slideId],
   );
+
   const clearDelay = isClearing ? (totalElements - 1 - index) * 0.055 : 0;
-  const clearRotate = isClearing ? (index % 2 === 0 ? 1 : -1) * (2 + index * 0.4) : 0;
+  const clearRotation = isClearing ? (index % 2 === 0 ? 1 : -1) * (2 + index * 0.4) : 0;
   const isSelectable = element.type === ElementTypes.TEXT || element.type === ElementTypes.CODE;
 
   return (
@@ -141,7 +233,7 @@ function AnimatedElementBase({
               opacity: 0,
               scale: 0.35,
               y: -35,
-              rotate: clearRotate,
+              rotate: clearRotation,
               filter: 'blur(8px)',
               transition: {
                 duration: 0.38,
@@ -174,8 +266,8 @@ function AnimatedElementBase({
         className={isSelectable ? 'select-text cursor-text' : undefined}
         style={{ pointerEvents: isClearing ? 'none' : 'auto' }}
         {...maicElementIdAttributes(element.id)}
-        onPointerDown={isSelectable ? (e) => e.stopPropagation() : undefined}
-        onDoubleClick={isSelectable ? (e) => e.stopPropagation() : undefined}
+        onPointerDown={isSelectable ? stopElementEventPropagation : undefined}
+        onDoubleClick={isSelectable ? stopElementEventPropagation : undefined}
       >
         <SlideElement
           elementInfo={element}
@@ -193,23 +285,16 @@ function AnimatedElementBase({
   );
 }
 
-// Memoized so whiteboard pan/zoom state changes (which rerender the parent
-// on every pointer/wheel event) do not cascade into SlideElement rerenders.
-// Without this, motion's projection system inside CodeLineRow remeasures
-// against the panning parent transform and animates the diff, making code
-// content visibly lag behind the surrounding element box during a pan.
-const AnimatedElement = memo(AnimatedElementBase);
+// Keep elements memoized across pan/zoom state updates so renderer animations
+// do not re-measure against transient viewport transform changes.
+const MemoizedBoardElement = memo(AnimatedBoardElement);
 
 const InteractiveWhiteboardCanvas = forwardRef<
   WhiteboardCanvasHandle,
   InteractiveWhiteboardCanvasProps
 >(function InteractiveWhiteboardCanvas(
   {
-    canvasHeight,
-    canvasWidth,
-    containerWidth,
-    containerHeight,
-    containerScale,
+    metrics,
     elements,
     host,
     isClearing,
@@ -220,133 +305,128 @@ const InteractiveWhiteboardCanvas = forwardRef<
   },
   ref,
 ) {
-  const [viewZoom, setViewZoom] = useState(1);
-  const [panX, setPanX] = useState(0);
-  const [panY, setPanY] = useState(0);
+  const [transform, setTransform] = useState<ViewportTransform>(IDENTITY_TRANSFORM);
   const [isPanning, setIsPanning] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
-  const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
-  const prevElementsLengthRef = useRef(elements.length);
-  const resetTimerRef = useRef<number | null>(null);
+
   const viewportRef = useRef<HTMLDivElement>(null);
+  const activePointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const dragOriginRef = useRef({ clientX: 0, clientY: 0, panX: 0, panY: 0 });
+  const pinchGestureRef = useRef<{ initialDistance: number; initialZoom: number } | null>(null);
+  const previousElementCountRef = useRef(elements.length);
+  const resetTimerRef = useRef<number | null>(null);
 
-  const isViewModified = viewZoom !== 1 || panX !== 0 || panY !== 0;
-
-  // Zoom-aware pan boundary: ensure at least an edge of the canvas stays visible
-  const clampPan = useCallback(
-    (x: number, y: number, zoom: number) => {
-      const totalScale = containerScale * zoom;
-      const maxPanX = canvasWidth / 2 + containerWidth / (2 * totalScale);
-      const maxPanY = canvasHeight / 2 + containerHeight / (2 * totalScale);
-      return {
-        x: Math.max(-maxPanX, Math.min(maxPanX, x)),
-        y: Math.max(-maxPanY, Math.min(maxPanY, y)),
-      };
-    },
-    [canvasWidth, canvasHeight, containerWidth, containerHeight, containerScale],
-  );
+  const isViewModified =
+    transform.zoom !== IDENTITY_TRANSFORM.zoom ||
+    transform.panX !== IDENTITY_TRANSFORM.panX ||
+    transform.panY !== IDENTITY_TRANSFORM.panY;
 
   useLayoutEffect(() => {
-    // Reconcile persisted pan before paint when a resize changes the visible bounds.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- pan is constrained by measured viewport geometry
-    setPanX((x) => clampPan(x, 0, viewZoom).x);
-    setPanY((y) => clampPan(0, y, viewZoom).y);
-  }, [clampPan, viewZoom]);
+    // Re-clamp pan before paint whenever viewport or canvas geometry changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pan must stay within measured bounds
+    setTransform((prev) => {
+      const clamped = clampPanOffset(prev.panX, prev.panY, prev.zoom, metrics);
+      if (clamped.x === prev.panX && clamped.y === prev.panY) {
+        return prev;
+      }
+      return { ...prev, panX: clamped.x, panY: clamped.y };
+    });
+  }, [metrics]);
 
   const setCenteredZoom = useCallback(
-    (zoom: number) => {
-      const nextZoom = Math.min(5, Math.max(0.2, zoom));
-      setViewZoom(nextZoom);
-      setPanX((x) => clampPan(x, 0, nextZoom).x);
-      setPanY((y) => clampPan(0, y, nextZoom).y);
+    (requestedZoom: number) => {
+      const nextZoom = clampZoom(requestedZoom);
+      setTransform((prev) => {
+        const clamped = clampPanOffset(prev.panX, prev.panY, nextZoom, metrics);
+        return { zoom: nextZoom, panX: clamped.x, panY: clamped.y };
+      });
     },
-    [clampPan],
+    [metrics],
   );
 
   const resetView = useCallback((animate: boolean) => {
     setIsPanning(false);
     setIsResetting(animate);
-    setViewZoom(1);
-    setPanX(0);
-    setPanY(0);
+    setTransform(IDENTITY_TRANSFORM);
 
-    if (resetTimerRef.current) {
+    if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current);
       resetTimerRef.current = null;
     }
 
-    if (!animate) {
-      return;
+    if (animate) {
+      resetTimerRef.current = window.setTimeout(() => {
+        setIsResetting(false);
+        resetTimerRef.current = null;
+      }, RESET_ANIMATION_MS);
     }
-
-    resetTimerRef.current = window.setTimeout(() => {
-      setIsResetting(false);
-      resetTimerRef.current = null;
-    }, 250);
   }, []);
 
   useImperativeHandle(
     ref,
     () => ({
       resetView: () => resetView(true),
-      // Keep the centre anchored unless the existing pan boundary is reached.
       setZoom: setCenteredZoom,
     }),
     [resetView, setCenteredZoom],
   );
 
-  // Notify parent when view modified state changes
   useEffect(() => {
     onViewModifiedChange?.(isViewModified);
   }, [isViewModified, onViewModifiedChange]);
 
   useEffect(() => {
-    onZoomChange?.(viewZoom);
-  }, [viewZoom, onZoomChange]);
-
-  // Always-on drag/pan — no toggle needed. A second finger switches to pinch
-  // zoom, which is the only way to reach zoom on a touch screen: the wheel
-  // handler cannot fire there. Pinch zooms about the view centre.
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const pinchRef = useRef<{ distance: number; zoom: number } | null>(null);
+    onZoomChange?.(transform.zoom);
+  }, [transform.zoom, onZoomChange]);
 
   const handlePointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      if (e.button !== 0) {
+    (event: React.PointerEvent) => {
+      if (event.button !== 0) {
         return;
       }
 
-      e.preventDefault();
+      event.preventDefault();
       window.getSelection()?.removeAllRanges();
-      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 
-      if (pointersRef.current.size === 2) {
-        const [a, b] = [...pointersRef.current.values()];
-        pinchRef.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: viewZoom };
+      const pointers = activePointersRef.current;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+
+      if (pointers.size === 2) {
+        pinchGestureRef.current = {
+          initialDistance: measurePointerPairDistance(pointers),
+          initialZoom: transform.zoom,
+        };
         setIsPanning(false);
         return;
       }
-      if (pointersRef.current.size > 2) return;
+      if (pointers.size > 2) {
+        return;
+      }
 
       setIsPanning(true);
-      panStartRef.current = { x: e.clientX, y: e.clientY, panX, panY };
+      dragOriginRef.current = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        panX: transform.panX,
+        panY: transform.panY,
+      };
     },
-    [panX, panY, viewZoom],
+    [transform.panX, transform.panY, transform.zoom],
   );
 
   const handlePointerMove = useCallback(
-    (e: React.PointerEvent) => {
-      if (pointersRef.current.has(e.pointerId)) {
-        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    (event: React.PointerEvent) => {
+      const pointers = activePointersRef.current;
+      if (pointers.has(event.pointerId)) {
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       }
 
-      const pinch = pinchRef.current;
-      if (pinch && pointersRef.current.size >= 2) {
-        const [a, b] = [...pointersRef.current.values()];
-        const distance = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch.distance > 0) {
-          setCenteredZoom((pinch.zoom * distance) / pinch.distance);
+      const pinch = pinchGestureRef.current;
+      if (pinch && pointers.size >= 2) {
+        const currentDistance = measurePointerPairDistance(pointers);
+        if (pinch.initialDistance > 0) {
+          setCenteredZoom((pinch.initialZoom * currentDistance) / pinch.initialDistance);
         }
         return;
       }
@@ -355,93 +435,74 @@ const InteractiveWhiteboardCanvas = forwardRef<
         return;
       }
 
-      const dx = e.clientX - panStartRef.current.x;
-      const dy = e.clientY - panStartRef.current.y;
-      // Convert screen-space drag to canvas-space (accounts for both container scale and zoom)
-      const effectiveScale = Math.max(containerScale * viewZoom, 0.001);
+      const deltaX = event.clientX - dragOriginRef.current.clientX;
+      const deltaY = event.clientY - dragOriginRef.current.clientY;
+      const effectiveScale = Math.max(metrics.containerScale * transform.zoom, MIN_EFFECTIVE_SCALE);
 
-      const newPanX = panStartRef.current.panX + dx / effectiveScale;
-      const newPanY = panStartRef.current.panY + dy / effectiveScale;
-      const clamped = clampPan(newPanX, newPanY, viewZoom);
-      setPanX(clamped.x);
-      setPanY(clamped.y);
+      const candidateX = dragOriginRef.current.panX + deltaX / effectiveScale;
+      const candidateY = dragOriginRef.current.panY + deltaY / effectiveScale;
+      const clamped = clampPanOffset(candidateX, candidateY, transform.zoom, metrics);
+
+      setTransform((prev) =>
+        prev.panX === clamped.x && prev.panY === clamped.y
+          ? prev
+          : { ...prev, panX: clamped.x, panY: clamped.y },
+      );
     },
-    [containerScale, viewZoom, isPanning, clampPan, setCenteredZoom],
+    [isPanning, metrics, setCenteredZoom, transform.zoom],
   );
 
-  const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+  const handlePointerEnd = useCallback((event: React.PointerEvent) => {
+    const target = event.currentTarget as HTMLElement;
+    if (target.hasPointerCapture(event.pointerId)) {
+      target.releasePointerCapture(event.pointerId);
     }
 
-    pointersRef.current.delete(e.pointerId);
-    if (pointersRef.current.size < 2) pinchRef.current = null;
+    const pointers = activePointersRef.current;
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) {
+      pinchGestureRef.current = null;
+    }
     setIsPanning(false);
   }, []);
 
-  // Zoom toward cursor
   useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) {
+    const viewport = viewportRef.current;
+    if (!viewport) {
       return;
     }
 
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
       if (elements.length === 0) {
         return;
       }
-
-      const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-
-      setViewZoom((prevZoom) => {
-        const newZoom = Math.min(5, Math.max(0.2, prevZoom * zoomFactor));
-
-        // Adjust pan to keep the point under the cursor stationary
-        const rect = el.getBoundingClientRect();
-        const cursorX = e.clientX - rect.left;
-        const cursorY = e.clientY - rect.top;
-
-        const oldScale = containerScale * prevZoom;
-        const newScale = containerScale * newZoom;
-        const scaleDiff = 1 / newScale - 1 / oldScale;
-
-        setPanX((prevPanX) => {
-          const newPanX = prevPanX + (cursorX - containerWidth / 2) * scaleDiff;
-          const maxPX = canvasWidth / 2 + containerWidth / (2 * newScale);
-          return Math.max(-maxPX, Math.min(maxPX, newPanX));
-        });
-
-        setPanY((prevPanY) => {
-          const newPanY = prevPanY + (cursorY - containerHeight / 2) * scaleDiff;
-          const maxPY = canvasHeight / 2 + containerHeight / (2 * newScale);
-          return Math.max(-maxPY, Math.min(maxPY, newPanY));
-        });
-
-        return newZoom;
-      });
+      const rect = viewport.getBoundingClientRect();
+      const cursorX = event.clientX - rect.left;
+      const cursorY = event.clientY - rect.top;
+      setTransform((prev) => applyWheelZoom(prev, event.deltaY, cursorX, cursorY, metrics));
     };
 
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [elements.length, containerScale, containerWidth, containerHeight, canvasWidth, canvasHeight]);
+    viewport.addEventListener('wheel', handleWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', handleWheel);
+  }, [elements.length, metrics]);
 
   useEffect(() => {
     return () => {
-      if (resetTimerRef.current) {
+      if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
       }
     };
   }, []);
 
   useEffect(() => {
-    const prevLength = prevElementsLengthRef.current;
-    const nextLength = elements.length;
-    prevElementsLengthRef.current = nextLength;
+    const prevCount = previousElementCountRef.current;
+    const nextCount = elements.length;
+    previousElementCountRef.current = nextCount;
 
-    const clearedBoard = prevLength > 0 && nextLength === 0;
-    const firstContentLoaded = prevLength === 0 && nextLength > 0;
-    if (!clearedBoard && !firstContentLoaded) {
+    const transitionedEmpty =
+      (prevCount > 0 && nextCount === 0) || (prevCount === 0 && nextCount > 0);
+    if (!transitionedEmpty) {
       return;
     }
 
@@ -458,42 +519,34 @@ const InteractiveWhiteboardCanvas = forwardRef<
   }, [elements.length, resetView]);
 
   const handleDoubleClick = useCallback(
-    (e?: React.MouseEvent) => {
-      e?.preventDefault();
+    (event?: React.MouseEvent) => {
+      event?.preventDefault();
       resetView(true);
     },
     [resetView],
   );
 
-  // Canvas position: centered in workspace, offset by pan, scaled by containerScale * viewZoom
-  const totalScale = containerScale * viewZoom;
-  const canvasScreenX = (containerWidth - canvasWidth * totalScale) / 2 + panX * totalScale;
-  const canvasScreenY = (containerHeight - canvasHeight * totalScale) / 2 + panY * totalScale;
-  const canvasTransform = `translate(${canvasScreenX}px, ${canvasScreenY}px) scale(${totalScale})`;
+  const canvasTransform = computeCanvasTransformCss(transform, metrics);
 
   return (
-    /* Viewport — fills workspace, handles pointer events, no clipping */
     <div
       ref={viewportRef}
       className="w-full h-full relative select-none"
       style={{
         cursor: isPanning ? 'grabbing' : 'grab',
-        // Let the pointer handlers own touch: a second finger is a pinch, not a
-        // browser scroll or page zoom.
         touchAction: 'none',
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
       onDoubleClick={handleDoubleClick}
     >
-      {/* Bounded canvas — white background, positioned and scaled. No overflow-hidden so elements can spill into transparent space. */}
       <div
         className="absolute bg-white shadow-2xl rounded-lg border border-gray-200 dark:border-gray-600"
         style={{
-          width: canvasWidth,
-          height: canvasHeight,
+          width: metrics.canvasWidth,
+          height: metrics.canvasHeight,
           left: 0,
           top: 0,
           transform: canvasTransform,
@@ -501,7 +554,6 @@ const InteractiveWhiteboardCanvas = forwardRef<
           transition: isResetting ? 'transform 0.25s ease-out' : undefined,
         }}
       >
-        {/* Empty state placeholder */}
         <AnimatePresence>
           {elements.length === 0 && !isClearing && (
             <motion.div
@@ -522,11 +574,10 @@ const InteractiveWhiteboardCanvas = forwardRef<
           )}
         </AnimatePresence>
 
-        {/* Content layer — elements rendered at their raw coordinates */}
         <div className="absolute inset-0">
           <AnimatePresence mode="popLayout">
             {elements.map((element, index) => (
-              <AnimatedElement
+              <MemoizedBoardElement
                 key={element.id}
                 element={element}
                 host={host}
@@ -542,15 +593,13 @@ const InteractiveWhiteboardCanvas = forwardRef<
   );
 });
 
-/**
- * Whiteboard canvas with pan, zoom, auto-fit, and bounded viewport.
- */
 export type WhiteboardCanvasProps = {
   whiteboard?: Whiteboard | null;
   onViewModifiedChange?: (modified: boolean) => void;
   onZoomChange?: (zoom: number) => void;
 };
 
+/** Interactive whiteboard surface with pan, cursor-anchored wheel zoom, pinch zoom, and auto-fit. */
 export const WhiteboardCanvas = forwardRef<WhiteboardCanvasHandle, WhiteboardCanvasProps>(
   function WhiteboardCanvas({ whiteboard, onViewModifiedChange, onZoomChange }, ref) {
     const { t } = useI18n();
@@ -559,19 +608,13 @@ export const WhiteboardCanvas = forwardRef<WhiteboardCanvasHandle, WhiteboardCan
     const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
 
     const { sceneId } = useSceneData();
-    const { slideId, theme } = useSceneSelector<SceneContent, HostSlide>(selectHostSlide);
+    const { slideId, theme } = useSceneSelector<SceneContent, HostSlideInfo>(selectHostSlide);
 
     const rawElements = whiteboard?.elements;
-
     const canvasWidth = whiteboard?.viewportSize ?? 1000;
-    // viewportRatio is height/width; normalize into the plausible band so an
-    // inverted persisted ratio (16:9 written as width/height) can never render
-    // a sheet taller than it is wide, even if it bypassed the runtime repair.
     const viewportRatio = normalizeWhiteboardViewportRatio(whiteboard?.viewportRatio ?? 0.5625);
     const canvasHeight = canvasWidth * viewportRatio;
 
-    // The board is drawn by the slide renderer, so it is given to it as a
-    // slide: the scene's theme, and media resolved the way a slide's is.
     const boardSlide = useMemo<Slide>(
       () => ({
         id: whiteboard?.id ?? 'whiteboard',
@@ -582,8 +625,10 @@ export const WhiteboardCanvas = forwardRef<WhiteboardCanvasHandle, WhiteboardCan
       }),
       [whiteboard?.id, canvasWidth, viewportRatio, theme, rawElements],
     );
+
     const resolved = useResolvedSlideMedia(boardSlide);
     const elements = resolved.slide.elements;
+
     const host = useMemo<WhiteboardElementHost>(
       () => ({
         media: resolved.byElementId,
@@ -594,10 +639,19 @@ export const WhiteboardCanvas = forwardRef<WhiteboardCanvasHandle, WhiteboardCan
       [resolved.byElementId, sceneId, slideId, theme.fontColor, theme.fontName],
     );
 
-    const containerScale = useMemo(() => {
-      if (containerSize.width === 0 || containerSize.height === 0) return 1;
-      return Math.min(containerSize.width / canvasWidth, containerSize.height / canvasHeight);
-    }, [containerSize.width, containerSize.height, canvasWidth, canvasHeight]);
+    const metrics = useMemo<ViewportMetrics>(() => {
+      const containerScale =
+        containerSize.width === 0 || containerSize.height === 0
+          ? 1
+          : Math.min(containerSize.width / canvasWidth, containerSize.height / canvasHeight);
+      return {
+        canvasWidth,
+        canvasHeight,
+        containerWidth: containerSize.width,
+        containerHeight: containerSize.height,
+        containerScale,
+      };
+    }, [canvasHeight, canvasWidth, containerSize.height, containerSize.width]);
 
     useEffect(() => {
       const container = containerRef.current;
@@ -615,8 +669,6 @@ export const WhiteboardCanvas = forwardRef<WhiteboardCanvasHandle, WhiteboardCan
         }
       });
       observer.observe(container);
-
-      // Initial measurement
       setContainerSize({ width: container.clientWidth, height: container.clientHeight });
 
       return () => observer.disconnect();
@@ -628,11 +680,7 @@ export const WhiteboardCanvas = forwardRef<WhiteboardCanvasHandle, WhiteboardCan
         <SlideRendererProvider slide={resolved.slide} classroomSizing>
           <InteractiveWhiteboardCanvas
             ref={ref}
-            canvasHeight={canvasHeight}
-            canvasWidth={canvasWidth}
-            containerWidth={containerSize.width}
-            containerHeight={containerSize.height}
-            containerScale={containerScale}
+            metrics={metrics}
             elements={elements}
             host={host}
             isClearing={isClearing}

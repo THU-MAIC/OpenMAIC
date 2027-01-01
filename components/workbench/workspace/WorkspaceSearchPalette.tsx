@@ -41,6 +41,7 @@ import { useTheme } from '@/lib/hooks/use-theme';
 import { supportedLocales } from '@/lib/i18n';
 import {
   shellDestination,
+  useIsHidden,
   useWorkbenchShellExtensions,
   type WorkbenchShellIcon,
 } from '@/lib/workbench/shell-extensions';
@@ -134,6 +135,8 @@ export function WorkspaceSearchPalette({
   const { t, setLocale } = useI18n();
   const { setTheme } = useTheme();
   const extensions = useWorkbenchShellExtensions();
+  const libraryHidden = useIsHidden('library');
+  const settingsHidden = useIsHidden('settings');
   const creation = shellDestination(extensions, 'newSessionView');
   // A phone has no keyboard: the chord is a claim it cannot keep, so the row
   // shows no hint below `md` (the element is hidden by CSS, which also keeps
@@ -147,7 +150,7 @@ export function WorkspaceSearchPalette({
   // group says it is searching.
   const [answer, setAnswer] = useState<MaterialAnswer | null>(null);
   useEffect(() => {
-    if (!open || !trimmed) return;
+    if (!open || !trimmed || libraryHidden) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       searchMaterialLibrary(trimmed, controller.signal).then(
@@ -161,7 +164,7 @@ export function WorkspaceSearchPalette({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, trimmed]);
+  }, [open, trimmed, libraryHidden]);
 
   // ── Conversations and courses: filtered in place ────────────────────
   const folderNames = useMemo(
@@ -201,7 +204,7 @@ export function WorkspaceSearchPalette({
   const materialRows =
     current && 'materials' in current ? current.materials.slice(0, GROUP_LIMIT) : [];
   const materialsFailed = !!current && 'failed' in current;
-  const materialsPending = !!trimmed && !current;
+  const materialsPending = !!trimmed && !current && !libraryHidden;
   const nothing =
     !!trimmed &&
     !materialsPending &&
@@ -235,22 +238,30 @@ export function WorkspaceSearchPalette({
         primary: true,
         run: () => onOpenView(coursesView),
       },
-      {
-        id: 'library',
-        label: t('workspace.knowledgeBase.title'),
-        icon: Library,
-        keywords: ['knowledge base', 'knowledge', 'library', 'materials', '知识库', '资料'],
-        primary: true,
-        run: () => onOpenView(libraryView),
-      },
-      {
-        id: 'settings',
-        label: t('settings.title'),
-        icon: Settings,
-        keywords: ['settings', 'preferences', 'models', 'providers', '设置', '模型', '偏好'],
-        primary: true,
-        run: onOpenSettings,
-      },
+      ...(libraryHidden
+        ? []
+        : [
+            {
+              id: 'library',
+              label: t('workspace.knowledgeBase.title'),
+              icon: Library,
+              keywords: ['knowledge base', 'knowledge', 'library', 'materials', '知识库', '资料'],
+              primary: true,
+              run: () => onOpenView(libraryView),
+            },
+          ]),
+      ...(settingsHidden
+        ? []
+        : [
+            {
+              id: 'settings',
+              label: t('settings.title'),
+              icon: Settings,
+              keywords: ['settings', 'preferences', 'models', 'providers', '设置', '模型', '偏好'],
+              primary: true,
+              run: onOpenSettings,
+            },
+          ]),
       ...(['light', 'dark', 'system'] as const).map(
         (value): PaletteAction => ({
           id: `theme-${value}`,
@@ -293,7 +304,9 @@ export function WorkspaceSearchPalette({
     coursesView,
     extensions.navItems,
     creation,
+    libraryHidden,
     libraryView,
+    settingsHidden,
     newChatHint,
     onNewSession,
     onOpenSettings,

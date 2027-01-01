@@ -13,12 +13,13 @@ test('classroom measurements match playback and always release the temporary can
         import { createElement as h } from 'react';
         import { createRoot } from 'react-dom/client';
         import { flushSync } from 'react-dom';
-        import { SlideCanvas, SlideRendererProvider, measureClassroomText } from '../dist/index.js';
+        import { SlideCanvas, SlideRendererProvider, measureClassroomText, measureClassroomTextMetrics } from '../dist/index.js';
         import 'katex/dist/katex.min.css';
         const root = createRoot(document.getElementById('play'));
         window.play = slide => flushSync(() => root.render(h(SlideRendererProvider,
           { slide, classroomSizing: true }, h(SlideCanvas, { slide, scale: 1 }))));
         window.measure = measureClassroomText;
+        window.metrics = measureClassroomTextMetrics;
       `,
     },
     define: { 'process.env.NODE_ENV': '"production"' },
@@ -195,18 +196,24 @@ test('classroom measurements match playback and always release the temporary can
           '<p><span style="display:inline-block;width:200px;height:8px;background:black"></span></p>',
         ],
         ['list', '<ol style="font-size:40px"><li>First</li><li>Second</li></ol>'],
+        ['inside', '<ol><li style="list-style-position:inside">First</li></ol>'],
         ['plain', '<ol style="list-style-type:none"><li>First</li></ol>'],
         ['root', '<p><span data-inline-math="\\sqrt{2}">root</span></p>'],
       ].map(([id, content]) => ({ ...slide.elements[0], id, content, width: 75, height: 160 }));
       const sample = { ...slide, elements };
       const layouts = await window.measure(sample, new Set(elements.map((e) => e.id)));
+      const metrics = await window.metrics(sample, new Set(['plain', 'inside']));
       window.play(sample);
       await document.fonts.ready;
       const frame = document.querySelector('#slide-element-rule .base-element-text');
       const ruleRight =
         frame.querySelector('.katex').getBoundingClientRect().right -
         frame.getBoundingClientRect().right;
-      return { layouts: Object.fromEntries(layouts), ruleRight };
+      return {
+        layouts: Object.fromEntries(layouts),
+        metrics: Object.fromEntries(metrics),
+        ruleRight,
+      };
     }, slide);
     const { layouts, ruleRight } = result;
     assert.ok(ruleRight > 100);
@@ -214,9 +221,92 @@ test('classroom measurements match playback and always release the temporary can
     assert.equal(layouts.block.right, 135);
     assert.equal(layouts.list, undefined);
     assert.ok(layouts.plain);
+    assert.ok(layouts.inside);
+    assert.deepEqual(result.metrics, { plain: layouts.plain, inside: layouts.inside });
     // The wide, clipped SVG inside the radical must not count as overflow.
     assert.equal(layouts.root.right, 0);
   });
+
+  await t.test(
+    'outside markers allow a stable text height but no overflow assertions',
+    async () => {
+      const rows = await page.evaluate(async (slide) => {
+        const [text, , shape] = slide.elements;
+        const rows = [];
+        for (const count of [1, 5, 1]) {
+          const items = '<li><p>Water and ice</p></li>'.repeat(count);
+          const ul = '<ul>' + items + '</ul>';
+          const ol = '<ol>' + items + '</ol>';
+          const elements = [
+            text,
+            { ...text, id: 'bullets', content: ul },
+            { ...text, id: 'numbers', content: ol },
+            { ...text, id: 'mixed', content: '<p>Title</p>' + ul + ol },
+            { ...shape, text: { ...shape.text, content: ol } },
+            { ...text, id: 'vertical', content: ul, vertical: true },
+          ];
+          const sample = { ...slide, elements };
+          const before = JSON.stringify(sample);
+          const ids = new Set(elements.map((el) => el.id));
+          const complete = await window.measure(sample, ids);
+          const metrics = await window.metrics(sample, ids);
+          window.play(sample);
+          await document.fonts.ready;
+          const expected = Object.fromEntries(complete);
+          for (const id of ['bullets', 'numbers', 'mixed']) {
+            const box = document.querySelector('#slide-element-' + id + ' .element-content');
+            expected[id] = { naturalHeight: Math.ceil(box.getBoundingClientRect().height) };
+          }
+          rows.push({
+            complete: [...complete.keys()],
+            actual: Object.fromEntries(metrics),
+            expected,
+            unchanged: JSON.stringify(sample) === before,
+          });
+        }
+        return rows;
+      }, slide);
+      for (const row of rows) {
+        assert.deepEqual(row.complete, ['text']);
+        assert.deepEqual(row.actual, row.expected);
+        assert.ok(row.unchanged);
+      }
+      for (const id of ['bullets', 'numbers', 'mixed']) {
+        assert.ok(rows[1].actual[id].naturalHeight > rows[0].actual[id].naturalHeight);
+        assert.deepEqual(rows[2].actual[id], rows[0].actual[id]);
+      }
+      assert.equal(await page.locator('body > div:not(#play)').count(), 0);
+    },
+  );
+
+  await t.test(
+    'a list changing height between frames leaves stable siblings measurable',
+    async () => {
+      const ids = await page.evaluate(async (slide) => {
+        const list = { ...slide.elements[0], content: '<ul><li>First</li></ul>' };
+        const elements = ['stable', 'changing'].map((id) => ({ ...list, id }));
+        let frame;
+        let tall = false;
+        const resize = () => {
+          const box = document.querySelector('#layout-probe-changing .element-content');
+          tall = !tall;
+          if (box) box.style.paddingBottom = tall ? '40px' : '10px';
+          frame = requestAnimationFrame(resize);
+        };
+        resize();
+        try {
+          const metrics = await window.metrics(
+            { ...slide, elements },
+            new Set(['stable', 'changing']),
+          );
+          return [...metrics.keys()];
+        } finally {
+          cancelAnimationFrame(frame);
+        }
+      }, slide);
+      assert.deepEqual(ids, ['stable']);
+    },
+  );
 
   await t.test('missing browser APIs leave no mounted probe or page errors', async () => {
     for (const key of ['requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver']) {

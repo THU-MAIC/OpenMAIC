@@ -24,4 +24,27 @@ describe('BaseImageElement', () => {
     expect(html).toContain('loading="lazy"');
     expect(html).toContain('decoding="async"');
   });
+
+  it('applies soft-edge feather masks, color masks, and custom renderImage slots', () => {
+    const html = renderToStaticMarkup(
+      createElement(BaseImageElement, {
+        elementInfo: {
+          ...imageElement,
+          softEdge: 12,
+          colorMask: 'rgba(0, 0, 0, 0.25)',
+        },
+      }),
+    );
+    expect(html).toContain('data-soft-edge="12"');
+    expect(html).toContain('mask-image:linear-gradient(to right');
+    expect(html).toContain('background-color:rgba(0, 0, 0, 0.25)');
+
+    const suppressed = renderToStaticMarkup(
+      createElement(BaseImageElement, {
+        elementInfo: imageElement,
+        renderImage: () => null,
+      }),
+    );
+    expect(suppressed).not.toContain('<img');
+  });
 });

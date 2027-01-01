@@ -4,8 +4,9 @@
  * a fake, behind its HTTP API.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
-import { createServer, request as httpRequest, type Server } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,10 +14,11 @@ import path from 'node:path';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { ConnectionFile } from '@/runtime/contract/generated/sdk';
+import { createRuntimeClient, type ConnectionFile } from '@/runtime/contract/generated/sdk';
 
 import { closeLoopbackServers } from '../helpers/loopback-servers';
 import { startFakeModel, type AgentTurn } from '../kernel/server/_model';
+import { startDatabaseProxy, type DatabaseProxy } from './_database-proxy';
 
 const SCHEMA = 'openmaic_cli_smoke_test';
 const BOOT_TIMEOUT_MS = 90_000;
@@ -57,6 +59,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
   let file: string;
   let env: Record<string, string>;
   let admin: Pool;
+  /** Between the runtime and PostgreSQL. */
+  let database: DatabaseProxy;
   const children = new Map<ChildProcess, Promise<unknown>>();
   /** Every local token there was: none may be printed. */
   const tokens: string[] = [];
@@ -171,7 +175,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
         '',
       ].join('\n'),
     );
-    const databaseUrl = new URL(process.env.PG_CONTRACT_URL!);
+    database = await startDatabaseProxy(process.env.PG_CONTRACT_URL!);
+    const databaseUrl = new URL(database.url);
     databaseUrl.searchParams.set('options', `-c search_path=${SCHEMA}`);
     env = {
       PATH: process.env.PATH ?? '',
@@ -195,6 +200,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     for (const child of children.keys()) child.kill('SIGTERM');
     await Promise.all(children.values());
     await closeLoopbackServers();
+    await database?.close();
     await admin?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await admin?.end();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -207,6 +213,35 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
       lines: [{ status: 'already_running', url, pid, connectionFile: file }],
     });
   });
+
+  it('reads programming samples and refuses an unknown study without provisioning a sandbox', async () => {
+    const samples = await finished(['studies', 'samples']);
+    expect(samples.code).toBe(0);
+    expect(samples.lines[0]?.samples).toContainEqual(
+      expect.objectContaining({ ref: expect.objectContaining({ id: expect.any(String) }) }),
+    );
+    const missing = await finished(['studies', 'show', '00000000-0000-0000-0000-000000000000']);
+    expect(missing.code).toBe(4);
+    expect(missing.stderr).toContain('PBL_NOT_FOUND');
+  }, 30_000);
+
+  it('sends a guided message and requires confirmation before a restart', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const turn = await finished([
+      'studies',
+      'message',
+      id,
+      'map',
+      'Where next?',
+      '--revision',
+      '1',
+    ]);
+    expect(turn.code).toBe(4);
+    expect(turn.stderr).toContain('PBL_NOT_FOUND');
+    const restart = await finished(['studies', 'restart', id, '--revision', '1']);
+    expect(restart.code).toBe(2);
+    expect(restart.stderr).toContain('--yes');
+  }, 30_000);
 
   it('follows a course to its end', async () => {
     const { code, lines } = await finished([
@@ -374,6 +409,16 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(unfiled).toMatchObject({ name: '光合作用' });
     expect(unfiled).not.toHaveProperty('folderId');
 
+    const file = path.join(directory, '光合 作用.maic.zip');
+    expect(await finished(['export', id, '-o', file])).toMatchObject({
+      code: 0,
+      lines: [{ file, bytes: expect.any(Number), notices: { missingMedia: 0 } }],
+    });
+    // A ZIP file, whole to its end.
+    const content = fs.readFileSync(file);
+    expect(content.subarray(0, 4).toString('latin1')).toBe('PK\x03\x04');
+    expect(content.subarray(-22, -18).toString('latin1')).toBe('PK\x05\x06');
+
     // Without --yes nothing is deleted.
     expect(await finished(['courses', 'delete', id])).toMatchObject({
       code: 2,
@@ -390,6 +435,59 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(keys[1]).toBe(keys[0]);
     expect(await listed(id)).toBeUndefined();
     expect(await finished(['courses', 'show', id])).toMatchObject(refused('NOT_FOUND'));
+  }, 60_000);
+
+  itOnPosix(
+    'answers a request that was under way when the runtime was stopped',
+    async () => {
+      const { url, token } = server.connection;
+      const content = Buffer.alloc(1024, 'tides ');
+      content.write('%PDF-1.7\n');
+      const client = createRuntimeClient({ baseUrl: url, token });
+      const { resource } = await client.registerMaterial({
+        idempotencyKey: 'half-sent',
+        body: { name: 'tides.pdf', bytes: content.byteLength },
+      });
+      const part = httpRequest(`${url}/v1/materials/${resource.id}/parts/1`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}`, 'content-length': content.byteLength },
+      });
+      const answered = once(part, 'response') as Promise<[IncomingMessage]>;
+      part.write(content.subarray(0, 512));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      server.child.kill('SIGTERM');
+      // Longer than the workers, which have nothing to do, take to stop.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      part.end(content.subarray(512));
+      const [response] = await answered;
+      response.resume();
+      expect(response.statusCode).toBe(200);
+
+      const answeredAt = Date.now();
+      await server.exited;
+      expect(Date.now() - answeredAt).toBeLessThan(3_000);
+      server = await serve();
+      expect((await finished(['materials', 'delete', resource.id, '--yes'])).code).toBe(0);
+    },
+    60_000,
+  );
+
+  it('changes the profile and shows it', async () => {
+    const receipt = { duplicate: false, resource: { type: 'profile', id: 'profile' } };
+    for (const args of [
+      ['--nickname', 'Ada', '--bio', 'Photosynthèse 🌱'],
+      ['--nickname', 'Grace'],
+    ]) {
+      expect(await finished(['profile', 'set', ...args])).toMatchObject({
+        code: 0,
+        lines: [receipt],
+        stderr: '',
+      });
+    }
+    expect((await finished(['profile', 'show'])).lines).toMatchObject([
+      { seq: 2, nickname: 'Grace', bio: 'Photosynthèse 🌱', avatar: '' },
+    ]);
   }, 60_000);
 
   it('uploads files, also across a restart of the runtime, and teaches from one', async () => {
@@ -428,6 +526,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
 
     const notes = path.join(folder, '笔记 notes.md');
     fs.writeFileSync(notes, '# Leaves\n\nLeaves are green.');
+    // A file the runtime does not take: the one before it does not stay either.
+    const unknown = path.join(folder, '资料 data.xyz');
+    fs.writeFileSync(unknown, 'data');
+    const files = ['--file', notes, '--file', unknown];
+    expect((await finished(['generate', 'Teach this', ...files])).code).toBe(4);
+    expect((await finished(['materials', 'list'])).lines).toMatchObject([{ materials: [] }]);
+
     const { code, lines } = await finished([
       ...['generate', 'Teach this', '--file', notes, '--follow', '--outline-review', 'auto'],
     ]);
@@ -489,6 +594,75 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect((await finished(['sessions', 'show', id])).stderr).toContain('NOT_FOUND');
     expect((await finished(['sessions', 'list'])).lines).toEqual([{ sessions: [] }]);
   }, 120_000);
+
+  it.each([
+    ['its connections are cut', 0],
+    ['the database is away for a while', 3_000],
+  ])(
+    'goes on with a course and a conversation after %s',
+    async (_, awayMs) => {
+      const asked = await finished(['sessions', 'new', 'Explain leaves', '--follow']);
+      const { id } = asked.lines[0]!.resource as { id: string };
+      const { question } = asked.lines.at(-1)!.snapshot as { question: { seq: number } };
+      const answer = ['sessions', 'answer', id, '--question', String(question.seq)];
+      const talking = openmaic([...answer, '--option=middle', '--follow']);
+      await expect.poll(() => talking.stdout(), { timeout: 30_000 }).toContain('Leaf 5 ');
+      const generating = openmaic([
+        ...['generate', 'Teach photosynthesis', '--follow', '--json'],
+        ...['--outline-review', 'auto'],
+      ]);
+      await printed(generating, 'outline_item');
+
+      const [out, err] = [server.stdout().length, server.stderr().length];
+      await database.interrupt(awayMs);
+
+      expect(await talking.exited).toBe(0);
+      // Whole and once, after what was already printed of it.
+      const text = talking.stdout().slice('> Middle school\n\n'.length);
+      expect(text.endsWith(`${LESSON}\n`)).toBe(true);
+      expect(LESSON.startsWith(text.slice(0, -`${LESSON}\n`.length).trimEnd())).toBe(true);
+      const { rows } = await admin.query(
+        `SELECT count(*)::int AS n FROM ${SCHEMA}.agent_session_events
+       WHERE session_id = $1 AND type = 'message_end' AND data::text LIKE '%Leaf 59 is green.%'`,
+        [id],
+      );
+      expect(rows).toEqual([{ n: 1 }]);
+
+      expect(await generating.exited).toBe(0);
+      const lines = generating.lines();
+      expectWholeLog(lines.slice(1, -1), lines.at(-1));
+
+      // The same process all along, which said once that the database was away.
+      expect(server.child.exitCode).toBeNull();
+      const log = server.stdout().slice(out) + server.stderr().slice(err);
+      expect(log.match(/No connection to the database/g)).toHaveLength(1);
+      expect(log.match(/Connected to the database again/g)).toHaveLength(1);
+    },
+    120_000,
+  );
+
+  it('adds, lists and removes a skill', async () => {
+    const folder = path.join(directory, 'my skill sørøst');
+    fs.mkdirSync(folder);
+    const markdown =
+      '---\nname: my-notes\ntitle: Søknotater\ndescription: Notes\n---\n\nTake notes.';
+    fs.writeFileSync(path.join(folder, 'SKILL.md'), markdown);
+    const added = await finished(['skills', 'add', folder]);
+    expect(added).toMatchObject({ code: 0, lines: [{ resource: { type: 'skill' } }] });
+    const { id } = added.lines[0]!.resource as { id: string };
+    const own = async () => {
+      const [list] = (await finished(['skills', 'list'])).lines as [{ skills: Line[] }];
+      return list.skills.filter(({ source }) => source === 'user');
+    };
+    expect(await own()).toMatchObject([{ id, name: 'my-notes', title: 'Søknotater' }]);
+    fs.writeFileSync(path.join(folder, 'SKILL.md'), `${markdown} More.`);
+    expect(await finished(['skills', 'add', folder])).toMatchObject({
+      code: 4,
+      stderr: expect.stringContaining('SKILL_DUPLICATE'),
+    });
+    expect((await finished(['skills', 'remove', 'my-notes'])).code).toBe(0);
+    expect(await own()).toEqual([]);
+  }, 60_000);
 
   it('explains a wrong token without printing it', async () => {
     const wrong = path.join(directory, 'wrong.json');

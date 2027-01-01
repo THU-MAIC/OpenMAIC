@@ -60,7 +60,8 @@ const LESSON_ALLOWED_TAGS = { u: [] };
 
 // remark-math already accepts an unterminated flow fence through EOF. Generic
 // dollar completion can instead turn a delimiter inside fenced code into math.
-const REMEND = { katex: false } as const;
+// HTML completion would discard everything from the first < in f<u<2f onward.
+const REMEND = { katex: false, htmlTags: false } as const;
 
 // Table chrome (fullscreen/download) is workbench-irrelevant; the code block's
 // copy action stays.

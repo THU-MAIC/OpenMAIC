@@ -6,10 +6,11 @@
  * document store: it records who owns a course, whether it is public, when it
  * was published, whether generation completed, and (via `deleted_at`) the
  * tombstone. This module is the single resolver the viewer-facing routes
- * (`/api/stage-meta/:id`, `/api/stages/:id/status`, publish/unpublish,
- * generation-complete) go through.
+ * (`/api/stage-meta/:id`, copy, publish/unpublish) go through.
  */
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
 
 /** The minimal query surface this module needs; keeps it pool-agnostic for tests. */
 export interface StageAccessQueryable {
@@ -122,13 +123,17 @@ export async function readStageAccessIncludingDeleted(
  * or tombstoned. Callers must not distinguish the two: a deleted course that
  * answered 410 would still confirm the id existed, and the whole point of the
  * tombstone is that a deleted course is gone from the product's point of view
- * while its rows stay on disk.
+ * while its rows stay on disk. The same goes for a course the host does not let
+ * `reader` read; `reader` is undefined only where no host decides that (see
+ * `withCourseReader`).
  */
 export async function resolveStageAccess(
   stageId: string,
+  reader: OwnerPrincipal | undefined,
   queryable?: StageAccessQueryable,
 ): Promise<StageAccess | null> {
   const access = await readStageAccessIncludingDeleted(stageId, queryable);
   if (!access || access.deletedAt !== null) return null;
-  return access;
+  const { ownerId } = access;
+  return (await hostAllowsCourseRead(reader, { courseId: stageId, ownerId })) ? access : null;
 }

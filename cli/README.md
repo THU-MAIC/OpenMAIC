@@ -42,6 +42,8 @@ openmaic runs confirm <id>                         # the outline waits for you
 - `--file <path>` uploads a file to the library and teaches from it;
   `--material <id>` teaches from one that is there. Both may be repeated. The
   generation waits until they are processed. No other local file is sent.
+  When the runtime refuses one of several files, none of them stays in the
+  library.
 
 ### Conversations
 
@@ -77,6 +79,84 @@ openmaic sessions delete <id> --yes
   `--yes`, `sessions delete` prints its title and exits with 2.
 - `new` and `send` take `--file <path>` and `--material <id>` as `generate` does,
   to attach files to the message.
+
+### Project studies
+
+The Runtime advertises `pbl-studies` when the agent is enabled. A study belongs
+to one learner and one scene of a course. The CLI uses the owner of this
+installation. A study opened on the web can be resumed here under the same owner.
+
+```bash
+openmaic studies samples
+openmaic studies sample --project <name> --version <version>    # prints the course id
+openmaic courses show <course> --json                          # scenes[].id
+openmaic studies project <course> <scene>                      # preview without starting
+openmaic studies open <course> <scene>                         # prints the study id
+openmaic studies show <id>                                     # revision and actions
+openmaic studies follow <id>                                   # Ctrl-C to detach
+```
+
+#### Guided projects and role-plays
+
+Use `studies show` or `studies follow` to see the current task, messages,
+feedback and available commands. Copy the task ID and revision from the same
+snapshot. After each command, wait for the next prompt before acting again.
+
+```bash
+openmaic studies launch <id> --revision <n>
+openmaic studies message <id> <task> "What should I measure?" --revision <n>
+openmaic studies submit <id> <task> "I measured soil moisture." --revision <n>
+openmaic studies confirm-task <id> --revision <n>
+openmaic studies continue-milestone <id> --revision <n>
+```
+
+To submit a PNG, JPEG, WebP or PDF (up to 5 MiB), upload it once with
+`openmaic materials upload <path>`. Pass the returned ID as `--material <id>`
+on `studies submit`. Each submission accepts one file. Supply a caption for an
+image or the text to assess for a PDF. If the host requires approval, check
+`materials show <id>` before submitting. The study retains the original even if
+you delete the library copy.
+
+In a role-play, use `enter-scenario` after preparation, `message` to speak
+to the character and `finish-act` when you are done. Read the debrief and
+final report with `studies show` for either kind of study.
+
+If the connection closes, reopen the same study. If a command lost its
+receipt, repeat the original input, revision, locale and `--key`. If the Runtime
+offers `resume-step`, use it to retry the interrupted teaching step without
+submitting the work again. Only `studies restart <id> --revision <n> --yes`
+discards the progress of a guided project or role-play.
+
+#### Programming projects
+
+Pick an action offered at the current stage. Read the latest revision with
+`studies show` before submitting a new choice. The following commands illustrate
+different stages of a project.
+
+```bash
+openmaic studies prepare <id> --revision <n>
+openmaic studies begin <id> --revision <n>
+openmaic studies chat <id> "Which cases should I consider?" --revision <n>
+openmaic studies decide <id> <decision> <answer> --rationale "Why I chose it" --revision <n>
+openmaic studies file <id> main.py
+openmaic studies save <id> main.py 'print(1)' --hash <file-hash> --revision <n>
+openmaic studies evaluate <id> --revision <n>
+openmaic studies next <id> --revision <n>                     # add --hash for a plan
+openmaic studies history <id> <session> --through <n>
+openmaic studies report <id>                                  # read only
+openmaic studies analyze <id>                                 # request analysis
+```
+
+- Each write prints its key to stderr before sending. After a lost answer,
+  repeat the **same command** with its original revision and `--key <uuid>`.
+  The Runtime returns the original receipt. Use a fresh key for a new action.
+- Following starts with the current snapshot. A reply can change at the same
+  revision. Closing the CLI leaves accepted work running. The Runtime collects
+  tests on its own and waits for the learner to choose how to continue.
+- `studies workspace <id>` shows the environment id, revision and epoch to use
+  for workspace commands. `studies output` shows live terminal output only.
+  Application commands print their results without opening a browser.
+  See `openmaic --help` for file, terminal and application commands.
 
 ### Materials
 
@@ -132,10 +212,93 @@ openmaic folders delete <id>
   before the answer arrives, it is sent again with the same key, so it takes
   effect once.
 
+### Models
+
+Which provider and model does what: the model settings of the web app.
+
+```bash
+openmaic models list                             # providers, slots and what is locked
+openmaic models set llm deepseek:deepseek-v4-pro # the model of a slot
+openmaic models set video off                    # turn a slot off
+openmaic models test deepseek                    # try its stored key
+openmaic models test deepseek --model deepseek-v4-pro
+```
+
+- A slot without a model of its own uses that of the slot named in brackets. One
+  that is locked is fixed by the deployment.
+- `test` tries a language model of the provider: one that a slot uses, or else its
+  first. A provider without language models is tested for images, videos or
+  documents. It sends a small request, which may cost a little.
+- Keys are never printed. A provider and its key are added in the settings of the
+  web app or in `openmaic.yml`.
+
+### Skills
+
+What the agent of the workbench can be told to follow. The runtime offers them
+with `OPENMAIC_AGENT_RUNTIME_ENABLED=true`.
+
+```bash
+openmaic skills list                           # those of OpenMAIC, then yours
+openmaic skills add ./my-notes                 # a folder with a SKILL.md; prints its id
+openmaic skills add my-notes-skill.zip         # as downloaded from the web app
+openmaic skills remove my-notes
+```
+
+- A skill is the text of its `SKILL.md`, which begins with its `name` (as
+  `my-notes`), `title` and `description`. Other files of the folder or the zip
+  are not kept. The file may take 1 MB, and its text 64 KB.
+- A skill is never overwritten: remove the one that has the name first. Those
+  that come with OpenMAIC cannot be removed.
+- `sessions new --skill <id>` takes the id that `skills list` shows.
+
+### Profile
+
+What the teachers and agents of new courses know about you. It is the profile of
+the web app.
+
+```bash
+openmaic profile show
+openmaic profile set --nickname "Ada" --bio "Grade 8, likes worked examples"
+openmaic profile set --bio ""                  # remove it
+```
+
+- `profile set` changes only what it names. The avatar is chosen in the web app.
+- `generate` uses the nickname and the bio as they are when it starts.
+- Under `PERSISTENCE_SHARED_OWNER_ID` several people are one owner, and each
+  browser keeps its own person's profile. Both commands say so and exit with 4.
+
+### Exports
+
+```bash
+openmaic export <course-id>                    # the whole course as <name>.maic.zip
+openmaic export <course-id> -o backup.maic.zip # never over an existing file
+openmaic export <course-id> --format video --resolution 1080p --fps 30 --quality standard --burn-in-subtitles
+openmaic export <course-id> --format video-project
+openmaic export <course-id> --format subtitles-srt  # or subtitles-vtt
+openmaic export <course-id> --format pptx      # or resource-pack, html, script-md, script-docx
+```
+
+- The runtime makes the file from the course as it is saved then; the command
+  waits for it and saves it. Media that is gone, and what the interactive pages
+  still load from the network, is said on stderr, or as `notices` with `--json`.
+- `video` (MP4) and `video-project` (Hyperframes ZIP) require a render service.
+  Choose 720p, 1080p (default) or 4k, 24, 30 (default) or 60 fps, and draft,
+  standard (default) or high quality. Subtitles are separate unless burned in.
+  Without a service, subtitle timing uses media headers and estimated quiz layout.
+- `pptx` and `resource-pack` have a slide for each quiz, project and interactive
+  page, unless you add `--slides-only`. `html` is one page that plays offline,
+  with the narration and videos if you add `--narration`; one that would be too
+  large to open is saved as a ZIP.
+- What such a file says besides the course is in the language of the terminal,
+  or in that of `--language <tag>`.
+- Import a course package with "Import Classroom" on the home page of the web app.
+- One course of a library is exported at a time. Ctrl-C ends the waiting, not
+  the export.
+
 ### Whose library it is
 
-The CLI acts as the owner of this installation. Which library and conversations
-the web app shows depends on how it runs:
+The CLI acts as the owner of this installation. Which library, conversations, skills
+and profile the web app shows depends on how it runs:
 
 | Web app | Library |
 | --- | --- |
@@ -159,6 +322,8 @@ else:
 | `sessions list` | One `SessionList` with all conversations, without `nextCursor` |
 | `sessions show` | The `SessionSnapshot` |
 | `sessions follow`, and `--follow` after the receipt | Each `SessionEvent` but `message_update`, whose text `message_end` has, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in |
+| `studies show`, `studies follow`, `studies output` | One `PblStudy`, each `PblStudyFrame`, each live `PblTerminalFrame` |
+| Other `studies` commands | The requested document or the command receipt, including any result returned by the Runtime |
 | `materials upload`, `rename`, `retry`, `stop`, `delete` | The `CommandReceipt` |
 | `materials list` | One `MaterialList` with all materials, without `nextCursor` |
 | `materials show` | The `MaterialSnapshot` |
@@ -166,6 +331,11 @@ else:
 | `courses list` | One `CourseList` with all courses, without `nextCursor` |
 | `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
 | The other `courses` and `folders` commands | The `CommandReceipt` |
+| `models list` | The `ModelSettings` |
+| `models set`, `models test` | The `CommandReceipt`, the `ProviderCheck` |
+| `skills list` | The `SkillList` |
+| `skills add`, `remove` | The `CommandReceipt` |
+| `profile show`, `profile set` | The `Profile`, the `CommandReceipt` |
 | `runs follow`, and `generate --follow` after its receipt | Each `GenerationEvent`, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come first |
 
 The types are those of `runtime/contract/generated/sdk.ts`. Text for people
@@ -178,10 +348,10 @@ as the runtime answered it.
 | --- | --- |
 | 0 | Done. Following: the course was completed, or the agent is done |
 | 1 | Unexpected error, or `serve` could not start the runtime |
-| 2 | Wrong usage, a local file that cannot be read or written, or `courses delete`, `materials delete` or `sessions delete` without `--yes` |
+| 2 | Wrong usage, a local file that cannot be read or written, or a command missing its required `--yes` confirmation |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
-| 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
-| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |
+| 4 | The runtime refused the request, for example an unknown id, an outline that changed, a folder name that is taken or a file that is not a skill. `models test`: the provider did not work |
+| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, the conversation was deleted, or a terminal disconnected |
 | 6 | The agent followed waits for an answer |
 | 130 | Interrupted with Ctrl-C |
 

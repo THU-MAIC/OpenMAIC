@@ -10,7 +10,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import { MAX_EXTRACT_DOCUMENT_FILE_SIZE_BYTES } from '@/lib/constants/generation';
-import type { MediaGenerationRequest } from '@/lib/media/types';
+import type { MediaGenerationRequest, VideoGenerationOptions } from '@/lib/media/types';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -20,9 +20,10 @@ import {
   DownloadByteBudget,
   MAX_REMOTE_IMAGE_BATCH_BYTES,
   MAX_REMOTE_IMAGE_BYTES,
+  MAX_PROVIDER_MEDIA_BYTES,
   readResponseBodyWithLimit,
 } from '@/lib/server/bounded-download';
-import { MAX_GENERATED_VIDEO_BYTES } from '@/lib/server/agent-runtime/generate-video';
+
 import { generateImageStep } from '@/lib/server/generation/steps/image';
 import { generateVideoStep, type VideoProviderTask } from '@/lib/server/generation/steps/video';
 import { decodeDataUrl, fetchProviderResultUrl } from '@/lib/server/provider-result-fetch';
@@ -157,6 +158,7 @@ export interface GenerateRunImageInput {
 }
 
 export interface GenerateRunVideoInput {
+  options?: Omit<VideoGenerationOptions, 'signal'>;
   request: MediaGenerationRequest;
   connection: MediaConnection;
   /** Wait on this task (submitted before a takeover) instead of submitting one. */
@@ -212,6 +214,12 @@ export interface RunStepServices {
   ): Promise<SceneActionsResult>;
   /** The tts slot when it narrates on the server; null when it is off or browser speech. */
   narrationTarget(ownerId: string): Promise<RunNarrationTarget | null>;
+  /**
+   * Whether the owner's `tts` slot is set to `browser-native-tts` (spoken in
+   * the browser at playback time rather than persisted as server audio).
+   * Consulted only when `narrationTarget` returns `null`.
+   */
+  isBrowserNativeNarration?(ownerId: string): Promise<boolean>;
   /** Synthesize and store one clip; its asset id, or null when the asset store had no room. */
   narrateClip(ownerId: string, input: NarrateClipInput, ctx: StepContext): Promise<string | null>;
   /** Release allocations no commit names (a narration attempt's clips, unused material images). */
@@ -297,7 +305,7 @@ function declaredType(response: Response, fallback: string): string {
 }
 
 /** Download a provider's result URL (or decode its data URL) under a byte limit. */
-async function downloadResult(
+export async function downloadResult(
   url: string,
   options: {
     maxBytes: number;
@@ -469,7 +477,8 @@ export const defaultRunStepServices: RunStepServices = {
         error,
       );
     }
-    // A rewrite that fails is only logged: what this throws is the search's.
+    // A rewrite that fails is only logged, unless the host refused it: anything
+    // else this throws is the search's.
     return hidingConnections([addressed('webSearch', config.providerId, config)], () =>
       research({ ...input, config, rewriteModel }, ctx),
     );
@@ -538,6 +547,18 @@ export const defaultRunStepServices: RunStepServices = {
       TTS_PROVIDERS[providerId as BuiltInTTSProviderId]?.defaultModelId ||
       undefined;
     return { connection, providerId, ...(modelId ? { modelId } : {}) };
+  },
+
+  async isBrowserNativeNarration(ownerId) {
+    try {
+      const connection = await resolveMediaSlot('tts', {
+        workspaceId: await backgroundWorkspaceId(ownerId),
+      });
+      return connection.providerId === 'browser-native-tts';
+    } catch (error) {
+      if (error instanceof SlotDisabledError || error instanceof SlotUnassignedError) return false;
+      throw error;
+    }
   },
 
   async narrateClip(ownerId, input, ctx) {
@@ -618,7 +639,6 @@ export const defaultRunStepServices: RunStepServices = {
   async generateImage(_ownerId, input, ctx) {
     const connections = [addressed('image', input.connection.providerId, input.connection)];
     return hidingConnections(connections, async () => {
-      // What a media Retry sends POST /api/generate/image.
       const result = await generateImageStep(
         {
           options: {
@@ -652,13 +672,12 @@ export const defaultRunStepServices: RunStepServices = {
   async generateVideo(_ownerId, input, ctx) {
     const connections = [addressed('video', input.connection.providerId, input.connection)];
     return hidingConnections(connections, async () => {
-      // What a media Retry sends POST /api/generate/video.
       const result = await generateVideoStep(
         {
-          fromOutline: true,
           options: {
             prompt: input.request.prompt,
             aspectRatio: input.request.aspectRatio,
+            ...input.options,
             ...(ctx.signal ? { signal: ctx.signal } : {}),
           },
           connection: input.connection,
@@ -669,10 +688,13 @@ export const defaultRunStepServices: RunStepServices = {
       );
       if (!result.url) throw new Error('No video URL in response');
       const video = await downloadResult(result.url, {
-        maxBytes: MAX_GENERATED_VIDEO_BYTES,
+        maxBytes: MAX_PROVIDER_MEDIA_BYTES,
         fallbackType: 'video/mp4',
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
+      if (input.options && !video.mimeType.startsWith('video/')) {
+        throw new Error('Generated video download returned an unexpected content type');
+      }
       // A poster that cannot be fetched costs the poster only.
       const poster = result.poster
         ? await downloadResult(result.poster, {

@@ -1,6 +1,12 @@
+import type { TurnEvent } from './events';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { randomUUID } from 'node:crypto';
-import { PgRuntimeStore, type Queryable } from '@openmaic/storage/runtime/pg';
+import {
+  PgRuntimeStore,
+  type PgRuntimeStoreOptions,
+  type Queryable,
+} from '@openmaic/storage/runtime/pg';
 import {
   NATIVE_CHAT_KIND,
   NATIVE_CHAT_PREFIX,
@@ -12,9 +18,14 @@ import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
 import { runOwnerTransaction, type TransactionSource } from '@/lib/persistence/owner-transaction';
 import { acceptCommandIn, type KeyedCommand } from '@/lib/persistence/runtime-commands';
 
-export type Provider = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction'> & {
+export type Provider = Pick<
+  ServerPersistenceProvider,
+  'pool' | 'withTransaction' | 'runtimeStore'
+> & {
   // Host reservations must use this transaction and roll back with the command.
   reserveGeneration?: (tx: Queryable, executionId: string) => Promise<void>;
+  // Local fast path only. Remote writers still observe the durable fence.
+  cancelExecution?: (executionId: string) => void;
 };
 export interface Scope {
   stageId: string;
@@ -25,6 +36,17 @@ export interface Scope {
 export class Unavailable extends Error {
   constructor() {
     super('Native turn unavailable');
+  }
+}
+
+// The turn and its course exist and are accessible, but the current turn state
+// or course material refuses this command. Existing Unavailable checks still apply.
+export class TurnConflict extends Unavailable {}
+
+// Only the bound on a complete encoded record. Other RangeErrors say nothing about size.
+export class NativeRecordTooLarge extends RangeError {
+  constructor() {
+    super('Native record too large');
   }
 }
 
@@ -95,11 +117,12 @@ export function bounded<T extends { payload: { state: State } }>(record: T) {
     Buffer.byteLength(data) + String(Number.MAX_SAFE_INTEGER).length - String(ref).length >
     64 * 1024
   )
-    throw new RangeError('Native record too large');
+    throw new NativeRecordTooLarge();
   return record;
 }
 
 export type Position = { seq: number; event: number; offset: number };
+export type EditSource = Pick<Position, 'seq' | 'event'>;
 export interface State {
   status: 'running' | 'stopped' | 'interrupted' | 'generated';
   turnSeq: number;
@@ -112,6 +135,13 @@ export interface State {
   position: Position | null;
   pendingTools: string[];
   historySeq: number | null;
+  lastEdit?: EditSource;
+  /** Playback boundary only. The progress record distinguishes preparation from display. */
+  confirmedEdit?: EditSource;
+  /** Private publication record still awaiting frame confirmation, even across a resume. */
+  pendingDisplay?: number;
+  /** Latest publication and the cursor before its consecutive private records. */
+  publication?: { seq: number; after: number };
 }
 
 export function initialState(
@@ -176,20 +206,28 @@ export async function lockCommandTurn(tx: Queryable, scope: Scope) {
   const { version, state } = tail.payload as { version: number; state?: State };
   if (version !== 1 || !state) throw new Unavailable();
   const now = Number(rows[0].ms);
-  const expired =
+  return { id, seq, state, now, expired: turnExpired(state, now, scope.learnerKey) };
+}
+
+export function turnExpired(state: State, now: number, learnerKey: string) {
+  return (
     state.status === 'running' &&
     (now - state.activeAt >= state.leaseMs ||
-      state.anonymous !== (principalFromStoredOwner(scope.learnerKey).kind === 'anonymous'));
-  return { id, seq, state, now, expired };
+      state.anonymous !== (principalFromStoredOwner(learnerKey).kind === 'anonymous'))
+  );
 }
 
 export type Locked = Awaited<ReturnType<typeof lockedTurn>>;
 
 // The caller owns a fresh transaction including the lock, decision and receipt.
 // Never let an SDK retry reuse an aborted transaction or an old decision.
-export function transactionStore(tx: Queryable) {
+export function transactionStore(
+  tx: Queryable,
+  payloadValidators?: PgRuntimeStoreOptions['payloadValidators'],
+) {
   let used = false;
   return new PgRuntimeStore(tx, {
+    payloadValidators,
     withTransaction: async (body) => {
       if (used) throw new Error('Native append requires a fresh decision');
       used = true;
@@ -197,14 +235,33 @@ export function transactionStore(tx: Queryable) {
     },
   });
 }
-export async function appendLocked(tx: Queryable, turn: Locked, id: string, detail: object) {
+export async function appendLocked(
+  tx: Queryable,
+  turn: Locked,
+  id: string,
+  detail: { type: string; [key: string]: unknown },
+) {
+  // Keep the preceding edit on batches containing an edit. Their end state
+  // alone cannot tell which action precedes text earlier in the same batch.
+  if (detail.type === 'output') {
+    const events = detail.events as TurnEvent[];
+    const event = events.findLastIndex((e) => e.type === 'whiteboard_edit');
+    if (event >= 0) {
+      if (turn.state.lastEdit) detail = { ...detail, priorEdit: turn.state.lastEdit };
+      turn.state.lastEdit = { seq: turn.seq + 1, event };
+    }
+  }
   const record = bounded({
     id,
     sessionId: turn.id,
     createdAt: new Date(turn.now).toISOString(),
     payload: { version: 1, ...detail, controlSeq: turn.state.controlSeq, state: turn.state },
   });
-  return transactionStore(tx).appendRecord(record, { expectedLastSeq: turn.seq });
+  const saved = await transactionStore(tx).appendRecord(record, { expectedLastSeq: turn.seq });
+  if (detail.type !== 'heartbeat' && detail.type !== 'checkpoint') {
+    await notifyDurableAgentEvent(tx, { kind: 'classroom-chat', id: turn.id });
+  }
+  return saved;
 }
 
 export async function interrupt(tx: Queryable, turn: Locked) {

@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, createElement, type ReactElement, type ReactNode } from 'react';
+import { act, createElement, useState, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CourseIssueKind } from '@openmaic/dsl';
 import { db } from '@/lib/device-storage/database';
 import { useCourseIssues } from '@/lib/edit/use-course-issues';
 import { useStageStore } from '@/lib/store/stage';
-import { CourseIssuesButton } from '@/components/edit/EditDock/CourseIssuesButton';
+import {
+  CourseIssuesPill,
+  CourseIssuesPopover,
+  CourseIssuesProvider,
+} from '@/components/edit/CourseIssues';
 import {
   AgentFixContext,
   type AgentFixAccess,
@@ -364,12 +368,27 @@ describe('useCourseIssues', () => {
   });
 });
 
-describe('CourseIssuesButton', () => {
-  const owner = (handOff: AgentFixAccess['handOff']) =>
+/** Stands in for the More menu's entry, which opens the same list. */
+function MenuEntry() {
+  const [open, setOpen] = useState(false);
+  return createElement(
+    CourseIssuesPopover,
+    { open, onOpenChange: setOpen },
+    createElement('button', { 'data-testid': 'menu-course-issues', onClick: () => setOpen(true) }),
+  );
+}
+
+describe('course issues in a header', () => {
+  const owner = (handOff: AgentFixAccess['handOff'], enabled = true) =>
     createElement(
       AgentFixContext.Provider,
       { value: { handOff } },
-      createElement(CourseIssuesButton),
+      createElement(
+        CourseIssuesProvider,
+        { enabled },
+        createElement(CourseIssuesPill),
+        createElement(MenuEntry),
+      ),
     );
 
   it('lists every issue by page, goes to a page, and hands one issue or all to the agent', async () => {
@@ -503,7 +522,7 @@ describe('CourseIssuesButton', () => {
     server.saved = [entry.broken, sentinel];
     useStageStore.setState({ scenes: [entry.broken, sentinel] });
     await render(owner(vi.fn()));
-    await act(async () => testId('edit-course-issues')?.click());
+    await act(async () => testId('menu-course-issues')?.click());
     await settle(() => listed().includes(settled) && listed().length === 2);
     expect(listed()).toEqual([`k:${entry.kind}`, settled]);
     expect(itemOn('k')?.textContent).toContain(entry.label);
@@ -527,8 +546,9 @@ describe('CourseIssuesButton', () => {
     server.saved = [clean];
     useStageStore.setState({ scenes: [clean] });
     await render(owner(vi.fn()));
-    expect(testId('edit-course-issues-count')).toBeNull();
-    await act(async () => testId('edit-course-issues')?.click());
+    // No count beside undo/redo: the list is a menu entry away.
+    expect(testId('edit-course-issues')).toBeNull();
+    await act(async () => testId('menu-course-issues')?.click());
     expect(testId('course-issues-popover')?.textContent).toContain('edit.issues.empty');
     expect(testId('course-issues-fix-all')).toBeNull();
   });
@@ -536,12 +556,19 @@ describe('CourseIssuesButton', () => {
   it('says so, instead of "no issues", when the list could not be read', async () => {
     server.failNext = true;
     await render(owner(vi.fn()));
-    await act(async () => testId('edit-course-issues')?.click());
+    expect(testId('edit-course-issues')).toBeNull();
+    await act(async () => testId('menu-course-issues')?.click());
     const popover = testId('course-issues-popover');
     expect(popover?.textContent).toContain('edit.issues.loadFailed');
     expect(popover?.textContent).not.toContain('edit.issues.empty');
     expect(container?.querySelectorAll('[data-testid="course-issue-item"]')).toHaveLength(0);
     expect(testId('edit-course-issues-count')).toBeNull();
     expect(testId('course-issues-fix-all')).toBeNull();
+  });
+
+  it('reads and shows nothing while the header does not offer it', async () => {
+    await render(owner(vi.fn(), false));
+    expect(server.reads).toBe(0);
+    expect(testId('edit-course-issues')).toBeNull();
   });
 });

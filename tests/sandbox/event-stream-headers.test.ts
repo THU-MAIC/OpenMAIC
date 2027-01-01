@@ -9,9 +9,6 @@ vi.mock('@/lib/server/identity/with-owner', () => ({
     handle: (principal: unknown, headers: Headers) => Promise<Response>,
   ) => handle({ ownerId: 'owner-a' }, new Headers({ 'x-owner': 'a' })),
 }));
-vi.mock('@/lib/server/sandbox/service', () => ({
-  SandboxService: { forOwner: async () => ({ terminalStream }) },
-}));
 vi.mock('@/lib/server/pbl-v3/store', () => ({
   LearningStore: {
     open: async () => ({ get: async () => ({ environment_id: 'env' }), roles: async () => [] }),
@@ -26,7 +23,6 @@ vi.mock('@/lib/server/pbl-v3/environment', () => ({ environmentReleaseCommitted:
 
 import { GET as learningEvents } from '@/app/api/pbl/v3/events/route';
 import { GET as learningTerminal } from '@/app/api/pbl/v3/workspace/terminal/route';
-import { GET as sandboxTerminal } from '@/app/api/sandbox/environments/[id]/terminals/[terminalId]/events/route';
 import { sandboxPrincipalResponse } from '@/lib/server/sandbox/http';
 
 const request = (path: string) =>
@@ -34,13 +30,6 @@ const request = (path: string) =>
 
 // The shared response boundary sets the final headers, so it is not mocked here.
 it.each([
-  [
-    'sandbox terminal',
-    () =>
-      sandboxTerminal(request('/'), {
-        params: Promise.resolve({ id: 'env', terminalId: 'terminal' }),
-      }),
-  ],
   [
     'learning terminal',
     () => learningTerminal(request('/?id=session&environmentId=env&terminalId=terminal')),

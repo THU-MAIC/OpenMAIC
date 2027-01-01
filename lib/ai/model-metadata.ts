@@ -159,6 +159,17 @@ const anthropicFable5Effort: ThinkingCapability = {
   budgetAdjustable: false,
 };
 
+// Opus 5.6 and Sonnet 5.6 always think too, at medium unless told otherwise.
+const anthropicClaude56Effort: ThinkingCapability = {
+  ...anthropicFable5Effort,
+  defaultEffort: 'medium',
+};
+
+const kimiK32FlashEffort = effortCapability(
+  'openai',
+  ['low', 'medium', 'high', 'xhigh', 'max'],
+  'max',
+);
 const kimiK3Effort = effortCapability('openai', ['low', 'high', 'max'], 'max');
 
 // TokenDance 网关统一 reasoning_effort（见 THINKING_CAPABILITIES 末尾的注释）
@@ -281,7 +292,18 @@ const openaiGpt56Effort: ThinkingCapability = {
   defaultEnabled: true,
 };
 
+// GPT-6.3 Astra and GPT-6.2 Sol refuse effort `none`.
+const openaiGpt6AlwaysOnEffort = effortCapability(
+  'openai',
+  ['low', 'medium', 'high', 'xhigh', 'max'],
+  'medium',
+);
+
 const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
+  [getModelMetadataKey('openai', 'gpt-6.3-astra')]: openaiGpt6AlwaysOnEffort,
+  [getModelMetadataKey('openai', 'gpt-6.2-sol')]: openaiGpt6AlwaysOnEffort,
+  [getModelMetadataKey('openai', 'gpt-6.1-terra')]: openaiGpt56Effort,
+  [getModelMetadataKey('openai', 'gpt-6-luna')]: openaiGpt56Effort,
   [getModelMetadataKey('openai', 'gpt-5.6')]: openaiGpt56Effort,
   [getModelMetadataKey('openai', 'gpt-5.6-terra')]: openaiGpt56Effort,
   [getModelMetadataKey('openai', 'gpt-5.6-luna')]: openaiGpt56Effort,
@@ -311,6 +333,10 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
     'none',
   ),
 
+  [getModelMetadataKey('anthropic', 'claude-opus-5-6')]: anthropicClaude56Effort,
+  [getModelMetadataKey('anthropic', 'claude-sonnet-5-6')]: anthropicClaude56Effort,
+  [getModelMetadataKey('anthropic', 'claude-haiku-5-5')]: anthropicOpus47Effort,
+  [getModelMetadataKey('anthropic', 'claude-fable-5-2')]: anthropicFable5Effort,
   [getModelMetadataKey('anthropic', 'claude-fable-5')]: anthropicFable5Effort,
   [getModelMetadataKey('anthropic', 'claude-opus-5')]: anthropicClaude5Effort,
   [getModelMetadataKey('anthropic', 'claude-sonnet-5')]: anthropicClaude5Effort,
@@ -321,6 +347,20 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('anthropic', 'claude-sonnet-4-5')]: anthropicManualEffort,
   [getModelMetadataKey('anthropic', 'claude-haiku-4-5')]: anthropicBudget,
 
+  // Gemini 4 and Helium always think. Neon and Helium also take `xhigh`, which
+  // the installed SDK's thinkingLevel does not accept yet.
+  [getModelMetadataKey('google', 'gemini-helium')]: levelCapability(
+    ['minimal', 'low', 'medium', 'high'],
+    'high',
+  ),
+  [getModelMetadataKey('google', 'gemini-4-neon')]: levelCapability(
+    ['low', 'medium', 'high'],
+    'high',
+  ),
+  [getModelMetadataKey('google', 'gemini-4-carbon')]: levelCapability(
+    ['low', 'medium', 'high'],
+    'medium',
+  ),
   // gemini-3.8/3.7-flash: thinking always on; levels low|medium|high, default medium
   // ("minimal is not supported and returns an error" — docs, 12.09.2026).
   [getModelMetadataKey('google', 'gemini-3.8-flash')]: levelCapability(
@@ -383,6 +423,8 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('glm', 'glm-4.6v')]: toggleCapability('glm'),
   [getModelMetadataKey('glm', 'glm-4.6v-flash')]: toggleCapability('glm'),
 
+  [getModelMetadataKey('qwen', 'qwen4-max')]: qwenBudgetEnabled,
+  [getModelMetadataKey('qwen', 'qwen3.8-flash')]: qwenBudgetEnabled,
   [getModelMetadataKey('qwen', 'qwen3.7-plus')]: qwenBudgetEnabled,
   [getModelMetadataKey('qwen', 'qwen3.7-max')]: qwenBudgetEnabled,
   [getModelMetadataKey('qwen', 'qwen3.6-plus')]: qwenBudgetEnabled,
@@ -398,6 +440,9 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('deepseek', 'deepseek-flash')]: deepseekEffort,
   [getModelMetadataKey('atlascloud', 'deepseek-ai/deepseek-v4-pro')]: deepseekEffort,
 
+  [getModelMetadataKey('kimi', 'kimi-k3.1-pro')]: kimiK3Effort,
+  [getModelMetadataKey('kimi', 'kimi-k3.1-pro-highspeed')]: kimiK3Effort,
+  [getModelMetadataKey('kimi', 'kimi-k3.2-flash')]: kimiK32FlashEffort,
   [getModelMetadataKey('kimi', 'kimi-k3')]: kimiK3Effort,
   // Kimi Coding Plan 的套餐模型 id（K3 家族与 K2.8 coding 系列）：与对应
   // 官方目录条目同款思考能力，token plan 播种目录后行内思考控件可用。
@@ -413,6 +458,9 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('siliconflow', 'deepseek-ai/DeepSeek-R1')]: siliconflowBudget,
   [getModelMetadataKey('siliconflow', 'Qwen/Qwen3-VL-32B-Instruct')]: siliconflowToggleBudget,
 
+  [getModelMetadataKey('doubao', 'doubao-seed-2-2-turbo-261215')]: doubaoSeed20Effort,
+  [getModelMetadataKey('doubao', 'doubao-seed-2-1-pro-260915')]: doubaoSeed20Effort,
+  [getModelMetadataKey('doubao', 'doubao-seed-2-1-lite-260915')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'doubao-seed-2-1-pro-260628')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'doubao-seed-2-1-turbo-260628')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'doubao-seed-evolving')]: doubaoSeed20Effort,
@@ -423,8 +471,15 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('doubao', 'doubao-seed-2.0-mini')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'doubao-seed-2.1-pro')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'doubao-seed-2.1-lite')]: doubaoSeed20Effort,
-  // Agent Plan documents GLM 5.3 and Kimi K3 as always thinking. Keep the
+  // Agent Plan documents GLM 5.3 and Kimi K3 as always thinking; GLM 5.4 and
+  // Kimi K3.1 Pro are their successors there. Keep the
   // existing native models' effort levels, using Ark's request serialization.
+  [getModelMetadataKey('doubao', 'glm-5.4')]: { ...glm53Effort, requestAdapter: 'doubao' },
+  [getModelMetadataKey('doubao', 'kimi-k3.1-pro')]: {
+    ...kimiK3Effort,
+    requestAdapter: 'doubao',
+    toggleable: false,
+  },
   [getModelMetadataKey('doubao', 'glm-5.3')]: { ...glm53Effort, requestAdapter: 'doubao' },
   [getModelMetadataKey('doubao', 'kimi-k3')]: {
     ...kimiK3Effort,
@@ -439,6 +494,7 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   // effort adapter — which sends `minimal` (not `none`) to disable, matching
   // what the plan endpoint accepts. The token-plan preset seeds these aliases.
   [getModelMetadataKey('doubao', 'deepseek-v4-pro')]: doubaoSeed20Effort,
+  [getModelMetadataKey('doubao', 'deepseek-v4.1-flash')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'deepseek-v4-flash')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'kimi-k2.7-code')]: doubaoSeed20Effort,
   [getModelMetadataKey('doubao', 'minimax-m3')]: doubaoSeed20Effort,

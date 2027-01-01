@@ -1,7 +1,6 @@
 import { HttpAssetStore, HttpDocumentStore } from '@openmaic/storage';
 import { HttpRuntimeStore } from '@openmaic/storage/runtime/http';
 
-import { courseLibrary } from '@/lib/course-library-client';
 import {
   assertDocumentStorageConfigurable,
   configureDocumentStorage,
@@ -61,7 +60,8 @@ export function getPersistenceLearnerKey(): Promise<string> {
 }
 
 /**
- * Every durable read and write in the browser goes through these seams: course
+ * Every durable read and write in the browser goes through these seams, except
+ * that courses are only read here and written through `lib/course-saving`: course
  * documents, learner runtime (chat, quiz attempts, PBL, playback) and asset
  * bytes all live on the server, behind the embedded endpoint. There is no
  * browser-storage backend to fall back to. Server code never reaches this
@@ -77,16 +77,11 @@ if (typeof window !== 'undefined') {
   };
   const documentOptions: DocumentStorageOptions = {
     store: ({ validateScene, validateStage }) => {
-      const documents = new HttpDocumentStore<AppScene, AppStage>({
+      return new HttpDocumentStore<AppScene, AppStage>({
         baseUrl: '/api/persistence',
         validateScene,
         validateStage,
       });
-      // Deleting a course is a command of the course library, like renaming or
-      // moving one. It stays a method of the store, so that everything around
-      // it (the storage generation fence, the deletion cascade) applies.
-      documents.deleteDocument = (stageId) => courseLibrary.deleteCourse(stageId);
-      return documents;
     },
   };
   // The document outlives the browser that produced it, so the media it

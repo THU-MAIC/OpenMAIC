@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * A stored PBL v2 scene is a design template: the learner's work lives in the
- * runtime store and is folded back in when the course loads. A freshness sync
- * reads that stored copy, so it has to fold it back in as well, or the learner's
- * work leaves the screen, and the next save records the empty state as the truth.
+ * The classroom refreshes the project design independently of the learner's
+ * study. Loading, syncing and saving must never hydrate or repair the old log.
  * The real sync, stage store, save path, document store and runtime store run
  * here; only fetch and EventSource, the sync's way to the server, are faked.
  */
@@ -26,11 +24,7 @@ vi.mock('@/lib/store/settings', () => ({
   },
 }));
 
-import {
-  configureDocumentStorage,
-  getDocumentStore,
-  resetDocumentStorageForTests,
-} from '@/lib/document-store/store';
+import { configureDocumentStorage, resetDocumentStorageForTests } from '@/lib/document-store/store';
 import type { AppStage } from '@/lib/document-store/persistence-types';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import { stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
@@ -38,6 +32,7 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { configureRuntimeStorage, resetRuntimeStorageForTests } from '@/lib/runtime/config';
 import { flushStageSave, useStageStore } from '@/lib/store/stage';
 import type { AppScene, Scene, Stage } from '@/lib/types/stage';
+import type { EditCourseBody } from '@/runtime/contract/generated/sdk';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import { inMemoryDocumentStore } from '@/tests/helpers/in-memory-document-store';
 import {
@@ -216,8 +211,8 @@ beforeEach(async () => {
   localStorage.clear();
   resetDocumentStorageForTests();
   resetRuntimeStorageForTests();
-  configureDocumentStorage({ store: inMemoryDocumentStore('pbl-sync-documents') });
-  documents = getDocumentStore();
+  documents = inMemoryDocumentStore('pbl-sync-documents');
+  configureDocumentStorage({ store: documents });
   runtimeStore = new BrowserRuntimeStore({
     indexedDB: new IDBFactory(),
     dbName: 'pbl-sync-runtime',
@@ -226,7 +221,10 @@ beforeEach(async () => {
 
   // What a course with a learner's work looks like: the work in the runtime
   // store, and the template in the document.
-  const persisted = await preparePBLScenesForDocumentPersistence(STAGE, [pblScene(project())]);
+  const persisted = await preparePBLScenesForDocumentPersistence(STAGE, [pblScene(project())], {
+    store: runtimeStore,
+    learnerKey: LEARNER_KEY,
+  });
   await documents.saveDocument({
     stage: { id: STAGE, name: 'Course', createdAt: 1, updatedAt: 1 } as Stage,
     scenes: [slideScene(), ...persisted] as AppScene[],
@@ -235,8 +233,16 @@ beforeEach(async () => {
 
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith(`/courses/${STAGE}/edit`)) {
+        const edit = JSON.parse(String(init?.body)) as EditCourseBody;
+        for (const { content } of edit.scenes ?? []) {
+          await documents.putScene(STAGE, content as unknown as AppScene);
+        }
+        for (const id of edit.removed ?? []) await documents.deleteScene(STAGE, id);
+        return Response.json({ seq: 2 });
+      }
       if (isSnapshotRead(url)) {
         manifestReads += 1;
         const doc = await documents.loadDocument(STAGE);
@@ -270,18 +276,14 @@ afterEach(async () => {
 });
 
 describe('a freshness sync over a PBL v2 scene', () => {
-  it('keeps the learner work on screen, with no save', async () => {
+  it('keeps private work out of the stage and never overwrites it during a save and reload', async () => {
+    const [session] = await runtimeStore.listSessions(STAGE, LEARNER_KEY);
+    const before = await runtimeStore.listRecords(session!.id);
+    expect(JSON.stringify(before)).toContain('The learner submission.');
+    const reads = vi.spyOn(runtimeStore, 'listRecords');
     await openAndSync();
-
-    expect(shownProject().submissions).toHaveLength(1);
-    expect(shownProject().uiPhase).toBe('workspace');
-    expect(shownProject().threads[0]!.messages).toHaveLength(1);
-    expect(shownProject().milestones[0]!.microtasks[0]!.status).toBe('completed');
-  });
-
-  it('keeps the learner work through a whole-document save and a reload', async () => {
-    await openAndSync();
-
+    expect(shownProject().submissions).toEqual([]);
+    expect(shownProject().threads[0]!.messages).toEqual([]);
     useStageStore.getState().deleteScene('slide');
     await flushStageSave();
     await act(async () => root?.unmount());
@@ -289,53 +291,12 @@ describe('a freshness sync over a PBL v2 scene', () => {
     useStageStore.getState().clearStore();
     await useStageStore.getState().loadFromStorage(STAGE);
 
-    expect(shownProject().submissions).toHaveLength(1);
-    expect(shownProject().uiPhase).toBe('workspace');
-    expect(shownProject().milestones[0]!.microtasks[0]!.status).toBe('completed');
+    expect(shownProject().submissions).toEqual([]);
+    expect(reads.mock.calls.some(([id]) => id === session!.id)).toBe(false);
+    expect(await runtimeStore.listRecords(session!.id)).toEqual(before);
   });
 
-  it('takes an agent change to the design and keeps the learner work on it', async () => {
-    await openAndSync();
-
-    const stored = await documents.getScene(STAGE, 'pbl');
-    await documents.putScene(STAGE, {
-      ...stored!,
-      content: {
-        type: 'pbl',
-        projectV2: { ...stripToDesignTemplate(project()), title: 'Renamed by the agent' },
-      },
-    } as AppScene);
-    sceneRev += 1;
-    await syncPass();
-
-    expect(shownProject().title).toBe('Renamed by the agent');
-    expect(shownProject().submissions).toHaveLength(1);
-  });
-
-  it('leaves the scene alone while the runtime store cannot be read, and takes it later', async () => {
-    await openAndSync();
-    const stored = await documents.getScene(STAGE, 'pbl');
-    await documents.putScene(STAGE, {
-      ...stored!,
-      content: {
-        type: 'pbl',
-        projectV2: { ...stripToDesignTemplate(project()), title: 'Renamed by the agent' },
-      },
-    } as AppScene);
-    sceneRev += 1;
-
-    const failing = vi.spyOn(runtimeStore, 'listSessions').mockRejectedValue(new Error('down'));
-    await syncPass();
-    expect(shownProject().submissions).toHaveLength(1);
-    expect(shownProject().title).toBe('Project');
-
-    failing.mockRestore();
-    await syncPass();
-    expect(shownProject().title).toBe('Renamed by the agent');
-    expect(shownProject().submissions).toHaveLength(1);
-  });
-
-  it('holds back only the scene whose fold failed, and retries it', async () => {
+  it('takes new design and slide content without consulting the old log', async () => {
     await openAndSync();
     const stored = await documents.getScene(STAGE, 'pbl');
     await documents.putScene(STAGE, {
@@ -350,25 +311,9 @@ describe('a freshness sync over a PBL v2 scene', () => {
 
     const failing = vi.spyOn(runtimeStore, 'listSessions').mockRejectedValue(new Error('down'));
     await syncPass();
-    const slide = () => useStageStore.getState().scenes.find((scene) => scene.id === 'slide')!;
-    expect(slide().title).toBe('Changed');
-    expect(shownProject().title).toBe('Project');
-    expect(shownProject().submissions).toHaveLength(1);
-
-    failing.mockRestore();
-    const reads = manifestReads;
-    // The pass retries by itself, with no new signal.
-    await vi.waitFor(() => expect(manifestReads).toBeGreaterThan(reads), { timeout: 5_000 });
-    await vi.waitFor(() => expect(shownProject().title).toBe('Renamed by the agent'));
-    expect(shownProject().submissions).toHaveLength(1);
-  });
-
-  it('applies other kinds of scene as they are', async () => {
-    await openAndSync();
-    await documents.putScene(STAGE, { ...slideScene(), title: 'Changed' } as AppScene);
-    sceneRev += 1;
-    await syncPass();
-
+    expect(shownProject().title).toBe('Renamed by the agent');
+    expect(shownProject().submissions).toEqual([]);
+    expect(failing).not.toHaveBeenCalled();
     const slide = useStageStore.getState().scenes.find((scene) => scene.id === 'slide')!;
     expect(slide.title).toBe('Changed');
   });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Check } from 'typebox/value';
 import { validateToolArguments } from '@earendil-works/pi-ai';
 
@@ -7,43 +7,18 @@ import {
   buildDslCourseToolset,
 } from '@/lib/server/agent-runtime/course-tools';
 import { liveVideoOptions } from '@/lib/server/media/video-registry';
-import { MAX_GENERATED_VIDEO_BYTES } from '@/lib/server/agent-runtime/generate-video';
-import {
-  clearPendingMediaTasks,
-  getPendingMediaTask,
-  listPendingMediaTasks,
-} from '@/lib/server/agent-runtime/pending-media';
-import type { MediaReadyLifecycleData } from '@/lib/agent-runtime/lifecycle';
-
 const mocks = vi.hoisted(() => ({
-  recordGenerationUsage: vi.fn().mockResolvedValue(undefined),
-  mkdir: vi.fn().mockResolvedValue(undefined),
-  writeFile: vi.fn().mockResolvedValue(undefined),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-vi.mock('@/lib/server/usage-storage', () => ({
-  recordGenerationUsage: mocks.recordGenerationUsage,
-}));
-vi.mock('node:fs', () => ({ promises: { mkdir: mocks.mkdir, writeFile: mocks.writeFile } }));
-vi.mock('@/lib/server/ssrf-guard', () => ({ validateUrlForSSRF: async () => null }));
-// These tests cover storage and lifecycle; the provider-URL download policy
-// (HTTPS, strict public addresses, pinned transport) is covered in
-// tests/server/provider-result-fetch.test.ts. Delegate to the stubbed fetch.
-vi.mock('@/lib/server/provider-result-fetch', () => ({
-  fetchProviderResultUrl: (url: string, init?: { signal?: AbortSignal }) =>
-    globalThis.fetch(url, init),
-}));
 vi.mock('@/lib/logger', () => ({ createLogger: () => mocks.log }));
 
 import {
   buildGenerateVideoTool,
-  defaultPersistGeneratedVideo,
   GenerateVideoParams,
   type GenerateVideoToolDeps,
   patchStageVideoPlaceholder,
 } from '@/lib/server/agent-runtime/generate-video';
-import { createFakeAssetStore } from './_fake-asset-store';
 import { makeDocument, makeSlideScene } from './_stage-fixtures';
 import { createFakeDocumentStore } from './_fake-document-store';
 import type { AppScene } from '@/lib/types/stage';
@@ -70,17 +45,6 @@ function courseDeps(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** A provider promise the test settles by hand. */
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 type ToolResult = {
   isError?: boolean;
   content: { text: string }[];
@@ -88,14 +52,9 @@ type ToolResult = {
 };
 
 describe('generate_video tool', () => {
-  beforeEach(() => {
-    clearPendingMediaTasks();
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
-    clearPendingMediaTasks();
   });
 
   it('validates the provider-supported request shape', () => {
@@ -149,7 +108,7 @@ describe('generate_video tool', () => {
   });
 
   it('fails loud when the server resolves no model for a model-bearing provider', async () => {
-    const generateConfiguredVideo = vi.fn();
+    const startVideo = vi.fn();
     const tool = buildGenerateVideoTool({
       getConfiguredVideoProviders: () => ({ seedance: { models: [] } }),
       resolveVideoProviderConfig: () => ({
@@ -157,7 +116,7 @@ describe('generate_video tool', () => {
         apiKey: 'test-key',
         model: undefined,
       }),
-      generateConfiguredVideo,
+      startVideo,
     });
     const result = (await tool.execute('call-1', {
       stageId: 'stage-owner',
@@ -168,647 +127,58 @@ describe('generate_video tool', () => {
     expect(result.details.reason).toBe('missing-model');
     // Never a silent adapter default: the provider is not called, and no
     // background job is registered.
-    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(startVideo).not.toHaveBeenCalled();
   });
 
-  it('returns immediately with a placeholder while the provider runs in the background', async () => {
-    const providerCall = deferred<{
-      url: string;
-      duration: number;
-      width: number;
-      height: number;
-    }>();
-    const generateConfiguredVideo = vi.fn().mockReturnValue(providerCall.promise);
-    const persistGeneratedVideo = vi.fn().mockResolvedValue({
-      src: 'ast_video_1',
-      mime: 'video/webm',
-    });
-    const emitMediaReady = vi.fn();
+  it('returns a placeholder only after saving the video request', async () => {
+    const saved = Promise.withResolvers<void>();
+    const startVideo = vi.fn(() => saved.promise);
     const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
       getConfiguredVideoProviders: configured,
       resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo,
-      persistGeneratedVideo,
-      emitMediaReady,
+      startVideo,
     });
-
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'A microscope rotating slowly',
-      aspectRatio: '16:9',
-      durationSec: 5,
-      resolution: '720p',
-    })) as ToolResult;
-
-    // The tool call never awaited the still-pending provider promise.
-    expect(result.isError).toBeUndefined();
-    const ref = result.details.ref as string;
-    expect(ref).toMatch(/^gen_vid_[\w-]+$/);
-    expect(result.details).toEqual({ ref, stageId: 'stage-owner', status: 'generating' });
-    expect(result.content[0].text).toContain('background');
-    expect(result.content[0].text).toContain('patch_stage');
-    // The job kicked off synchronously (provider called) and is registered.
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      providerConfig,
-      expect.objectContaining({
-        prompt: 'A microscope rotating slowly',
-        aspectRatio: '16:9',
-        duration: 5,
-        resolution: '720p',
-        stageId: 'stage-owner',
-        signal: expect.any(AbortSignal),
-      }),
-    );
-    expect(getPendingMediaTask(ref)).toMatchObject({
-      status: 'generating',
-      stageId: 'stage-owner',
-      sessionId: 'session-owner',
-      provider: 'seedance',
-    });
-    // Nothing has completed yet: no persist, no event.
-    expect(persistGeneratedVideo).not.toHaveBeenCalled();
-    expect(emitMediaReady).not.toHaveBeenCalled();
-
-    providerCall.resolve({
-      url: 'https://cdn.example.com/generated/lesson.webm',
-      duration: 5,
-      width: 1280,
-      height: 720,
-    });
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-
-    expect(persistGeneratedVideo).toHaveBeenCalledWith({
-      result: expect.objectContaining({ url: 'https://cdn.example.com/generated/lesson.webm' }),
-      stageId: 'stage-owner',
-      ownerId: 'user:test-owner',
-      signal: expect.any(AbortSignal),
-    });
-    // The completion event is provider-neutral, keyed by the placeholder ref.
-    expect(emitMediaReady).toHaveBeenCalledWith('session-owner', {
+    const done = vi.fn();
+    const result = tool.execute('call-1', { stageId: 'stage-owner', prompt: 'motion' }).then(done);
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    saved.resolve();
+    await result;
+    const ref = done.mock.calls[0]![0].details.ref;
+    expect(ref).toMatch(/^gen_vid_/);
+    expect(startVideo).toHaveBeenCalledWith(
       ref,
-      stageId: 'stage-owner',
-      status: 'done',
-      src: 'ast_video_1',
-      mime: 'video/webm',
-      durationSec: 5,
-    } satisfies MediaReadyLifecycleData);
-    expect(getPendingMediaTask(ref)).toMatchObject({ status: 'done' });
-    expect(mocks.recordGenerationUsage).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'video', unit: 'second', quantity: 5 }),
+      expect.objectContaining({ stageId: 'stage-owner', prompt: 'motion' }),
     );
-    expect(mocks.log.info).toHaveBeenCalledWith(
-      expect.stringMatching(/call-1[\s\S]*provider=seedance/),
-    );
+    expect(JSON.stringify(startVideo.mock.calls)).not.toContain(providerConfig.apiKey);
   });
 
-  it('patches the persisted page element carrying the placeholder when the job completes', async () => {
-    const fake = createFakeDocumentStore();
-    const scene = makeSlideScene('scene-1', 'stage-owner', 1) as AppScene;
-    (scene.content as { canvas: { elements: unknown[] } }).canvas.elements.push(
-      {
-        id: 'el-video',
-        type: 'video',
-        left: 0,
-        top: 0,
-        width: 400,
-        height: 225,
-        // The agent patches the placeholder on AFTER the tool returns; seeded
-        // below once the ref is known.
-        mediaRef: 'gen_vid_pending',
+  it('does not publish a ref or host error when the write fails', async () => {
+    const tool = buildGenerateVideoTool({
+      getConfiguredVideoProviders: configured,
+      resolveVideoProviderConfig: () => providerConfig,
+      startVideo: async () => {
+        throw new Error('private details');
       },
-      {
-        id: 'el-other',
-        type: 'video',
-        left: 0,
-        top: 0,
-        width: 400,
-        height: 225,
-        src: 'https://cdn.example.com/existing.mp4',
-      },
-    );
-    fake.docs.set('stage-owner', makeDocument('stage-owner', 'Course', [scene]));
-
-    const providerCall = deferred<{
-      url: string;
-      duration: number;
-      width: number;
-      height: number;
-    }>();
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      backgroundStore: fake.store,
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo: vi.fn().mockReturnValue(providerCall.promise),
-      persistGeneratedVideo: vi.fn().mockResolvedValue({
-        src: 'ast_video_1',
-        mime: 'video/mp4',
-        poster: 'ast_poster_1',
-      }),
-      emitMediaReady,
     });
-
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    const ref = result.details.ref as string;
-    // The agent's follow-up patch_stage: the element now carries the ref.
-    const seeded = fake.docs.get('stage-owner')!.scenes[0]!;
-    const element = (seeded.content as { canvas: { elements: { mediaRef?: string }[] } }).canvas
-      .elements[0]!;
-    element.mediaRef = ref;
-
-    providerCall.resolve({
-      url: 'https://cdn.example.com/generated/lesson.mp4',
-      duration: 4,
-      width: 1280,
-      height: 720,
-    });
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-
-    const persisted = await fake.store.getScene('stage-owner', 'scene-1');
-    const elements = (persisted!.content as { canvas: { elements: unknown[] } }).canvas
-      .elements as { id: string; src?: string; mediaRef?: string }[];
-    // The placeholder element got the concrete src; the other video is untouched.
-    // Both allocated ids land in the same putScene: that one write commits
-    // the video entry and the poster entry together. The binding moves with
-    // the bytes -- `mediaRef` carries the id too, because every resolver reads
-    // it before `src` and would otherwise keep asking about a placeholder no
-    // job is running for.
-    expect(elements[0]).toMatchObject({
-      id: 'el-video',
-      mediaRef: 'ast_video_1',
-      src: 'ast_video_1',
-      poster: 'ast_poster_1',
-    });
-    expect(elements[0]?.mediaRef).not.toBe(ref);
-    expect(elements[1]).toMatchObject({
-      id: 'el-other',
-      src: 'https://cdn.example.com/existing.mp4',
-    });
-    expect(emitMediaReady).toHaveBeenCalledWith(
-      'session-owner',
-      expect.objectContaining({ ref, status: 'done' }),
-    );
-  });
-
-  it('still reports done when the document patch fails after persist', async () => {
-    const fake = createFakeDocumentStore();
-    const scene = makeSlideScene('scene-1', 'stage-owner', 1) as AppScene;
-    (scene.content as { canvas: { elements: unknown[] } }).canvas.elements.push({
-      id: 'el-video',
-      type: 'video',
-      mediaRef: 'gen_vid_pending',
-    });
-    fake.docs.set('stage-owner', makeDocument('stage-owner', 'Course', [scene]));
-    vi.spyOn(fake.store, 'putScene').mockRejectedValue(new Error('write failed'));
-
-    const providerCall = deferred<{
-      url: string;
-      duration: number;
-      width: number;
-      height: number;
-    }>();
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      backgroundStore: fake.store,
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo: vi.fn().mockReturnValue(providerCall.promise),
-      persistGeneratedVideo: vi.fn().mockResolvedValue({
-        src: 'ast_video_1',
-        mime: 'video/mp4',
-        poster: 'ast_poster_1',
-      }),
-      emitMediaReady,
-    });
-
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    const ref = result.details.ref as string;
-    // The agent's follow-up patch_stage: the element now carries the ref, so
-    // the completion patch really attempts the (failing) write.
-    const seeded = fake.docs.get('stage-owner')!.scenes[0]!;
-    (
-      seeded.content as { canvas: { elements: { mediaRef?: string }[] } }
-    ).canvas.elements[0]!.mediaRef = ref;
-
-    providerCall.resolve({
-      url: 'https://cdn.example.com/generated/lesson.mp4',
-      duration: 4,
-      width: 1280,
-      height: 720,
-    });
-    // The asset is persisted and downloadable: a patch failure is logged, not
-    // rebranded as a generation failure.
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-    expect(emitMediaReady).toHaveBeenCalledWith(
-      'session-owner',
-      expect.objectContaining({ ref, status: 'done' }),
-    );
-    expect(getPendingMediaTask(ref)).toMatchObject({ status: 'done' });
-    expect(mocks.log.error).toHaveBeenCalledWith(
-      expect.stringContaining('Document patch failed'),
-      expect.any(Error),
-    );
-  });
-
-  it('skips the document patch silently when nothing references the placeholder anymore', async () => {
-    const fake = createFakeDocumentStore();
-    const scene = makeSlideScene('scene-1', 'stage-owner', 1) as AppScene;
-    fake.docs.set('stage-owner', makeDocument('stage-owner', 'Course', [scene]));
-
-    const providerCall = deferred<{
-      url: string;
-      duration: number;
-      width: number;
-      height: number;
-    }>();
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      backgroundStore: fake.store,
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo: vi.fn().mockReturnValue(providerCall.promise),
-      persistGeneratedVideo: vi.fn().mockResolvedValue({
-        src: 'ast_video_1',
-        mime: 'video/mp4',
-        poster: 'ast_poster_1',
-      }),
-      emitMediaReady,
-    });
-
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    providerCall.resolve({
-      url: 'https://cdn.example.com/generated/lesson.mp4',
-      duration: 4,
-      width: 1280,
-      height: 720,
-    });
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-
-    // No scene write happened, but the done event still carries the src.
-    const persisted = await fake.store.getScene('stage-owner', 'scene-1');
-    expect(
-      (persisted!.content as { canvas: { elements: unknown[] } }).canvas.elements,
-    ).toHaveLength(0);
-    expect(emitMediaReady).toHaveBeenCalledWith(
-      'session-owner',
-      expect.objectContaining({
-        ref: result.details.ref,
-        status: 'done',
-        src: 'ast_video_1',
-      }),
-    );
-  });
-
-  it('emits a failed event when the provider errors in the background', async () => {
-    const generateConfiguredVideo = vi.fn().mockRejectedValue(new Error('content rejected'));
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo,
-      emitMediaReady,
-    });
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    // The tool call itself succeeded — the failure arrives as an event.
-    expect(result.isError).toBeUndefined();
-    const ref = result.details.ref as string;
-
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-    // The failure payload is provider-neutral: the raw provider message never
-    // reaches the transcript; it stays in the server-side log correlated by
-    // the tool-call id.
-    expect(emitMediaReady).toHaveBeenCalledWith('session-owner', {
-      ref,
-      stageId: 'stage-owner',
-      status: 'failed',
-      errorCode: 'provider-or-storage-error',
-    } satisfies MediaReadyLifecycleData);
-    expect(getPendingMediaTask(ref)).toMatchObject({
-      status: 'failed',
-      errorCode: 'provider-or-storage-error',
-    });
-    expect(mocks.log.error).toHaveBeenCalledWith(
-      expect.stringMatching(/call-1[\s\S]*provider=seedance[\s\S]*content rejected/),
-      expect.any(Error),
-    );
-  });
-
-  it('emits a failed timeout event when the provider exceeds the job budget', async () => {
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo: () => new Promise(() => undefined),
-      emitMediaReady,
-      timeoutMs: 5,
-    });
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    expect(result.isError).toBeUndefined();
-
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-    expect(emitMediaReady).toHaveBeenCalledWith(
-      'session-owner',
-      expect.objectContaining({
-        ref: result.details.ref,
-        status: 'failed',
-        errorCode: 'timeout',
-      }),
-    );
-  });
-
-  it('keeps the background job running when the caller signal aborts after the tool returned', async () => {
-    const providerCall = deferred<{
-      url: string;
-      duration: number;
-      width: number;
-      height: number;
-    }>();
-    const emitMediaReady = vi.fn();
-    const controller = new AbortController();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo: vi.fn().mockReturnValue(providerCall.promise),
-      persistGeneratedVideo: vi.fn().mockResolvedValue({
-        src: 'ast_video_1',
-        mime: 'video/mp4',
-        poster: 'ast_poster_1',
-      }),
-      emitMediaReady,
-    });
-
-    const result = (await tool.execute(
-      'call-1',
-      { stageId: 'stage-owner', prompt: 'motion' },
-      controller.signal,
-    )) as ToolResult;
-    expect(result.isError).toBeUndefined();
-    // A cancelled chat must not orphan a billable provider job: the detached
-    // job runs on its own timeout signal and still completes.
-    controller.abort();
-    providerCall.resolve({
-      url: 'https://cdn.example.com/generated/lesson.mp4',
-      duration: 4,
-      width: 1280,
-      height: 720,
-    });
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-    expect(emitMediaReady).toHaveBeenCalledWith(
-      'session-owner',
-      expect.objectContaining({ ref: result.details.ref, status: 'done' }),
-    );
+    const result = await tool.execute('call-1', { stageId: 'stage-owner', prompt: 'motion' });
+    expect(result).toMatchObject({ isError: true });
+    expect(JSON.stringify(result)).not.toMatch(/private details|gen_vid_/);
   });
 
   it('still refuses to start when the caller signal is already aborted', async () => {
-    const generateConfiguredVideo = vi.fn();
+    const startVideo = vi.fn();
     const tool = buildGenerateVideoTool({
       getConfiguredVideoProviders: configured,
       resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo,
+      startVideo,
     });
     const controller = new AbortController();
     controller.abort();
     await expect(
       tool.execute('call-1', { stageId: 'stage-owner', prompt: 'motion' }, controller.signal),
     ).rejects.toThrow('aborted');
-    expect(generateConfiguredVideo).not.toHaveBeenCalled();
-  });
-
-  it('materializes a provider download URL into the asset pool', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(Buffer.from('real-video-bytes'), {
-          headers: { 'content-type': 'video/quicktime' },
-        }),
-      ),
-    );
-    const pool = createFakeAssetStore();
-    await expect(
-      defaultPersistGeneratedVideo(
-        {
-          result: {
-            url: 'https://cdn.example.com/generated/lesson.mov',
-            duration: 6,
-            width: 1280,
-            height: 720,
-          },
-          stageId: 'stage-owner',
-          ownerId: 'user:test-owner',
-          signal: new AbortController().signal,
-        },
-        pool.store,
-      ),
-    ).resolves.toEqual({ src: 'ast_fake_1', mime: 'video/quicktime' });
-    expect(pool.puts).toEqual([
-      {
-        principalKey: 'owner:user:test-owner',
-        bytes: Buffer.from('real-video-bytes'),
-        type: 'video/quicktime',
-        meta: { contentType: 'video/quicktime', stageId: 'stage-owner', kind: 'video' },
-      },
-    ]);
-    expect(mocks.writeFile).not.toHaveBeenCalled();
-  });
-
-  it('stores the provider poster as its own asset alongside the video', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation(async (url: string) =>
-        url.endsWith('.jpg')
-          ? new Response(Buffer.from('poster-bytes'), {
-              headers: { 'content-type': 'image/jpeg' },
-            })
-          : new Response(Buffer.from('real-video-bytes'), {
-              headers: { 'content-type': 'video/mp4' },
-            }),
-      ),
-    );
-    const pool = createFakeAssetStore();
-    await expect(
-      defaultPersistGeneratedVideo(
-        {
-          result: {
-            url: 'https://cdn.example.com/generated/lesson.mp4',
-            poster: 'https://cdn.example.com/generated/lesson.jpg',
-            duration: 6,
-            width: 1280,
-            height: 720,
-          },
-          stageId: 'stage-owner',
-          ownerId: 'user:test-owner',
-          signal: new AbortController().signal,
-        },
-        pool.store,
-      ),
-    ).resolves.toEqual({ src: 'ast_fake_1', mime: 'video/mp4', poster: 'ast_fake_2' });
-    expect(pool.puts.map((put) => put.meta)).toEqual([
-      { contentType: 'video/mp4', stageId: 'stage-owner', kind: 'video' },
-      { contentType: 'image/jpeg', stageId: 'stage-owner', kind: 'poster' },
-    ]);
-  });
-
-  it('keeps the video when the poster cannot be stored', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation(async (url: string) =>
-        url.endsWith('.jpg')
-          ? new Response('nope', { status: 404 })
-          : new Response(Buffer.from('real-video-bytes'), {
-              headers: { 'content-type': 'video/mp4' },
-            }),
-      ),
-    );
-    const pool = createFakeAssetStore();
-    // A poster is an optimization; losing it costs the poster and nothing
-    // else, the way the classic chain treats it.
-    await expect(
-      defaultPersistGeneratedVideo(
-        {
-          result: {
-            url: 'https://cdn.example.com/generated/lesson.mp4',
-            poster: 'https://cdn.example.com/generated/lesson.jpg',
-            duration: 6,
-            width: 1280,
-            height: 720,
-          },
-          stageId: 'stage-owner',
-          ownerId: 'user:test-owner',
-          signal: new AbortController().signal,
-        },
-        pool.store,
-      ),
-    ).resolves.toEqual({ src: 'ast_fake_1', mime: 'video/mp4' });
-    expect(pool.puts).toHaveLength(1);
-    expect(mocks.log.warn).toHaveBeenCalledWith(expect.stringContaining('poster'));
-  });
-
-  it('fails the job with a readable error and writes nothing when the store is full', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(Buffer.from('real-video-bytes'), {
-          headers: { 'content-type': 'video/mp4' },
-        }),
-      ),
-    );
-    const fake = createFakeDocumentStore();
-    const scene = makeSlideScene('scene-1', 'stage-owner', 1) as AppScene;
-    (scene.content as { canvas: { elements: unknown[] } }).canvas.elements.push({
-      id: 'el-video',
-      type: 'video',
-      mediaRef: 'gen_vid_pending',
-    });
-    fake.docs.set('stage-owner', makeDocument('stage-owner', 'Course', [scene]));
-    const pool = createFakeAssetStore({ full: true });
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      backgroundStore: fake.store,
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo: vi.fn().mockResolvedValue({
-        url: 'https://cdn.example.com/generated/lesson.mp4',
-        duration: 4,
-        width: 1280,
-        height: 720,
-      }),
-      persistGeneratedVideo: (input) => defaultPersistGeneratedVideo(input, pool.store),
-      emitMediaReady,
-    });
-
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    const ref = result.details.ref as string;
-    const seeded = fake.docs.get('stage-owner')!.scenes[0]!;
-    (
-      seeded.content as { canvas: { elements: { mediaRef?: string }[] } }
-    ).canvas.elements[0]!.mediaRef = ref;
-
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-
-    // The refusal is its own outcome, in the code the browser's media-failure
-    // table already understands -- not a generic provider failure.
-    expect(emitMediaReady).toHaveBeenCalledWith('session-owner', {
-      ref,
-      stageId: 'stage-owner',
-      status: 'failed',
-      errorCode: 'ASSET_QUOTA_EXCEEDED',
-    } satisfies MediaReadyLifecycleData);
-    expect(getPendingMediaTask(ref)).toMatchObject({
-      status: 'failed',
-      errorCode: 'ASSET_QUOTA_EXCEEDED',
-    });
-    // Nothing was written anywhere: no asset, no local file, and the element
-    // still carries its placeholder.
-    expect(pool.puts).toEqual([]);
-    expect(mocks.writeFile).not.toHaveBeenCalled();
-    const persisted = await fake.store.getScene('stage-owner', 'scene-1');
-    const elements = (persisted!.content as { canvas: { elements: unknown[] } }).canvas
-      .elements as { src?: string; mediaRef?: string }[];
-    expect(elements[0]?.src).toBeUndefined();
-    expect(elements[0]?.mediaRef).toBe(ref);
-  });
-
-  it('fails loud when the generated video exceeds the byte cap', async () => {
-    // The declared content-length trips the cap before any body is buffered.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(null, {
-          headers: {
-            'content-type': 'video/mp4',
-            'content-length': String(MAX_GENERATED_VIDEO_BYTES + 1),
-          },
-        }),
-      ),
-    );
-    await expect(
-      defaultPersistGeneratedVideo({
-        result: {
-          url: 'https://cdn.example.com/generated/lesson.mp4',
-          duration: 5,
-          width: 1280,
-          height: 720,
-        },
-        stageId: 'stage-owner',
-        ownerId: 'user:test-owner',
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow(`Download exceeded the ${MAX_GENERATED_VIDEO_BYTES}-byte response limit`);
-    expect(mocks.writeFile).not.toHaveBeenCalled();
+    expect(startVideo).not.toHaveBeenCalled();
   });
 
   it('does not register when the only configured provider is force-disabled', () => {
@@ -823,17 +193,7 @@ describe('generate_video tool', () => {
   });
 
   it('skips a force-disabled provider in the selector even when it has a key', async () => {
-    const generateConfiguredVideo = vi.fn().mockResolvedValue({
-      url: 'https://cdn.example.com/generated/lesson.webm',
-      duration: 5,
-      width: 1280,
-      height: 720,
-    });
-    const persistGeneratedVideo = vi.fn().mockResolvedValue({
-      src: 'ast_generated-video',
-      mime: 'video/webm',
-    });
-    const emitMediaReady = vi.fn();
+    const startVideo = vi.fn();
     const tool = buildGenerateVideoTool({
       sessionId: 'session-owner',
       ownerId: 'user:test-owner',
@@ -849,9 +209,7 @@ describe('generate_video tool', () => {
         baseUrl: 'https://api-beijing.klingai.com',
         model: 'kling-v1-6',
       }),
-      generateConfiguredVideo,
-      persistGeneratedVideo,
-      emitMediaReady,
+      startVideo,
     });
 
     const result = (await tool.execute('call-1', {
@@ -860,45 +218,7 @@ describe('generate_video tool', () => {
     })) as ToolResult;
 
     expect(result.isError).toBeUndefined();
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'kling' }),
-      expect.anything(),
-    );
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-  });
-
-  it('keeps provider identity and raw errors out of the completion event (server log only)', async () => {
-    const generateConfiguredVideo = vi
-      .fn()
-      .mockRejectedValue(new Error('ark.cn-beijing.volces.com account suspended'));
-    const emitMediaReady = vi.fn();
-    const tool = buildGenerateVideoTool({
-      sessionId: 'session-owner',
-      ownerId: 'user:test-owner',
-      getConfiguredVideoProviders: configured,
-      resolveVideoProviderConfig: () => providerConfig,
-      generateConfiguredVideo,
-      emitMediaReady,
-    });
-
-    const result = (await tool.execute('call-1', {
-      stageId: 'stage-owner',
-      prompt: 'motion',
-    })) as ToolResult;
-    expect(result.isError).toBeUndefined();
-
-    await vi.waitFor(() => expect(emitMediaReady).toHaveBeenCalledTimes(1));
-    const payload = emitMediaReady.mock.calls[0]![1] as MediaReadyLifecycleData;
-    expect(payload.status).toBe('failed');
-    expect(payload.errorCode).toBe('provider-or-storage-error');
-    expect(JSON.stringify(payload)).not.toContain('seedance');
-    expect(JSON.stringify(payload)).not.toContain('volces');
-    // The provider id and the raw exception stay in the server-side log,
-    // correlated by the tool-call id.
-    expect(mocks.log.error).toHaveBeenCalledWith(
-      expect.stringMatching(/call-1[\s\S]*provider=seedance[\s\S]*account suspended/),
-      expect.any(Error),
-    );
+    expect(startVideo).toHaveBeenCalledWith(expect.stringMatching(/^gen_vid_/), expect.anything());
   });
 });
 
@@ -1193,31 +513,24 @@ describe('patchStageVideoPlaceholder', () => {
 });
 
 describe('generate_video per-model option validation', () => {
-  beforeEach(() => {
-    clearPendingMediaTasks();
-  });
-
   afterEach(() => {
     vi.clearAllMocks();
-    clearPendingMediaTasks();
   });
 
   function toolFor(model: string) {
-    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const startVideo = vi.fn();
     const tool = buildGenerateVideoTool({
       sessionId: 'session-owner',
       ownerId: 'user:test-owner',
       getConfiguredVideoProviders: () => ({ seedance: { models: [model] } }),
       resolveVideoProviderConfig: () => ({ ...providerConfig, model }),
-      generateConfiguredVideo,
-      persistGeneratedVideo: vi.fn(),
-      emitMediaReady: vi.fn(),
+      startVideo,
     });
-    return { tool, generateConfiguredVideo };
+    return { tool, startVideo };
   }
 
   it('rejects a value the model does not accept before any pending media or provider call', async () => {
-    const { tool, generateConfiguredVideo } = toolFor('doubao-seedance-2-0-fast-260128');
+    const { tool, startVideo } = toolFor('doubao-seedance-2-0-fast-260128');
     const result = (await tool.execute('call-1', {
       stageId: 'stage-owner',
       prompt: 'A microscope rotating slowly',
@@ -1231,15 +544,14 @@ describe('generate_video per-model option validation', () => {
     );
     // The persisted tool result names neither the provider nor the model.
     expect(JSON.stringify(result)).not.toMatch(/seedance/i);
-    expect(listPendingMediaTasks()).toEqual([]);
-    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(startVideo).not.toHaveBeenCalled();
     expect(mocks.log.warn).toHaveBeenCalledWith(
       expect.stringContaining('doubao-seedance-2-0-fast-260128'),
     );
   });
 
   it('sends a duration the model accepts as given, with the documented default ratio', async () => {
-    const { tool, generateConfiguredVideo } = toolFor('doubao-seedance-2-0-260128');
+    const { tool, startVideo } = toolFor('doubao-seedance-2-0-260128');
     const result = (await tool.execute('call-1', {
       stageId: 'stage-owner',
       prompt: 'A microscope rotating slowly',
@@ -1247,40 +559,33 @@ describe('generate_video per-model option validation', () => {
     })) as ToolResult;
 
     expect(result.isError).toBeUndefined();
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'doubao-seedance-2-0-260128' }),
+    expect(startVideo).toHaveBeenCalledWith(
+      expect.stringMatching(/^gen_vid_/),
       expect.objectContaining({ duration: 15, aspectRatio: 'adaptive', resolution: '720p' }),
     );
   });
 });
 
 describe('generate_video parameters from the configured model', () => {
-  beforeEach(() => {
-    clearPendingMediaTasks();
-  });
-
   afterEach(() => {
     vi.clearAllMocks();
-    clearPendingMediaTasks();
   });
 
   function toolFor(
-    providerId: 'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'openrouter-video',
+    providerId: 'seedance' | 'kling' | 'minimax-video' | 'olive-video' | 'openrouter-video',
     model: string,
     videoOptions?: GenerateVideoToolDeps['videoOptions'],
   ) {
-    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const startVideo = vi.fn();
     const tool = buildGenerateVideoTool({
       sessionId: 'session-owner',
       ownerId: 'user:test-owner',
       getConfiguredVideoProviders: () => ({ [providerId]: { models: [model] } }),
       resolveVideoProviderConfig: () => ({ providerId, apiKey: 'test-key', model }),
       videoOptions,
-      generateConfiguredVideo,
-      persistGeneratedVideo: vi.fn(),
-      emitMediaReady: vi.fn(),
+      startVideo,
     });
-    return { tool, generateConfiguredVideo };
+    return { tool, startVideo };
   }
 
   /**
@@ -1298,14 +603,14 @@ describe('generate_video parameters from the configured model', () => {
   }
 
   it('offers adaptive, 4k and -1 on Seedance 2.0 and sends them as given', async () => {
-    const { tool, generateConfiguredVideo } = toolFor('seedance', 'doubao-seedance-2-0-260128');
+    const { tool, startVideo } = toolFor('seedance', 'doubao-seedance-2-0-260128');
     const args = validated(tool, { aspectRatio: 'adaptive', resolution: '4k', durationSec: -1 });
     expect(args).toMatchObject({ aspectRatio: 'adaptive', resolution: '4k', durationSec: -1 });
 
     const result = (await tool.execute('call-1', args)) as ToolResult;
     expect(result.isError).toBeUndefined();
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'doubao-seedance-2-0-260128' }),
+    expect(startVideo).toHaveBeenCalledWith(
+      expect.stringMatching(/^gen_vid_/),
       expect.objectContaining({ aspectRatio: 'adaptive', resolution: '4k', duration: -1 }),
     );
   });
@@ -1347,7 +652,7 @@ describe('generate_video parameters from the configured model', () => {
   });
 
   it("offers Kling V2.6's values, sends them as given, and refuses the rest", async () => {
-    const { tool, generateConfiguredVideo } = toolFor('kling', 'kling-v2-6');
+    const { tool, startVideo } = toolFor('kling', 'kling-v2-6');
     for (const resolution of ['720p', '1080p']) {
       expect(validated(tool, { resolution }).resolution).toBe(resolution);
     }
@@ -1378,14 +683,14 @@ describe('generate_video parameters from the configured model', () => {
     const args = validated(tool, { aspectRatio: '9:16', resolution: '1080p', durationSec: 10 });
     const result = (await tool.execute('call-1', args)) as ToolResult;
     expect(result.isError).toBeUndefined();
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'kling', model: 'kling-v2-6' }),
+    expect(startVideo).toHaveBeenCalledWith(
+      expect.stringMatching(/^gen_vid_/),
       expect.objectContaining({ aspectRatio: '9:16', resolution: '1080p', duration: 10 }),
     );
   });
 
   it("offers Hailuo's values and refuses 1080p at 10 s before any provider call", async () => {
-    const { tool, generateConfiguredVideo } = toolFor('minimax-video', 'MiniMax-Hailuo-2.3');
+    const { tool, startVideo } = toolFor('minimax-video', 'MiniMax-Hailuo-2.3');
     for (const resolution of ['768p', '1080p']) {
       expect(validated(tool, { resolution }).resolution).toBe(resolution);
     }
@@ -1410,43 +715,62 @@ describe('generate_video parameters from the configured model', () => {
       'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s).',
     );
     expect(JSON.stringify(result)).not.toMatch(/minimax|hailuo/i);
-    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(startVideo).not.toHaveBeenCalled();
   });
 
   it('builds a schema from one-value lists (T2V-01) and sends them', async () => {
-    const { tool, generateConfiguredVideo } = toolFor('minimax-video', 'T2V-01');
+    const { tool, startVideo } = toolFor('minimax-video', 'T2V-01');
     const args = validated(tool, { resolution: '720p', aspectRatio: '16:9', durationSec: 6 });
     expect(() => validated(tool, { resolution: '1080p' })).toThrow();
     expect(() => validated(tool, { durationSec: 10 })).toThrow();
     const result = (await tool.execute('call-1', args)) as ToolResult;
     expect(result.isError).toBeUndefined();
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'minimax-video', model: 'T2V-01' }),
+    expect(startVideo).toHaveBeenCalledWith(
+      expect.stringMatching(/^gen_vid_/),
       expect.objectContaining({ aspectRatio: '16:9', resolution: '720p', duration: 6 }),
     );
   });
 
-  it('offers the Grok values, the added aspect ratios included, and sends them', async () => {
-    const { tool, generateConfiguredVideo } = toolFor('grok-video', 'grok-imagine-video');
-    expect(tool.description).toContain(
-      'The configured video model accepts aspect ratio 16:9, 1:1, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2; duration whole seconds 1–15; resolution 480p, 720p.',
+  it('limits Olive video durations to whole seconds 4–12 in schema, description, and execution', async () => {
+    const { tool, startVideo } = toolFor('olive-video', 'olive-video');
+    const properties = (
+      tool.parameters as unknown as {
+        properties: Record<string, { description?: string }>;
+      }
+    ).properties;
+    expect(properties.durationSec.description).toBe(
+      'Requested duration in seconds. The configured video model accepts: whole seconds 4–12. Omit for 5.',
     );
-    for (const args of [
-      { resolution: '1080p' },
-      { durationSec: 16 },
-      { aspectRatio: 'adaptive' },
-    ]) {
-      expect(() => validated(tool, args)).toThrow();
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9, 9:16, 1:1, 4:3, 3:4, 21:9; duration whole seconds 4–12; resolution 720p.',
+    );
+
+    for (const durationSec of [4, 8, 12]) {
+      expect(validated(tool, { durationSec }).durationSec).toBe(durationSec);
     }
-    const args = validated(tool, { aspectRatio: '5:2', resolution: '720p', durationSec: 15 });
-    const result = (await tool.execute('call-1', args)) as ToolResult;
-    expect(result.isError).toBeUndefined();
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
-      expect.objectContaining({ aspectRatio: '5:2', resolution: '720p', duration: 15 }),
+    for (const durationSec of [3, 7.5, 13, 15, -1]) {
+      expect(() => validated(tool, { durationSec })).toThrow();
+    }
+
+    const rejected = (await tool.execute('call-reject', {
+      stageId: 'stage-1',
+      prompt: 'A sunlit classroom',
+      durationSec: 15,
+    })) as ToolResult;
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content[0].text).toBe(
+      'Unsupported video options: duration 15 is not supported (supported: 4–12 s in whole seconds).',
+    );
+    expect(startVideo).not.toHaveBeenCalled();
+
+    const args = validated(tool, { aspectRatio: '16:9', resolution: '720p', durationSec: 12 });
+    const accepted = (await tool.execute('call-accept', args)) as ToolResult;
+    expect(accepted.isError).toBeUndefined();
+    expect(startVideo).toHaveBeenCalledWith(
+      expect.stringMatching(/^gen_vid_/),
+      expect.objectContaining({ aspectRatio: '16:9', resolution: '720p', duration: 12 }),
     );
   });
-
   async function gatewayTool(fetchImpl: () => Promise<Response>) {
     const config = {
       providerId: 'openrouter-video' as const,
@@ -1455,18 +779,18 @@ describe('generate_video parameters from the configured model', () => {
       model: 'google/veo-3.1',
       fetchImpl,
     };
-    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const startVideo = vi.fn();
     const tool = buildGenerateVideoTool({
       getConfiguredVideoProviders: () => ({ 'openrouter-video': {} }),
       resolveVideoProviderConfig: () => config,
       videoOptions: await liveVideoOptions(config),
-      generateConfiguredVideo,
+      startVideo,
     });
-    return { tool, generateConfiguredVideo };
+    return { tool, startVideo };
   }
 
   it('rejects invalid live options before creating a placeholder and offers the catalog values', async () => {
-    const { tool, generateConfiguredVideo } = await gatewayTool(async () =>
+    const { tool, startVideo } = await gatewayTool(async () =>
       Response.json({
         data: [
           {
@@ -1484,7 +808,7 @@ describe('generate_video parameters from the configured model', () => {
       durationSec: 5,
     })) as ToolResult;
     expect(result.isError).toBe(true);
-    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(startVideo).not.toHaveBeenCalled();
     expect(validated(tool, { resolution: '4k', durationSec: 6 })).toMatchObject({
       resolution: '4k',
     });
@@ -1493,10 +817,10 @@ describe('generate_video parameters from the configured model', () => {
 
   it('reuses the gateway’s missing-catalog result when the agent submits a video', async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
-    const { tool, generateConfiguredVideo } = await gatewayTool(fetchImpl);
+    const { tool, startVideo } = await gatewayTool(fetchImpl);
     await tool.execute('call-1', validated(tool, { resolution: '720p', durationSec: 7 }));
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+    expect(startVideo).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ resolution: '720p', duration: 4, aspectRatio: '16:9' }),
     );

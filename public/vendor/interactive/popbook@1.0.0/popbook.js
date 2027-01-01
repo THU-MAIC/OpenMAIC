@@ -1708,6 +1708,26 @@ function makeSound() {
   };
 }
 
+// Without WebGL the book keeps its steps and pieces but draws no 3D picture.
+// mount() then lays the pieces of each page out flat.
+function makeRenderer() {
+  try {
+    return new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  } catch {
+    const nothing = () => {};
+    return {
+      flat: true,
+      domElement: document.createElement('div'),
+      shadowMap: {},
+      getPixelRatio: () => 1,
+      setPixelRatio: nothing,
+      setSize: nothing,
+      setRenderTarget: nothing,
+      render: nothing,
+    };
+  }
+}
+
 // ---------- build a book ----------
 function create({
   el = document.body,
@@ -1726,10 +1746,7 @@ function create({
   const [GW, GD] = size,
     L = LIGHTS[light] || LIGHTS.day;
   paper = ground || paper;
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    powerPreference: 'high-performance',
-  });
+  const renderer = makeRenderer();
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2074,6 +2091,12 @@ function create({
         mesh,
         mat,
         canvas: t.canvas,
+        // Laid out flat there is nothing to lift, so the secret shows at once.
+        flatCanvas:
+          renderer.flat && under
+            ? cardTexture({ w, h: d, draw: (p) => under(p.rect(0, 0, w, d, '#fbf6ea'), w, d) }, 1)
+                .canvas
+            : t.canvas,
         tw: t.w,
         th: t.h,
         pad: t.pad,
@@ -2134,6 +2157,7 @@ function create({
       return book;
     },
     piece: (id) => byId[id],
+    pieces: (names) => hinges.filter((h) => names.includes(h.group)),
     poke(id) {
       const h = byId[id];
       if (h) {
@@ -2642,6 +2666,37 @@ button {
 #loading.done {
   opacity: 0;
 }
+#flat {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  padding: 90px 24px 24px 472px;
+  overflow-y: auto;
+  background: var(--desk);
+}
+#flat p {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+#flat div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 18px;
+}
+#flat button {
+  padding: 0;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  font-size: 14px;
+}
+#flat canvas {
+  display: block;
+  max-width: 150px;
+  max-height: 150px;
+  margin: 0 auto 6px;
+}
 #card {
   left: 18px;
   bottom: 18px;
@@ -2887,6 +2942,8 @@ button {
 }
 @media (max-width: 780px), (orientation: portrait) {
   #hint { display: none; }
+  #flat { padding: 90px 14px calc(36vh + 90px); }
+  #flat canvas { max-width: 96px; max-height: 96px; }
   #title { left: 12px; top: 12px; max-width: calc(100vw - 52px); }
   #tools { right: 12px; bottom: 10px; }
   #card { left: 12px; bottom: 72px; max-width: calc(100vw - 24px); max-height: min(36vh, calc(100vh - 155px)); }
@@ -2903,6 +2960,7 @@ button {
 }
 @media (orientation: portrait) {
   #card { max-height: min(40vh, calc(100vh - 155px)); }
+  #flat { padding-bottom: calc(40vh + 90px); }
 }
 `;
 const controls = `
@@ -2946,6 +3004,7 @@ export function mount(book, STEPS, { title = document.title, subtitle = '', labe
     restart: 'Restart',
     saved: 'Saved.',
     note: 'Note',
+    flat: 'This browser cannot show the 3D book. Its pieces are laid out flat here.',
     ...labels,
   };
   const sheet = document.createElement('style');
@@ -2963,6 +3022,18 @@ export function mount(book, STEPS, { title = document.title, subtitle = '', labe
   $('min').textContent = copy.hide;
   $('prev').textContent = copy.back;
   $('keep').dataset.label = copy.note + ' ';
+
+  let flat = null;
+  if (book.renderer?.flat) {
+    flat = document.createElement('div');
+    const text = document.createElement('p');
+    text.textContent = copy.flat;
+    flat.id = 'flat';
+    flat.append(text, document.createElement('div'));
+    document.body.appendChild(flat);
+    $('hint').remove();
+    $('tools').style.display = 'none';
+  }
 
   let at = 0,
     reached = 0,
@@ -3014,8 +3085,29 @@ export function mount(book, STEPS, { title = document.title, subtitle = '', labe
     const prediction = s.answer && guess !== null ? s.answer[guess] : '';
     return (prediction || '') + (s.reveal || '');
   }
+  function renderFlat(s) {
+    const row = flat.lastElementChild;
+    row.innerHTML = '';
+    // Pieces that say something come first. Of those on every page, only they are shown.
+    const tells = (p) => p.id || p.note;
+    const own = book.pieces(s.show || []);
+    for (const p of [
+      ...own.filter(tells),
+      ...book.pieces(['base']).filter(tells),
+      ...own.filter((p) => !tells(p)),
+    ]) {
+      const card = document.createElement(tells(p) ? 'button' : 'span');
+      card.append(p.flatCanvas || p.canvas, p.label || '');
+      if (tells(p))
+        card.addEventListener('click', (e) =>
+          book.onPick({ id: p.id, note: p.note, x: e.clientX, y: e.clientY }),
+        );
+      row.appendChild(card);
+    }
+  }
   function render(turned = true) {
     const s = STEPS[at];
+    if (flat) renderFlat(s);
     reached = Math.max(reached, at);
     $('place').textContent = s.place || '';
     $('count').textContent = `${at + 1} / ${STEPS.length}`;

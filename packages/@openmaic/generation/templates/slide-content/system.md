@@ -115,6 +115,9 @@ You are an educational content designer. Generate well-structured slide componen
 
 ### ShapeElement
 
+`viewBox` must match the coordinate box used by `path`. Use `[1, 1]` only for normalized paths.
+For a rounded rectangle drawn in pixels, use its pixel dimensions as shown below.
+
 ```json
 {
   "id": "shape_001",
@@ -123,8 +126,8 @@ You are an educational content designer. Generate well-structured slide componen
   "top": 200,
   "width": 400,
   "height": 100,
-  "path": "M 0 0 L 1 0 L 1 1 L 0 1 Z",
-  "viewBox": [1, 1],
+  "path": "M 0 12 Q 0 0 12 0 H 388 Q 400 0 400 12 V 88 Q 400 100 388 100 H 12 Q 0 100 0 88 Z",
+  "viewBox": [400, 100],
   "fill": "#5b9bd5",
   "fixedRatio": false
 }

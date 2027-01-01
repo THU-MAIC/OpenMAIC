@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { BookmarkMinus, Loader2, MoreHorizontal, Plus, Trash2, Upload } from 'lucide-react';
+import { BookmarkMinus, Loader2, MoreHorizontal, Trash2, Upload } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +20,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { voiceAllowedByConfiguredCatalogue } from '@/lib/audio/constants';
 import {
   MINIMAX_MIN_REFERENCE_DURATION_SECONDS,
@@ -38,10 +37,17 @@ import {
   saveAccountVoice,
   useAllVoiceProfiles,
 } from '@/lib/audio/voxcpm-voices';
+import { speechRuntime } from '@/lib/speech-client';
+import { errorText } from '@/lib/i18n/error-text';
+import { createLogger } from '@/lib/logger';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
 import { cn } from '@/lib/utils';
+import { voiceFailureText } from './voice-failure-text';
+import { SettingsGroup } from './settings-layout';
 import { VoicePreviewButton } from './voice-preview-button';
+
+const log = createLogger('AccountVoices');
 
 interface AccountVoiceManagerProps {
   providerId: 'minimax-tts' | 'elevenlabs-tts';
@@ -79,6 +85,9 @@ function AccountVoiceEditor({
   const { t } = useI18n();
   const isMiniMax = providerId === 'minimax-tts';
   const provider = isMiniMax ? 'MiniMax' : 'ElevenLabs';
+  const minSeconds = isMiniMax
+    ? MINIMAX_MIN_REFERENCE_DURATION_SECONDS
+    : MIN_REFERENCE_DURATION_SECONDS;
   const hasVoiceCatalogue = !!configuredVoices?.length;
   const discoversAccountVoices = personalKey && !hasVoiceCatalogue;
   const canDeleteRemote = personalKey && account.canDeleteRemote;
@@ -141,6 +150,11 @@ function AccountVoiceEditor({
     if (confirmId && !confirming?.canDelete) setConfirmId(null);
   }, [confirmId, confirming]);
 
+  const failureText = (error: unknown, fallbackKey: string) => {
+    log.error('Voice request failed:', error);
+    return voiceFailureText(t, error, fallbackKey, { provider, minSeconds });
+  };
+
   const clearSample = () => {
     setName('');
     setFile(null);
@@ -180,7 +194,7 @@ function AccountVoiceEditor({
         clearSample();
         setVerification({ id: error.voiceId, name: name.trim() });
       } else {
-        setError(error instanceof Error ? error.message : String(error));
+        setError(failureText(error, 'settings.voxcpmCloneSaveFailed'));
       }
     } finally {
       if (mounted.current) setOperation(null);
@@ -195,25 +209,16 @@ function AccountVoiceEditor({
     try {
       if (atProvider) {
         if (!canDeleteRemote || !row.canDelete) return;
-        const response = await fetch('/api/generate/voice', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            providerId,
-            expectedServiceId: serviceId,
-            expectedRevision: settingsRevision,
-            voiceId: id,
+        if (row.kind === 'system') return;
+        await speechRuntime.deleteVoice({
+          id,
+          body: {
+            provider: providerId,
+            service: serviceId,
+            expectedSeq: settingsRevision,
             kind: row.kind,
-          }),
+          },
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || data.success !== true || data.vendorDeleted !== true) {
-          throw new Error(
-            typeof data.error === 'string'
-              ? data.error
-              : t('settings.accountVoiceDeleteFailed', { provider }),
-          );
-        }
         if (mounted.current) account.refresh();
       }
       if (row.local && local.accountScope) {
@@ -238,81 +243,19 @@ function AccountVoiceEditor({
         state.setTTSVoice('', providerId);
       }
     } catch (error) {
-      if (mounted.current) setError(error instanceof Error ? error.message : String(error));
+      if (mounted.current) setError(failureText(error, 'settings.accountVoiceDeleteFailed'));
     } finally {
       if (mounted.current) setOperation(null);
     }
   };
 
   return (
-    <section className="space-y-3">
-      <h3 className="text-base font-semibold">{t('settings.accountVoiceTitle', { provider })}</h3>
-      <p id="account-voice-reference-hint" className="text-xs text-muted-foreground">
-        {t('settings.accountVoiceReferenceHint', {
-          minSeconds: isMiniMax
-            ? MINIMAX_MIN_REFERENCE_DURATION_SECONDS
-            : MIN_REFERENCE_DURATION_SECONDS,
-        })}
-      </p>
-      {!isMiniMax && hasVoiceCatalogue && (
-        <p className="text-xs text-muted-foreground">
-          {t('settings.elevenLabsVoiceCatalogueHint')}
-        </p>
-      )}
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <div className="min-w-0">
-          <Label className="sr-only" htmlFor="account-voice-name">
-            {t('settings.voxcpmCloneVoiceNamePlaceholder')}
-          </Label>
-          <Input
-            id="account-voice-name"
-            placeholder={t('settings.voxcpmCloneVoiceNamePlaceholder')}
-            value={name}
-            disabled={busy || !local.accountScope}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-        <input
-          ref={fileInput}
-          id="account-voice-reference"
-          type="file"
-          accept="audio/*"
-          hidden
-          disabled={busy || !local.accountScope}
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || !local.accountScope}
-          onClick={() => fileInput.current?.click()}
-          aria-label={t('settings.voxcpmUploadReferenceAudio')}
-          aria-describedby="account-voice-reference-hint"
-          title={file?.name}
-        >
-          <Upload />
-          <span className="max-w-44 truncate">
-            {file?.name || t('settings.voxcpmUploadReferenceAudio')}
-          </span>
-        </Button>
-        <Button
-          type="button"
-          disabled={busy || !file || !name.trim() || !local.accountScope}
-          onClick={() => void createVoice()}
-        >
-          {operation === 'create' ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Plus className="size-4" />
-          )}
-          {t('settings.voxcpmAddClone')}
-        </Button>
-      </div>
-      {isMiniMax && (
-        <p className="text-xs text-muted-foreground">{t('settings.minimaxActivationHint')}</p>
-      )}
+    <section className="space-y-8">
       {verification && !rows.has(verification.id) && (
-        <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+        <div
+          className="flex flex-wrap items-center gap-2 text-sm font-medium leading-6"
+          role="status"
+        >
           <p>
             {t('settings.elevenLabsVoiceVerification', { name: verification.name })}{' '}
             <code className="break-all">{verification.id}</code>
@@ -321,7 +264,6 @@ function AccountVoiceEditor({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={account.loading}
               onClick={() => void account.refresh()}
             >
@@ -332,8 +274,17 @@ function AccountVoiceEditor({
           )}
         </div>
       )}
-      {rows.size > 0 ? (
-        <ul className="max-h-80 divide-y overflow-y-auto rounded-lg border">
+      {(rows.size > 0 || (!local.error && !account.error)) && (
+        <SettingsGroup title={t('settings.accountVoiceTitle', { provider })} list={rows.size > 0}>
+          {rows.size === 0 && (
+            <p className="py-3 text-base font-semibold" role="status">
+              {t(
+                account.loading || local.loading
+                  ? 'common.loading'
+                  : 'settings.voxcpmNoCustomVoices',
+              )}
+            </p>
+          )}
           {[...rows.values()].map((row) => {
             const canNarrate =
               isMiniMax ||
@@ -343,28 +294,25 @@ function AccountVoiceEditor({
             return (
               <li
                 key={row.id}
-                className={cn(
-                  'group flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2',
-                  selectedVoice === row.id ? 'bg-primary/10' : 'hover:bg-muted/35',
-                )}
+                className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5"
               >
                 <div className="min-w-32 flex-1">
                   <div
                     title={row.name === row.id ? row.name : `${row.name} · ${row.id}`}
                     className={cn(
-                      'truncate text-sm font-medium',
-                      selectedVoice === row.id && 'text-primary',
+                      'truncate text-base font-semibold',
+                      selectedVoice === row.id && 'text-(--settings-accent)',
                     )}
                   >
                     {row.name}
                   </div>
                   {row.name !== row.id && (!canNarrate || (nameCounts.get(row.name) ?? 0) > 1) && (
-                    <div title={row.id} className="truncate text-xs text-muted-foreground">
+                    <div title={row.id} className="truncate text-sm font-medium">
                       {row.id}
                     </div>
                   )}
                 </div>
-                <div className="ms-auto flex max-w-full items-center gap-1">
+                <div className="ms-auto flex max-w-full items-center gap-2">
                   <VoicePreviewButton
                     previewing={previewingVoiceId === row.id}
                     disabled={previewingVoiceId !== row.id && (!canPreview || !canNarrate || busy)}
@@ -373,8 +321,7 @@ function AccountVoiceEditor({
                   <Button
                     type="button"
                     variant={selectedVoice === row.id ? 'secondary' : 'outline'}
-                    size="sm"
-                    className="h-auto min-h-8 min-w-0 shrink whitespace-normal"
+                    className="h-auto min-h-9 min-w-0 shrink whitespace-normal"
                     disabled={!canNarrate}
                     aria-pressed={selectedVoice === row.id}
                     onClick={() => useSettingsStore.getState().setTTSVoice(row.id, providerId)}
@@ -390,16 +337,18 @@ function AccountVoiceEditor({
                       <DropdownMenuTrigger asChild>
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 text-muted-foreground"
+                          variant="outline"
+                          size="icon-sm"
                           aria-label={t('settings.more')}
                           disabled={busy}
                         >
                           <MoreHorizontal className="size-4" />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-max max-w-[calc(100vw-2rem)]">
+                      <DropdownMenuContent
+                        align="end"
+                        className="settings-skin w-max max-w-[calc(100vw-2rem)]"
+                      >
                         {row.local && (
                           <DropdownMenuItem onSelect={() => void removeVoice(row.id, false)}>
                             <BookmarkMinus />
@@ -422,20 +371,18 @@ function AccountVoiceEditor({
               </li>
             );
           })}
-        </ul>
-      ) : !local.error && !account.error ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {t(account.loading || local.loading ? 'common.loading' : 'settings.voxcpmNoCustomVoices')}
-        </p>
-      ) : null}
+        </SettingsGroup>
+      )}
       {(error || local.error || account.error) && (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          {error || local.error || account.error}
+        <div role="alert" className="flex items-center gap-2 text-sm font-medium text-destructive">
+          {error ||
+            local.error ||
+            (account.error &&
+              errorText(t, account.error, 'settings.accountVoiceListFailed', { provider }))}
           {(local.error || account.error) && (
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={() => {
                 void local.refresh();
                 account.refresh();
@@ -446,11 +393,66 @@ function AccountVoiceEditor({
           )}
         </div>
       )}
+      <SettingsGroup
+        title={t('settings.voxcpmAddClone')}
+        note={
+          <>
+            <span id="account-voice-reference-hint">
+              {t('settings.accountVoiceReferenceHint', { minSeconds })}
+            </span>
+            {isMiniMax && <> {t('settings.minimaxActivationHint')}</>}
+            {!isMiniMax && hasVoiceCatalogue && <> {t('settings.elevenLabsVoiceCatalogueHint')}</>}
+          </>
+        }
+      >
+        <div className="flex flex-wrap gap-2 py-3">
+          <Input
+            id="account-voice-name"
+            aria-label={t('settings.voxcpmCloneVoiceNamePlaceholder')}
+            placeholder={t('settings.voxcpmCloneVoiceNamePlaceholder')}
+            value={name}
+            disabled={busy || !local.accountScope}
+            onChange={(event) => setName(event.target.value)}
+            className="min-w-40 flex-1"
+          />
+          <input
+            ref={fileInput}
+            id="account-voice-reference"
+            type="file"
+            accept="audio/*"
+            hidden
+            disabled={busy || !local.accountScope}
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || !local.accountScope}
+            onClick={() => fileInput.current?.click()}
+            aria-label={t('settings.voxcpmUploadReferenceAudio')}
+            aria-describedby="account-voice-reference-hint"
+            title={file?.name}
+          >
+            <Upload />
+            <span className="max-w-44 truncate">
+              {file?.name || t('settings.voxcpmUploadReferenceAudio')}
+            </span>
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || !file || !name.trim() || !local.accountScope}
+            onClick={() => void createVoice()}
+          >
+            {operation === 'create' && <Loader2 className="animate-spin" />}
+            {t('settings.voxcpmAddClone')}
+          </Button>
+        </div>
+      </SettingsGroup>
       <AlertDialog
         open={!!confirming?.canDelete}
         onOpenChange={(open) => !open && setConfirmId(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="settings-skin">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('settings.accountVoiceDeleteRemote', { provider })}

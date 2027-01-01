@@ -52,7 +52,7 @@ export function MarkdownText({ content, className }: Props) {
         className,
       )}
     >
-      <Streamdown>{content}</Streamdown>
+      <Streamdown remend={{ htmlTags: false }}>{content}</Streamdown>
     </div>
   );
 }

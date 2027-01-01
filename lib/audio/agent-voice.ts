@@ -25,7 +25,7 @@ import {
 export { pickNarratorAgent, type AgentVoiceResolveOptions };
 
 /**
- * Produce the `ttsProviderOptions` to send to /api/generate/tts for `agent`
+ * Produce the `providerOptions` speech for `agent` is asked for with
  * (pass the teacher agent for narration, the speaking agent for discussion,
  * or undefined when there is no agent). Returns undefined for providers with
  * no special options. VoxCPM options include what this browser keeps (its

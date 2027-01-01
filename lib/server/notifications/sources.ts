@@ -7,6 +7,7 @@
  */
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { OWNED_BY } from '@/lib/server/generation/run/store';
+import { renderQueuePersistence, type JobKind } from '@/lib/server/render-queue/store';
 import { IS_WORKBENCH_SESSION } from '@/lib/server/sessions/read';
 import type { ResourceType } from '@/runtime/contract/schema/common';
 
@@ -32,7 +33,7 @@ export interface NotificationSource {
 
 const generations: NotificationSource = {
   type: 'generation',
-  select: `SELECT id, seq, updated_at FROM generation_runs WHERE ${OWNED_BY('$1')}`,
+  select: `SELECT id, seq, updated_at FROM generation_runs WHERE ${OWNED_BY('$1')} AND NOT starts_with(id, 'gen_vid_')`,
   startsWith: 'everything',
 };
 
@@ -78,6 +79,31 @@ const materials: NotificationSource = {
   startsWith: 'changes',
 };
 
+/** Jobs. An expired one is not named again: its snapshot says when that is. */
+const jobs = (type: ResourceType, ...kinds: JobKind[]): NotificationSource => ({
+  type,
+  select: `SELECT id, seq, updated_at FROM render_jobs
+            WHERE owner_id = $1 AND kind IN ('${kinds.join("','")}') AND options IS NOT NULL`,
+  startsWith: 'changes',
+  provision: renderQueuePersistence,
+});
+
+/** An owner has one set of model settings (`MODEL_SETTINGS_ID`); saving it raises its revision. */
+const modelSettings: NotificationSource = {
+  type: 'model-settings',
+  select: `SELECT 'model-settings' AS id, revision::bigint AS seq, updated_at
+             FROM workspace_model_config WHERE owner_id = $1`,
+  startsWith: 'changes',
+};
+
+/** The owner has one of each, so its kind is its id. */
+const ownerProfile = (type: 'profile' | 'preferences'): NotificationSource => ({
+  type,
+  select: `SELECT '${type}' AS id, ${type}_seq AS seq, updated_at FROM owner_profiles
+            WHERE owner_id = $1 AND ${type}_seq > 0`,
+  startsWith: 'changes',
+});
+
 export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   generations,
   courses,
@@ -85,4 +111,11 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   sessions,
   materials,
   counted('material-folder'),
+  jobs('import', 'course-import'),
+  jobs('export', 'export', 'video'),
+  modelSettings,
+  counted('skill'),
+  counted('agent'),
+  ownerProfile('profile'),
+  ownerProfile('preferences'),
 ];

@@ -247,7 +247,7 @@ describe('settings store v4 → v5', () => {
     });
   });
 
-  it('sets aside a keyless search service the user selected and switched on', async () => {
+  it('does not propose a retired search service without credentials', async () => {
     await hydrate(
       {
         webSearchEnabled: true,
@@ -257,10 +257,7 @@ describe('settings store v4 → v5', () => {
       },
       4,
     );
-    expect(JSON.parse(localStorageStub.getItem(MODEL_SETTINGS_IMPORT_KEY)!)).toEqual({
-      providers: { brave: { preset: 'brave' } },
-      slots: { webSearch: 'brave' },
-    });
+    expect(localStorageStub.getItem(MODEL_SETTINGS_IMPORT_KEY)).toBeNull();
   });
   it('keeps what cannot be proposed in the browser, with its keys, before dropping it', async () => {
     const store = await hydrate(

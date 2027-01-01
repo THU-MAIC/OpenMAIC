@@ -4,7 +4,10 @@
  * `md_content`, `content_list` and `images`, as `extractMinerUResult` reads them.
  */
 import { createLogger } from '@/lib/logger';
-import { MaterialSourceRefusedError } from '@/lib/server/material-extraction/errors';
+import {
+  MaterialSourceRefusedError,
+  ServiceStatusError,
+} from '@/lib/server/material-extraction/errors';
 import { providerFetch } from '@/lib/server/provider-fetch';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 
@@ -52,7 +55,10 @@ export async function parseWithOliveDocument(
         { reasonCode: 'too_many_pages', reasonValues: { maxPages: MAX_PAGES } },
       );
     }
-    throw new Error(`Olive document parsing failed (${response.status})${code ? `: ${code}` : ''}`);
+    throw new ServiceStatusError(
+      `Olive document parsing failed (${response.status})${code ? `: ${code}` : ''}`,
+      response.status,
+    );
   }
   const { results } = (await response.json()) as {
     results?: Record<string, Record<string, unknown>>;

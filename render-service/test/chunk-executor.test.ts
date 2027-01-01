@@ -312,7 +312,41 @@ describe('local bounded chunk executor', () => {
       message: 'Render cancelled',
     });
     expect(process.connected).not.toBe(false);
-  });
+    // This worker ignores the request to exit, so the grace period has to pass.
+  }, 15_000);
+
+  it('ends the browser of a cancelled worker', async () => {
+    const { projectDir, outputPath: pidPath } = setup();
+    await mkdir(projectDir, { recursive: true });
+    const browser = join(projectDir, 'browser.sh');
+    await writeFile(browser, '#!/bin/sh\necho $$ > "$BROWSER_PID_PATH"\nexec sleep 60\n', {
+      mode: 0o755,
+    });
+    const hooks = new URL('./fixtures/browser-chunk-render.mjs', import.meta.url).href;
+    vi.stubEnv('NODE_OPTIONS', `--import ${hooks}`);
+    const controller = new AbortController();
+    const operation = renderChunkInTerminatedProcess(browser, 0, pidPath, controller.signal);
+    const cancelled = expect(operation).rejects.toThrow('Render cancelled');
+    const pid = await vi.waitFor(
+      async () => {
+        const value = Number(await readFile(pidPath, 'utf8'));
+        expect(value).toBeGreaterThan(0);
+        return value;
+      },
+      { timeout: 10_000 },
+    );
+    try {
+      controller.abort();
+      await cancelled;
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Already gone, as it should be.
+      }
+    }
+  }, 20_000);
 
   it('freezes immutable plan metadata and preserves producer frame boundaries', async () => {
     const paths = setup();

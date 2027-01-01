@@ -41,3 +41,26 @@ export async function startTestRuntime(): Promise<{
     },
   };
 }
+
+/** A request of a page to `/api/v1`, which the web server sends on to the Runtime. */
+export async function v1(
+  method: 'GET' | 'POST',
+  path: string,
+  headers: Record<string, string> = {},
+  body: object = {},
+): Promise<Response> {
+  const route = await import('@/app/api/v1/[...path]/route');
+  const url = `http://localhost/api/v1${path}`;
+  if (method === 'GET') return route.GET(new Request(url, { headers }));
+  return route.POST(
+    new Request(url, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        'idempotency-key': crypto.randomUUID(),
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+}

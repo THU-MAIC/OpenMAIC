@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { toPoints, getSvgPathRange } from '@/lib/export/svg-path-parser';
+import { toPoints, getSvgPathRange } from '@openmaic/exporter/pptx';
 
 describe('toPoints', () => {
   beforeEach(() => {

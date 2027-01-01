@@ -54,8 +54,11 @@ export interface CourseIssues {
  * good when it holds the audio. The list checks the whole course against one
  * key, so after a narration edit on any page every page's narration issues
  * wait again until the cache answers (a moment).
+ *
+ * `enabled: false` reads nothing and lists nothing, for a header that offers
+ * the list only while the course is edited.
  */
-export function useCourseIssues(): CourseIssues {
+export function useCourseIssues(enabled = true): CourseIssues {
   const courseId = useStageStore((s) => s.stage?.id ?? null);
   const scenes = useStageStore((s) => s.scenes);
   // Moves whenever a save of the course finishes, so the saved document can be read.
@@ -68,7 +71,7 @@ export function useCourseIssues(): CourseIssues {
   const [failed, setFailed] = useState<Read<null> | null>(null);
 
   useEffect(() => {
-    if (!courseId) return;
+    if (!courseId || !enabled) return;
     const controller = new AbortController();
     const signal = controller.signal;
     // An earlier read is aborted by the next trigger; only its own failure counts.
@@ -82,7 +85,7 @@ export function useCourseIssues(): CourseIssues {
       },
     );
     return () => controller.abort();
-  }, [courseId, syncRequest, applied]);
+  }, [courseId, enabled, syncRequest, applied]);
 
   const legacyKey = scenes.map((scene) => legacySpeechEvidenceKey(scene)).join('\n');
   const [legacy, setLegacy] = useState<{ key: string; audio: Map<string, Set<string>> } | null>(
@@ -96,17 +99,18 @@ export function useCourseIssues(): CourseIssues {
     scenesRef.current = scenes;
   }, [scenes]);
   useEffect(() => {
+    if (!enabled) return;
     return observeLegacyCourseAudio(
       scenesRef.current,
       // A failed lookup must not leave the list's narration issues pending.
       (audio) => setLegacy({ key: legacyKey, audio }),
       () => setLegacy({ key: legacyKey, audio: new Map() }),
     );
-  }, [legacyKey]);
+  }, [legacyKey, enabled]);
   // The device has answered for the narration inputs now in the document.
   const answered = legacy?.key === legacyKey;
 
-  const listed = read?.courseId === courseId ? read.value : NO_ISSUES;
+  const listed = enabled && read?.courseId === courseId ? read.value : NO_ISSUES;
   const issues = useMemo(
     () =>
       listed.flatMap((issue) => {
@@ -123,6 +127,6 @@ export function useCourseIssues(): CourseIssues {
 
   return {
     issues,
-    unavailable: failed?.courseId === courseId && read?.courseId !== courseId,
+    unavailable: enabled && failed?.courseId === courseId && read?.courseId !== courseId,
   };
 }

@@ -45,9 +45,8 @@ const mocks = vi.hoisted(() => ({
   manifestUnavailable: false,
   batchUnavailable: false,
   /**
-   * The batch endpoint's per-request id cap, mirroring the real route's
-   * `MAX_BATCH_SCENE_IDS` as a LITERAL in the test (the client must chunk
-   * below it; a single over-cap request gets a 400, exactly like production).
+   * The batch endpoint's per-request id cap (the client must chunk below it; a
+   * single over-cap request gets a 400).
    */
   batchMaxIds: 200,
   // Telemetry the assertions read.
@@ -121,6 +120,7 @@ vi.mock('@/lib/document-store/store', () => ({
   getDocumentStore: () => ({ loadDocument: mocks.loadDocument }),
 }));
 
+import { resetCourseSaversForTests } from '@/lib/course-saving/savers';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import {
   announceCourse,
@@ -340,6 +340,7 @@ const unmount = async () => {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  resetCourseSaversForTests();
   vi.useRealTimers();
   Object.assign(mocks.stageState, {
     stage: null,

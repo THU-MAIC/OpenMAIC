@@ -113,6 +113,11 @@ export async function mathToElement(
   let latex = '';
   let plainText = node.plainText || '';
 
+  // Resolve the formula's base color first so mixed-color OMML expressions can
+  // emit inline \textcolor overrides relative to that element color.
+  const color =
+    node.colorNode && node.colorNode.exists() ? resolveColorToCss(node.colorNode, ctx) : undefined;
+
   let mtefDegraded = false;
   if (node.oleEquationRId) {
     // Equation.3 / MathType OLE: `Equation Native` MTEF v3 → LaTeX
@@ -142,7 +147,7 @@ export async function mathToElement(
           ? [node.ommlXml]
           : [];
     const lines = xmls
-      .map(ommlToLatexJs)
+      .map((xml) => ommlToLatexJs(xml, { defaultColor: color }))
       .map((s) => s.trim())
       .filter(Boolean);
     if (lines.length === 1) {
@@ -153,11 +158,6 @@ export async function mathToElement(
   }
 
   const picBase64 = await resolveFallbackImage(node.fallbackBlipEmbed, ctx);
-
-  // OMML→LaTeX drops drawingML run color; when the whole formula is one color
-  // (e.g. blue variables), resolve it here so the renderer can apply it.
-  const color =
-    node.colorNode && node.colorNode.exists() ? resolveColorToCss(node.colorNode, ctx) : undefined;
 
   return {
     type: 'math',

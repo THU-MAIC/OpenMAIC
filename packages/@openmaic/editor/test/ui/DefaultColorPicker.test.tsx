@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TextFormatState } from '../../src/react/text/types';
@@ -30,7 +30,10 @@ const format: TextFormatState = {
   blockquote: false,
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('normalizeToolbarColor', () => {
   it('normalizes only three- and six-digit hexadecimal colors', () => {
@@ -78,6 +81,30 @@ describe('DefaultColorPicker', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(onCommit).toHaveBeenCalledWith('#ef4444');
   });
+
+  it.each(['#0b2a5b', '#0b2a5b00', 'rgba(11, 42, 91, 0)'])(
+    'commits a color sampled from the screen as opaque: %s',
+    async (sRGBHex) => {
+      vi.stubGlobal(
+        'EyeDropper',
+        class {
+          open = async () => ({ sRGBHex });
+        },
+      );
+      const onCommit = vi.fn();
+      render(
+        <DefaultColorPicker
+          value="#112233"
+          labels={labels}
+          onChange={vi.fn()}
+          onCommit={onCommit}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: labels.color }));
+      await waitFor(() => expect(onCommit).toHaveBeenCalledOnce());
+      expect(onCommit).toHaveBeenCalledWith('#0b2a5b');
+    },
+  );
 
   it('synchronizes the displayed hex value from controlled color changes', () => {
     const { rerender } = render(

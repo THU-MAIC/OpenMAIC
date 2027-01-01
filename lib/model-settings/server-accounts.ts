@@ -26,7 +26,7 @@ export function personalAccountPlan(
   // A deployed account is manageable by its personal owner even with keys off or slots locked.
   // Otherwise the server must offer this preset and the workspace must be able to use it.
   if (
-    !provider?.accountModelsUrl &&
+    !provider?.accountPlan &&
     (provider?.source === 'deployment' || !view.allowUserKeys || !preset || !chatEditable)
   )
     return undefined;

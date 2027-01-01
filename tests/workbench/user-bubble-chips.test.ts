@@ -24,7 +24,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json(skills)),
+    vi.fn(async () => Response.json({ skills })),
   );
 });
 

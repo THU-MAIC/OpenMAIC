@@ -11,16 +11,18 @@ export interface BaseTableElementProps {
 }
 
 export function BaseTableElement({ elementInfo, target, renderContent }: BaseTableElementProps) {
+  const { left, top, width, height, rotate } = elementInfo;
   const defaultContent = <StaticTable elementInfo={elementInfo} />;
+
   return (
     <div
       className="base-element-table"
       style={{
         position: 'absolute',
-        top: `${elementInfo.top}px`,
-        left: `${elementInfo.left}px`,
-        width: `${elementInfo.width}px`,
-        height: `${elementInfo.height}px`,
+        top: `${top}px`,
+        left: `${left}px`,
+        width: `${width}px`,
+        height: `${height}px`,
         pointerEvents: target === 'thumbnail' ? 'none' : undefined,
       }}
     >
@@ -29,7 +31,7 @@ export function BaseTableElement({ elementInfo, target, renderContent }: BaseTab
         style={{
           width: '100%',
           height: '100%',
-          transform: `rotate(${elementInfo.rotate}deg)`,
+          transform: `rotate(${rotate}deg)`,
         }}
       >
         <div className="element-content" style={{ width: '100%', height: '100%' }}>

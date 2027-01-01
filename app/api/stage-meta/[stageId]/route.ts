@@ -46,10 +46,10 @@ export async function GET(req: NextRequest, { params }: Params) {
   // owner".
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { stageId } = await params;
     try {
-      const access = await resolveStageAccess(stageId);
+      const access = await resolveStageAccess(stageId, principal);
 
       // Absent or tombstoned — indistinguishable, deliberately.
       if (!access) {
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       // ONLY owner signal, so a `true` here must mean every write through the
       // owner-bound store will be accepted (the store re-checks the owner
       // scope inside its write transactions).
-      const isOwner = access.ownerId === ownerId;
+      const isOwner = access.ownerId === principal.ownerId;
 
       return NextResponse.json(
         {

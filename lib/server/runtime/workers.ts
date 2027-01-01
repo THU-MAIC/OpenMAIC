@@ -7,6 +7,7 @@ export interface BackgroundWorkers {
   assetSchedule?: Schedule;
   checkpointSchedule?: Schedule;
   learningLifecycle?: Schedule;
+  guidedRecovery?: Schedule;
   teachingWatchdog?: Schedule;
   agentRunner?: import('@/lib/server/agent-runtime/runner').AgentRunnerHandle;
   extractionRunner?: Schedule;
@@ -14,6 +15,8 @@ export interface BackgroundWorkers {
   stopAgentEventNotifyBus?: () => Promise<void>;
   generationRunner?: Schedule;
   renderQueueRunner?: Schedule;
+  courseImportRunner?: Schedule;
+  courseExportRunner?: Schedule;
   materialCleanup?: Schedule;
 }
 
@@ -41,6 +44,8 @@ export async function startBackgroundWorkers(
   workers.checkpointSchedule = startCheckpointCollector();
   const { startLearningLifecycle } = await import('@/lib/server/pbl-v3/lifecycle-schedule');
   workers.learningLifecycle = startLearningLifecycle();
+  const { startGuidedRecovery } = await import('@/lib/server/guided-study/worker');
+  workers.guidedRecovery = startGuidedRecovery();
   const { startTeachingExecutionWatchdog } = await import('@/lib/server/pbl-v3/execution-watchdog');
   workers.teachingWatchdog = startTeachingExecutionWatchdog();
 
@@ -56,17 +61,30 @@ export async function startBackgroundWorkers(
     console.error('[instrumentation] Generation runner startup failed', error);
   }
   try {
-    // The durable video export queue (RENDER_DURABLE_QUEUE=true): this
-    // process sends queued exports to the render service and follows them.
-    // Off, the export routes relay to the render service as before.
-    const { isRenderDurableQueueEnabled } = await import('@/lib/server/render-queue/config');
-    if (isRenderDurableQueueEnabled()) {
+    // The video export queue: this process sends queued exports to the render
+    // service and follows them.
+    const { isRenderServiceConfigured } = await import('@/lib/server/render-service');
+    if (isRenderServiceConfigured()) {
       const { startRenderQueueRunner } = await import('@/lib/server/render-queue/runner');
       workers.renderQueueRunner = startRenderQueueRunner();
     }
   } catch (error) {
     if (required) throw error;
     console.error('[instrumentation] Render queue runner startup failed', error);
+  }
+  try {
+    const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
+    if (isServerPersistenceConfigured()) {
+      const { startCourseImportRunner } = await import('@/lib/server/course-import/runner');
+      const { startCourseExportRunner } = await import('@/lib/server/course-export/runner');
+      if (!isStopping()) {
+        workers.courseImportRunner = startCourseImportRunner();
+        workers.courseExportRunner = startCourseExportRunner();
+      }
+    }
+  } catch (error) {
+    if (required) throw error;
+    console.error('[instrumentation] Course import and export startup failed', error);
   }
   try {
     // Uploaded materials are extracted in the background from their upload

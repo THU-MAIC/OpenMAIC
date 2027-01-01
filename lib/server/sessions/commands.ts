@@ -15,7 +15,7 @@
  * conversation; `SessionMaterialBindingError`; {@link UnknownSkillError};
  * {@link InvalidAnswerError}; `AgentSessionQuestionClosedError`;
  * {@link SessionNotActiveError}; `ModelAuthorizationError`;
- * `SessionTurnRefusedError`; and those of the
+ * `HostRefusedError`; and those of the
  * owner's transaction (`ownerWriteErrorResponse`).
  */
 import {
@@ -249,6 +249,7 @@ export async function createSessionIn(
   tx: OwnerTransaction,
   { opening, courseId, skillId }: PreparedSession,
   admission?: TurnAdmission,
+  clientRequestId?: string,
 ): Promise<AgentSessionMeta> {
   const meta = await agentSessionStoreIn(tx.db).createSession({
     ownerId: tx.actor.ownerId,
@@ -259,7 +260,7 @@ export async function createSessionIn(
     ...(skillId ? { skillId } : {}),
     ...(opening.locale ? { locale: opening.locale } : {}),
   });
-  await postIn(tx, meta.id, opening, admission);
+  await postIn(tx, meta.id, opening, admission, { clientRequestId });
   return meta;
 }
 
@@ -268,9 +269,10 @@ export async function sendMessageIn(
   sessionId: string,
   message: SessionMessage,
   admission: () => TurnAdmission | undefined = () => undefined,
+  clientRequestId?: string,
 ): Promise<PostAgentUserMessageResult> {
   await lockSessionIn(tx, sessionId);
-  return postIn(tx, sessionId, message, admission());
+  return postIn(tx, sessionId, message, admission(), { clientRequestId });
 }
 
 export interface QuestionReply {
@@ -294,6 +296,7 @@ export async function answerQuestionIn(
   sessionId: string,
   reply: QuestionReply,
   admission: () => TurnAdmission | undefined = () => undefined,
+  clientRequestId?: string,
 ): Promise<PostAgentUserMessageResult> {
   const { locale } = await lockSessionIn(tx, sessionId);
   const { questionSeq, source } = reply;
@@ -313,7 +316,7 @@ export async function answerQuestionIn(
       questionAnswer: { questionSeq, source, ...(optionIds.length ? { optionIds } : {}) },
     },
     admission(),
-    { answersQuestionSeq: questionSeq },
+    { answersQuestionSeq: questionSeq, clientRequestId },
   );
 }
 

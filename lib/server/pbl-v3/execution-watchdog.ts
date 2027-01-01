@@ -1,4 +1,5 @@
 import 'server-only';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { LearningStore } from './store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { fenceOwnerWrite, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
@@ -179,7 +180,10 @@ export function startTeachingExecutionWatchdog(
     pending: Promise<void> | undefined;
   const runNow = async () => {
     if (stopped || pending) return;
-    pending = run().catch(() => console.warn('[pbl-execution] Watchdog unavailable; retrying.'));
+    pending = run().catch((error) => {
+      if (isDatabaseConnectionError(error)) return;
+      console.warn('[pbl-execution] Watchdog unavailable; retrying.');
+    });
     try {
       await pending;
     } finally {

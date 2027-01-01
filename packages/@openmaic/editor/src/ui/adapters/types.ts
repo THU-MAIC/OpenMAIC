@@ -14,6 +14,7 @@ export interface ElementAdapterDispatchOptions {
 
 export interface ElementAdapterContext {
   readonly slide: Slide;
+  readonly renderedSlide: Slide;
   readonly selection?: Selection;
   readonly hiddenElementIds?: readonly string[];
   readonly elementIdPrefix: string;

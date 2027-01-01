@@ -11,6 +11,7 @@ import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import { FIRECRAWL_DEFAULT_BASE_URL, firecrawlEndpoint } from './firecrawl-endpoint';
 import { normalizeWebSearchQuery } from './utils';
+import { searchRefusal } from './errors';
 
 type FirecrawlSearchResult = {
   title?: string | null;
@@ -64,7 +65,7 @@ export async function searchWithFirecrawl(params: {
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
     // Do not relay vendor messages, which can echo credentials or request data.
-    throw new Error(`Firecrawl API error (HTTP ${res.status})`);
+    throw searchRefusal('Firecrawl', res.status, `Firecrawl API error (HTTP ${res.status})`);
   }
 
   const data = (await res.json()) as { data?: { web?: FirecrawlSearchResult[] } };

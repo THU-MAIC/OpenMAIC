@@ -219,6 +219,7 @@ export function WorkspaceRail({
    * navigates.
    */
   const extensions = useWorkbenchShellExtensions();
+  const { railFooter } = extensions;
   const creation = shellDestination(extensions, 'newSessionView');
   const destinations: readonly RailDestination[] = [
     {
@@ -229,14 +230,18 @@ export function WorkspaceRail({
       active: activeView === WORKSPACE_COURSES_VIEW,
       onSelect: () => onOpenView(WORKSPACE_COURSES_VIEW),
     },
-    {
-      id: WORKSPACE_LIBRARY_VIEW,
-      testId: 'pro-nav-library',
-      label: t('workspace.knowledgeBase.title'),
-      icon: Library,
-      active: activeView === WORKSPACE_LIBRARY_VIEW,
-      onSelect: () => onOpenView(WORKSPACE_LIBRARY_VIEW),
-    },
+    ...(extensions.hidden?.includes('library')
+      ? []
+      : [
+          {
+            id: WORKSPACE_LIBRARY_VIEW,
+            testId: 'pro-nav-library',
+            label: t('workspace.knowledgeBase.title'),
+            icon: Library,
+            active: activeView === WORKSPACE_LIBRARY_VIEW,
+            onSelect: () => onOpenView(WORKSPACE_LIBRARY_VIEW),
+          },
+        ]),
     ...(extensions.navItems ?? []).map((item): RailDestination => {
       const select = item.onSelect;
       const selectDrawerAction = () => {
@@ -438,6 +443,7 @@ export function WorkspaceRail({
           data-testid="pro-rail-utilities-mini"
           className="flex shrink-0 flex-col items-center pb-3.5 pt-2"
         >
+          {railFooter ? <div className="pb-2">{railFooter(true)}</div> : null}
           <WorkspaceAccountBlock mini onOpenSettings={onOpenSettings} onOpenGuide={onOpenGuide} />
         </div>
         {miniResizeHandle}
@@ -655,6 +661,7 @@ export function WorkspaceRail({
         aria-label={t('workspace.utilitiesAria')}
         data-testid="pro-rail-utilities"
       >
+        {railFooter ? <div className="pb-2">{railFooter(false)}</div> : null}
         <WorkspaceAccountBlock onOpenSettings={onOpenSettings} onOpenGuide={onOpenGuide} />
       </div>
 

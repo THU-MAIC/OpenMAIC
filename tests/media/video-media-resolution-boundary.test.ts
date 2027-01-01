@@ -32,7 +32,7 @@ describe('video media resolution boundary', () => {
       join(cwd, 'lib/media/collect-stage-asset-refs.ts'),
       join(cwd, 'lib/media/media-orchestrator.ts'),
       join(cwd, 'lib/media/media-task-resolution.ts'),
-      join(cwd, 'lib/video-export-app/collect.ts'),
+      join(cwd, 'lib/video-export-app/asset-collector.ts'),
       join(cwd, 'lib/utils/stage-storage.ts'),
     ];
     const violations = paths.flatMap((path) =>
@@ -62,22 +62,5 @@ describe('video media resolution boundary', () => {
     // Best-effort static guard: aliases, computed property access, helper
     // indirection, and choices spread across wider expressions can evade regex.
     expect(violations).toEqual([]);
-  });
-
-  it.each([
-    [
-      'legacy-pptx.ts',
-      /el\.type === 'video'[\s\S]{0,200}?resolveVideoMediaForElement\([\s\S]{0,300}?documentElements/,
-    ],
-    [
-      'sdk-pptx.ts',
-      /if \(video\)[\s\S]{0,200}?resolveVideoMediaForElement\([\s\S]{0,300}?documentElements/,
-    ],
-  ])('routes video in %s through the unified video resolver', (file, videoResolution) => {
-    const source = readFileSync(join(process.cwd(), 'lib/export', file), 'utf8');
-    expect(source).toMatch(
-      /import\s+\{[^}]*\bresolveVideoMediaForElement\b[^}]*\}\s+from\s+'@\/lib\/media\/media-task-resolution'/,
-    );
-    expect(source).toMatch(videoResolution);
   });
 });

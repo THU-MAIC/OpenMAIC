@@ -6,7 +6,9 @@ import type {
   PBLChatMessage,
   PBLHandover,
   PBLInternalAssessment,
+  PBLMicrotask,
   PBLMicrotaskStatus,
+  PBLMilestone,
   PBLMilestoneStatus,
   PBLPendingTaskCompletion,
   PBLProficiencyAssessment,
@@ -146,13 +148,13 @@ export function stripToDesignTemplate(project: PBLProjectV2): PBLProjectV2 {
   template.submissions = [];
   template.evaluations = [];
   template.engagementEvents = [];
-  template.proficiencyAssessment = undefined;
+  delete template.proficiencyAssessment;
   template.proficiency = authoredProficiency;
-  template.runtimeEvents = undefined;
-  template.runtimeResetEpoch = undefined;
-  template.pendingHandover = undefined;
-  template.pendingTaskCompletion = undefined;
-  template.pendingOpenTaskPriorQuizResults = undefined;
+  delete template.runtimeEvents;
+  delete template.runtimeResetEpoch;
+  delete template.pendingHandover;
+  delete template.pendingTaskCompletion;
+  delete template.pendingOpenTaskPriorQuizResults;
 
   template.threads = template.threads.map(
     (thread): PBLAgentThread => ({
@@ -161,20 +163,27 @@ export function stripToDesignTemplate(project: PBLProjectV2): PBLProjectV2 {
     }),
   );
 
-  template.milestones = template.milestones.map((milestone, index) => ({
-    ...milestone,
-    status: index === 0 ? 'active' : 'locked',
-    internalAssessment: undefined,
-    microtasks: milestone.microtasks.map((microtask) => ({
-      ...microtask,
-      status: 'todo',
-      internalAssessment: undefined,
-      completionReason: undefined,
-      engagement: undefined,
-    })),
-  }));
+  template.milestones = template.milestones.map((milestone, index) => {
+    const { internalAssessment: _milestoneAssessment, ...milestoneRest } = milestone;
+    return {
+      ...milestoneRest,
+      status: index === 0 ? 'active' : 'locked',
+      microtasks: milestone.microtasks.map((microtask) => {
+        const {
+          internalAssessment: _microtaskAssessment,
+          completionReason: _completionReason,
+          engagement: _engagement,
+          ...microtaskRest
+        } = microtask;
+        return {
+          ...microtaskRest,
+          status: 'todo',
+        };
+      }),
+    };
+  });
 
-  return template;
+  return omitUndefinedObjectMembers(template);
 }
 
 export function applyLearnerState(
@@ -187,9 +196,9 @@ export function applyLearnerState(
   next.submissions = clone(learnerState.submissions);
   next.evaluations = clone(learnerState.evaluations);
   next.engagementEvents = clone(learnerState.engagementEvents);
-  next.runtimeResetEpoch = learnerState.runtimeResetEpoch;
-  next.pendingHandover = clone(learnerState.pendingHandover);
-  next.pendingTaskCompletion = clone(learnerState.pendingTaskCompletion);
+  assignOptional(next, 'runtimeResetEpoch', learnerState.runtimeResetEpoch);
+  assignOptional(next, 'pendingHandover', learnerState.pendingHandover);
+  assignOptional(next, 'pendingTaskCompletion', learnerState.pendingTaskCompletion);
 
   const assessment = usableAssessment(learnerState.proficiencyAssessment);
   if (assessment) {
@@ -206,22 +215,24 @@ export function applyLearnerState(
     const microtasksById = new Map(
       milestoneState.microtasks.map((microtask) => [microtask.id, microtask]),
     );
-    return {
+    const nextMilestone: PBLMilestone = {
       ...milestone,
       status: milestoneState.status,
-      internalAssessment: clone(milestoneState.internalAssessment),
       microtasks: milestone.microtasks.map((microtask) => {
         const microtaskState = microtasksById.get(microtask.id);
         if (!microtaskState) return microtask;
-        return {
+        const nextMicrotask: PBLMicrotask = {
           ...microtask,
           status: microtaskState.status,
-          internalAssessment: clone(microtaskState.internalAssessment),
-          completionReason: microtaskState.completionReason,
-          engagement: clone(microtaskState.engagement),
         };
+        assignOptional(nextMicrotask, 'internalAssessment', microtaskState.internalAssessment);
+        assignOptional(nextMicrotask, 'completionReason', microtaskState.completionReason);
+        assignOptional(nextMicrotask, 'engagement', microtaskState.engagement);
+        return nextMicrotask;
       }),
     };
+    assignOptional(nextMilestone, 'internalAssessment', milestoneState.internalAssessment);
+    return nextMilestone;
   });
 
   const existingThreadIds = new Set(next.threads.map((thread) => thread.agentId));
@@ -229,20 +240,22 @@ export function applyLearnerState(
   next.threads = next.threads.map((thread) => {
     const threadState = threadsById.get(thread.agentId);
     if (!threadState) return thread;
-    return {
+    const nextThread: PBLAgentThread = {
       agentId: thread.agentId,
       messages: clone(threadState.messages),
-      earlierSummary: threadState.earlierSummary,
     };
+    assignOptional(nextThread, 'earlierSummary', threadState.earlierSummary);
+    return nextThread;
   });
   for (const threadState of learnerState.threads) {
     if (existingThreadIds.has(threadState.agentId)) continue;
-    next.threads.push({
+    const nextThread: PBLAgentThread = {
       agentId: threadState.agentId,
       messages: clone(threadState.messages),
-      earlierSummary: threadState.earlierSummary,
-    });
+    };
+    assignOptional(nextThread, 'earlierSummary', threadState.earlierSummary);
+    next.threads.push(nextThread);
   }
 
-  return next;
+  return omitUndefinedObjectMembers(next);
 }

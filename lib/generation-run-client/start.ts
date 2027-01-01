@@ -5,6 +5,7 @@
  * the learner's choices only (agents, learner profile, narrator voice).
  */
 import { ttsSelection } from '@/lib/audio/tts-selection';
+import { db } from '@/lib/device-storage/database';
 import type { ModelCapabilities } from '@/lib/model-settings/capabilities';
 import { useAgentRegistry, whenAgentRegistryLoaded } from '@/lib/orchestration/registry/store';
 import { useSettingsStore } from '@/lib/store/settings';
@@ -66,12 +67,20 @@ export function selectedRunVoice(capabilities: ModelCapabilities): StartRunInput
   };
 }
 
+async function resolveVoiceProfileName(voiceId: string): Promise<string> {
+  try {
+    return (await db.voiceProfiles.get(voiceId))?.name ?? voiceId;
+  } catch {
+    return voiceId;
+  }
+}
+
 export async function startClassicRun(input: {
   requirement: string;
   /** The composer's ready materials (uploaded and extracted), in bundle order. */
   materialIds: readonly string[];
   interactive: boolean;
-  taskEngine: boolean;
+  taskEngine?: boolean;
   capabilities: ModelCapabilities;
 }): Promise<{ id: string }> {
   const agents = await selectedRunAgents();
@@ -79,20 +88,28 @@ export async function startClassicRun(input: {
 
   const profile = useUserProfileStore.getState();
   const learnerProfile =
-    profile.nickname || profile.bio
+    // Empty here says that there is nothing to know, once the server's has been read.
+    profile.nickname || profile.bio || profile.ownerCopy?.saved
       ? {
           ...(profile.nickname ? { nickname: profile.nickname } : {}),
           ...(profile.bio ? { bio: profile.bio } : {}),
         }
       : undefined;
-  const voice = selectedRunVoice(input.capabilities);
+  const selectedVoice = selectedRunVoice(input.capabilities);
+  const voice =
+    selectedVoice?.providerId === 'qwen-tts'
+      ? {
+          ...selectedVoice,
+          name: await resolveVoiceProfileName(selectedVoice.voiceId),
+        }
+      : selectedVoice;
   const settings = useSettingsStore.getState();
 
   return startGenerationRun({
     requirement: input.requirement,
     materialIds,
     interactive: input.interactive,
-    taskEngine: input.taskEngine,
+    taskEngine: input.taskEngine ?? false,
     agents,
     ...(learnerProfile ? { learnerProfile } : {}),
     ...(voice ? { voice } : {}),

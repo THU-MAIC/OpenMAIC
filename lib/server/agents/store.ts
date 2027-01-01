@@ -19,6 +19,12 @@ import {
 
 import { ensureOwnerMergeSchema, fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import {
+  bumpResourceRevision,
+  ensureResourceRevisionSchema,
+  readResourceRevisions,
+} from '@/lib/persistence/resource-revisions';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
+import {
   MAX_CUSTOM_AGENTS,
   type CustomAgent,
   type CustomAgentFields,
@@ -43,6 +49,7 @@ export const OWNER_AGENT_MIGRATIONS: SchemaMigrationSet = {
 export async function ensureOwnerAgentSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, OWNER_AGENT_MIGRATIONS);
   await ensureOwnerMergeSchema(queryable);
+  await ensureResourceRevisionSchema(queryable);
 }
 
 export interface StoredCustomAgent {
@@ -120,23 +127,16 @@ export async function readOwnerAgents(
   return result.rows.map(fromRow);
 }
 
-/**
- * The write transaction every change runs in: the owner's write fence, then
- * the owner's agent-count lock, so the limit holds across concurrent creates.
- */
-function ownerWrite<T>(
-  queryable: ConnectableQueryable,
-  ownerId: string,
-  body: (tx: Queryable) => Promise<T>,
-): Promise<T> {
-  return nodePostgresTransaction(queryable)(async (tx) => {
-    await fenceOwnerWrite(tx, ownerId);
-    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-      `owner-agents:${ownerId}`,
-    ]);
-    return body(tx);
-  });
+/** The owner's agent-count lock, so the limit holds across concurrent creates. */
+async function lockOwnerAgents(tx: Queryable, ownerId: string): Promise<void> {
+  await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `owner-agents:${ownerId}`,
+  ]);
 }
+
+/** Raise the agent's sequence number, and answer it. */
+const bumpAgent = (tx: Queryable, ownerId: string, agentId: string, above?: number) =>
+  bumpResourceRevision(tx, ownerId, 'agent', agentId, above);
 
 async function countOwnerAgents(tx: Queryable, ownerId: string): Promise<number> {
   const result = await tx.query<{ n: string } & Record<string, unknown>>(
@@ -146,61 +146,67 @@ async function countOwnerAgents(tx: Queryable, ownerId: string): Promise<number>
   return Number(result.rows[0]?.n ?? 0);
 }
 
+// The next three run on the owner's open write transaction
+// (`lib/persistence/owner-transaction.ts`) and answer the agent's new sequence number.
+
 /** Create a custom agent under its own id. */
 export async function createOwnerAgent(
-  queryable: ConnectableQueryable,
+  tx: Queryable,
   ownerId: string,
   agent: CustomAgent,
-): Promise<StoredCustomAgent> {
-  return ownerWrite(queryable, ownerId, async (tx) => {
-    if ((await countOwnerAgents(tx, ownerId)) >= MAX_CUSTOM_AGENTS) {
-      throw new OwnerAgentLimitError();
-    }
-    const inserted = await tx.query<Row>(
-      `INSERT INTO owner_agents (owner_id, agent_id, config)
-       VALUES ($1, $2, $3::jsonb)
-       ON CONFLICT (owner_id, agent_id) DO NOTHING
-       RETURNING agent_id, config, created_at, updated_at`,
-      [ownerId, agent.id, storedConfig(agent)],
-    );
-    const row = inserted.rows[0];
-    if (!row) throw new OwnerAgentExistsError(agent.id);
-    return fromRow(row);
-  });
+): Promise<number> {
+  await lockOwnerAgents(tx, ownerId);
+  if ((await countOwnerAgents(tx, ownerId)) >= MAX_CUSTOM_AGENTS) throw new OwnerAgentLimitError();
+  if (!(await insertOwnerAgent(tx, ownerId, agent))) throw new OwnerAgentExistsError(agent.id);
+  return bumpAgent(tx, ownerId, agent.id);
+}
+
+/** Add the agent, unless the owner already uses its id; whether it was added. */
+async function insertOwnerAgent(
+  tx: Queryable,
+  ownerId: string,
+  agent: CustomAgent,
+): Promise<boolean> {
+  const inserted = await tx.query(
+    `INSERT INTO owner_agents (owner_id, agent_id, config)
+     VALUES ($1, $2, $3::jsonb)
+     ON CONFLICT (owner_id, agent_id) DO NOTHING
+     RETURNING agent_id`,
+    [ownerId, agent.id, storedConfig(agent)],
+  );
+  return inserted.rows.length === 1;
 }
 
 /** Replace a custom agent's fields. */
 export async function updateOwnerAgent(
-  queryable: ConnectableQueryable,
+  tx: Queryable,
   ownerId: string,
   agent: CustomAgent,
-): Promise<StoredCustomAgent> {
-  return ownerWrite(queryable, ownerId, async (tx) => {
-    const updated = await tx.query<Row>(
-      `UPDATE owner_agents SET config = $3::jsonb, updated_at = now()
-        WHERE owner_id = $1 AND agent_id = $2
-        RETURNING agent_id, config, created_at, updated_at`,
-      [ownerId, agent.id, storedConfig(agent)],
-    );
-    const row = updated.rows[0];
-    if (!row) throw new OwnerAgentNotFoundError(agent.id);
-    return fromRow(row);
-  });
+): Promise<number> {
+  await lockOwnerAgents(tx, ownerId);
+  const updated = await tx.query(
+    `UPDATE owner_agents SET config = $3::jsonb, updated_at = now()
+      WHERE owner_id = $1 AND agent_id = $2
+      RETURNING agent_id`,
+    [ownerId, agent.id, storedConfig(agent)],
+  );
+  if (updated.rows.length === 0) throw new OwnerAgentNotFoundError(agent.id);
+  return bumpAgent(tx, ownerId, agent.id);
 }
 
-/** Delete a custom agent; whether it existed. */
+/** Delete a custom agent. */
 export async function deleteOwnerAgent(
-  queryable: ConnectableQueryable,
+  tx: Queryable,
   ownerId: string,
   agentId: string,
-): Promise<boolean> {
-  return ownerWrite(queryable, ownerId, async (tx) => {
-    const deleted = await tx.query<{ agent_id: string } & Record<string, unknown>>(
-      'DELETE FROM owner_agents WHERE owner_id = $1 AND agent_id = $2 RETURNING agent_id',
-      [ownerId, agentId],
-    );
-    return deleted.rows.length === 1;
-  });
+): Promise<number> {
+  await lockOwnerAgents(tx, ownerId);
+  const deleted = await tx.query(
+    'DELETE FROM owner_agents WHERE owner_id = $1 AND agent_id = $2 RETURNING agent_id',
+    [ownerId, agentId],
+  );
+  if (deleted.rows.length === 0) throw new OwnerAgentNotFoundError(agentId);
+  return bumpAgent(tx, ownerId, agentId);
 }
 
 export interface OwnerAgentImport {
@@ -218,7 +224,9 @@ export async function importOwnerAgents(
   ownerId: string,
   agents: readonly CustomAgent[],
 ): Promise<OwnerAgentImport> {
-  return ownerWrite(queryable, ownerId, async (tx) => {
+  return nodePostgresTransaction(queryable)(async (tx) => {
+    await fenceOwnerWrite(tx, ownerId);
+    await lockOwnerAgents(tx, ownerId);
     const result: OwnerAgentImport = { imported: [], skipped: [] };
     let count = await countOwnerAgents(tx, ownerId);
     for (const agent of agents) {
@@ -226,20 +234,15 @@ export async function importOwnerAgents(
         result.skipped.push({ id: agent.id, reason: 'limit' });
         continue;
       }
-      const inserted = await tx.query<{ agent_id: string } & Record<string, unknown>>(
-        `INSERT INTO owner_agents (owner_id, agent_id, config)
-         VALUES ($1, $2, $3::jsonb)
-         ON CONFLICT (owner_id, agent_id) DO NOTHING
-         RETURNING agent_id`,
-        [ownerId, agent.id, storedConfig(agent)],
-      );
-      if (inserted.rows.length === 1) {
+      if (await insertOwnerAgent(tx, ownerId, agent)) {
+        await bumpAgent(tx, ownerId, agent.id);
         result.imported.push(agent.id);
         count += 1;
       } else {
         result.skipped.push({ id: agent.id, reason: 'exists' });
       }
     }
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId });
     return result;
   });
 }
@@ -271,5 +274,8 @@ export async function rekeyOwnerAgents(
     'UPDATE owner_agents SET owner_id = $2 WHERE owner_id = $1 RETURNING agent_id',
     [fromOwnerId, toOwnerId],
   );
+  // An agent's sequence number goes on from where it was.
+  const seqs = await readResourceRevisions(tx, fromOwnerId, 'agent');
+  for (const { agent_id: id } of moved.rows) await bumpAgent(tx, toOwnerId, id, seqs.get(id));
   return moved.rows.length;
 }

@@ -11,13 +11,15 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   setTTSVoice: vi.fn(),
   deleteVoice: vi.fn(),
+  normalize: vi.fn(),
   profiles: [] as { id: string; name: string; referenceAudioName: string }[],
   messages: {} as Record<string, unknown>,
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
     locale: 'en-US',
-    t: (key: string) => mocks.messages[key.replace('settings.', '')] ?? key,
+    t: (key: string, options?: { defaultValue?: string }) =>
+      mocks.messages[key.replace('settings.', '')] ?? options?.defaultValue ?? key,
   }),
 }));
 vi.mock('@/lib/store/settings', () => ({
@@ -31,9 +33,11 @@ vi.mock('@/lib/store/settings', () => ({
 }));
 vi.mock('@/lib/audio/voxcpm-voices', () => ({
   useQwenVoiceProfiles: () => ({ profiles: mocks.profiles, deleteVoice: mocks.deleteVoice }),
+  normalizeQwenReferenceAudio: mocks.normalize,
 }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 
+import { InvalidReferenceAudioError } from '@/lib/audio/wav-validate';
 import { QwenVoiceCloneManager } from '@/components/settings/tts-voice-managers';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -53,12 +57,11 @@ const guidance =
 const rejected = (code = 'QWEN_VC_RECLONE_REQUIRED') =>
   new Response(
     JSON.stringify({
-      error: guidance,
-      errorCode: code,
+      error: { code, message: guidance },
     }),
     { status: 409 },
   );
-const success = () => new Response(JSON.stringify({ base64: 'AQI=', format: 'wav' }));
+const success = () => new Response(JSON.stringify({ audio: 'AQI=', format: 'wav' }));
 
 class FakeAudio {
   onended: (() => void) | null = null;
@@ -97,7 +100,7 @@ async function render(props: { cloneTarget?: string } = { cloneTarget: target })
 function row(name: string): HTMLElement {
   const label = [...host.querySelectorAll('span')].find((node) => node.textContent === name);
   expect(label).toBeDefined();
-  return label!.closest('.group') as HTMLElement;
+  return label!.closest('li') as HTMLElement;
 }
 const notice = (name: string) => row(name).querySelector('[role="status"]');
 async function preview(name: string) {
@@ -116,7 +119,7 @@ it('marks a voice cloned for a previous target on mount, without a preview', asy
   mocks.profiles = [teacher, previousAssistant];
   await render();
   expect(notice('Assistant')?.textContent).toBe(instruction);
-  expect(row('Assistant').textContent).toContain('assistant.wav');
+  expect(row('Assistant').querySelector('[title="assistant.wav"]')).not.toBeNull();
   expect(notice('Teacher')).toBeNull();
   expect(mocks.fetch).not.toHaveBeenCalled();
   expect(mocks.setTTSVoice).not.toHaveBeenCalled();
@@ -213,7 +216,7 @@ it('keeps the re-clone instruction on only the voice a preview finds stale', asy
   mocks.fetch.mockResolvedValueOnce(rejected());
   await preview('Teacher');
   expect(notice('Teacher')?.textContent).toBe(instruction);
-  expect(row('Teacher').textContent).toContain('teacher.wav');
+  expect(row('Teacher').querySelector('[title="teacher.wav"]')).not.toBeNull();
   expect(notice('Assistant')).toBeNull();
   expect(mocks.setTTSVoice).not.toHaveBeenCalled();
   expect(mocks.deleteVoice).not.toHaveBeenCalled();
@@ -228,7 +231,7 @@ it('shows the instruction in the interface language, not the server message', as
   await preview('Teacher');
   expect(notice('Teacher')?.textContent).toBe(zhCN.settings.qwenCloneRecloneRequired);
   expect(notice('Assistant')?.textContent).toBe(zhCN.settings.qwenCloneRecloneRequired);
-  expect(mocks.toastError).toHaveBeenCalledWith(guidance);
+  expect(mocks.toastError).toHaveBeenCalledWith(zhCN.settings.qwenCloneRecloneRequired);
 });
 
 it('does not infer incompatibility from a prefix, message text or an unrelated failure', async () => {
@@ -236,7 +239,7 @@ it('does not infer incompatibility from a prefix, message text or an unrelated f
   mocks.fetch.mockResolvedValueOnce(rejected('MODEL_NOT_AUTHORIZED'));
   await preview('Teacher');
   expect(host.querySelector('[role="status"]')).toBeNull();
-  expect(mocks.toastError).toHaveBeenCalledWith(guidance);
+  expect(mocks.toastError).toHaveBeenCalledWith(enUS.settings.qwenCloneSaveFailed);
 });
 
 it('clears the notice after the same voice previews successfully', async () => {
@@ -282,4 +285,13 @@ it('keeps a confirmed warning when the user cancels a retry before its response'
   await preview('Teacher');
   await act(async () => finish(success()));
   expect(notice('Teacher')?.textContent).toBe(instruction);
+});
+
+it('tells a sample of the wrong length by its limits', async () => {
+  mocks.normalize.mockRejectedValueOnce(new InvalidReferenceAudioError(5));
+  await render();
+  const input = host.querySelector<HTMLInputElement>('input[type=file]')!;
+  Object.defineProperty(input, 'files', { value: [new File(['clip'], 'short.wav')] });
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+  expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith(enUS.settings.accountVoiceReferenceHint);
 });

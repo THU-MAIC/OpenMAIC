@@ -25,6 +25,7 @@ import {
   type ProviderFetchPolicy,
 } from '@/lib/server/provider-fetch';
 import { findUnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
+import { ServiceStatusError } from '@/lib/server/material-extraction/errors';
 
 const log = createLogger('MiniCPMOCR');
 
@@ -580,13 +581,19 @@ async function submitJob(
         const retryAfter = retryAfterMs(response) ?? 0;
         discardBody(response);
         if (retryAfter > SUBMIT_MAX_RETRY_WAIT_MS) {
-          throw new Error(`MiniCPM-OCR asked to retry after ${Math.ceil(retryAfter / 1000)}s`);
+          throw new ServiceStatusError(
+            `MiniCPM-OCR asked to retry after ${Math.ceil(retryAfter / 1000)}s`,
+            response.status,
+          );
         }
         if (attempt < SUBMIT_ATTEMPTS) {
           await sleep(Math.max(retryAfter, 500 * attempt), config.signal);
           continue;
         }
-        throw new Error(`MiniCPM-OCR job submission failed (HTTP ${response.status})`);
+        throw new ServiceStatusError(
+          `MiniCPM-OCR job submission failed (HTTP ${response.status})`,
+          response.status,
+        );
       }
       if (response.status >= 500) {
         // The submission is not idempotent: a reverse proxy can answer 5xx
@@ -595,7 +602,10 @@ async function submitJob(
         // account's quota. Only the 429 refusal above creates nothing.
         log.warn(`[MiniCPM-OCR] job submission failed (HTTP ${response.status})`);
         discardBody(response);
-        throw new Error(`MiniCPM-OCR job submission failed (HTTP ${response.status})`);
+        throw new ServiceStatusError(
+          `MiniCPM-OCR job submission failed (HTTP ${response.status})`,
+          response.status,
+        );
       }
       if (!response.ok) {
         // The body can name server paths or configuration; keep it in the log.
@@ -701,7 +711,11 @@ async function pollJob(
         discardBody(response);
         consecutiveFailures += 1;
         if (consecutiveFailures > MAX_CONSECUTIVE_POLL_FAILURES) {
-          return giveUp(`MiniCPM-OCR polling failed (HTTP ${response.status})`);
+          await cancel();
+          throw new ServiceStatusError(
+            `MiniCPM-OCR polling failed (HTTP ${response.status})`,
+            response.status,
+          );
         }
         await waitForNextPoll(retryAfter);
         continue;

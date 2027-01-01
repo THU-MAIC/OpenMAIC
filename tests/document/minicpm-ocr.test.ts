@@ -45,6 +45,7 @@ import {
 } from '@/lib/pdf/minicpm-ocr';
 import { parsePDF } from '@/lib/pdf/pdf-providers';
 import { MINICPM_OCR_DEFAULT_BASE } from '@/lib/pdf/constants';
+import { isTransientExtractionError } from '@/lib/server/material-extraction/errors';
 
 interface Call {
   url: string;
@@ -457,7 +458,10 @@ describe('parseWithMiniCPMOCR', () => {
         fileName: 'lesson.pdf',
         mimeType: 'application/pdf',
       }),
-    ).rejects.toThrow('asked to retry after 900s');
+    ).rejects.toSatisfy(
+      (error: Error) =>
+        error.message.includes('asked to retry after 900s') && isTransientExtractionError(error),
+    );
     expect(transport.providerFetch).toHaveBeenCalledTimes(1);
   });
 

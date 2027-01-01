@@ -10,6 +10,7 @@
  */
 import type { AgentInfo } from '@openmaic/generation';
 
+import type { VideoGenerationOptions } from '@/lib/media/types';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { GeneratedAgentConfig } from '@/lib/types/stage';
@@ -97,9 +98,22 @@ export interface GenerationRunInput {
    * The learner's narrator voice for the tts slot's provider (a voice is a
    * preference, not a model); the provider's default voice otherwise.
    */
-  voice?: { providerId: string; voiceId: string; speed?: number };
+  voice?: { providerId: string; voiceId: string; name?: string; speed?: number };
   /** Accepted for older clients; successful uploads are retained regardless. */
   releaseMaterials?: boolean;
+  /**
+   * Set for a media-only run (see `./media-start.ts`): the images and videos
+   * of an existing course it generates. It runs no step, and the fields above
+   * say nothing.
+   */
+  media?: { courseId: string; elementIds: string[] };
+  /** A single video requested by a conversation, before its slide exists. */
+  chatVideo?: {
+    sessionId: string;
+    attempt: number;
+    ref: string;
+    options: Omit<VideoGenerationOptions, 'signal'> & { stageId: string };
+  };
 }
 
 /** The outline a run generated, as last confirmed or edited. */
@@ -174,6 +188,8 @@ export interface GenerationRunVideoTask {
   providerId: string;
   model: string;
   endpoint: string;
+  /** The service call that submitted it (`VideoProviderTask`). */
+  callId?: string;
 }
 
 /**

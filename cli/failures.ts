@@ -19,6 +19,10 @@ const FAILURES: Record<string, readonly [problem: string, remedy?: string]> = {
   INVALID_URL: ['the API address is invalid', `Check it ${IN_SETTINGS}`],
   PROVIDER_DISABLED: ['the model is unavailable', `Select another one ${IN_SETTINGS}`],
   PROVIDER_AUTH_FAILED: ['the model service rejected the API key', `Check it ${IN_SETTINGS}`],
+  PLAN_CONNECTION_EXPIRED: [
+    'the connection to the plan has expired',
+    `Reconnect it ${IN_SETTINGS}`,
+  ],
   PROVIDER_NOT_FOUND: [
     'the model service could not find the model or the API address',
     `Check the model name and the API address ${IN_SETTINGS}`,

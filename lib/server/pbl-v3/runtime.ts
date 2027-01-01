@@ -42,6 +42,7 @@ import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { studyTransaction, type StudyAdmission } from './commands';
 import { authorizeStudyWorker } from './study-access';
 import { findStudyScene, type StudyScene } from './study-scene';
+import { projectEnvironment } from './project-model';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { MAX_ASSESSMENT_SCRIPT_BYTES, MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
@@ -1332,6 +1333,11 @@ export async function commandStudy(
       });
     }
     if (command.type === 'prepare') {
+      const environment = projectEnvironment(
+        service,
+        row,
+        project.coursePackage?.descriptor.runtime.model,
+      );
       const previousId = row.environment_id;
       if (
         previousId &&
@@ -1341,6 +1347,7 @@ export async function commandStudy(
         await service.destroy(previousId);
       const previous = previousId ? await service.reconcile(previousId) : null;
       if (previous?.state === 'running' && previous.workspaceReady) {
+        await environment.verify(previous.id);
         assertEnvironmentReady(await touchEnvironment(store, row, service));
       } else {
         if (previous && previous.state !== 'destroyed')
@@ -1360,11 +1367,7 @@ export async function commandStudy(
           };
           row = await reserveAllocation();
         }
-        let env = await service.create(
-          row.environment_recovery!.requestId,
-          learningWorkspaceId(row.id),
-        );
-        env = await service.reconcile(env.id);
+        let env = await environment.prepare(row.environment_recovery!.requestId);
         for (let replacements = 0; env.state === 'destroyed'; replacements++) {
           // Only confirmed expiry permits a new allocation. Continue the same
           // preparation instead of requiring another learner click, but do not
@@ -1376,8 +1379,7 @@ export async function commandStudy(
             throw sandboxConflict(
               'The replacement expired before preparation completed. Retry preparation.',
             );
-          env = await service.create(requestId, learningWorkspaceId(row.id));
-          env = await service.reconcile(env.id);
+          env = await environment.prepare(requestId);
         }
         assertEnvironmentReady(env);
         // Pending allocations are not renewed by background maintenance. The

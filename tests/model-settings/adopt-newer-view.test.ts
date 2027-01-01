@@ -8,7 +8,7 @@ import { BINDING_ENDPOINT } from '@/lib/legacy-browser-import/protocol';
 import { adoptNewerView } from '@/lib/model-settings/adopt-newer-view';
 import { createModelSettingsClient } from '@/lib/model-settings/client';
 
-import { modelSettingsViewFor } from '../helpers/model-settings-view';
+import { modelSettingsAnswer, modelSettingsViewFor } from '../helpers/model-settings-view';
 
 const before = () => modelSettingsViewFor({}); // revision null: nothing stored yet
 const imported = () => {
@@ -28,9 +28,9 @@ function clientWithSlowFirstRead(later = imported()) {
     reads += 1;
     if (reads === 1) {
       await held;
-      return Response.json(before());
+      return Response.json(modelSettingsAnswer(before()));
     }
-    return Response.json(later);
+    return Response.json(modelSettingsAnswer(later));
   });
   return { client: createModelSettingsClient(fetch), release, fetch };
 }
@@ -56,7 +56,7 @@ describe('adoptNewerView', () => {
   it('keeps a newer read over the adopted view', async () => {
     const newer = imported();
     newer.revision = 2;
-    const client = createModelSettingsClient(async () => Response.json(newer));
+    const client = createModelSettingsClient(async () => Response.json(modelSettingsAnswer(newer)));
     await adoptNewerView(client, imported());
     expect(client.getState().view?.revision).toBe(2);
   });

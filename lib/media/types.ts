@@ -13,7 +13,6 @@
  * Currently Supported Video Providers (Phase 2):
  * - Seedance (ByteDance video generation)
  * - Kling (Kuaishou video generation)
- * - HappyHorse (Alibaba Cloud Model Studio video generation)
  *
  * HOW TO ADD A NEW PROVIDER:
  *
@@ -29,7 +28,8 @@
  *
  * Step 3: Implement the adapter and register it on the server
  *   - Implement the API calls in lib/media/adapters/<provider>-adapter.ts
- *   - For async task-based providers, use runPolledTask from lib/media/polled-task.ts
+ *   - For async task-based providers, use runPolledTask from lib/media/polled-task.ts,
+ *     and assertResponseOk on the answers to its polls
  *   - Add an entry pairing the catalog entry with the adapter to
  *     IMAGE_REGISTRY (lib/server/media/image-registry.ts) or VIDEO_REGISTRY
  *     (lib/server/media/video-registry.ts)
@@ -81,7 +81,6 @@ export type ImageProviderId =
   | 'qwen-image'
   | 'nano-banana'
   | 'minimax-image'
-  | 'grok-image'
   | 'glm-image'
   | 'comfyui-image'
   | 'openrouter-image'
@@ -269,9 +268,7 @@ export type VideoProviderId =
   | 'seedance'
   | 'kling'
   | 'minimax-video'
-  | 'grok-video'
   | 'openrouter-video'
-  | 'happyhorse'
   | 'olive-video';
 // Add new video providers below (uncomment and modify):
 // | 'runway'

@@ -1,6 +1,6 @@
 /**
- * The workspace model settings the app reads from `GET /api/model-config`
- * (lib/server/model-config/settings.ts). The browser keeps no provider state:
+ * The workspace model settings the app reads from `GET /api/v1/model-settings`
+ * (runtime/contract/schema/model-settings.ts). The browser keeps no provider state:
  * whether a language model is set up, which one the course uses and which
  * media is available all come from this view, so specs answer it.
  */
@@ -61,7 +61,7 @@ export function createModelSettingsView(options: ModelSettingsOptions = {}) {
     ...(modelId ? { modelId } : {}),
   });
   return {
-    revision: 1 as number | null,
+    seq: 1,
     allowUserKeys: true,
     presets: Object.keys(providers).map((id) => ({
       id,

@@ -303,7 +303,7 @@ describe('buildModelSettingsProposal', () => {
     });
   });
 
-  it('imports a keyless search service the user selected and switched on', () => {
+  it('ignores retired search providers and skips unconfigured defaults', () => {
     expect(
       buildModelSettingsProposal({
         webSearchEnabled: true,
@@ -312,8 +312,7 @@ describe('buildModelSettingsProposal', () => {
           brave: { apiKey: '', baseUrl: 'https://search.brave.com', enabled: true },
         },
       }),
-    ).toEqual({ providers: { brave: { preset: 'brave' } }, slots: { webSearch: 'brave' } });
-    // Selected but research off, or an untouched default: nothing.
+    ).toBeUndefined();
     expect(
       buildModelSettingsProposal({
         webSearchEnabled: false,

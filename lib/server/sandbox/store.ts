@@ -1,4 +1,5 @@
 import 'server-only';
+import { underLockOf } from '@/lib/persistence/database-connection';
 import { assertSandboxSettingsRevision } from './settings';
 import type { Pool, PoolClient } from 'pg';
 import type { Queryable } from '@openmaic/storage/document/pg';
@@ -444,12 +445,14 @@ export class SandboxStore {
       // Use this checked-out connection so a failed worker cannot strand the pause
       // or take a second slot out of the bounded provider-I/O connection budget.
       const held = client;
-      return await action(async (workspaceId) => {
-        if (pausedStudy || !isLearningWorkspace(workspaceId)) return;
-        pausedStudy = workspaceId.slice(4);
-        await held.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [stopKey]);
-        await notifyDurableAgentEvent(held, { kind: 'session', sessionId: pausedStudy });
-      });
+      return await underLockOf(held, () =>
+        action(async (workspaceId) => {
+          if (pausedStudy || !isLearningWorkspace(workspaceId)) return;
+          pausedStudy = workspaceId.slice(4);
+          await held.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [stopKey]);
+          await notifyDurableAgentEvent(held, { kind: 'session', sessionId: pausedStudy });
+        }),
+      );
     } finally {
       if (locked && client)
         try {

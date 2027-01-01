@@ -1,7 +1,7 @@
 {
   "name": "@openmaic/renderer",
-  "version": "0.2.9",
-  "description": "React component for rendering PPTist-style Slide JSON, extracted from OpenMAIC.",
+  "version": "0.2.14",
+  "description": "React component for rendering OpenMAIC Slide JSON.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -51,9 +51,9 @@
     "prepublishOnly": "pnpm run build"
   },
   "keywords": [
+    "openmaic",
     "slide",
     "renderer",
-    "pptist",
     "canvas",
     "react"
   ],

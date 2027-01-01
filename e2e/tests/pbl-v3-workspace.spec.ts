@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, type Request } from '@playwright/test';
-import { test } from '../fixtures/pbl-learning-events';
+import { test, studyCommand, answerStudy } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import type { LearningView } from '@/lib/pbl/v3/types';
 
@@ -8,11 +8,7 @@ import type { LearningView } from '@/lib/pbl/v3/types';
 test.setTimeout(120000);
 
 function isPreparationRequest(request: Request) {
-  return (
-    request.method() === 'POST' &&
-    new URL(request.url()).pathname === '/api/pbl/v3' &&
-    request.postDataJSON()?.command?.type === 'prepare'
-  );
+  return request.method() === 'POST' && studyCommand(request)?.type === 'prepare';
 }
 
 test('installed sample opens in the normal classroom and preserves progress after refresh', async ({
@@ -87,14 +83,14 @@ test('installed sample opens in the normal classroom and preserves progress afte
     chatEntered = () => {},
     createEntered = () => {};
 
-  const workCalls: { action: string; path?: string }[] = [];
+  const workCalls: { type: string; path?: string }[] = [];
   let workEpoch = 0;
   const calls: { type: string; path?: string; text?: string; expectedHash?: string }[] = [];
-  await page.route('**/api/pbl/v3**', async (route) => {
+  await page.route('**/api/v1/pbl-studies**', async (route) => {
     const req = route.request(),
       url = new URL(req.url());
-    const body = req.method() === 'POST' ? req.postDataJSON() : null;
-    if (url.searchParams.get('project') === '1') {
+    const command = studyCommand(req);
+    if (url.pathname.endsWith('/project')) {
       expect(req.headers()['x-openmaic-sandbox']).toBe('1');
       return route.fulfill({
         json: {
@@ -110,15 +106,18 @@ test('installed sample opens in the normal classroom and preserves progress afte
         },
       });
     }
-    if (body?.command?.type === 'chat' && chatGate) {
+    if (command?.type === 'chat' && chatGate) {
       const gate = chatGate;
       chatGate = null;
       chatEntered();
       await gate;
     }
-    if (url.pathname === '/api/pbl/v3/activity') return route.fulfill({ json: { recorded: true } });
-    if (url.pathname === '/api/pbl/v3/report') {
-      if (req.method() === 'POST') expect(req.headers()['content-type']).toBe('application/json');
+    if (url.pathname.endsWith('/activity')) return answerStudy(route, view);
+    if (url.pathname.endsWith('/report')) {
+      if (req.method() === 'POST') {
+        expect(req.headers()['content-type']).toBe('application/json');
+        return answerStudy(route, view);
+      }
       return route.fulfill({
         json: {
           studyId: view.id,
@@ -202,26 +201,25 @@ test('installed sample opens in the normal classroom and preserves progress afte
         },
       });
     }
-    if (url.pathname === '/api/pbl/v3/workspace') {
-      if (body?.command) {
-        const command = body.command;
-        if (command.action === 'create' && createGate) {
+    if (url.pathname.includes('/workspace')) {
+      if (command) {
+        if (command.type === 'create' && createGate) {
           const gate = createGate;
           createGate = null;
           createEntered();
           await gate;
         }
-        if (['run', 'terminal'].includes(command.action)) expect(command.epoch).toBe(workEpoch);
+        if (['run', 'terminal'].includes(command.type)) expect(command.epoch).toBe(workEpoch);
         workCalls.push(command);
         view.revision++;
-        if (command.action === 'create') view.files.push(command.path);
-        if (command.action === 'rename')
+        if (command.type === 'create') view.files.push(command.path);
+        if (command.type === 'rename')
           view.files = view.files.map((p) => (p === command.path ? command.destination : p));
-        if (command.action === 'delete') view.files = view.files.filter((p) => p !== command.path);
-        if (command.action === 'stop') {
+        if (command.type === 'delete') view.files = view.files.filter((p) => p !== command.path);
+        if (command.type === 'stop') {
           workEpoch++;
         }
-        return route.fulfill({ json: { accepted: true } });
+        return answerStudy(route, view);
       }
       return route.fulfill({
         json: {
@@ -237,23 +235,23 @@ test('installed sample opens in the normal classroom and preserves progress afte
         },
       });
     }
-    if (req.method() === 'GET' && url.searchParams.has('file')) {
-      if (readGate && url.searchParams.get('file') === 'greeting.py') {
+    if (req.method() === 'GET' && url.pathname.endsWith('/file')) {
+      if (readGate && url.searchParams.get('path') === 'greeting.py') {
         const gate = readGate;
         readGate = null;
         readEntered();
         await gate;
       }
       return route.fulfill({
-        json: savedFiles.get(url.searchParams.get('file')!) ?? {
-          text: url.searchParams.get('file') === 'PLAN.md' ? file : 'print("Starter")',
+        json: savedFiles.get(url.searchParams.get('path')!) ?? {
+          text: url.searchParams.get('path') === 'PLAN.md' ? file : 'print("Starter")',
           hash: 'a'.repeat(64),
         },
       });
     }
-    if (body?.command) {
-      if (body.command.type === 'save') {
-        saveAttempts.push(body.command);
+    if (command) {
+      if (command.type === 'save') {
+        saveAttempts.push(command);
         if (unavailableAutosave) {
           unavailableAutosave = false;
           view.environment = { state: 'destroyed', ready: false };
@@ -272,11 +270,11 @@ test('installed sample opens in the normal classroom and preserves progress afte
           });
         }
       }
-      if (body.command.type === 'save' && rejectAutosave)
+      if (command.type === 'save' && rejectAutosave)
         return route.fulfill({ status: 503, json: { error: { code: 'SANDBOX_UNAVAILABLE' } } });
-      expect(body.command.revision).toBe(view.revision);
-      calls.push(body.command);
-      const command = body.command;
+      expect(command.revision).toBe(view.revision);
+      calls.push(command);
+
       if (command.type === 'prepare' && failPreparation) {
         failPreparation = false;
         return route.fulfill({
@@ -339,11 +337,10 @@ test('installed sample opens in the normal classroom and preserves progress afte
       }
       if (command.type === 'retry')
         view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
-      return route.fulfill({ json: { result: { accepted: true }, view } });
     }
-    return route.fulfill({ json: view });
+    return answerStudy(route, view);
   });
-  await learningEvents(() => ({
+  const publishLearning = await learningEvents(() => ({
     view: view as unknown as LearningView,
     workbench: view.environmentId
       ? {
@@ -377,7 +374,7 @@ test('installed sample opens in the normal classroom and preserves progress afte
   });
   const projectRead = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.pathname === '/api/pbl/v3' && url.searchParams.get('project') === '1';
+    return url.pathname === '/api/v1/pbl-studies/project';
   });
   await page.goto(`/classroom/${stageId}`);
   await projectRead;
@@ -485,14 +482,16 @@ test('installed sample opens in the normal classroom and preserves progress afte
     viewStarted = resolve;
   });
   let holdView = true;
-  await page.route('**/api/pbl/v3?**', async (route) => {
-    if (!holdView || new URL(route.request().url()).searchParams.has('file'))
-      return route.fallback();
+  await page.route('**/api/v1/pbl-studies/*/snapshot', async (route) => {
+    if (!holdView) return route.fallback();
     holdView = false;
     const stale = structuredClone(view);
     viewStarted();
     await viewGate;
-    await route.fulfill({ json: stale, headers: { 'x-pbl-stale-fixture': '1' } });
+    await route.fulfill({
+      json: { view: stale, seq: stale.revision },
+      headers: { 'x-pbl-stale-fixture': '1' },
+    });
   });
   await page.getByRole('button', { name: 'Refresh progress' }).click();
   await viewSeen;
@@ -662,8 +661,8 @@ test('installed sample opens in the normal classroom and preserves progress afte
   const planSeen = new Promise<void>((resolve) => {
     planStarted = resolve;
   });
-  await page.route('**/api/pbl/v3?**', async (route) => {
-    const path = new URL(route.request().url()).searchParams.get('file');
+  await page.route('**/api/v1/pbl-studies/*/file?**', async (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path');
     if (!path) return route.fallback();
     if (path === 'PLAN.md') {
       planStarted();
@@ -683,7 +682,7 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await page.getByRole('button', { name: 'greeting.py', exact: true }).click();
   await expect(page.locator('.monaco-editor .view-lines')).toHaveText('print("Current code")');
   const lateResponse = page.waitForResponse(
-    (response) => new URL(response.url()).searchParams.get('file') === 'PLAN.md',
+    (response) => new URL(response.url()).searchParams.get('path') === 'PLAN.md',
   );
   releasePlan();
   await lateResponse;
@@ -850,10 +849,7 @@ test('installed sample opens in the normal classroom and preserves progress afte
   // Otherwise that old-environment request can arrive after the baseline.
   const rejectedDraftSave = page.waitForResponse((response) => {
     const request = response.request();
-    const command =
-      request.method() === 'POST' && new URL(request.url()).pathname === '/api/pbl/v3'
-        ? request.postDataJSON()?.command
-        : null;
+    const command = studyCommand(request);
     return (
       command?.type === 'save' &&
       command.path === 'src/new.py' &&
@@ -1024,13 +1020,19 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await page.getByRole('button', { name: /^Current task$/ }).click();
   await expect(taskDetails.getByText('greeting.py:1: SyntaxError: expected a colon')).toBeVisible();
-  await expect(page.getByTestId('pbl-build-status')).toHaveCount(0);
+  // Only the Runtime records the result. Until its next snapshot the build is settling.
+  await expect(page.getByTestId('pbl-build-status')).toHaveText('Checking the build result');
   await expect(page.locator('.pbl-task-dock [data-action="compile"]')).toHaveCount(0);
   await expect(
     taskDetails.getByRole('button', { name: 'Collect test result', exact: true }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Close task details', exact: true }).click();
+  ).toHaveCount(0);
   view.evaluation = null;
+  view.revision++;
+  publishLearning();
+  await expect(page.getByTestId('pbl-build-status')).toHaveCount(0);
+  await expect(page.locator('.pbl-task-dock [data-action="collect"]')).toHaveCount(0);
+  expect(calls.some((command) => command.type === 'collect')).toBe(false);
+  await page.getByRole('button', { name: 'Close task details', exact: true }).click();
   // The current activity exposes no shell or arbitrary-command controls.
   await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open terminal', exact: true })).toHaveCount(0);
@@ -1038,7 +1040,7 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await expect(page.getByRole('button', { name: 'Stop commands and close terminals' })).toHaveCount(
     0,
   );
-  expect(workCalls.some((c) => ['run', 'terminal', 'stop'].includes(c.action))).toBe(false);
+  expect(workCalls.some((c) => ['run', 'terminal', 'stop'].includes(c.type))).toBe(false);
   await expect(page.getByRole('button', { name: 'Project application', exact: true })).toHaveCount(
     0,
   );

@@ -180,6 +180,27 @@ const mentionButton = (container: HTMLElement, mode: Mode) =>
   );
 
 describe.each(['launch', 'new', 'follow'] as const)('the %s composer', (mode) => {
+  it.each([
+    ['/', 'skill'],
+    ['@', 'course'],
+  ])('reopens %s after deleting and retyping it, but not on a caret move', async (token, menu) => {
+    const container = await mount(mode);
+    const input = container.querySelector<HTMLElement>(COMPOSER_INPUT)!;
+    const popover = () => container.querySelector(`[data-testid="workbench-${menu}-menu"]`);
+    await type(container, token);
+    expect(popover()).not.toBeNull();
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(popover()).toBeNull();
+    await act(async () => moveComposerCaret(input, 0));
+    await act(async () => moveComposerCaret(input, 1));
+    expect(popover()).toBeNull();
+    await act(async () => setComposerText(input, ''));
+    await type(container, token);
+    expect(popover()).not.toBeNull();
+  });
+
   it('searches from the toolbar, picks with Enter, and leaves the draft unchanged', async () => {
     const container = await mount(mode);
     await type(container, 'Keep @literal');

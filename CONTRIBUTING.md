@@ -72,8 +72,8 @@ machine (set `OPENMAIC_DB_PORT` for another port). Uncomment the local
 `DATABASE_URL` line in `.env.local` and use the same port. `pnpm db:down` stops it
 and keeps its data.
 
-`pnpm dev` also builds the standalone HTML player (`lib/standalone-player`,
-used by "Export as HTML") once at startup. It is not rebuilt on change: after
+`pnpm install` and `pnpm dev` also build the standalone HTML player (`lib/standalone-player`,
+used by "Export as HTML") once. It is not rebuilt on change: after
 editing the player, run `pnpm build:standalone-player` before exporting again.
 
 `pnpm dev` starts the Runtime next to the dev server. The pages and routes of the web
@@ -236,7 +236,7 @@ OpenMAIC/
 ├── app/              # Next.js app router pages and API routes
 ├── components/       # React components
 ├── lib/              # Shared utilities and core logic (i18n in lib/i18n/locales/)
-├── packages/         # Internal packages (mathml2omml, pptxgenjs)
+├── packages/         # Workspace packages and vendored libraries
 ├── public/           # Static assets
 └── .github/          # Issue templates, PR template, CI workflows
 ```

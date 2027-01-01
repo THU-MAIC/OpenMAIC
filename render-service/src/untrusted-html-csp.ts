@@ -38,7 +38,7 @@ export const UNTRUSTED_HTML_CSP = [
  * loaded from the producer's loopback file server needs:
  *
  *  - `'self'` on the asset directives, because the export references
- *    project-relative assets (`assets/**`) and the vendored GSAP over
+ *    project-relative assets (`assets/**`) and the bundled timeline runtime over
  *    `http://localhost:<producerPort>`; the exact port is random per render.
  *  - `frame-src 'self'`, because every interactive scene is a same-origin
  *    `<iframe src="assets/interactive-*.html">`. `connect-src` stays `'none'`,

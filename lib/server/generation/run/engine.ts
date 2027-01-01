@@ -40,6 +40,7 @@
  * the course ends the run in the deletion's own transaction (see the
  * owner-bound document store); a worker executing it loses its lease.
  */
+import { reconcileSettledSlideVideoPlaceholders } from '@/lib/server/agent-runtime/generate-video';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { audioFailureKind, isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import { isAbortError } from '@openmaic/generation';
@@ -51,7 +52,11 @@ import type { ResolvedVoice } from '@/lib/audio/voice-resolver';
 
 import { splitLongSpeechActions } from '@/lib/audio/tts-utils';
 import { validateAppScene } from '@/lib/document-store/validators';
-import { sceneCarriesMediaReference } from '@/lib/media/generated-media-references';
+import {
+  courseCarriesMediaReference,
+  sceneCarriesMediaReference,
+  stageCarriesMediaReference,
+} from '@/lib/media/generated-media-references';
 import { buildVideoManifestFromOutlines } from '@/lib/media/video-manifest';
 import { createLogger } from '@/lib/logger';
 import { BUILT_IN_AGENTS } from '@/lib/orchestration/registry/built-in';
@@ -68,12 +73,13 @@ import type { SceneContentResult } from '@/lib/server/generation/steps/scene-con
 import type { SpeechAction } from '@/lib/types/action';
 import type { ImageMapping, PdfImage, UserRequirements } from '@/lib/types/generation';
 import { AssetStorageFullError, storeGeneratedAsset } from '@/lib/server/store-generated-asset';
-import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import {
   classifyHostFailure,
   isNonRetryableHostFailure,
+  hostNeedsCurrentOwner,
   runGenerationExecution,
 } from '@/lib/server/generation-run-hooks/runtime';
+import { updateServiceCaller } from '@/lib/server/service-calls/scope';
 import type { GeneratedAgentConfig, Scene, Stage } from '@/lib/types/stage';
 import { lazyBoundedMap } from '@/lib/utils/concurrency';
 import { hostErrorCode } from '@/runtime/contract/schema/error-codes';
@@ -85,6 +91,7 @@ import {
   isRunCourseDeleted,
   loadRunCourse,
   mutateRunScene,
+  mutateRunStage,
   RunCourseDeletedError,
   touchRunCourseIn,
 } from './document';
@@ -106,6 +113,7 @@ import {
   mediaEvent,
   ownerAssetExists,
   placeInScene,
+  placeOnWhiteboard,
   runMediaLane,
 } from './media';
 import {
@@ -209,10 +217,26 @@ const AGENT_AVATARS = [
 /** The preset agents a learner has before choosing any (the browser's settings default). */
 export const DEFAULT_PRESET_AGENT_IDS = ['default-1', 'default-2', 'default-3'];
 
-/** The topic a stage is named after until the outline names the course. */
-function topicFromRequirement(requirement: string): string {
-  const trimmed = requirement.trim();
-  return trimmed.length <= 500 ? trimmed : trimmed.substring(0, 500).trim() + '...';
+const FALLBACK_TOPIC_MAX = 60;
+
+/**
+ * The topic a stage is named after until the outline names the course. A
+ * pasted requirement can be paragraphs of Markdown; the fallback is a name,
+ * so it takes the first line that carries text, without its Markdown
+ * decoration, and caps it.
+ */
+export function topicFromRequirement(requirement: string): string {
+  const line = requirement
+    .split(/\r?\n/)
+    .map((raw) =>
+      raw.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '').replace(/[`*_~|]/g, ' '),
+    )
+    .map((text) => text.replace(/\s+/g, ' ').trim())
+    .find((text) => /[\p{L}\p{N}]/u.test(text));
+  if (!line) return '';
+  return line.length <= FALLBACK_TOPIC_MAX
+    ? line
+    : line.slice(0, FALLBACK_TOPIC_MAX - 3).trimEnd() + '...';
 }
 
 /** The learner profile line the actions step reads. */
@@ -229,7 +253,6 @@ export function runRequirements(input: GenerationRunInput, webSearch: boolean): 
     ...(input.learnerProfile?.bio ? { userBio: input.learnerProfile.bio } : {}),
     ...(webSearch ? { webSearch: true } : {}),
     ...(input.interactive ? { interactiveMode: true } : {}),
-    ...(input.taskEngine ? { taskEngineMode: true } : {}),
   };
 }
 
@@ -372,20 +395,29 @@ export async function executeGenerationRun(
   options: ExecuteRunOptions,
 ): Promise<RunExecutionOutcome> {
   const { run, lease, takeover } = claim;
-  // Resolved only for a wrapper: the execution resolves it again itself.
-  const currentOwnerId = getGenerationRunHooks().wrapExecution
-    ? await currentOwnerOf(run.ownerId)
-    : run.ownerId;
+  // Resolved only for a hook: the execution resolves it again itself.
+  const currentOwnerId = hostNeedsCurrentOwner() ? await currentOwnerOf(run.ownerId) : run.ownerId;
   const result = await runGenerationExecution(
-    {
-      kind: 'generation-run',
-      runId: run.id,
-      ownerId: run.ownerId,
-      currentOwnerId,
-      ...(run.stageId ? { stageId: run.stageId } : {}),
-      attributes: run.hostAttributes ?? {},
-      takeover,
-    },
+    run.input.chatVideo
+      ? {
+          kind: 'agent-session',
+          sessionId: run.input.chatVideo.sessionId,
+          attempt: run.input.chatVideo.attempt,
+          ownerId: run.ownerId,
+          currentOwnerId,
+          stageId: run.stageId!,
+          attributes: run.hostAttributes ?? {},
+          takeover,
+        }
+      : {
+          kind: 'generation-run',
+          runId: run.id,
+          ownerId: run.ownerId,
+          currentOwnerId,
+          ...(run.stageId ? { stageId: run.stageId } : {}),
+          attributes: run.hostAttributes ?? {},
+          takeover,
+        },
     () => executeClaimedRun(claim, options),
   );
   if (result.ran) return result.value;
@@ -409,7 +441,12 @@ async function executeClaimedRun(
   const input = run.input;
   // The owner the run works for now, refreshed at every step boundary: a
   // claim may move the run's owner into an account while it generates.
-  let owner = await currentOwnerOf(run.ownerId);
+  const refreshedOwner = async () => {
+    const ownerId = await currentOwnerOf(run.ownerId);
+    updateServiceCaller({ ownerId });
+    return ownerId;
+  };
+  let owner = await refreshedOwner();
   const steps = await readGenerationRunSteps(run.id);
   const output = <T>(stepId: string) => steps.get(stepId) as T | undefined;
   const commit = async (change: StepCommit) => {
@@ -511,7 +548,7 @@ async function executeClaimedRun(
     sceneIndex: number,
     contentSignal: AbortSignal,
   ): Promise<SceneContentResult> => {
-    const { outlines, languageDirective, taskEngineMode } = outline();
+    const { outlines, languageDirective } = outline();
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
@@ -524,14 +561,9 @@ async function executeClaimedRun(
               ...materialImages(),
               agents: agents().agents.agents,
               languageDirective,
-              // The first scene is generated with the session's requirements;
-              // the classroom generates the rest with the task-engine flag only.
+              // The first scene is generated with the session's requirements.
               requirements:
-                sceneIndex === 0
-                  ? runRequirements(input, research?.webSearch === true)
-                  : taskEngineMode
-                    ? ({ taskEngineMode: true } as UserRequirements)
-                    : undefined,
+                sceneIndex === 0 ? runRequirements(input, research?.webSearch === true) : undefined,
             },
             { log, signal: callSignal },
           ),
@@ -944,7 +976,7 @@ async function executeClaimedRun(
           generatedAgentConfigs: profiles,
         };
       } catch (error) {
-        if (isAbortError(error)) throw error;
+        if (isAbortError(error) || isGenerationRunLeaseLostError(error)) throw error;
         // A host failure no retry helps pauses the run here instead.
         if (isNonRetryableHostFailure(error)) throw error;
         // As the browser does: the learner's selected preset agents teach.
@@ -984,7 +1016,19 @@ async function executeClaimedRun(
     const scene: Scene = structuredClone(actions.scene) as Scene;
     const target = await services.narrationTarget(owner);
     if (!target) {
-      await appendScene(sceneIndex, stepId, scene);
+      const browserNative = (await services.isBrowserNativeNarration?.(owner)) ?? false;
+      const unvoiced = browserNative
+        ? 0
+        : (scene.actions ?? []).filter(
+            (action): action is SpeechAction =>
+              action.type === 'speech' && !!action.text?.trim() && !action.audioId?.trim(),
+          ).length;
+      if (unvoiced > 0) {
+        log.warn(
+          `run ${run.id}: ${stepId} left ${unvoiced} speech clip(s) unvoiced (no TTS target)`,
+        );
+      }
+      await appendScene(sceneIndex, stepId, scene, unvoiced);
       return;
     }
     scene.actions = splitLongSpeechActions(scene.actions || [], target.providerId);
@@ -1146,7 +1190,7 @@ async function executeClaimedRun(
   const placeHeldMedia = async (scene: Scene): Promise<StepCommit> => {
     const placed: NonNullable<StepCommit['steps']> = [];
     const events: NewGenerationRunEvent[] = [];
-    owner = await currentOwnerOf(run.ownerId);
+    owner = await refreshedOwner();
     for (const { request } of mediaItems()) {
       const checkpoint = mediaCheckpoint(request.elementId);
       if (checkpoint?.status !== 'stored' && checkpoint?.status !== 'done') continue;
@@ -1224,6 +1268,7 @@ async function executeClaimedRun(
       });
     }
     run = committed!;
+    updateServiceCaller({ courseId: stage.id });
     steps.set(stepId, change.step!.output);
     for (const checkpoint of change.steps ?? []) steps.set(checkpoint.id, checkpoint.output);
     reportCommittedRunEvents(run, change.events ?? [], currentOwnerOf);
@@ -1237,7 +1282,21 @@ async function executeClaimedRun(
     writeChain = next.catch(() => undefined);
     return next;
   };
-  const mediaItems = (): RunMediaItem[] => (run.outline ? mediaItemsOf(run.outline.outlines) : []);
+  const mediaItems = (): RunMediaItem[] =>
+    input.chatVideo
+      ? [
+          {
+            request: {
+              type: 'video',
+              elementId: input.chatVideo.ref,
+              prompt: input.chatVideo.options.prompt,
+            },
+            sceneIndex: 0,
+          },
+        ]
+      : run.outline
+        ? mediaItemsOf(run.outline.outlines)
+        : [];
   const mediaCheckpoint = (elementId: string) =>
     steps.get(mediaStepId(elementId)) as GenerationRunMediaCheckpoint | undefined;
   const courseExists = () => steps.has(sceneStepId(0, 'narration'));
@@ -1295,10 +1354,11 @@ async function executeClaimedRun(
 
   /**
    * Place a Retry's media into a course that has completed, which its author
-   * may be editing meanwhile. Each scene that holds the placeholder now is
+   * may be editing meanwhile. Each scene that holds the placeholder now, and
+   * the course's whiteboard when it does, is
    * read and rewritten in one transaction (only the matched slots change),
    * and the stage row is touched so an open editor reloads. The item is done
-   * with the last scene written, so a crash in between leaves it stored and
+   * with the last of them written, so a crash in between leaves it stored and
    * the next execution places the rest. When the author removed the element
    * (or its scene), the result is dropped and its bytes released: the item
    * fails as {@link MEDIA_ELEMENT_REMOVED}, final, so the element is not
@@ -1310,16 +1370,15 @@ async function executeClaimedRun(
     events: NewGenerationRunEvent[],
   ): Promise<boolean> =>
     exclusive(async () => {
-      owner = await currentOwnerOf(run.ownerId);
-      const stageId = agents().stage.id;
+      owner = await refreshedOwner();
+      const stageId = run.stageId!;
       const course = await loadRunCourse({ ownerId: owner, lease, stageId });
-      const candidates = course.scenes.filter((scene) =>
-        sceneCarriesMediaReference(scene as Scene, elementId),
-      );
-      // Placed before an interruption: a scene already names these bytes.
-      let placed = course.scenes.some((scene) =>
-        sceneCarriesMediaReference(scene as Scene, checkpoint.assetId),
-      );
+      const candidates: ({ sceneId: string } | 'whiteboard')[] = course.scenes
+        .filter((scene) => sceneCarriesMediaReference(scene, elementId))
+        .map(({ id }) => ({ sceneId: id }));
+      if (stageCarriesMediaReference(course.stage, elementId)) candidates.push('whiteboard');
+      // Placed before an interruption: the course already names these bytes.
+      let placed = courseCarriesMediaReference(course, checkpoint.assetId);
       const finish = async (tx: Queryable) => {
         await commitGenerationRunIn(tx, lease, {
           step: { id: mediaStepId(elementId), output: checkpoint },
@@ -1328,28 +1387,56 @@ async function executeClaimedRun(
       };
       for (const [position, candidate] of candidates.entries()) {
         const last = position === candidates.length - 1;
-        await mutateRunScene({
+        const write = {
           ownerId: owner,
           lease,
           stageId,
-          sceneId: candidate.id,
-          mutate: (scene) => {
-            if (!scene) return null;
-            const next = structuredClone(scene) as Scene;
-            return placeInScene(next, elementId, checkpoint) ? next : null;
-          },
-          after: async (tx, wrote) => {
+          after: async (tx: Queryable, wrote: boolean) => {
             if (wrote) {
               await touchRunCourseIn(tx, stageId);
               placed = true;
             }
             if (last && placed) await finish(tx);
           },
+        };
+        if (candidate === 'whiteboard') {
+          await mutateRunStage({
+            ...write,
+            mutate: (stage) => {
+              const next = structuredClone(stage);
+              return placeOnWhiteboard(next, elementId, checkpoint) ? next : null;
+            },
+          });
+          continue;
+        }
+        await mutateRunScene({
+          ...write,
+          sceneId: candidate.sceneId,
+          mutate: (scene) => {
+            if (!scene) return null;
+            const next = structuredClone(scene) as Scene;
+            if (input.chatVideo && next.content.type === 'slide') {
+              const media = { src: checkpoint.assetId, poster: checkpoint.posterAssetId };
+              const canvas = reconcileSettledSlideVideoPlaceholders(
+                stageId,
+                next.content.canvas,
+                new Map([[elementId, media]]),
+              );
+              if (canvas !== next.content.canvas) {
+                next.content.canvas = canvas;
+                return next;
+              }
+            }
+            return placeInScene(next, elementId, checkpoint) ? next : null;
+          },
         });
       }
-      if (placed) {
-        // Placed before an interruption, with no scene left to write: done now.
-        if (candidates.length === 0) {
+      // The agent may insert the placeholder after completion. Keep the
+      // allocation for that write, subject to the usual pending asset TTL.
+      if (placed || input.chatVideo) {
+        // An insertion can also have reconciled the result between the read
+        // and the mutation. There was no page write to commit it with.
+        if (!placed || candidates.length === 0) {
           await commit({ step: { id: mediaStepId(elementId), output: checkpoint }, events });
         }
         steps.set(mediaStepId(elementId), checkpoint);
@@ -1374,8 +1461,20 @@ async function executeClaimedRun(
       return true;
     });
 
+  /**
+   * Whether a completed course still waits for the element: its author may
+   * have removed or replaced it since it was queued, and generating it then is
+   * paid for and dropped. While a run writes its course, only the run does.
+   */
+  const wanted = async (elementId: string): Promise<boolean> => {
+    if (run.state !== 'completed') return true;
+    const course = await loadRunCourse({ ownerId: owner, lease, stageId: run.stageId! });
+    return courseCarriesMediaReference(course, elementId);
+  };
+
   /** Where stored media goes: the generated scenes, or a completed course as it is now. */
-  const placeInto = () => (run.state === 'completed' ? placeIntoCurrentCourse : placeMedia);
+  const placeInto = () =>
+    run.state === 'completed' || input.chatVideo ? placeIntoCurrentCourse : placeMedia;
 
   /**
    * Place stored bytes, counting the placements that fail: the bytes stay
@@ -1483,7 +1582,7 @@ async function executeClaimedRun(
    * costs the poster.
    */
   const placeStoredMedia = async () => {
-    owner = await currentOwnerOf(run.ownerId);
+    owner = await refreshedOwner();
     for (const { request } of mediaItems()) {
       const checkpoint = mediaCheckpoint(request.elementId);
       if (checkpoint?.status !== 'stored') continue;
@@ -1522,14 +1621,16 @@ async function executeClaimedRun(
           services,
           owner: () => owner,
           refreshOwner: async () => {
-            owner = await currentOwnerOf(run.ownerId);
+            owner = await refreshedOwner();
           },
-          stageId: agents().stage.id,
+          stageId: run.stageId!,
           outline: outline(),
+          chatVideo: input.chatVideo,
           items: mediaItems(),
           steps,
           commit,
           place: placer(),
+          wanted,
           stopping: () => lane.stopping,
           onItemStarted: (item) => {
             lane.current = item;
@@ -1731,12 +1832,12 @@ async function executeClaimedRun(
   };
 
   /**
-   * A paused or completed run claimed for its media: generate what is queued
+   * A run claimed for its media alone: generate what is queued
    * (or resume a video's wait), then give the run up as it was; or, when a
    * step Retry made it executable meanwhile, go on with it ('resume').
    */
   const executeMediaOnly = async (): Promise<RunExecutionOutcome | 'resume'> => {
-    const settled = run.state as 'paused' | 'completed';
+    const settled = run.state as 'paused' | 'completed' | 'ended';
     try {
       if (run.stageId && (await isRunCourseDeleted(run.stageId))) {
         await end(run.stageId);
@@ -1774,7 +1875,7 @@ async function executeClaimedRun(
       if (lane.running) await lane.running;
     }
   };
-  if (run.state === 'paused' || run.state === 'completed') {
+  if (run.state === 'paused' || run.state === 'completed' || input.chatVideo) {
     const outcome = await executeMediaOnly();
     if (outcome !== 'resume') return outcome;
   }
@@ -1782,7 +1883,7 @@ async function executeClaimedRun(
   try {
     for (;;) {
       if (signal.aborted) return 'interrupted';
-      owner = await currentOwnerOf(run.ownerId);
+      owner = await refreshedOwner();
       const advance = advanceRun({
         state: run.state,
         runInput: input,

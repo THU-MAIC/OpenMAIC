@@ -29,6 +29,55 @@ type Checks = {
   >;
 };
 type SdkTypes = {
+  Profile: Sdk.Profile;
+  UpdateProfileBody: Sdk.UpdateProfileBody;
+  Preferences: Sdk.Preferences;
+  UpdatePreferencesBody: Sdk.UpdatePreferencesBody;
+  ProviderCapability: Sdk.ProviderCapability;
+  SlotAssignment: Sdk.SlotAssignment;
+  ConfiguredVoice: Sdk.ConfiguredVoice;
+  ProviderPresetView: Sdk.ProviderPresetView;
+  ConfiguredProvider: Sdk.ConfiguredProvider;
+  ModelSlot: Sdk.ModelSlot;
+  ModelSettings: Sdk.ModelSettings;
+  ModelSettingsChange: Sdk.ModelSettingsChange;
+  UpdateModelSettingsBody: Sdk.UpdateModelSettingsBody;
+  ProviderModels: Sdk.ProviderModels;
+  CheckProviderBody: Sdk.CheckProviderBody;
+  ProviderCheck: Sdk.ProviderCheck;
+  PlanQuota: Sdk.PlanQuota;
+  PlanConnection: Sdk.PlanConnection;
+  PlanModels: Sdk.PlanModels;
+  StartPlanSignInBody: Sdk.StartPlanSignInBody;
+  PlanSignIn: Sdk.PlanSignIn;
+  PlanSignInOutcome: Sdk.PlanSignInOutcome;
+  CompletePlanSignInBody: Sdk.CompletePlanSignInBody;
+  CompletedPlanSignIn: Sdk.CompletedPlanSignIn;
+  PlanDisconnected: Sdk.PlanDisconnected;
+  SynthesizeSpeechBody: Sdk.SynthesizeSpeechBody;
+  SynthesizedSpeech: Sdk.SynthesizedSpeech;
+  TranscribeBody: Sdk.TranscribeBody;
+  Transcription: Sdk.Transcription;
+  VoiceList: Sdk.VoiceList;
+  RegisterVoiceBody: Sdk.RegisterVoiceBody;
+  RegisteredVoice: Sdk.RegisteredVoice;
+  DeleteVoiceBody: Sdk.DeleteVoiceBody;
+  DeletedVoice: Sdk.DeletedVoice;
+  SkillListItem: Sdk.SkillListItem;
+  SkillList: Sdk.SkillList;
+  Skill: Sdk.Skill;
+  AddSkillBody: Sdk.AddSkillBody;
+  Agent: Sdk.Agent;
+  AgentList: Sdk.AgentList;
+  CreateAgentBody: Sdk.CreateAgentBody;
+  UpdateAgentBody: Sdk.UpdateAgentBody;
+  UsageBucket: Sdk.UsageBucket;
+  Usage: Sdk.Usage;
+  GenerationOptions: Sdk.GenerationOptions;
+  SandboxSettings: Sdk.SandboxSettings;
+  UpdateSandboxSettingsBody: Sdk.UpdateSandboxSettingsBody;
+  CopyCourseBody: Sdk.CopyCourseBody;
+  CourseIssues: Sdk.CourseIssues;
   PblApplicationObservation: Sdk.PblApplicationObservation;
   PblTerminalFrame: Sdk.PblTerminalFrame;
   PblScene: Sdk.PblScene;
@@ -45,7 +94,12 @@ type SdkTypes = {
   PblStudy: Sdk.PblStudy;
   PblStudyFrame: Sdk.PblStudyFrame;
   PblStudyReceipt: Sdk.PblStudyReceipt;
+  ClassroomChatList: Sdk.ClassroomChatList;
   ClassroomChatPosition: Sdk.ClassroomChatPosition;
+  ClassroomChatAction: Sdk.ClassroomChatAction;
+  ClassroomChatOutcome: Sdk.ClassroomChatOutcome;
+  ClassroomWhiteboardFrame: Sdk.ClassroomWhiteboardFrame;
+  PublishClassroomWhiteboardBody: Sdk.PublishClassroomWhiteboardBody;
   ClassroomChatControllerToken: Sdk.ClassroomChatControllerToken;
   ClassroomChatSelection: Sdk.ClassroomChatSelection;
   ProgressClassroomChatBody: Sdk.ProgressClassroomChatBody;
@@ -69,6 +123,7 @@ type SdkTypes = {
   GenerationAgents: Sdk.GenerationAgents;
   OutlineReview: Sdk.OutlineReview;
   StartGenerationBody: Sdk.StartGenerationBody;
+  StartMediaGenerationBody: Sdk.StartMediaGenerationBody;
   GenerationInput: Sdk.GenerationInput;
   SceneOutline: Sdk.SceneOutline;
   GenerationOutline: Sdk.GenerationOutline;
@@ -88,8 +143,20 @@ type SdkTypes = {
   CourseSnapshot: Sdk.CourseSnapshot;
   CourseScene: Sdk.CourseScene;
   CourseScenes: Sdk.CourseScenes;
+  LearningPosition: Sdk.LearningPosition;
+  CourseProgress: Sdk.CourseProgress;
+  PutCourseProgressBody: Sdk.PutCourseProgressBody;
+  QuizResult: Sdk.QuizResult;
+  QuizAttempt: Sdk.QuizAttempt;
+  QuizAttempts: Sdk.QuizAttempts;
+  PutQuizDraftBody: Sdk.PutQuizDraftBody;
+  PutQuizSubmissionBody: Sdk.PutQuizSubmissionBody;
+  PutQuizGradingBody: Sdk.PutQuizGradingBody;
   CreateCourseBody: Sdk.CreateCourseBody;
   RenameCourseBody: Sdk.RenameCourseBody;
+  AddCourseBody: Sdk.AddCourseBody;
+  EditCourseBody: Sdk.EditCourseBody;
+  EditedCourse: Sdk.EditedCourse;
   MoveCourseBody: Sdk.MoveCourseBody;
   Folder: Sdk.Folder;
   FolderList: Sdk.FolderList;
@@ -121,6 +188,16 @@ type SdkTypes = {
   MoveMaterialBody: Sdk.MoveMaterialBody;
   MaterialFolder: Sdk.MaterialFolder;
   MaterialFolderList: Sdk.MaterialFolderList;
+  ImportStatus: Sdk.ImportStatus;
+  ImportSnapshot: Sdk.ImportSnapshot;
+  ImportList: Sdk.ImportList;
+  RegisterImportBody: Sdk.RegisterImportBody;
+  ExportFormat: Sdk.ExportFormat;
+  ExportStatus: Sdk.ExportStatus;
+  ExportNotices: Sdk.ExportNotices;
+  ExportSnapshot: Sdk.ExportSnapshot;
+  ExportList: Sdk.ExportList;
+  StartExportBody: Sdk.StartExportBody;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
   ConnectionFile: Sdk.ConnectionFile;
@@ -215,12 +292,51 @@ describe('runtime SDK types', () => {
       }),
     );
     typeOnly(async () => {
+      // @ts-expect-error classroom chat discovery is scoped to one course
+      await client.listClassroomChats({ limit: 1 });
+      const page = await client.listClassroomChats({ courseId: 'course' });
+      expectTypeOf(page).toEqualTypeOf<Sdk.ClassroomChatList>();
       const turn = await client.getClassroomChatSnapshot({ id: 'chat' });
       if (turn.kind === 'discussion') {
         expectTypeOf(turn.discussionActionId).toBeString();
         // @ts-expect-error a course discussion has no learner question
         void turn.question;
       }
+    });
+    typeOnly(async () => {
+      const page = { turnSeq: 1, controlSeq: 1, controllerToken: 'a'.repeat(43) };
+      const source = { seq: 3, event: 0 };
+      const body = { ...page, source };
+      // @ts-expect-error a publication is an idempotent command
+      await client.publishClassroomWhiteboard({ id: 'chat', body });
+      const receipt = await client.publishClassroomWhiteboard({
+        id: 'chat',
+        idempotencyKey: 'publish',
+        body,
+      });
+      const frame = await client.getClassroomWhiteboardFrame({
+        id: 'chat',
+        frameSeq: String(receipt.seq),
+      });
+      expectTypeOf(frame).toEqualTypeOf<Sdk.ClassroomWhiteboardFrame>();
+      if (frame.kind === 'publication') {
+        await client.progressClassroomChat({
+          id: 'chat',
+          idempotencyKey: 'confirm',
+          body: {
+            ...page,
+            position: null,
+            frame: { publicationSeq: receipt.seq, digest: frame.digest, kind: 'prepared' },
+          },
+        });
+      }
+      // @ts-expect-error the exact frame must be identified
+      await client.getClassroomWhiteboardFrame({ id: 'chat' });
+      await client.progressClassroomChat({
+        id: 'chat',
+        idempotencyKey: 'text',
+        body: { ...page, position: null },
+      });
     });
     // @ts-expect-error a command needs its Idempotency-Key
     typeOnly(() => client.startGeneration({ body: { requirement: 'r' } }));

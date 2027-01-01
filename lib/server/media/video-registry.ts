@@ -10,6 +10,7 @@ import 'server-only';
 
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import { withVideoProviderFetch } from '@/lib/server/media-provider-fetch';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 import { createLogger } from '@/lib/logger';
 import type { VideoOptionChoices } from '@/lib/media/video-capabilities';
 import { openRouterVideoOptions } from '@/lib/media/adapters/openrouter-video-catalog';
@@ -32,14 +33,6 @@ import {
   generateWithMiniMaxVideo,
   testMiniMaxVideoConnectivity,
 } from '@/lib/media/adapters/minimax-video-adapter';
-import {
-  generateWithGrokVideo,
-  testGrokVideoConnectivity,
-} from '@/lib/media/adapters/grok-video-adapter';
-import {
-  generateWithHappyHorse,
-  testHappyHorseConnectivity,
-} from '@/lib/media/adapters/happyhorse-adapter';
 import {
   generateWithOliveVideo,
   testOliveVideoConnectivity,
@@ -86,14 +79,6 @@ export const VIDEO_REGISTRY: Record<VideoProviderId, VideoRegistryEntry> = {
   'minimax-video': {
     catalog: VIDEO_PROVIDERS['minimax-video'],
     adapter: { generate: generateWithMiniMaxVideo, testConnectivity: testMiniMaxVideoConnectivity },
-  },
-  'grok-video': {
-    catalog: VIDEO_PROVIDERS['grok-video'],
-    adapter: { generate: generateWithGrokVideo, testConnectivity: testGrokVideoConnectivity },
-  },
-  happyhorse: {
-    catalog: VIDEO_PROVIDERS.happyhorse,
-    adapter: { generate: generateWithHappyHorse, testConnectivity: testHappyHorseConnectivity },
   },
   'olive-video': {
     catalog: VIDEO_PROVIDERS['olive-video'],
@@ -173,7 +158,9 @@ export async function testVideoConnectivity(
       message: `Unsupported video provider: ${config.providerId}`,
     };
   }
-  return provider.adapter.testConnectivity(config);
+  return runServiceCall({ kind: 'video', purpose: 'connection-test' }, () =>
+    provider.adapter.testConnectivity(config),
+  );
 }
 
 /**
@@ -201,8 +188,12 @@ export async function generateVideo(
   config: VideoGenerationConfig,
   options: VideoGenerationOptions,
   control?: PolledTaskControl,
+  /** The service call that submitted the task `control` resumes. */
+  resumeCallId?: string,
 ): Promise<VideoGenerationResult> {
   const provider = getVideoProvider(config.providerId);
   if (!provider) throw new Error(`Unsupported video provider: ${config.providerId}`);
-  return provider.adapter.generate(config, options, control);
+  return runServiceCall({ kind: 'video', purpose: 'video', resume: resumeCallId }, () =>
+    provider.adapter.generate(config, options, control),
+  );
 }

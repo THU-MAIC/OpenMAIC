@@ -11,6 +11,11 @@ function readBoolean(envValue: string | undefined): boolean {
   return envValue === 'true' || envValue === '1';
 }
 
+function readBooleanDefaultTrue(envValue: string | undefined): boolean {
+  const normalized = envValue?.trim().toLowerCase();
+  return normalized !== 'false' && normalized !== '0';
+}
+
 /**
  * Server-only gate for durable background agent execution. This is evaluated
  * at process runtime and is never exposed to the browser bundle.
@@ -21,11 +26,13 @@ export function isAgentRuntimeEnabled(): boolean {
 
 /**
  * The agent writes every page itself instead of calling the page generators.
- * Server-only, read per run. It covers all page types: there is no per-type
+ * Server-only, read per run. Default ON; set
+ * `OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING=false` (or `0`) to opt out and use
+ * the legacy page generators. It covers all page types: there is no per-type
  * choice, so a session never mixes the two ways of writing a page.
  */
 export function isDirectPageAuthoringEnabled(): boolean {
-  return readBoolean(process.env.OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING);
+  return readBooleanDefaultTrue(process.env.OPENMAIC_AGENT_DIRECT_PAGE_AUTHORING);
 }
 
 /** The Node runtime can start the runner only with a non-empty database URL. */
@@ -46,8 +53,8 @@ export function isAgentRuntimeConfigured(): boolean {
  * records one for every course, so those facts exist whether or not the runtime
  * is enabled.
  *
- * The course library and folder routes (`/api/stages/**`, `/api/folders/**`)
- * gate on this too: they need the database and nothing the runtime adds.
+ * The course routes (`/api/stages/**`, `/api/stage-meta/**`) gate on this too:
+ * they need the database and nothing the runtime adds.
  */
 export function isServerPersistenceConfigured(): boolean {
   return Boolean(process.env.DATABASE_URL?.trim());
@@ -107,45 +114,9 @@ export function isPiNativeChildSpotlightEnabled(): boolean {
 }
 
 /**
- * Server-authoritative gate for the vocational task-engine generation path.
- * Default OFF. When disabled, requests that include taskEngineMode must
- * silently fall back to the ordinary standard / interactive generation paths.
- */
-export function isVocationalTaskEngineEnabled(): boolean {
-  return readBoolean(process.env.OPENMAIC_ENABLE_VOCATIONAL);
-}
-
-export function resolveVocationalActive(
-  requirements?: { taskEngineMode?: boolean } | null,
-): boolean {
-  return Boolean(requirements?.taskEngineMode) && isVocationalTaskEngineEnabled();
-}
-
-/**
- * Optional client-only affordance for exposing the experimental vocational
- * test toggle. This is not a security or routing gate.
- */
-export function shouldShowVocationalTestUi(): boolean {
-  return readBoolean(process.env.NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI);
-}
-
-/**
- * Experimental classroom video export (Hyperframes composition ZIP, #865).
- * Default OFF — gates only the "Export Video" affordance in the export menu.
- * The emitter/compiler code paths are unaffected; this hides the UI entry
- * point until the render pipeline (#866) lands.
+ * The videos and subtitles in the export menu. Default OFF. It hides only the
+ * entries of the web page; a video also needs a render service.
  */
 export function isVideoExportEnabled(): boolean {
   return readBoolean(process.env.NEXT_PUBLIC_ENABLE_VIDEO_EXPORT);
-}
-
-/** Experimental PPTX import entry point. Default OFF. */
-export function isPptxImportEnabled(): boolean {
-  return readBoolean(process.env.NEXT_PUBLIC_ENABLE_PPTX_IMPORT);
-}
-
-/** Deployment-level exporter SDK rollout. Read on the server at request time. */
-export function isExporterSdkEnabled(): boolean {
-  const value = process.env.OPENMAIC_ENABLE_EXPORTER_SDK;
-  return value === undefined || readBoolean(value);
 }

@@ -16,6 +16,7 @@ import {
   createProvider,
   lazyStream,
   type Api,
+  type AssistantMessageEventStream,
   type Context,
   type Model,
   type SimpleStreamOptions,
@@ -136,7 +137,14 @@ export async function summarizeRevealed(
   previous: string | undefined,
   signal: AbortSignal,
 ) {
-  const { models, model } = directorModels(stream, contextWindow, 1024);
+  // Pi returns just the summary text, even when the model hit its output limit.
+  // Keep the same stream so we can check its terminal result without consuming it twice.
+  let source: AssistantMessageEventStream | undefined;
+  const capture: StreamFn = async (...args) => {
+    source = await stream(...args);
+    return source;
+  };
+  const { models, model } = directorModels(capture, contextWindow, 1024);
   try {
     const result = await generateSummary(
       messages,
@@ -149,7 +157,9 @@ export async function summarizeRevealed(
       'off',
     );
     if (!result.ok) throw result.error;
-    if (!result.value.trim()) throw new Error('Empty classroom summary');
+    if (!source || !result.value.trim()) throw new Error('Empty classroom summary');
+    if ((await source.result()).stopReason === 'length')
+      throw new Error('Truncated classroom summary');
     return result.value;
   } finally {
     models.clearProviders();

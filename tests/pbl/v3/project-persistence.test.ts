@@ -43,6 +43,7 @@ class DiskPool {
       release() {},
     };
   }
+  on() {}
   async end() {}
 }
 function document(id: string, ref: PBLV3Reference) {

@@ -12,11 +12,20 @@
 
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
+import { searchRefusal } from './errors';
 
 const DOUBAO_DEFAULT_BASE_URL = 'https://open.feedcoopapi.com';
 const DOUBAO_SEARCH_PATH = '/search_api/web_search';
 /** Query is truncated past 100 chars by the API; trim defensively first. */
 const DOUBAO_MAX_QUERY_LENGTH = 100;
+
+/**
+ * Its limits, which come in a 200 body: 700429 rate limit; 10406 free quota
+ * used up, 10412 daily or monthly quota of the plan used up.
+ * https://docs.volcengine.com/docs/networked-search/error-description?lang=zh
+ */
+const DOUBAO_RATE_LIMIT_CODE = 700429;
+const DOUBAO_QUOTA_CODES = new Set([10406, 10412]);
 
 function buildDoubaoSearchUrl(baseUrl?: string): string {
   const trimmed = (baseUrl || DOUBAO_DEFAULT_BASE_URL).replace(/\/$/, '');
@@ -95,14 +104,23 @@ export async function searchWithDoubao(params: {
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => '');
-    throw new Error(`Doubao Web Search API error (${res.status}): ${errorText || res.statusText}`);
+    throw searchRefusal(
+      'Doubao',
+      res.status,
+      `Doubao Web Search API error (${res.status}): ${errorText || res.statusText}`,
+    );
   }
 
   const raw = (await res.json()) as DoubaoSearchResponse;
   const err = raw.ResponseMetadata?.Error;
   // Doubao returns errors inside a 200 body; CodeN 0 / absent Error == success.
   if (err && (err.Code || err.CodeN || err.Message)) {
-    throw new Error(formatDoubaoError(err, res.status, res.statusText));
+    throw searchRefusal(
+      'Doubao',
+      err.CodeN === DOUBAO_RATE_LIMIT_CODE ? 429 : res.status,
+      formatDoubaoError(err, res.status, res.statusText),
+      err.CodeN !== undefined && DOUBAO_QUOTA_CODES.has(err.CodeN),
+    );
   }
 
   const sources: WebSearchSource[] = (raw.Result?.WebResults || [])

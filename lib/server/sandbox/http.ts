@@ -7,8 +7,6 @@ import { capBodyStream } from '@/lib/server/capped-stream';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 
-import { SandboxService } from './service';
-
 export async function sandboxBody(
   request: Request,
   limit = 4096,
@@ -28,27 +26,7 @@ export async function sandboxBody(
   return value as Record<string, unknown>;
 }
 
-/** All sandbox operations need a deliberate same-origin client, including file reads. */
-export function sandboxRoute(
-  request: Request,
-  handle: (service: SandboxService) => Promise<unknown>,
-): Promise<Response> {
-  return sandboxResponse(request, async (service) =>
-    Response.json({ success: true, data: await handle(service) }),
-  );
-}
-
-/** Streaming transports use the same owner and CSRF boundary as JSON endpoints. */
-export function sandboxResponse(
-  request: Request,
-  handle: (service: SandboxService) => Promise<Response>,
-): Promise<Response> {
-  return sandboxPrincipalResponse(request, async (principal) =>
-    handle(await SandboxService.forOwner(principal)),
-  );
-}
-
-/** Configuration endpoints use the same identity/CSRF boundary without requiring a configured provider. */
+/** The identity and CSRF boundary of every sandbox and project route, reads and streams included. */
 export function sandboxPrincipalResponse(
   request: Request,
   handle: (principal: OwnerPrincipal) => Promise<Response>,

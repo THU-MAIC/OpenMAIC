@@ -48,6 +48,7 @@ import {
   seedAnonymousWork,
   type ClaimHarness,
 } from './_owner-claim-scenarios';
+import { saveCourseAs } from '../helpers/owner-courses';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 /** Longer than any lock wait these races should see; a deadlock or a hang fails it. */
@@ -190,10 +191,14 @@ describe.skipIf(!contractUrl)('claiming anonymous work on PostgreSQL', () => {
         validateStage: validateAppStage,
         createHooks: {
           name: 'test-gate',
-          onCreate: async () => {
-            if (!first) return;
-            first = false;
-            await parked.wait();
+          courses: {
+            authorizeCreate: async () => {
+              if (first) {
+                first = false;
+                await parked.wait();
+              }
+              return { allow: true };
+            },
           },
         },
       });
@@ -305,7 +310,15 @@ describe.skipIf(!contractUrl)('claiming anonymous work on PostgreSQL', () => {
         principal: anonymousPrincipal(),
         validateScene: validateAppScene,
         validateStage: validateAppStage,
-        createHooks: { name: 'test-gate', onCreate: () => saving.wait() },
+        createHooks: {
+          name: 'test-gate',
+          courses: {
+            authorizeCreate: async () => {
+              await saving.wait();
+              return { allow: true };
+            },
+          },
+        },
       }).saveDocument(courseNaming('race-course') as never);
       await saving.reached;
       const claim = claimOwner(ANON, ACCOUNT, { provider: harness.provider });
@@ -462,17 +475,9 @@ describe.skipIf(!contractUrl)('claiming anonymous work on PostgreSQL', () => {
           cookie: `anonymous_id=${ANON.slice('anon:'.length)}`,
           'content-type': 'application/json',
         };
-        const save = await handlePersistenceRequest(
-          new Request('http://localhost/api/persistence/documents/busy-course', {
-            method: 'PUT',
-            headers,
-            body: JSON.stringify(courseNaming('busy-course')),
-          }),
-          { poolFactory: () => pool },
-        );
-        expect(save.status).toBe(503);
-        expect(save.headers.get('retry-after')).toBe('2');
-        await expect(save.json()).resolves.toMatchObject({ error: { code: 'OWNER_BUSY' } });
+        await expect(saveCourseAs(headers, courseNaming('busy-course'))).rejects.toMatchObject({
+          code: 'OWNER_BUSY',
+        });
         const runtime = await handlePersistenceRequest(
           new Request('http://localhost/api/persistence/runtime/sessions', {
             method: 'POST',
@@ -490,6 +495,7 @@ describe.skipIf(!contractUrl)('claiming anonymous work on PostgreSQL', () => {
           { poolFactory: () => pool },
         );
         expect(runtime.status).toBe(503);
+        expect(runtime.headers.get('retry-after')).toBe('2');
         await expect(runtime.json()).resolves.toMatchObject({ error: { code: 'OWNER_BUSY' } });
       } finally {
         await claimant.query('ROLLBACK');

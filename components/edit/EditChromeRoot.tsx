@@ -4,7 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { EditShell } from '@/components/edit/EditShell';
 import { SlideNavRail } from '@/components/edit/SlideNavRail';
 import { EditDock } from '@/components/edit/EditDock/EditDock';
-import { CourseIssuesButton } from '@/components/edit/EditDock/CourseIssuesButton';
+import { CourseIssuesProvider } from '@/components/edit/CourseIssues';
 import { HeaderControls } from '@/components/stage/header-controls';
 import { isMaicEditorEnabled } from '@/lib/config/feature-flags';
 import { preloadEditor } from '@/lib/edit/preload-editor';
@@ -129,20 +129,16 @@ export function EditChromeRoot({
   const timelineEnabled = supportsNarrationTimeline(scene.type, authoringEnabled);
 
   const headerControls = inWorkbenchPanel ? undefined : (
-    <>
-      {/* Course issues — course-level, Edit mode only, standalone classroom. */}
-      <CourseIssuesButton />
-      <HeaderControls
-        mode="edit"
-        canEdit={isEditable}
-        onToggleEditMode={isMaicEditorEnabled() && !inWorkbenchPanel ? onToggleEditMode : undefined}
-        workbenchControls={workbenchControls}
-        onOpenInWorkspace={onOpenInWorkspace}
-      />
-    </>
+    <HeaderControls
+      mode="edit"
+      canEdit={isEditable}
+      onToggleEditMode={isMaicEditorEnabled() && !inWorkbenchPanel ? onToggleEditMode : undefined}
+      workbenchControls={workbenchControls}
+      onOpenInWorkspace={onOpenInWorkspace}
+    />
   );
 
-  return (
+  const shell = (
     <EditShell
       scene={scene}
       leftRail={<SlideNavRail keepHandle={!timelineEnabled} />}
@@ -162,4 +158,8 @@ export function EditChromeRoot({
       historySlot={workbenchEditing ? historySlot : null}
     />
   );
+  // The course issues of the standalone editor: the count beside undo/redo in
+  // the command bar, and the entry in its More menu. The workspace pane offers
+  // its own around its header and this editor both.
+  return inWorkbenchPanel ? shell : <CourseIssuesProvider>{shell}</CourseIssuesProvider>;
 }

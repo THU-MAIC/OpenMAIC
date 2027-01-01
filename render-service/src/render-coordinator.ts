@@ -77,9 +77,12 @@ export interface RenderSubmission {
   readonly ownerId: RenderOwnerId;
   readonly projectDir: string;
   readonly options: RenderOptions;
+  extension?: RenderJobRecord['extension'];
+  compile?: (dir: string, output: string, signal: AbortSignal) => Promise<number>;
 }
 
 interface QueuedJob {
+  compile?: RenderSubmission['compile'];
   record: RenderJobRecord;
   options: RenderOptions;
   abort: AbortController;
@@ -226,7 +229,14 @@ export class RenderCoordinator {
   }
 
   /** Enqueue a render against a held reservation and return its stable job id. */
-  async submit({ reservation, ownerId, projectDir, options }: RenderSubmission): Promise<string> {
+  async submit({
+    reservation,
+    ownerId,
+    projectDir,
+    options,
+    extension,
+    compile,
+  }: RenderSubmission): Promise<string> {
     if (reservation.consumed) throw new RenderRejectedError('Reservation already used');
 
     if (this.admissionClosed) {
@@ -246,6 +256,7 @@ export class RenderCoordinator {
       id,
       ownerId,
       admissionIdentity: reservation.admissionIdentity,
+      extension,
       status: 'queued',
       progress: 0,
       currentStage: 'queued',
@@ -262,7 +273,7 @@ export class RenderCoordinator {
 
     const abort = new AbortController();
     this.controllers.set(id, abort);
-    this.queue.push({ record, options, abort });
+    this.queue.push({ record, options, abort, compile });
     this.jobTiming.set(id, { submittedAt: now });
     this.onEvent({
       event: 'render_job_submitted',
@@ -392,12 +403,12 @@ export class RenderCoordinator {
     }
   }
 
-  private async run({ record, options, abort }: QueuedJob): Promise<void> {
+  private async run({ record, options, abort, compile }: QueuedJob): Promise<void> {
     const { id, projectDir } = record;
-    const outputPath = join(projectDir, 'output.mp4');
+    const outputPath = join(projectDir, `output.${record.extension ?? 'mp4'}`);
     let resources: RenderResourceSettlement | undefined;
     try {
-      const result = await this.runWithExecutionSlot(async () => {
+      const result = await this.runWithExecutionSlot(async (): Promise<RenderExecutionResult> => {
         if (this.executor.accepting?.() === false) {
           return {
             status: 'failed',
@@ -418,6 +429,13 @@ export class RenderCoordinator {
           running: this.running,
         });
         await this.jobs.update(id, { status: 'running', currentStage: 'preparing' });
+        if (compile) {
+          await this.jobs.update(id, { currentStage: 'compiling', progress: 0.02 });
+          const skippedVideos = await compile(projectDir, outputPath, abort.signal);
+          abort.signal.throwIfAborted();
+          await this.jobs.update(id, { skippedVideos, progress: 0.2 });
+          if (record.extension !== 'mp4') return { status: 'succeeded' };
+        }
         return this.executor.execute({
           projectDir,
           outputPath,
@@ -436,7 +454,7 @@ export class RenderCoordinator {
           onProgress: async (progress) => {
             await this.jobs.update(id, {
               status: 'running',
-              progress: progress.progress,
+              progress: compile ? 0.2 + 0.8 * progress.progress : progress.progress,
               currentStage: progress.stage,
               ...(progress.framesRendered !== undefined
                 ? { framesRendered: progress.framesRendered }

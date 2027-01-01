@@ -28,6 +28,8 @@ class PGlitePool implements ScenarioPool {
     };
   }
 
+  on() {}
+
   async end() {}
 }
 

@@ -58,22 +58,23 @@ function unloadEvent() {
   return event;
 }
 
-/** The unload writer sends every scene and stage change and defers the rest. */
-function sendsSceneAndStage(settled: Promise<boolean> = Promise.resolve(true)) {
-  return (_stageId: string, changes: PendingChange[]) => {
-    const sent = changes.filter((change) => change.kind === 'scene' || change.kind === 'stage');
-    const deferred = changes.filter(
-      (change) => change.kind === 'structure' || change.kind === 'outline',
-    );
-    return { sent, deferred, settled };
-  };
+/** The unload writer sends every change of the course in one edit. */
+function sendsEverything(settled: Promise<boolean> = Promise.resolve(true), losesChanges = false) {
+  return (_stageId: string, changes: PendingChange[]) => ({
+    sent: changes.filter(({ kind }) => kind !== 'chats'),
+    losesChanges,
+    settled,
+  });
 }
+
+/** The edit cannot go out while the page unloads. */
+const sendsNothing = () => ({ sent: [], losesChanges: true, settled: Promise.resolve(true) });
 
 beforeEach(async () => {
   vi.useFakeTimers();
   incrementalSave.mockReset().mockResolvedValue({ failedChanges: [] });
   aggregateSave.mockReset().mockResolvedValue(undefined);
-  unloadWrite.mockReset().mockImplementation(sendsSceneAndStage());
+  unloadWrite.mockReset().mockImplementation(sendsEverything());
   useStageStore.getState().clearStore();
   useStageStore.setState({
     stage,
@@ -118,7 +119,17 @@ describe('beforeunload', () => {
     expect(incrementalSave).not.toHaveBeenCalled();
   });
 
+  it('sends a page that was added too', () => {
+    useStageStore.getState().addScene(scene('scene-3'));
+    const event = unloadEvent();
+    handleBeforeUnload(event);
+    expect(unloadWrite.mock.calls[0]![1]).toEqual([{ kind: 'structure' }]);
+    expect(unloadWrite.mock.calls[0]![2].scenes).toHaveLength(3);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
   it('asks before leaving when a change cannot be written on the way out', () => {
+    unloadWrite.mockImplementation(sendsNothing);
     useStageStore.getState().addScene(scene('scene-3'));
     const event = unloadEvent();
 
@@ -129,11 +140,7 @@ describe('beforeunload', () => {
   });
 
   it('asks before leaving when the write does not fit the keepalive budget', () => {
-    unloadWrite.mockImplementation((_stageId: string, changes: PendingChange[]) => ({
-      sent: [],
-      deferred: changes,
-      settled: Promise.resolve(true),
-    }));
+    unloadWrite.mockImplementation(sendsNothing);
     useStageStore.getState().updateScene('scene-2', { title: 'a large edit' });
     const event = unloadEvent();
 
@@ -164,6 +171,7 @@ describe('beforeunload', () => {
 
     // A newer edit of the same scene, then an immediate reload.
     useStageStore.getState().updateScene('scene-2', { title: 'second' });
+    unloadWrite.mockImplementation(sendsEverything(undefined, true));
     const event = unloadEvent();
     handleBeforeUnload(event);
 
@@ -185,6 +193,7 @@ describe('beforeunload', () => {
     await vi.advanceTimersByTimeAsync(0);
     useStageStore.getState().updateScene('scene-2', { title: 'copy2' });
 
+    unloadWrite.mockImplementation(sendsEverything(undefined, true));
     const event = unloadEvent();
     handleBeforeUnload(event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
@@ -204,7 +213,7 @@ describe('beforeunload', () => {
     let finishSave!: () => void;
     let finishKeepalive!: (ok: boolean) => void;
     unloadWrite.mockImplementation(
-      sendsSceneAndStage(
+      sendsEverything(
         new Promise<boolean>((resolve) => {
           finishKeepalive = resolve;
         }),
@@ -251,26 +260,6 @@ describe('beforeunload', () => {
     await inFlight;
   });
 
-  it('asks when the save in flight rewrites the whole document', async () => {
-    let finishSave!: () => void;
-    incrementalSave.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishSave = () => resolve({ failedChanges: [] });
-        }),
-    );
-    useStageStore.getState().addScene(scene('scene-3'));
-    const inFlight = flushStageSave();
-    await vi.advanceTimersByTimeAsync(0);
-    useStageStore.getState().updateScene('scene-2', { title: 'after the structure change' });
-
-    const event = unloadEvent();
-    handleBeforeUnload(event);
-    expect(event.preventDefault).toHaveBeenCalledOnce();
-    finishSave();
-    await inFlight;
-  });
-
   it('asks, and keeps the change queued, while an aggregate save of the course is in flight', async () => {
     let finishAggregate!: () => void;
     aggregateSave.mockImplementationOnce(
@@ -283,6 +272,7 @@ describe('beforeunload', () => {
     await vi.advanceTimersByTimeAsync(0);
     useStageStore.getState().updateScene('scene-2', { title: 'during the aggregate save' });
 
+    unloadWrite.mockImplementation(sendsEverything(undefined, true));
     const event = unloadEvent();
     handleBeforeUnload(event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
@@ -316,7 +306,7 @@ describe('beforeunload', () => {
   });
 
   it('queues the change again when the page stays and the direct write failed', async () => {
-    unloadWrite.mockImplementation(sendsSceneAndStage(Promise.resolve(false)));
+    unloadWrite.mockImplementation(sendsEverything(Promise.resolve(false)));
     useStageStore.getState().updateScene('scene-2', { title: 'retry me' });
 
     handleBeforeUnload(unloadEvent());

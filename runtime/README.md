@@ -10,8 +10,8 @@ runtime/
 ├── main.ts          The process entry
 ├── run.mjs          `pnpm runtime`: starts the build of it
 ├── bundle.mjs       Which build that is; builds again when the sources changed
-├── start.ts         startRuntime({ identity, admission, models, events }): workers + HTTP + connection file
-├── extensions.ts    The extension point types and their open-source defaults
+├── start.ts         startRuntime({ identity }): workers + HTTP + connection file
+├── extensions.ts    The type of a host's identity
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
 │   ├── request.ts   Reads and checks the body, the query, the Idempotency-Key and the cursor
@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, imports, exports, model settings, sandbox settings, skills, agents, usage, plans, notifications, profile and preferences)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -61,39 +61,58 @@ What the forwarder does:
   cookie the resolution mints or renews is on every answer.
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
-  operation's limit. A command from another site's page is refused (`403`).
-- For a start it also passes the browser's other headers, which a host's
-  `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
-  `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
-  describes the browser's own connection (`host`, `content-length`,
-  `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
-  it passes the same without `cookie`, for `authorizeSessionTurn`.
+  operation's limit. A `POST` from another site's page is refused (`403`),
+  and so is reading a plan or its shop, which spends the owner's credential.
+- For commands that consult a host's admission hooks (`authorizeStart`,
+  `authorizeExport`, `authorizeSessionTurn`, `authorizePblTeaching`,
+  `authorizeUpload`) or synchronous service-call hooks, it also passes the
+  browser's other headers except `authorization`, `proxy-authorization`,
+  `cookie`, `x-openmaic-principal`, hop-by-hop headers and what describes the
+  browser's own connection (`host`, `content-length`, `content-encoding`,
+  `accept-encoding`, `expect`).
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
-  at the Runtime.
+  at the Runtime. A stream also ends within about 30 seconds after the browser is
+  signed out or signed in as another owner.
 
-`/api/generation-runs/*` is **transitional** too: the same routes as before for
-clients written against them, on top of the contract
-(`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
+The headless `POST /api/generate-classroom` and its poll call the Runtime too, and
+answer in an envelope of their own (`lib/server/generate-classroom-job.ts`).
 
 The course list, and renaming, moving and deleting courses and folders, go
 through one client, `lib/course-library-client.ts`. It reads every page of the
 list before it answers, and sends a command whose answer was lost once more with
-the same `Idempotency-Key`. Opening and saving a course still use
-`/api/persistence/**` and `/api/stages/{id}/**`. The pages no longer call the
-list, rename, move and delete routes under `/api/stages` and `/api/folders`:
-they stay for pages that were open during an upgrade and for other clients.
+the same `Idempotency-Key`. Opening a course still uses
+`/api/persistence/**` and `/api/stages/{id}/**`; saving one goes through
+`POST /v1/courses/{id}/edit` and adding one with its content through
+`POST /v1/courses/{id}/create` (`lib/course-saving`). There is no other way to
+write what is in a course over HTTP: `/api/persistence/documents/**` answers reads
+and 405 to everything else.
+
+The skills (`lib/workbench/agent-skills-client.ts`), the custom agents
+(`lib/orchestration/registry/client.ts`), the usage page and what a generation can
+use are read and changed through the SDK as well. Two routes beside them stay:
+`/api/agents/import` takes the agents an earlier build kept in the browser, once,
+and `/api/generate-classroom/capabilities` is the headless API's form of
+`GET /v1/generation-options`, and asks the Runtime for it.
 
 A page holds one notification stream (`lib/owner-notifications-client.ts`), and
-the course lists, the open course and the generation that produces it share it.
+the course lists, the open course, the generation that produces it and the model
+settings share it. The model settings hold it on every page that has read them,
+for as long as the page is visible.
 An open course that is named reads its snapshot and then only the scenes whose
 `seq` moved; its generation, when named, reads its events up to `caught_up` and
 closes them again. Only the generation preview holds the event stream of its
-generation instead. Whatever the stream says, each of them also reads at least
-every 30 seconds, which is all that is left while the stream is refused or the
-Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
-`/freshness` and `/scenes`, which stay for the same reason as above.
+generation instead. Whatever the stream says, the courses and the generation are
+also read at least every 30 seconds, which is all that is left while the stream
+is refused or the Runtime is away.
+
+The learner's profile and the settings that belong to a person rather than to a
+device (`PERSON_FIELDS` of `lib/store/settings.ts`) are the `profile` and the
+`preferences` (`lib/owner-settings/`). Their stores show the browser's copy at
+once and while the Runtime is away, and remember what the server had, so a field
+that differs is a change not saved yet: a read never overwrites one, and a save
+sends nothing else. An owner without them (`404`) keeps them in the browser.
 
 ## The build
 
@@ -118,7 +137,9 @@ writes it with esbuild.
 - **Worker threads** are built beside it. Start one as
   `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, which this build and Next's
   both recognize; any other form fails the build.
-- **A host** that starts the Runtime from an entry of its own builds that:
+- **A host's hooks** are in it: `host/server.ts` is part of the start
+  ([Hosting](../packages/docs/content/docs/hosting.mdx#the-host-directory)). A host
+  that passes options to `startRuntime()` starts it from an entry of its own:
   `node scripts/build-runtime.mjs host/main.ts`. `pnpm runtime` then starts it, and
   builds it again when it changed.
 
@@ -164,18 +185,31 @@ one that stops removes only its own; and every running one checks the file every
 names neither answers nor touched it for 30 seconds (it was killed). A file that
 cannot be written is logged and tried again; it does not stop the runtime.
 
-**Extension points.** `startRuntime({ identity, admission, models, events })`
-takes a host's implementations; each defaults to the open-source one in
-`extensions.ts`. `identity` decides every request that does not carry the
-local token. `admission`, `models` and `events` are typed placeholders that no
-handler consults yet.
+**Extension points.** `startRuntime({ identity })` takes a host's identity,
+which decides every request that does not carry the local token; the default is
+the service key. Everything else a host adds is a hook it registers at startup:
+
+- the [generation run hooks](../packages/docs/content/docs/hosting.mdx#generation-run-hooks)
+  admit a start (`authorizeStart`), surround every execution (`wrapExecution`)
+  and hear how a run went (`onRunEvent`). The session (`authorizeSessionTurn`),
+  project teaching (`authorizePblTeaching`), upload (`authorizeUpload`)
+  and material (`authorizeMaterial`) hooks are
+  registered with them;
+- the [persistence hooks](../packages/docs/content/docs/hosting.mdx#host-extension-hooks)
+  admit the creation of a course and hear of it (`courses`), add to the library
+  (`library`), admit asset uploads (`beforeAssetAllocate`) and replace the asset
+  byte store (`configureAssetByteStore`).
 
 The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
-`generation-runs`. Its `request` carries the caller's headers without
+`generation-runs`, before the transaction that creates the run, which gets the
+`runId` the hook was told, and before a confirmed outline or a Retry puts a run
+back to work. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
-`authorizeSessionTurn` is asked before each message to the agent. Hooks are
+`authorizeSessionTurn` is asked before each message to the agent,
+`authorizePblTeaching` before a learner queues new teaching in a guided project
+or role-play and `authorizeUpload` before an upload is registered. Hooks are
 registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
 says which process asks which hook.
 
@@ -189,16 +223,21 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`. They follow the same pattern:
+`sessions`, `materials` with `material-folders`, `imports`, `exports`, `skills`, `agents`,
+`profile` and `preferences`. They follow the same pattern
+([speech](#speech-in-the-contract) keeps nothing and does not), except that an owner has one
+`profile` and one `preferences`: `GET /v1/profile` answers it whole, and
+`POST /v1/profile/update` changes the fields it names.
 
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
-| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
-| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders |
-| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
+| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. An edit of a course is the exception (see below). All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
+| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders, skills and agents, exports with video availability |
+| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder and an agent have none: the list holds all there is. Nor has a skill: `GET /v1/skills/{id}` answers its text |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials and material folders. With `tail=true` instead of a cursor it skips the backlog |
+| `PUT /v1/{resource}/{id}/…` | Stores its body under its path: the part of a file, a learner's position. The same request again changes nothing, so it needs no key, and the last one sent stands |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders, exports, the model settings, skills, agents, the profile and the preferences. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
 Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
@@ -216,9 +255,12 @@ into an account. Used for another resource, action or content it answers
 is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
-**Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
-for every other one; the limit applies while the body is read (`413`). A `PUT`
-carries raw bytes instead of JSON, at most 8 MiB. Any other body that is not JSON or does
+**Bodies.** At most 32 MiB for an edit of a course and for one added with its
+content, 1 MiB for a command on a generation and for a message, 1.5 MiB for a
+skill, 257 KiB for an agent, 64 KiB for most others; the limit applies while the
+body is read (`413`). A call that carries a recording
+takes 36 MiB (see [Speech](#speech-in-the-contract)). The part of a file is
+sent as raw bytes, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
 **Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
@@ -264,7 +306,7 @@ costs no more than that.
 (`400`), and a repeated one is refused. One the operation does not have is
 ignored.
 
-**Refusals of an owner.** Every course, folder, conversation and material command answers
+**Refusals of an owner.** Every course, folder, conversation, material, skill and agent command answers
 `403 OWNER_RETIRED` for an anonymous owner that was claimed into an account, with
 the `Set-Cookie` that drops that identity, and `503 OWNER_BUSY` with
 `Retry-After` while a claim, or another change of the same rows, runs.
@@ -317,11 +359,12 @@ unchanged.
 ### Courses and folders in the contract
 
 `lib/server/courses/access.ts` is the one rule: an owner lists, reads and changes
-its own courses, and lists and reads those the host's `library.list` adds
-(`owned: false`). Any other course, deleted ones included, answers `404
-NOT_FOUND` without saying why. The web routes (`/api/stages/**`,
-`/api/folders/**`) keep their own rules for now and write through the same
-commands.
+its own courses, and lists those the host's `library.list` adds. Whoever knows
+the id of a course may read it (`owned: false`) and learn in it, listed or not:
+reading goes by the same function as the document route the classroom opens a
+course through (`decideDocumentAccess`), which a host can narrow with
+`courses.authorizeRead`. Changing another owner's course, and a missing or
+deleted course, answer `404 NOT_FOUND` without saying why.
 
 - **`seq`.** A course's is its document revision, raised by every write of the
   course or a page of it, whoever writes. The snapshot has one per page as well,
@@ -334,8 +377,38 @@ commands.
   `remaining` names the pages to ask for next, and a single larger page comes
   alone. Loading more than 64 MiB at once is refused (`413 COURSE_TOO_LARGE`):
   one page of that size, or a course in an older format, which is migrated whole.
+- **`POST /v1/courses/{id}/create`** adds a course that comes with its content,
+  under an id its author chose: the guide course, or one an earlier version kept
+  in the browser. It never writes over a course. The refusal says who has the id:
+  this owner (`COURSE_EXISTS`), this owner until they deleted it
+  (`COURSE_DELETED`), or someone else (`COURSE_ID_TAKEN`).
+- **`POST /v1/courses/{id}/edit`** changes pages, the outline and the course's own
+  fields together or not at all. For each page it names the fields it changes, and
+  they are set on the page as it is stored at that moment: edits of different
+  pages, or of different fields of a page, both stay, and of the same field the
+  last edit to arrive stands. A page an edit does not name is never removed. An
+  edit of a page that was removed meanwhile adds it again, whole, so what its
+  author wrote is not lost; a removal of a page changed meanwhile removes it.
+- **An edit takes no `Idempotency-Key`.** Sent again after a lost answer it sets
+  the same again: a page added twice has the same id, so there is one, and a page
+  removed twice is gone. When someone else changed the same thing between the two
+  sendings, the second one stands, as with any later edit.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
+- **`GET` and `PUT /v1/courses/{id}/progress`** hold where the caller left the
+  course, one position per learner and course, in `runtime_sessions` (kind
+  `playback`), so a claim moves it with everything else. The last write stands;
+  it is no command and no notification names it, since a lecture saves its
+  position again and again. The classroom keeps a position in the browser only
+  until the Runtime has it (`lib/playback/position.ts`).
+- **`/v1/courses/{id}/quizzes`** holds the caller's latest attempt at each quiz
+  (`lib/server/quizzes/`), in `runtime_sessions` (kind `quizAttempt`). The
+  Runtime marks it: choices when it is handed in, written answers with the model
+  afterwards, in this process and for at most 90 seconds. There is no worker
+  behind that. What the model did not grade, or a restart cut off, is
+  `ungraded`, has no score, and is graded when the learner asks again. The
+  questions are kept with the attempt, so editing the course changes no result.
+  The writes are `PUT`s the client can repeat: it names the attempt itself.
 
 ### Conversations in the contract
 
@@ -392,20 +465,156 @@ Material folders are not the course folders.
   audio and video can be shown in place, anything else is a download. An image
   found in a material has an id of its own and is read as the content of that id.
 
+### Course imports in the contract
+
+The `imports` resource turns a course package (`.maic.zip`) or a PowerPoint file
+into a course of the owner (`lib/server/course-import/**`). It is uploaded in 8 MiB parts and
+queued in the same table as exports.
+
+- **One course or none.** The course is created in the transaction that ends the
+  import, under the id of the import, and appears in `courseId`. An import that
+  breaks off is taken up again, by another process too, and goes on with the
+  files it has not stored yet. After three attempts it fails.
+- **Limits.** A package has at most 1 GiB, 10,000 entries and 2 GiB unpacked, a
+  file in it 200 MB, and its manifest 64 MiB. An owner has at most three
+  unfinished imports, a deployment 20; a Runtime works on one at a time.
+- **The package is checked as a whole** before a file of it is stored: names out
+  of the package, duplicates, links and encrypted files are refused, and so is a
+  course that could not be saved. Nothing in it is written to disk or run.
+- **PowerPoint.** A file named `.pptx` becomes a course with a page for each
+  slide, named as the file is, with the speaker notes as narration. It is read in
+  the same separate process as a material, may be as large as one
+  (`MATERIALS_MAX_DOCUMENT_BYTES`) and has at most 300 slides.
+- **Errors.** `errorCode` says why an import failed; the same file would fail
+  again, unless it is `ASSET_QUOTA_EXCEEDED` or `IMPORT_FAILED`.
+
+### Course exports in the contract
+
+The `exports` resource makes a file of a course (`lib/server/course-export/**`).
+There is nothing to upload: `POST /v1/courses/{id}/exports` names the format, and
+the Runtime makes the file from the saved course. For `video` and `video-project`
+it packages the course and media once and dispatches the package to the
+configured render service. Queued snapshots include the number ahead in
+the video queue. Without a service, `subtitles-srt` and `subtitles-vtt` use
+media headers and estimated quiz layout.
+
+- **Which course.** Whoever may read a course may export it, as it is when the
+  command is accepted: a later change of the course does not reach the file. The
+  projects of a course (PBL) go into a package for its owner only.
+- **Limits** apply across all export formats. A course package
+  is as large as one that can be imported, 1 GiB, with files of up to 200 MB; a
+  larger course fails with `EXPORT_TOO_LARGE`. A Runtime makes two files at a
+  time, and starts one over that was interrupted.
+- **Formats.** `course-package` is the course to import again; `pptx` the slides;
+  `resource-pack` a ZIP of these and the interactive pages; `html` a page that
+  plays without a network; `script-md` and `script-docx` the narration.
+  `language` is that of the words around the course; `placeholders:
+  false` leaves out the slides that stand for pages PowerPoint cannot show, and
+  `narration: true` puts recorded narration and videos into the page. A page that
+  is too large for one file becomes a ZIP, so read `name` once it is done. The
+  media of a PowerPoint file can have 400 MB together. A format there is nothing
+  for (no slides, no narration) fails with `EXPORT_EMPTY`.
+- **What the file lacks** is in `notices`: how much media is not there any more,
+  and the hosts interactive pages still load from. What such a page loads is put
+  into it where possible, through the SSRF guard: 8 MiB for one file, 32 MiB and
+  a minute for all of them.
+- **Content** is the file, whole or a range of it, so a broken download goes on.
+  It answers `404` until the export has succeeded, and again after `expiresAt`.
+
+### Settings in the contract
+
+- **`model-settings`** is one resource of the owner
+  (`lib/server/model-config/settings.ts`), with the revision of the stored
+  configuration as its `seq` (0: nothing stored). A change names the `seq` it was
+  worked out from and is refused with `CONFLICT` when the settings changed since.
+  No answer holds a key, and the record of a command is a hash.
+- **The checks of a provider** (`/v1/providers/{id}/...`) resolve it as its real
+  use does. When the provider refuses its key the answer is `403`: a `401` of the
+  Runtime is about the caller.
+- **The sandbox settings** belong to the installation and are only for its
+  administrator, so they are neither a listed feature nor in the notifications.
+  Each process reads them from the database for every sandbox call.
+
+### Profile and preferences in the contract
+
+Both are one row per owner (`lib/persistence/owner-profiles.ts`), each with its
+own `seq`; 0 is before the first change.
+
+- **Who has none**: a `shared` owner, whose people each keep their own in their
+  browser, and an owner created for the very request (assurance `minted`). All
+  four operations answer them `404 NOT_FOUND`.
+- **A change** keeps what it leaves out. `voice: null` removes the chosen voice, and
+  `GET /v1/preferences` then leaves it out.
+- **A generation** started without `learnerProfile` takes the nickname and the bio
+  of the stored profile (`lib/server/generation/run/start.ts`). One that carries
+  a `learnerProfile`, an empty one included, keeps that. The host's
+  `authorizeStart` sees the result, and a repeated key answers its receipt
+  whatever the profile is by then.
+
+### Speech in the contract
+
+Speech, transcription and the voices of the speech service
+(`lib/server/audio/**`) are calls, not commands: nothing is stored, so they have
+no `Idempotency-Key`, no `seq` and no notification.
+
+- **The service** is the one the owner's model settings chose. A voice belongs to
+  one account: a call that names the `provider`, `service` or `expectedSeq` it goes
+  by is refused with `409 CONFLICT` when the settings have moved on.
+- **Recordings** travel as base64. After decoding one may hold 25 MiB; the speech
+  service's own limits on size and length apply too, and a recording over any of
+  them is refused before it is sent (`413 ASR_INPUT_TOO_LARGE` for a
+  transcription).
+- **Memory.** Bodies of these calls that the process holds at once are bounded to
+  144 MiB, four of the largest, counted from before a body is read until its
+  handler is done (`runtime/server/body-budget.ts`). A call that does not fit waits
+  its turn unread. Decoding a recording and sending it on takes a few times its
+  size more while the call runs.
+- **A host's own fields** go in `metadata` of a speech or transcription call.
+  OpenMAIC neither reads nor logs them.
+- **A caller that goes away** ends a transcription, a voice call and `resumable`
+  speech at the service too. Other speech is finished, and its answer dropped.
+- **The log** has neither texts nor recordings: a service's error is cut where it
+  repeats what it was sent.
+
+### Plans in the contract
+
+The `plans` resource is the sign-in to the account of a plan and what can be
+bought from it (`lib/server/chatgpt-plan/`, `lib/server/plan-accounts/`).
+
+- **Whose plan it is.** The ChatGPT plan is one connection of the installation:
+  every operation on it answers `403 PROVIDER_DISABLED` to anyone but the owner of a
+  personal installation. Any other plan is connected per owner, as a provider in
+  their model settings, where it is also read and disconnected: its connection,
+  models, notice, registration and `disconnect` answer `404` here.
+- **Where the browser returns to** follows from the `origin` in the body. Only an
+  `http` page on this machine (`localhost`, `127.0.0.1`, `[::1]`) is returned to,
+  always at `127.0.0.1` and its port. For any other origin, or none, the user
+  pastes the address (ChatGPT) or enters a code (other plans).
+- **The callback pages** (`/auth/callback`, `/oauth/{plan}/callback`) belong to the
+  web app. They pass the address they were opened with to `complete-sign-in`
+  without `attemptId`: its single-use `state` says whose sign-in it is, not the
+  caller. With `attemptId` the sign-in must also be the caller's.
+- **How a sign-in ends** is an `outcome` in a `200`, also when it did not connect.
+- **None of them is a command.** An answer may hold an address to sign in or to pay
+  at, so nothing of it is recorded, and nothing secret is logged.
+
 ### Generation runs in the contract
 
-The `generations` resource is the existing generation run
-(`lib/server/generation/run/**`, `app/api/generation-runs/**`):
+**Media only.** `POST /v1/generations/media` (`StartMediaGenerationBody`:
+`{ courseId, elementIds }`) generates images and videos that an existing course
+of the caller is still waiting for, when no generation of it can retry them: a
+course generated in the browser by an older version, or a copy with failed media.
 
-| Existing | Contract |
-| --- | --- |
-| `POST /api/generation-runs` | `POST /v1/generations` (`StartGenerationBody`, same fields and limits) |
-| `POST …/:id/confirm-outline` `{ commandId, outlineRevision, outlines? }` | `POST /v1/generations/{id}/confirm-outline`, `Idempotency-Key: <commandId>`, `{ outlineRevision, outlines? }` |
-| `POST …/:id/hold-outline` `{ commandId }` | `POST /v1/generations/{id}/hold-outline`, `Idempotency-Key` |
-| `POST …/:id/retry` `{ commandId, media? }` | `POST /v1/generations/{id}/retry`, `Idempotency-Key`, `{ media? }` |
-| `DELETE …/:id` (discard) | `POST /v1/generations/{id}/cancel`, `Idempotency-Key` |
-| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations and `limits`) |
-| `GET …/:id` | `GET /v1/generations/{id}/snapshot` (`GenerationSnapshot`, same fields) |
-| `GET …/:id/events?after=N` | `GET /v1/generations/{id}/events?afterSeq=N`; frames keep their names and fields, with `runId` renamed `generationId` |
-| `GET /api/generation-runs/events` (owner run frames) | `GET /v1/notifications` (references and sequence numbers only) |
-| `CommandResult { state, seq, outlineRevision? }` | `CommandReceipt { idempotencyKey, duplicate, resource, seq, state }`; the outline revision is read from the snapshot |
+- The requests come from the course's stored outline. Nothing else of the course
+  changes: it stays editable and finished, and keeps its name.
+- An element that a generation of the course is working on is left to it, and one
+  that failed there is retried there. The receipt then names that generation;
+  otherwise a new one, under the limits and the admission of any start.
+- An element that is already in the course, or was removed from it, is left out.
+  When none is left, or the outline does not ask for one, the answer is
+  `409 RUN_STATE_CONFLICT`. A course the caller does not own is a `404`.
+- The new generation is `completed` from the start, with its `media` pending, as a
+  generation is while one of its images is retried. It is followed and retried
+  like any other (`…/{id}/snapshot`, `…/{id}/events`, `…/{id}/retry`).
+- `GET /v1/generations?courseId=` lists the media-only generations of a course
+  that still have an element to generate or to retry, the oldest first.

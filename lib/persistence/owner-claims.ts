@@ -33,6 +33,8 @@
  * |   900 | `workspace-model-config` | `workspace_model_config` (moved unless the account has its own) |
  * |   950 | `custom-agents`   | `owner_agents` (an id the account already uses keeps the account's) |
  * |   960 | `plan-account-sign-ins` | `plan_account_sign_ins` (a sign-in under way finishes for the account) |
+ * |   970 | `render-jobs`     | `render_jobs` (a video export under way finishes for the account) |
+ * |   980 | `owner-profiles`  | `owner_profiles` (the profile and the preferences, each moved unless the account has its own) |
  *
  * Why this order. Every core write path takes the identity lock first, so none
  * of them can be holding a row a claim wants while it waits for the claim: for
@@ -94,7 +96,9 @@ import { rekeyLegacyImportBindings } from './legacy-import-bindings';
 import { isLockContention, isOwnerBusyError, lockOwnerIdentities } from './owner-merges';
 import { resolveClaimLockWaitMs } from './owner-lock-waits';
 import { ownerMaterialQuotaLockKey, reassignMaterialFolders } from './owner-materials';
+import { rekeyOwnerProfile } from './owner-profiles';
 import { rekeyPlanAccountSignIns } from './plan-account-sign-ins';
+import { rekeyRenderJobs } from './render-jobs';
 import {
   bumpResourceRevision,
   MATERIAL_FOLDER_RESOURCE,
@@ -141,6 +145,8 @@ export const CORE_CLAIM_PARTICIPANTS = [
   'workspace-model-config',
   'custom-agents',
   'plan-account-sign-ins',
+  'render-jobs',
+  'owner-profiles',
 ] as const;
 
 /**
@@ -307,7 +313,11 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
       rekey: async (tx, from, to) => {
         if (!(await tableExists(tx, 'agent_user_skill'))) return 0;
         const store = new PgUserSkillStore(tx, { withTransaction: (body) => body(tx) });
-        return (await store.mergeOwner(from, to)).moved;
+        const moved = await store.list(from);
+        const merge = await store.mergeOwner(from, to);
+        const seqs = await readResourceRevisions(tx, from, 'skill');
+        for (const { id } of moved) await bumpResourceRevision(tx, to, 'skill', id, seqs.get(id));
+        return merge.moved;
       },
     },
     {
@@ -359,6 +369,18 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
       name: 'plan-account-sign-ins',
       order: 960,
       rekey: async (tx, from, to) => rekeyPlanAccountSignIns(tx, from, to),
+    },
+    {
+      name: 'render-jobs',
+      order: 970,
+      rekey: async (tx, from, to) =>
+        // Provisioned lazily, by the first video export.
+        (await tableExists(tx, 'render_jobs')) ? rekeyRenderJobs(tx, from, to) : 0,
+    },
+    {
+      name: 'owner-profiles',
+      order: 980,
+      rekey: async (tx, from, to) => rekeyOwnerProfile(tx, from, to),
     },
   ];
 }

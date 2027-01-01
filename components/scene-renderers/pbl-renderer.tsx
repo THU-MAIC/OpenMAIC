@@ -7,7 +7,9 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
 import { normalizeProjectRuntime } from '@/lib/pbl/v2/operations/kernel/progress';
 import { transitionProjectUiPhase } from '@/lib/pbl/v2/operations/kernel/runtime-events';
+import { learnerTurn } from '@/lib/runtime/learner-key';
 import { useStageStore } from '@/lib/store/stage';
+import { GuidedStudy, useGuidedStudy } from './pbl/v2/guided-study';
 import { PBLV2Hero } from './pbl/v2/hero';
 import { PBLV2Workspace } from './pbl/v2/workspace';
 import { PBLV2Completion } from './pbl/v2/completion';
@@ -23,7 +25,11 @@ interface PBLRendererProps {
 
 export function PBLRenderer({ content, mode: _mode, sceneId }: PBLRendererProps) {
   const { t } = useI18n();
+  // Answers of the instructor may arrive after this page is gone, and are kept
+  // then too, but not in the project of who signed in meanwhile.
+  const [turn] = useState(learnerTurn);
 
+  const courseId = useStageStore((state) => state.stage?.id);
   const resolvedProjectV2 = useMemo(() => {
     // null is treated like absent: stored scenes predating projectV2 validation
     // may carry an explicit null and must keep falling back to the legacy path.
@@ -45,19 +51,33 @@ export function PBLRenderer({ content, mode: _mode, sceneId }: PBLRendererProps)
     );
 
   if (resolvedProjectV2) {
+    if (!courseId)
+      return (
+        <PBLV2Container
+          sceneId={sceneId}
+          projectV2={resolvedProjectV2}
+          onProjectV2Change={(next) => {
+            if (turn !== learnerTurn()) return;
+            useStageStore.getState().updateScene(sceneId, {
+              content: {
+                ...content,
+                projectV2: next,
+              },
+            });
+          }}
+        />
+      );
     return (
-      <PBLV2Container
+      <GuidedStudy
+        key={JSON.stringify([courseId, sceneId])}
+        courseId={courseId}
         sceneId={sceneId}
-        projectV2={resolvedProjectV2}
-        onProjectV2Change={(next) => {
-          useStageStore.getState().updateScene(sceneId, {
-            content: {
-              ...content,
-              projectV2: next,
-            },
-          });
-        }}
-      />
+        design={content}
+      >
+        {(project, navigate) => (
+          <PBLV2Container sceneId={sceneId} projectV2={project} onProjectV2Change={navigate} />
+        )}
+      </GuidedStudy>
     );
   }
 
@@ -77,6 +97,7 @@ function PBLV2Container({
   readonly projectV2: PBLProjectV2;
   readonly onProjectV2Change: (next: PBLProjectV2) => void;
 }) {
+  const guided = useGuidedStudy();
   const hostRef = useRef<HTMLDivElement>(null);
   // Web-fullscreen ("expanded") vs docked. The workspace renders as a
   // SINGLE persistent instance for the whole workspace phase — expand /
@@ -89,6 +110,15 @@ function PBLV2Container({
   // layer consumes it on mount so a later return to the workspace (e.g.
   // from Completion) stays docked instead of re-expanding.
   const [autoExpand, setAutoExpand] = useState(false);
+  // A Runtime snapshot can mount the workspace before the launch request
+  // returns. The container survives that change, the Hero does not.
+  const [previousPhase, setPreviousPhase] = useState(projectV2.uiPhase);
+  if (previousPhase !== projectV2.uiPhase) {
+    setPreviousPhase(projectV2.uiPhase);
+    if (guided && previousPhase === 'hero' && projectV2.uiPhase === 'workspace') {
+      setAutoExpand(true);
+    }
+  }
   // The web-fullscreen frame is portaled OUT of the scene subtree. It must
   // live inside whatever element is natively fullscreened — OpenMAIC fullscreens
   // the stage via stageRef.requestFullscreen(), and the browser only paints the
@@ -125,7 +155,7 @@ function PBLV2Container({
   // `finally`), so the count stays balanced; `Math.max(0, …)` is a defensive
   // floor against an unmatched decrement.
   const [activeStreamCount, setActiveStreamCount] = useState(0);
-  const instructorStreaming = activeStreamCount > 0;
+  const instructorStreaming = guided?.busy ?? activeStreamCount > 0;
   const handleInstructorStreamingChange = useCallback((active: boolean) => {
     setActiveStreamCount((count) => Math.max(0, active ? count + 1 : count - 1));
   }, []);
@@ -139,8 +169,8 @@ function PBLV2Container({
   }, [projectV2]);
 
   useEffect(() => {
-    if (changed) onProjectV2Change(runtimeProject);
-  }, [changed, runtimeProject, onProjectV2Change]);
+    if (changed && !guided) onProjectV2Change(runtimeProject);
+  }, [guided, changed, runtimeProject, onProjectV2Change]);
 
   // Keep the portal host in sync with native fullscreen so the workspace
   // renders inside the fullscreened stage instead of an orphaned <body>.
@@ -191,6 +221,7 @@ function PBLV2Container({
   // CTA / reset) goes through `onProjectV2Change` directly and is unaffected.
   const handleWorkspaceProjectChange = useCallback(
     (next: PBLProjectV2) => {
+      if (guided) return onProjectV2Change(next);
       const liveContent = useStageStore.getState().scenes.find((s) => s.id === sceneId)?.content as
         | PBLContent
         | undefined;
@@ -200,7 +231,7 @@ function PBLV2Container({
       }
       onProjectV2Change(next);
     },
-    [sceneId, onProjectV2Change],
+    [guided, sceneId, onProjectV2Change],
   );
 
   const content = (() => {

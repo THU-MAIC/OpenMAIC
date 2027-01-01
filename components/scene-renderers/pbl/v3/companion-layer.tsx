@@ -1,5 +1,6 @@
 'use client';
 import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import type { StudyAction } from '@/lib/pbl/v3/study-actions';
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { parseFileReference, type FileReference } from '@/lib/pbl/v3/file-reference';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -127,7 +128,7 @@ export function CompanionLayer({
   onTextChange: (update: React.SetStateAction<string>) => void;
   speechActive: boolean;
   onSpeechActiveChange: (active: boolean) => void;
-  command: (type: string, payload?: Record<string, unknown>) => Promise<boolean>;
+  command: (type: StudyAction['type'], payload?: StudyAction['payload']) => Promise<boolean>;
 }) {
   const { t } = useI18n();
   const audible = useSettingsStore((s) => !s.ttsMuted && s.ttsVolume > 0);

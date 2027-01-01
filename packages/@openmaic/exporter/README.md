@@ -22,7 +22,8 @@ const pptx = await exportPptx(slides, {
 the default viewport. The result is a `Blob`. Inline assets can be embedded
 directly. Supply `fetchAsset` to embed bytes for external or storage-backed
 references. A browser host can optionally provide a video poster capture
-callback.
+callback. In Node, supply `rasterizeSvg` to draw the PNG that goes next to each
+SVG for viewers that cannot show SVG.
 
 ## Portable classrooms
 
@@ -52,6 +53,6 @@ PowerPoint to DSL, `@openmaic/renderer` draws it, and `@openmaic/exporter` write
 portable artifacts. Consumers supply storage, network policy and player
 assets. The same entry points work in browsers and Node.
 
-The package includes the OpenMAIC workspace builds of PptxGenJS (MIT) and
-mathml2omml (LGPL-3.0-or-later). Their license notices are included under
-`dist/vendor`, along with the mathml2omml source.
+The package includes the workspace build of PptxGenJS and an adapted MathML
+converter from tex2omml 0.3.1. Their MIT notices are in
+`dist/vendor/pptxgenjs-LICENSE` and `tex2omml-LICENSE`.

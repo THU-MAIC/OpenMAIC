@@ -2,33 +2,37 @@ import { validateSvgPath, RENDER_PATH_LIMITS } from '@openmaic/geometry';
 import { SVGPathData } from 'svg-pathdata';
 import arcToBezier from 'svg-arc-to-cubic-bezier';
 
-const typeMap = {
-  1: 'Z',
-  2: 'M',
-  4: 'H',
-  8: 'V',
-  16: 'L',
-  32: 'C',
-  64: 'S',
-  128: 'Q',
-  256: 'T',
-  512: 'A',
+const COMMAND_LETTERS: Readonly<Record<number, string>> = {
+  [SVGPathData.CLOSE_PATH]: 'Z',
+  [SVGPathData.MOVE_TO]: 'M',
+  [SVGPathData.HORIZ_LINE_TO]: 'H',
+  [SVGPathData.VERT_LINE_TO]: 'V',
+  [SVGPathData.LINE_TO]: 'L',
+  [SVGPathData.CURVE_TO]: 'C',
+  [SVGPathData.SMOOTH_CURVE_TO]: 'S',
+  [SVGPathData.QUAD_TO]: 'Q',
+  [SVGPathData.SMOOTH_QUAD_TO]: 'T',
+  [SVGPathData.ARC]: 'A',
 };
+
+const DRAWABLE_ANCHOR_TYPES = new Set(['M', 'L', 'Q', 'C']);
+
+const EMPTY_RANGE = Object.freeze({ minX: 0, minY: 0, maxX: 0, maxY: 0 });
 
 /**
- * Parse an SVG path.
- * @param d SVG path `d` attribute.
+ * Validate and parse an SVG path `d` attribute into labeled commands.
  */
-export const parseSvgPath = (d: string) => {
+export function parseSvgPath(d: string) {
   const validation = validateSvgPath(d, RENDER_PATH_LIMITS);
-  if (!validation.ok) throw new Error(`${validation.error.field}: ${validation.error.message}`);
+  if (!validation.ok) {
+    throw new Error(`${validation.error.field}: ${validation.error.message}`);
+  }
   const pathData = new SVGPathData(validation.commands);
-
-  const ret = pathData.commands.map((item) => {
-    return { ...item, type: typeMap[item.type] };
-  });
-  return ret;
-};
+  return pathData.commands.map((command) => ({
+    ...command,
+    type: COMMAND_LETTERS[command.type],
+  }));
+}
 
 export type SvgPath = ReturnType<typeof parseSvgPath>;
 
@@ -48,129 +52,153 @@ type SvgPoint =
 export type SvgPoints = SvgPoint[];
 
 /**
- * Parse an SVG path and convert arc (A) commands to cubic Bezier (C) commands.
- * @param d SVG path `d` attribute.
+ * Normalize an SVG path into absolute drawing primitives for custom geometry export,
+ * converting elliptical arcs (A) into cubic Bezier segments.
  *
- * Returns an empty array if the path is malformed (e.g. unrecognised commands).
- * Mirrors the defensive behaviour of {@link getSvgPathRange}: a single bad path
- * (often produced by upstream LLM hallucinations) shouldn't take down the whole
- * PPTX export.
+ * Malformed paths return an empty list so a single bad shape never aborts export.
  */
-export const toPoints = (d: string): SvgPoints => {
-  let pathData: SVGPathData;
+export function toPoints(d: string): SvgPoints {
+  let normalized: SVGPathData;
   try {
     const validation = validateSvgPath(d, RENDER_PATH_LIMITS);
-    if (!validation.ok) {
-      return [];
-    }
-    pathData = new SVGPathData(validation.commands).toAbs().normalizeHVZ(false).normalizeST();
+    if (!validation.ok) return [];
+    normalized = new SVGPathData(validation.commands).toAbs().normalizeHVZ(false).normalizeST();
   } catch {
     return [];
   }
 
-  const points: SvgPoints = [];
-  let subpathStart: { x: number; y: number } | undefined;
-  for (const item of pathData.commands) {
-    const type = typeMap[item.type];
+  const output: SvgPoints = [];
+  let subpathAnchor: { x: number; y: number } | undefined;
 
-    if (item.type === 2) {
-      subpathStart = { x: item.x, y: item.y };
-    } else if (item.type !== 1 && points.at(-1)?.close && subpathStart) {
-      // Drawing after Z starts a new subpath at the previous moveto.
-      points.push({ ...subpathStart, relative: false, type: 'M' });
+  for (const cmd of normalized.commands) {
+    const letter = COMMAND_LETTERS[cmd.type];
+
+    if (cmd.type === SVGPathData.MOVE_TO) {
+      subpathAnchor = { x: cmd.x, y: cmd.y };
+    } else if (
+      cmd.type !== SVGPathData.CLOSE_PATH &&
+      output.at(-1)?.close &&
+      subpathAnchor !== undefined
+    ) {
+      // Drawing after closepath implicitly resumes from the subpath start.
+      output.push({
+        type: 'M',
+        x: subpathAnchor.x,
+        y: subpathAnchor.y,
+        relative: false,
+      });
     }
 
-    if (item.type === 2 || item.type === 16) {
-      points.push({
-        x: item.x,
-        y: item.y,
-        relative: item.relative,
-        type,
-      });
-    }
-    if (item.type === 32) {
-      points.push({
-        x: item.x,
-        y: item.y,
-        curve: {
-          type: 'cubic',
-          x1: item.x1,
-          y1: item.y1,
-          x2: item.x2,
-          y2: item.y2,
-        },
-        relative: item.relative,
-        type,
-      });
-    } else if (item.type === 128) {
-      points.push({
-        x: item.x,
-        y: item.y,
-        curve: {
-          type: 'quadratic',
-          x1: item.x1,
-          y1: item.y1,
-        },
-        relative: item.relative,
-        type,
-      });
-    } else if (item.type === 512) {
-      const lastPoint = points.at(-1);
-      // An arc may appear before any anchor point (e.g. a path that starts with
-      // "A", or one whose leading commands push no point). Without `lastPoint`
-      // there is nothing to arc from, so skip it instead of throwing — this keeps
-      // the documented "malformed path returns []" contract.
-      if (!lastPoint || lastPoint.close || !['M', 'L', 'Q', 'C'].includes(lastPoint.type)) continue;
+    switch (cmd.type) {
+      case SVGPathData.MOVE_TO:
+      case SVGPathData.LINE_TO:
+        output.push({
+          type: letter,
+          x: cmd.x,
+          y: cmd.y,
+          relative: cmd.relative,
+        });
+        break;
 
-      const cubicBezierPoints = arcToBezier({
-        px: lastPoint.x,
-        py: lastPoint.y,
-        cx: item.x,
-        cy: item.y,
-        rx: item.rX,
-        ry: item.rY,
-        xAxisRotation: item.xRot,
-        largeArcFlag: item.lArcFlag,
-        sweepFlag: item.sweepFlag,
-      });
-      for (const cbPoint of cubicBezierPoints) {
-        points.push({
-          x: cbPoint.x,
-          y: cbPoint.y,
+      case SVGPathData.CURVE_TO:
+        output.push({
+          type: letter,
+          x: cmd.x,
+          y: cmd.y,
+          relative: cmd.relative,
           curve: {
             type: 'cubic',
-            x1: cbPoint.x1,
-            y1: cbPoint.y1,
-            x2: cbPoint.x2,
-            y2: cbPoint.y2,
+            x1: cmd.x1,
+            y1: cmd.y1,
+            x2: cmd.x2,
+            y2: cmd.y2,
           },
-          relative: false,
-          type: 'C',
         });
+        break;
+
+      case SVGPathData.QUAD_TO:
+        output.push({
+          type: letter,
+          x: cmd.x,
+          y: cmd.y,
+          relative: cmd.relative,
+          curve: {
+            type: 'quadratic',
+            x1: cmd.x1,
+            y1: cmd.y1,
+          },
+        });
+        break;
+
+      case SVGPathData.ARC: {
+        const anchor = output.at(-1);
+        if (!anchor || anchor.close || !DRAWABLE_ANCHOR_TYPES.has(anchor.type)) {
+          break;
+        }
+        const segments = arcToBezier({
+          px: anchor.x,
+          py: anchor.y,
+          cx: cmd.x,
+          cy: cmd.y,
+          rx: cmd.rX,
+          ry: cmd.rY,
+          xAxisRotation: cmd.xRot,
+          largeArcFlag: cmd.lArcFlag,
+          sweepFlag: cmd.sweepFlag,
+        });
+        for (const seg of segments) {
+          output.push({
+            type: 'C',
+            x: seg.x,
+            y: seg.y,
+            relative: false,
+            curve: {
+              type: 'cubic',
+              x1: seg.x1,
+              y1: seg.y1,
+              x2: seg.x2,
+              y2: seg.y2,
+            },
+          });
+        }
+        break;
       }
-    } else if (item.type === 1) {
-      points.push({ close: true, type });
-    } else continue;
+
+      case SVGPathData.CLOSE_PATH:
+        output.push({ type: letter, close: true });
+        break;
+
+      default:
+        break;
+    }
   }
-  return points;
-};
 
-const ZERO_RANGE = { minX: 0, minY: 0, maxX: 0, maxY: 0 } as const;
+  return output;
+}
 
-export const getSvgPathRange = (path: string) => {
+/**
+ * Compute the bounding box of an SVG path, returning a zero range on invalid input.
+ */
+export function getSvgPathRange(path: string): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+} {
   try {
-    // Delegate to svg-pathdata's bounds, which correctly account for relative
-    // commands, H/V/Z (which have no x/y), and arc bulge. The previous hand-rolled
-    // version defaulted missing coordinates to 0 — injecting a spurious (0,0) for
-    // Z, treating relative deltas as absolute, and ignoring arc extent.
     const validation = validateSvgPath(path, RENDER_PATH_LIMITS);
-    if (!validation.ok) return { ...ZERO_RANGE };
+    if (!validation.ok) return { ...EMPTY_RANGE };
     const { minX, minY, maxX, maxY } = new SVGPathData(validation.commands).getBounds();
-    if ([minX, minY, maxX, maxY].some((v) => v == null || !Number.isFinite(v))) {
-      return { ...ZERO_RANGE };
+    if (
+      !Number.isFinite(minX) ||
+      !Number.isFinite(minY) ||
+      !Number.isFinite(maxX) ||
+      !Number.isFinite(maxY)
+    ) {
+      return { ...EMPTY_RANGE };
     }
     return { minX, minY, maxX, maxY };
   } catch {
-    return { ...ZERO_RANGE };
+    return { ...EMPTY_RANGE };
   }
-};
+}

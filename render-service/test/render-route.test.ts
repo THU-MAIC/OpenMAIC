@@ -1,14 +1,13 @@
 /**
- * Integration test for the admission/buffering boundary of `POST /owner-bound/render`.
+ * Integration test for the admission/upload boundary of `POST /owner-bound/render`.
  *
  * The security property under test (round-3 review P1#1): only
- * `maxConcurrentExtractions` requests may be inside the RAM-heavy section
- * (multipart buffering → file read → extraction) at once. Everything else waits
+ * `maxConcurrentExtractions` requests may be inside the extraction gate
+ * (multipart upload → disk → extraction) at once. Everything else waits
  * with its body unconsumed, so a burst of near-cap uploads can't stack in memory.
  *
- * We drive the real Hono app (`createApp`) with a fake coordinator/stores and a
- * `unzipProject` stub that parks — recording how many calls are simultaneously
- * "inside" — so we can assert the peak never exceeds the gate's permit count.
+ * We drive the real Hono app (`createApp`) with fake stores and track concurrent
+ * requests from project directory creation through extraction.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -55,10 +54,7 @@ const OWNER_BOUND_HEADER = 'x-openmaic-render-owner-bound';
 
 function renderRequest(sizeBytes = 4096, identity = 'anon', ownerId = 'owner-a'): Request {
   const form = new FormData();
-  form.append('project', new Blob([new Uint8Array(sizeBytes)]), 'project.zip');
-  form.append('fps', '24');
-  form.append('quality', 'draft');
-  form.append('format', 'mp4');
+  form.append('source', new Blob([new Uint8Array(sizeBytes)]), 'source.zip');
   return new Request('http://test/owner-bound/render', {
     method: 'POST',
     body: form,
@@ -94,7 +90,11 @@ function testApp(
     artifacts,
     coordinator,
     extractionGate: new Semaphore(1),
-    unzipProject: async () => {},
+    extractSource: async () => ({
+      options: { fps: 24, quality: 'draft', format: 'mp4' },
+      extension: 'mp4',
+    }),
+    compileSource: async () => 0,
     ...(options.makeProjectDir ? { makeProjectDir: options.makeProjectDir } : {}),
   });
   return { app, artifacts, coordinator, jobs };
@@ -119,7 +119,7 @@ async function healthBody(app: ReturnType<typeof createApp>): Promise<Record<str
   return (await response.json()) as Record<string, unknown>;
 }
 
-describe('POST /owner-bound/render buffering/extraction bound', () => {
+describe('POST /owner-bound/render upload/extraction bound', () => {
   it('reports the configured preview concurrency, not just its default', async () => {
     vi.stubEnv('RENDER_PREVIEW_MAX_CONCURRENCY', '2');
     vi.resetModules();
@@ -166,6 +166,7 @@ describe('POST /owner-bound/render buffering/extraction bound', () => {
     expect(response.headers.get(OWNER_BOUND_HEADER)).toBe('1');
     await expect(response.json()).resolves.toMatchObject({
       ok: true,
+      sourceVersion: 1,
       previewMaxConcurrency: 1,
       resourceProfile: {
         name: 'standard',
@@ -181,28 +182,23 @@ describe('POST /owner-bound/render buffering/extraction bound', () => {
     });
   });
 
-  it('never lets more than the permit count into the buffering+extraction section', async () => {
+  it('never lets more than the permit count into the upload and extraction section', async () => {
     const PERMITS = 2;
     const REQUESTS = 8;
 
     let inside = 0;
     let peak = 0;
-    const release: Array<() => void> = [];
+    let extractions = 0;
+    const firstBatch = Promise.withResolvers<void>();
 
-    // Each extraction parks until we release it, so all admitted requests pile
-    // up at the gate simultaneously — exposing any over-admission.
-    const unzipProject = () =>
-      new Promise<void>((resolve) => {
-        inside++;
-        peak = Math.max(peak, inside);
-        release.push(() => {
-          inside--;
-          resolve();
-        });
-      });
-
-    let n = 0;
-    const makeProjectDir = async () => `/tmp/fake-${n++}`;
+    const makeProjectDir = async () => {
+      // Count admission before any filesystem work can stagger the uploads.
+      inside++;
+      peak = Math.max(peak, inside);
+      const dir = await mkdtemp(join(tmpdir(), 'render-admission-'));
+      scratch.push(dir);
+      return dir;
+    };
 
     const jobs = createMemoryJobStore();
     const artifacts = createMemoryArtifactStore().store;
@@ -214,7 +210,15 @@ describe('POST /owner-bound/render buffering/extraction bound', () => {
       artifacts,
       coordinator,
       extractionGate: new Semaphore(PERMITS),
-      unzipProject,
+      extractSource: async () => {
+        // Hold the first batch until all permits reach extraction. Later
+        // arrivals can always proceed, even after a gap between uploads.
+        if (++extractions === PERMITS) firstBatch.resolve();
+        await firstBatch.promise;
+        inside--;
+        return { options: { fps: 24, quality: 'draft', format: 'mp4' }, extension: 'mp4' };
+      },
+      compileSource: async () => 0,
       makeProjectDir,
     });
 
@@ -223,22 +227,10 @@ describe('POST /owner-bound/render buffering/extraction bound', () => {
       app.fetch(renderRequest(4096, `user-${i}`)),
     );
 
-    // Let the event loop settle so every request that CAN enter the gate has.
-    await new Promise((r) => setTimeout(r, 50));
-
-    // The invariant: at most PERMITS extractions are parked inside right now.
-    expect(inside).toBeLessThanOrEqual(PERMITS);
-    expect(peak).toBeLessThanOrEqual(PERMITS);
-
-    // Drain: release parked calls; each release frees a permit for a waiter.
-    while (release.length > 0) {
-      release.shift()!();
-      await new Promise((r) => setTimeout(r, 5));
-    }
-
     const responses = await Promise.all(inFlight);
     // Every request ultimately succeeds (202) once it passes through the gate.
     for (const res of responses) expect(res.status).toBe(202);
+    expect(extractions).toBe(REQUESTS);
     // Peak concurrency never exceeded the permit count across the whole run.
     expect(peak).toBe(PERMITS);
   });
@@ -311,6 +303,7 @@ describe('render HTTP contract through a replaceable executor', () => {
       status: 'succeeded',
       progress: 1,
       currentStage: 'complete',
+      skippedVideos: 0,
       framesRendered: 12,
       totalFrames: 24,
       done: true,
@@ -375,6 +368,39 @@ describe('render HTTP contract through a replaceable executor', () => {
     });
   });
 
+  it('cancels compilation before the executor starts', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cancel-compile-'));
+    scratch.push(dir);
+    const jobs = createMemoryJobStore();
+    const artifacts = createMemoryArtifactStore().store;
+    const execute = vi.fn();
+    const coordinator = new RenderCoordinator({ execute }, jobs, artifacts);
+    const app = createApp({
+      jobs,
+      artifacts,
+      coordinator,
+      extractionGate: new Semaphore(1),
+      makeProjectDir: async () => dir,
+      extractSource: async () => ({
+        options: { fps: 30, quality: 'standard', format: 'mp4' },
+        extension: 'mp4',
+      }),
+      compileSource: async (_dir, _output, _extension, signal) =>
+        new Promise<number>((_, reject) => {
+          signal.throwIfAborted();
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+    });
+    const { jobId } = (await (await app.fetch(renderRequest())).json()) as { jobId: string };
+    await vi.waitFor(async () => expect((await jobs.get(jobId))?.currentStage).toBe('compiling'));
+    const cancel = await app.fetch(
+      jobRequest(`/owner-bound/render/${jobId}`, 'owner-a', { method: 'DELETE' }),
+    );
+    expect(cancel.status).toBe(200);
+    await waitForPoll(app, jobId, 'cancelled');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('preserves the running-cancellation error in polling', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'render-route-running-cancel-'));
     scratch.push(dir);
@@ -406,7 +432,8 @@ describe('render HTTP contract through a replaceable executor', () => {
     await expect(waitForPoll(app, jobId, 'cancelled')).resolves.toEqual({
       jobId,
       status: 'cancelled',
-      progress: 0,
+      progress: 0.2,
+      skippedVideos: 0,
       currentStage: 'cancelled',
       error: 'render_cancelled',
       done: true,
@@ -685,6 +712,7 @@ describe('admission observability (429 reason + /health accepting)', () => {
       'ok',
       'previewMaxConcurrency',
       'resourceProfile',
+      'sourceVersion',
       'versions',
     ]);
     expect(typeof body.accepting).toBe('boolean');
@@ -773,8 +801,13 @@ describe('render project CSP hardening', () => {
       coordinator,
       extractionGate: new Semaphore(1),
       // The real default `hardenProject` runs here; only extraction is stubbed.
-      unzipProject: async (_zip, destDir) => {
+      extractSource: async () => ({
+        options: { fps: 24, quality: 'draft', format: 'mp4' },
+        extension: 'mp4',
+      }),
+      compileSource: async (destDir) => {
         await writeFile(join(destDir, 'index.html'), '<!doctype html><html><head></head></html>');
+        return 0;
       },
       makeProjectDir: async () => dir,
     });

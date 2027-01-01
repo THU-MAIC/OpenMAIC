@@ -21,6 +21,8 @@
 #   may change them in the model settings; slots left out are theirs to set.
 # - lock: the slots fixed for everyone, each with its whole subtree.
 # - allowUserKeys: whether users may add providers and keys of their own.
+# - allowAccountPlans: whether built-in account-based plans (Olive, ChatGPT Plan)
+#   are offered. Set false to hide them while keeping allowUserKeys for BYOK.
 #
 # Secrets stay in the environment (.env.local, a Docker or Kubernetes secret)
 # and are referenced as ${VAR}. An unset variable, an unknown preset or slot,
@@ -150,6 +152,10 @@ slots:
 # false: users cannot add providers, keys or token plans; they only choose
 # among the providers declared above, for the slots lock leaves open.
 # allowUserKeys: true
+
+# false: hide built-in account-based plans (Olive, ChatGPT Plan) while keeping
+# allowUserKeys enabled so users can still bring their own API keys (BYOK).
+# allowAccountPlans: true
 
 # Shared sandbox execution (installation-scoped, disabled unless enabled below).
 # The key selects the provider account. Do not commit literal credentials.

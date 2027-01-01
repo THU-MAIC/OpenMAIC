@@ -56,6 +56,11 @@ export interface WhiteboardRuntimeServiceDeps {
 }
 
 export interface WhiteboardRuntimeService {
+  /**
+   * Set by a private per-execution rehearsal. Its sequences are local to that execution and
+   * nothing it accepts is on the shared board until playback publishes it.
+   */
+  readonly rehearsal?: true;
   read(stageId: string): Promise<FoldedWhiteboardRuntimeState>;
   append(input: AppendWhiteboardRecordInput): Promise<AppendWhiteboardRecordResult>;
   /** Internal read-only recovery seam; never appends or retries a mutation. */
@@ -106,7 +111,7 @@ function assertSessionIdentity(
   }
 }
 
-async function selectSession(
+export async function selectWhiteboardSession(
   store: RuntimeStore,
   stageId: string,
   learnerKey: string,
@@ -167,7 +172,7 @@ async function ensureSession(
   now: () => string,
   scope?: WhiteboardRuntimeScope,
 ): Promise<RuntimeSession> {
-  const selected = await selectSession(store, stageId, learnerKey, scope);
+  const selected = await selectWhiteboardSession(store, stageId, learnerKey, scope);
   if (selected) return selected;
   const id = scope?.sessionId ?? whiteboardRuntimeSessionId(stageId, learnerKey);
   const kind = scope?.kind ?? WHITEBOARD_RUNTIME_KIND;
@@ -224,7 +229,7 @@ export function createWhiteboardRuntimeService(
     const learnerKey = await deps.resolveLearnerKey();
     assertLearnerKey(learnerKey);
     return lock(async () => {
-      const session = await selectSession(deps.store, stageId, learnerKey, scope);
+      const session = await selectWhiteboardSession(deps.store, stageId, learnerKey, scope);
       return session
         ? publicWhiteboardRuntimeState(await foldSession(deps.store, session))
         : EMPTY_WHITEBOARD_RUNTIME_STATE;
@@ -337,7 +342,7 @@ export function createWhiteboardRuntimeService(
     assertLearnerKey(learnerKey);
 
     return lock(async () => {
-      const session = await selectSession(deps.store, stageId, learnerKey, scope);
+      const session = await selectWhiteboardSession(deps.store, stageId, learnerKey, scope);
       if (!session) return { status: 'empty', state: EMPTY_WHITEBOARD_RUNTIME_STATE };
       const details = await foldSession(deps.store, session);
       const state = publicWhiteboardRuntimeState(details);

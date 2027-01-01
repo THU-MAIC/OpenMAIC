@@ -31,11 +31,12 @@ import { withoutImportedSizing } from '@/lib/edit/imported-slide';
  * `WorkbenchShellExtensions.guideCourse` (see `shell-extensions.tsx`).
  */
 
-import { HttpDocumentStoreError } from '@openmaic/storage';
 import i18n from '@/lib/i18n/config';
-import { mutateDocument, type AppDocument } from '@/lib/document-store';
+import { storedCourses } from '@/lib/course-saving/stored-course';
+import type { AppDocument } from '@/lib/document-store';
 import { getPersistenceLearnerKey } from '@/lib/persistence/bootstrap';
 import type { Scene, Stage } from '@/lib/types/stage';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import {
   GUIDE_COURSE_EXISTS,
   guideCourseIdFor,
@@ -53,8 +54,13 @@ export {
  * a copy of the current seed generation (an older generation's copy is an
  * ordinary course, see `lib/persistence/guide-course-id.ts`).
  */
-export function findGuideCourse(courses: readonly { readonly id: string }[]): string | null {
-  return courses.find((course) => isCurrentGuideCourseId(course.id))?.id ?? null;
+export function findGuideCourse(
+  courses: readonly { readonly id: string; readonly isOwner?: boolean }[],
+): string | null {
+  return (
+    courses.find((course) => course.isOwner !== false && isCurrentGuideCourseId(course.id))?.id ??
+    null
+  );
 }
 
 export type GuideCourseLocale = 'zh' | 'en';
@@ -109,7 +115,7 @@ export type SeedOutcome = 'created' | 'present' | 'settled' | 'off' | 'retry';
  */
 export function seedGuideCourse(
   option: false | { readonly src: string } | undefined,
-  courses: readonly { readonly id: string }[],
+  courses: Parameters<typeof findGuideCourse>[0],
 ): Promise<SeedOutcome> {
   if (option === false) return Promise.resolve('off');
   inFlight ??= seed(option?.src ?? DEFAULT_GUIDE_COURSE_SRC, courses).finally(() => {
@@ -120,7 +126,7 @@ export function seedGuideCourse(
 
 async function seed(
   src: string,
-  courses: readonly { readonly id: string }[],
+  courses: Parameters<typeof findGuideCourse>[0],
 ): Promise<SeedOutcome> {
   let learnerKey: string;
   try {
@@ -158,24 +164,14 @@ async function write(src: string, id: string): Promise<SeedOutcome> {
     return 'retry';
   }
   if (!document) return 'off';
-  let wrote = false;
   try {
-    await mutateDocument(
-      id,
-      async (_unread, store) => {
-        // Already there (another tab, another device): leave it as it is.
-        if (await store.loadDocument(id)) return;
-        await store.saveDocument(document);
-        wrote = true;
-      },
-      {},
-      { mode: 'replace' },
-    );
+    await storedCourses.add(document);
   } catch (error) {
-    // A refusal is permanent (the owner deleted it, and its id is retired);
-    // anything else is worth another try on a later load.
-    const status = error instanceof HttpDocumentStoreError ? error.status : 0;
-    if (error instanceof HttpDocumentStoreError && error.code === GUIDE_COURSE_EXISTS) {
+    // A refusal is permanent (the course is there, from another tab or device,
+    // or the owner deleted it); anything else is worth another try on a later
+    // load.
+    const status = error instanceof RuntimeApiError ? error.status : 0;
+    if (error instanceof RuntimeApiError && error.code === GUIDE_COURSE_EXISTS) {
       // The library has a guide course of this generation the list did not
       // show (a claim landed after it loaded): settled, and the list is stale.
       rememberSettled(id);
@@ -188,7 +184,7 @@ async function write(src: string, id: string): Promise<SeedOutcome> {
     return 'retry';
   }
   rememberSettled(id);
-  return wrote ? 'created' : 'settled';
+  return 'created';
 }
 
 function readSettled(): string[] {

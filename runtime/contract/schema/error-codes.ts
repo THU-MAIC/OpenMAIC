@@ -25,12 +25,21 @@ export const ERROR_CODES = {
   IDEMPOTENCY_KEY_REUSED: 'generic',
   OWNER_RETIRED: 'copy',
   OWNER_BUSY: 'copy',
+  COOKIES_NOT_KEPT: 'copy',
+  CONFLICT: 'generic',
 
   // Courses and folders.
+  COURSE_DELETED: 'generic',
+  COURSE_EXISTS: 'generic',
   COURSE_GENERATING: 'generic',
+  COURSE_ID_TAKEN: 'generic',
   COURSE_NOT_FOUND: 'generic',
   COURSE_TOO_LARGE: 'generic',
   COURSE_VERSION_UNSUPPORTED: 'generic',
+  COURSE_COPY_UNSUPPORTED: 'generic',
+  COPY_LIMIT_REACHED: 'generic',
+  QUIZ_ATTEMPT_MOVED: 'generic',
+  QUIZ_CHANGED: 'generic',
   FOLDER_NOT_FOUND: 'generic',
   FOLDER_NAME_EMPTY: 'generic',
   FOLDER_NAME_TOO_LONG: 'generic',
@@ -43,10 +52,21 @@ export const ERROR_CODES = {
   INVALID_ANSWER: 'generic',
   UNKNOWN_SKILL: 'generic',
   TURN_CHECK_FAILED: 'generic',
+  START_CHECK_FAILED: 'generic',
   CONTEXT_BUDGET_EXCEEDED: 'generic',
+
+  // Skills and agents.
+  SKILL_INVALID: 'generic',
+  SKILL_NAME_INVALID: 'copy',
+  SKILL_DUPLICATE: 'generic',
+  SKILL_LIMIT_REACHED: 'generic',
+  AGENT_EXISTS: 'generic',
+  AGENT_LIMIT_REACHED: 'generic',
+  BUILT_IN_AGENT_READ_ONLY: 'generic',
 
   // Project studies. The workbench uses the code and optional reason.
   PBL_BACKGROUND_ACCESS_REQUIRED: 'generic',
+  PBL_HISTORY_CONFLICT: 'generic',
   PBL_BUSY: 'generic',
   PBL_NOT_FOUND: 'generic',
   PBL_PACKAGE_INVALID: 'generic',
@@ -106,16 +126,41 @@ export const ERROR_CODES = {
   UNSUPPORTED_TYPE: 'generic',
   INVALID_SIZE: 'generic',
   INVALID_PART: 'generic',
+  UPLOAD_CHECK_FAILED: 'generic',
   UPLOAD_INCOMPLETE: 'generic',
   CONTENT_MISMATCH: 'generic',
   ALREADY_PROCESSING: 'generic',
   NOT_PROCESSING: 'generic',
 
+  // Video exports: why one is refused, and why one failed.
+  RENDER_UNAVAILABLE: 'generic',
+  RENDER_FAILED: 'generic',
+  RENDER_REJECTED: 'generic',
+  RENDER_LOST: 'generic',
+  UPLOAD_ABANDONED: 'generic',
+
+  // Course imports: why one is refused, and why one failed.
+  STORAGE_UNSUPPORTED: 'generic',
+  IMPORT_QUEUE_FULL: 'generic',
+  ACTIVE_IMPORT_LIMIT: 'generic',
+  IMPORT_INVALID_PACKAGE: 'generic',
+  IMPORT_INVALID_COURSE: 'generic',
+  IMPORT_UNSUPPORTED_VERSION: 'generic',
+  IMPORT_TOO_LARGE: 'generic',
+  IMPORT_FAILED: 'generic',
+
+  // Course exports: why one is refused, and why one failed.
+  EXPORT_QUEUE_FULL: 'generic',
+  ACTIVE_EXPORT_LIMIT: 'generic',
+  EXPORT_TOO_LARGE: 'generic',
+  EXPORT_PROJECT_UNAVAILABLE: 'generic',
+  EXPORT_FAILED: 'generic',
+
   // Generations.
   ACTIVE_RUN_LIMIT: 'copy',
   RUN_STATE_CONFLICT: 'generic',
   GENERATION_FAILED: 'generic',
-  QWEN_VC_RECLONE_REQUIRED: 'generic',
+  QWEN_VC_RECLONE_REQUIRED: 'copy',
   CONTENT_SENSITIVE: 'generic',
   MEDIA_PLACEMENT_FAILED: 'generic',
   TASK_CONNECTION_CHANGED: 'generic',
@@ -127,12 +172,27 @@ export const ERROR_CODES = {
   INVALID_URL: 'copy',
   PROVIDER_DISABLED: 'copy',
   PROVIDER_AUTH_FAILED: 'copy',
+  PLAN_CONNECTION_EXPIRED: 'copy',
   PROVIDER_NOT_FOUND: 'copy',
   PROVIDER_UNREACHABLE: 'copy',
   PROVIDER_QUOTA_EXHAUSTED: 'copy',
   PROVIDER_ACTION_REQUIRED: 'generic',
   RATE_LIMITED: 'copy',
   UPSTREAM_ERROR: 'copy',
+  REDIRECT_NOT_ALLOWED: 'generic',
+  SLOT_LOCKED: 'generic',
+  UNKNOWN_SLOT: 'generic',
+  UNKNOWN_PROVIDER: 'generic',
+  INVALID_ASSIGNMENT: 'generic',
+  INVALID_PROVIDER: 'generic',
+  INVALID_SETTINGS: 'generic',
+  PROVIDER_RESERVED: 'generic',
+  PROVIDERS_NOT_ALLOWED: 'generic',
+
+  // Speech.
+  TRANSCRIPTION_FAILED: 'generic',
+  ASR_INPUT_TOO_LARGE: 'generic',
+  VOICE_CONTEXT_REQUIRED: 'generic',
 } as const satisfies Record<string, 'copy' | 'generic'>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

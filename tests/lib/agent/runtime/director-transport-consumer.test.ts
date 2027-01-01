@@ -131,6 +131,7 @@ describe('Director shared Pi transport consumer', () => {
         model: resolvedModel,
         apiKey: 'offline-test-key',
         providerId: 'openai',
+        resolution: { registryId: 'openai' },
       });
 
       const { POST } = await import('@/app/api/chat/pi/route');
@@ -148,7 +149,7 @@ describe('Director shared Pi transport consumer', () => {
 
       expect(response.status).toBe(200);
       expect(events.filter((event) => event.type === 'error')).toEqual([
-        { type: 'error', data: { message: error.message } },
+        { type: 'error', data: { errorCode: 'INTERNAL_ERROR', message: error.message } },
       ]);
       expect(events.some((event) => event.type === 'done' || event.type === 'cue_user')).toBe(
         false,

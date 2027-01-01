@@ -11,23 +11,26 @@ import type { EditorCommand } from '@/lib/edit/scene-editor-surface';
 import { useCourseHistory } from '@/lib/edit/use-course-history';
 import { classroomExitLabelKey, exitClassroom } from '@/lib/workbench/classroom-exit';
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
+import { COURSE_TOOLBAR_ICON } from '@/components/workbench/CourseToolbar';
+import { CourseIssuesPill } from '@/components/edit/CourseIssues';
 
 interface CommandBarProps {
   readonly title: string;
   readonly commands?: readonly EditorCommand[];
   /**
    * Right-edge slot owned by Stage. In Pro mode it carries the
-   * HeaderControls (settings pill + Pro Switch + Download) since Stage
-   * Header is unmounted to keep top chrome to a single bar.
+   * HeaderControls (settings pill, the More menu and the edit control) since
+   * Stage Header is unmounted to keep top chrome to a single bar.
    */
   readonly trailing?: ReactNode;
 }
 
 /**
- * Top bar of the Pro mode chrome. Undo/redo + title on the left, insert
- * primitives in the center, surface commands on the right. Undo and redo walk
- * the whole course's timeline, so they are there for every scene type; the
- * surface's commands are optional.
+ * Top bar of the Pro mode chrome. Undo/redo (then the course issues count
+ * while there are any) + title on the left, insert primitives in the center,
+ * surface commands on the right. Undo and redo walk the whole course's
+ * timeline, so they are there for every scene type; the surface's commands
+ * are optional.
  *
  * Exiting Pro mode is handled by the global Pro Switch in the playback
  * Header (which stays mounted above this bar) — Pro mode is a toggle,
@@ -72,6 +75,7 @@ export function CommandBar({ title, commands, trailing }: CommandBarProps) {
         >
           <Redo2 className="h-4 w-4" />
         </IconButton>
+        <CourseIssuesPill />
         <span
           className={cn('ml-2 truncate text-sm font-semibold text-zinc-700 dark:text-zinc-200')}
           title={title}
@@ -80,7 +84,7 @@ export function CommandBar({ title, commands, trailing }: CommandBarProps) {
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-4">
         {commands && commands.length > 0 && (
           <div className="flex shrink-0 items-center gap-1">
             {commands.map((command) => (
@@ -109,12 +113,7 @@ function IconButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className="h-8 w-8 shrink-0 rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          {...props}
-        >
+        <Button size="icon-sm" variant="ghost" className={COURSE_TOOLBAR_ICON} {...props}>
           {children}
         </Button>
       </TooltipTrigger>

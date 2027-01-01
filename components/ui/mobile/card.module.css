@@ -1,0 +1,48 @@
+.card {
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--mobile-card-background, color-mix(in srgb, var(--background) 85%, transparent));
+  box-shadow: 0 4px 18px #00000003;
+}
+.group {
+  padding: 0;
+  overflow: hidden;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  width: 100%;
+  padding: 0 16px;
+  text-align: start;
+  font-size: 14px;
+}
+.row + .row {
+  box-shadow: inset 0 1px 0 var(--border);
+}
+.row > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.label {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.label svg {
+  color: var(--muted-foreground);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.row:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

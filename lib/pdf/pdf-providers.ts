@@ -153,13 +153,28 @@ import { parseWithDeepSeekOCR } from './deepseek-ocr';
 import { parseWithOliveDocument } from './olive-document';
 import { parsePdfLocally } from '@/lib/document/local-parser/run';
 import { providerFetch, type ProviderFetchPolicy } from '@/lib/server/provider-fetch';
-import { MaterialSourceRefusedError } from '@/lib/server/material-extraction/errors';
+import {
+  MaterialSourceRefusedError,
+  ServiceStatusError,
+} from '@/lib/server/material-extraction/errors';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('PDFProviders');
 const DEFAULT_MINERU_BACKEND = 'pipeline';
 
 export function getMinerUBackend(): string {
   return process.env.PDF_MINERU_BACKEND?.trim() || DEFAULT_MINERU_BACKEND;
+}
+
+function isMissingMinerUDependency(rawBody: string): boolean {
+  const body = rawBody.toLowerCase();
+  return (
+    body.includes('modulenotfounderror') ||
+    body.includes('no module named') ||
+    body.includes('importerror') ||
+    body.includes('device string must not be empty') ||
+    (body.includes('pipeline') && (body.includes('not install') || body.includes('unavailable')))
+  );
 }
 
 /**
@@ -174,15 +189,7 @@ export function getMinerUBackend(): string {
  * Exported for unit testing.
  */
 export function describeSelfHostedMinerUError(status: number, rawBody: string): string {
-  const body = rawBody.toLowerCase();
-  const missingDependency =
-    body.includes('modulenotfounderror') ||
-    body.includes('no module named') ||
-    body.includes('importerror') ||
-    body.includes('device string must not be empty') ||
-    (body.includes('pipeline') && (body.includes('not install') || body.includes('unavailable')));
-
-  if (missingDependency) {
+  if (isMissingMinerUDependency(rawBody)) {
     return (
       'The self-hosted MinerU service cannot parse PDF/image files: the ' +
       'pipeline/core dependencies are not installed. Install `mineru[pipeline]` ' +
@@ -285,7 +292,11 @@ export function selfHostedMinerUFailure(status: number, rawBody: string): Error 
       },
     );
   }
-  return new Error(describeSelfHostedMinerUError(status, rawBody));
+  const description = describeSelfHostedMinerUError(status, rawBody);
+  // An installation without its parsing dependencies fails the same way again.
+  return isMissingMinerUDependency(rawBody)
+    ? new Error(description)
+    : new ServiceStatusError(description, status);
 }
 
 // A caller-supplied self-hosted MinerU URL runs under the operator address
@@ -306,7 +317,17 @@ const SELF_HOSTED_MINERU_INVALID_RESPONSE =
 /**
  * Parse PDF using specified provider
  */
-export async function parsePDF(
+export function parsePDF(
+  config: PDFParserConfig,
+  pdfBuffer: Buffer,
+  options?: { fileName?: string; mimeType?: string },
+): Promise<ParsedPdfContent> {
+  return runServiceCall({ kind: 'document', purpose: 'document-parsing' }, () =>
+    parseDocument(config, pdfBuffer, options),
+  );
+}
+
+async function parseDocument(
   config: PDFParserConfig,
   pdfBuffer: Buffer,
   options?: { fileName?: string; mimeType?: string },

@@ -87,7 +87,7 @@ export function WhiteboardHistory({ isOpen, onClose }: WhiteboardHistoryProps) {
     if (!result.success) {
       console.error('Failed to restore whiteboard snapshot:', result.error);
       // P3: Dedicated restoreError key (not clearError)
-      toast.error(t('whiteboard.restoreError') + (result.error ?? ''));
+      toast.error(t('whiteboard.restoreError'));
       return;
     }
 

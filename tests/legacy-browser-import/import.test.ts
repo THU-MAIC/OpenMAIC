@@ -439,7 +439,7 @@ describe('conflicts with what the server already has', () => {
   it('gives a different owner nothing while the first owner is still importing', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE
+      operation === 'add' && subject === TABLES_COURSE
         ? Object.assign(new Error('bad gateway'), { status: 502 })
         : undefined;
     const first = await runLegacyBrowserImport(server.options(storage));
@@ -467,7 +467,7 @@ describe('failures', () => {
   it('leaves transient failures pending and finishes on a later load', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE
+      operation === 'add' && subject === TABLES_COURSE
         ? Object.assign(new Error('bad gateway'), { status: 502, code: 'HTTP_ERROR' })
         : undefined;
 
@@ -490,7 +490,7 @@ describe('failures', () => {
   it('pauses on OWNER_BUSY and retries after Retry-After', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation) =>
-      operation === 'saveDocument'
+      operation === 'add'
         ? Object.assign(new Error('busy'), { status: 503, code: 'OWNER_BUSY', retryAfterMs: 5_000 })
         : undefined;
 
@@ -506,7 +506,7 @@ describe('failures', () => {
   it('pauses on a 401 and imports everything once the credential is back', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation) =>
-      operation === 'saveDocument'
+      operation === 'add'
         ? Object.assign(new Error('expired'), { status: 401, code: 'INVALID_CREDENTIAL' })
         : undefined;
 
@@ -552,7 +552,7 @@ describe('failures', () => {
   it('keeps any other backoff when the access code is accepted', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation) =>
-      operation === 'saveDocument'
+      operation === 'add'
         ? Object.assign(new Error('busy'), { status: 503, code: 'OWNER_BUSY', retryAfterMs: 5_000 })
         : undefined;
     expect((await runLegacyBrowserImport(server.options(storage))).status).toBe('stopped');
@@ -567,7 +567,7 @@ describe('failures', () => {
     await seedLatestBrowser(storage);
     const saves: string[] = [];
     server.failWith = (operation, subject) => {
-      if (operation === 'saveDocument') saves.push(String(subject));
+      if (operation === 'add') saves.push(String(subject));
       return undefined;
     };
 
@@ -661,7 +661,7 @@ describe('failures', () => {
       await seedLatestBrowser(storage);
       const locks = sharedLocks();
       server.failWith = (operation) =>
-        operation === 'saveDocument'
+        operation === 'add'
           ? Object.assign(new Error('busy'), {
               status: 503,
               code: 'OWNER_BUSY',
@@ -684,7 +684,7 @@ describe('failures', () => {
   it('records a validation refusal on that course and continues with the rest', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === DOCS_COURSE
+      operation === 'add' && subject === DOCS_COURSE
         ? Object.assign(new Error('invalid'), { status: 400, code: 'VALIDATION_FAILED' })
         : undefined;
 

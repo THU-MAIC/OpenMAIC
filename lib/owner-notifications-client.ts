@@ -106,6 +106,18 @@ export class OwnerNotificationsHub {
     });
   }
 
+  /** The stream tells only the owner it was opened for: follow the one signed in now. */
+  ownerChanged(): void {
+    const previous = this.source;
+    this.source = null;
+    this.caughtUp = null;
+    this.retiredRefusals = 0;
+    previous?.close();
+    for (const stream of this.streams) stream.readyState = CONNECTING;
+    this.emit('error', new MessageEvent('error'));
+    if (this.streams.size > 0 && !this.source) this.start();
+  }
+
   private emit(type: string, message: MessageEvent<string>): void {
     for (const stream of [...this.streams]) stream.emit(type, message);
   }
@@ -123,6 +135,9 @@ export class OwnerNotificationsHub {
 }
 
 const hub = new OwnerNotificationsHub(() => new FetchEventSource(ownerNotificationsUrl()));
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('auth-change', () => hub.ownerChanged());
+}
 
 /** Join the page's notification stream. */
 export const openOwnerNotifications = (): RunEventSource => hub.open();

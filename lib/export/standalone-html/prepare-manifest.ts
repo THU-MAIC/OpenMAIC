@@ -16,7 +16,7 @@
  * - video sources are replaced by the key of their embedded bytes when the
  *   export carries them (`mediaRef`, resolved through the player's media
  *   table), and dropped otherwise, so the video shows its poster frame only;
- *   audio elements keep no source;
+ *   audio elements use the same keys in their src field;
  * - playback actions are reduced to what the offline player replays (see
  *   {@link prepareStandaloneActions}): narration keeps its text and, when the
  *   bytes ship, its `audioRef` key; whiteboard actions and agent internals
@@ -29,11 +29,12 @@
  *   settings, the agent roster, the video manifest and the media index
  *   (which only describes archive payloads).
  *
- * Media bytes themselves never enter the manifest here: actions and video
+ * Media bytes themselves never enter the manifest here: actions and slide media
  * elements name them by archive path, and the caller decides how those paths
  * resolve (embedded data blocks for the single file; a later variant can ship
  * the same paths as files next to the page).
  */
+import { elementFillImages } from '@/lib/media/slide-media-slots';
 import type { PPTElement, Slide } from '@openmaic/dsl';
 import type {
   DiscussionAction,
@@ -66,6 +67,7 @@ export type StandaloneMediaRole =
   | 'pattern'
   | 'chart-image'
   | 'poster'
+  | 'audio'
   | 'video';
 
 export interface StandaloneMediaReference {
@@ -82,8 +84,6 @@ export interface StandaloneMediaReference {
 export interface StandaloneMediaResolution {
   /** ref → data URI for every image/background/pattern/poster ref that resolved. */
   readonly dataUris: ReadonlyMap<string, string>;
-  /** Video ref (`src` or `mediaRef`) → data URI of the poster captured for that video. */
-  readonly videoPosters?: ReadonlyMap<string, string>;
   /**
    * Chart point image ref → data URI, when chart images must stay inline
    * while `dataUris` names files (the ZIP variant): the chart renderer
@@ -101,22 +101,17 @@ export interface StandaloneMediaResolution {
 export interface StandalonePlaybackMedia {
   /** Archive paths of narration audio whose bytes ship. */
   readonly audio: ReadonlySet<string>;
-  /** Video ref (`src` or `mediaRef`) → archive path of its bytes. */
-  readonly videos: ReadonlyMap<string, string>;
-  /**
-   * Bytes fetched at export time for paths the snapshot does not carry
-   * (direct video URLs), by path.
-   */
-  readonly files?: ReadonlyMap<string, Blob>;
+  /** Slide clip ref (`src` or `mediaRef`) → archive path of its bytes. */
+  readonly clips: ReadonlyMap<string, string>;
 }
 
 export interface PreparedStandaloneManifest {
   manifest: ClassroomManifest;
-  /** Image-like refs (not video/audio sources) that had to be dropped. */
+  /** Media references that could not be bundled. */
   unresolved: string[];
   /**
    * Archive paths of the playback media the prepared manifest names (speech
-   * `audioRef`s and video `mediaRef`s), in first-use order. The caller ships
+   * `audioRef`s, audio sources and video `mediaRef`s), in first-use order. The caller ships
    * exactly these.
    */
   playbackMedia: string[];
@@ -132,13 +127,12 @@ function slidesOf(scene: ManifestScene): Slide[] {
 
 /**
  * Every media reference the player would display, in document order. The
- * caller resolves these to bytes; `video` refs are listed only so their
- * captured posters can be looked up.
+ * caller resolves these to bytes, including captured video posters.
  */
 export function collectStandaloneMediaReferences(
   manifest: Pick<ClassroomManifest, 'scenes'>,
 ): StandaloneMediaReference[] {
-  return collectMediaSlots(manifest, (ref) => !isDataUri(ref));
+  return collectMediaSlots(manifest, (ref, role) => role === 'audio' || !isDataUri(ref));
 }
 
 /**
@@ -151,7 +145,8 @@ export function collectInlineImageSources(manifest: Pick<ClassroomManifest, 'sce
     ...new Set(
       collectMediaSlots(
         manifest,
-        (ref, role) => isDataUri(ref) && role !== 'chart-image' && role !== 'video',
+        (ref, role) =>
+          isDataUri(ref) && role !== 'chart-image' && role !== 'video' && role !== 'audio',
       ).map(({ ref }) => ref),
     ),
   ];
@@ -175,14 +170,8 @@ function collectMediaSlots(
       if (slide.background?.type === 'image') add(slide.background.image?.src, 'background');
       for (const element of slide.elements ?? []) {
         if (element.type === 'image') add(element.src, 'image');
-        if (element.type === 'shape') add(element.pattern, 'pattern');
-        if (element.type === 'chart') {
-          for (const series of element.importedStyle?.series ?? []) {
-            for (const image of Object.values(series?.pointImages ?? {})) {
-              add(image, 'chart-image');
-            }
-          }
-        }
+        for (const { ref, role } of elementFillImages(element)) add(ref, role);
+        if (element.type === 'audio') add(element.src, 'audio');
         if (element.type === 'video') {
           add(element.poster, 'poster');
           add(element.src, 'video');
@@ -236,22 +225,17 @@ function prepareElement(
     }
     case 'video': {
       const { mediaRef, poster: rawPoster, src, ...rest } = element;
-      // The element's own poster first, then the frame captured for the
-      // video; a poster ref counts as unresolved only when neither exists.
-      const poster =
-        lookup(rawPoster) ??
-        (src ? media.videoPosters?.get(src) : undefined) ??
-        (mediaRef ? media.videoPosters?.get(mediaRef) : undefined);
+      const poster = lookup(rawPoster);
       if (!poster && rawPoster) resolver.markUnresolved(rawPoster);
       // The bytes, when they ship, are named by their archive path; the
       // player resolves it through its media table.
-      const videos = media.playback?.videos;
+      const clips = media.playback?.clips;
       const playable =
-        (src ? videos?.get(src) : undefined) ?? (mediaRef ? videos?.get(mediaRef) : undefined);
+        (src ? clips?.get(src) : undefined) ?? (mediaRef ? clips?.get(mediaRef) : undefined);
       if (playable) resolver.usePlaybackMedia(playable);
       // Playback media was asked for but this clip has no bytes: report it
       // (the video falls back to its poster).
-      else if (videos && (src || mediaRef)) resolver.markUnresolved((src || mediaRef)!);
+      else if (clips && (src || mediaRef)) resolver.markUnresolved((src || mediaRef)!);
       return {
         ...rest,
         src: '',
@@ -259,8 +243,12 @@ function prepareElement(
         ...(playable ? { mediaRef: playable } : {}),
       };
     }
-    case 'audio':
-      return { ...element, src: '' };
+    case 'audio': {
+      const src = media.playback?.clips.get(element.src);
+      if (src) resolver.usePlaybackMedia(src);
+      else if (media.playback && element.src) resolver.markUnresolved(element.src);
+      return { ...element, src: src ?? '' };
+    }
     default:
       return element;
   }

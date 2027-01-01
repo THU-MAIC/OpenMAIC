@@ -35,7 +35,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           : NextResponse.json({ error: 'forbidden' }, { status: 403, headers: responseHeaders });
       }
 
-      const access = await resolveStageAccess(stageId);
+      const access = await resolveStageAccess(stageId, principal);
       if (!access) {
         return NextResponse.json({ error: 'not_found' }, { status: 404, headers: responseHeaders });
       }

@@ -3,9 +3,9 @@
  *
  * The compiler turns classroom data into a `VideoTimeline` **IR** with pure
  * passes — the system contract for video export (#854). It is produced and
- * inspected without FFmpeg / Chrome; live app state enters only through the
+ * inspected without FFmpeg / Chrome; package measurements enter through the
  * injected {@link TimingProbe} / {@link AssetSource}. The Hyperframes composition
- * is a downstream consumer of the IR, added in a later phase.
+ * is a downstream consumer of the IR.
  *
  * Purity is machine-enforced by an eslint boundary on `lib/video-export/**`
  * (allows only `@openmaic/dsl`, `zod`, in-folder relatives, and the sibling
@@ -48,6 +48,7 @@ export { toSrt, toVtt, usableCues } from './subtitles';
 export { splitCue, splitCues, splitCueText, textUnits } from './split-cue';
 export {
   emitHyperframes,
+  estimateQuizLayout,
   assetUrl,
   ASSETS_DIR,
   type EmitHyperframesOptions,
@@ -65,3 +66,7 @@ export {
   type QuizQuestionListContent,
   type QuizQuestionListLabels,
 } from './emit-hyperframes/quiz-question-list';
+export {
+  DEFAULT_TIMELINE_SCRIPT_PATH,
+  NATIVE_TIMELINE_SCRIPT,
+} from './emit-hyperframes/native-timeline';
