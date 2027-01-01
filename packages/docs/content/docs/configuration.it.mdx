@@ -1,0 +1,1080 @@
+---
+title: Configurazione
+description: Modelli e provider (openmaic.yml e impostazioni dei modelli), controllo degli accessi, flag delle funzionalità e altre opzioni del server.
+---
+
+OpenMAIC dispone di tre fonti di configurazione, ciascuna con una funzione specifica:
+
+| Fonte | Chi la configura | Contenuto | Quando diventa effettiva |
+| --- | --- | --- | --- |
+| `openmaic.yml` | L'amministratore | Provider, assegnazioni predefinite del server, elementi bloccati e possibilità per gli utenti di aggiungere chiavi | All'avvio (riavviare per applicare le modifiche) |
+| Impostazioni dei modelli nell'app web | Utenti di un'area di lavoro | Provider propri e assegnazioni per ogni slot non bloccato da `openmaic.yml`, conservati nel database | Immediatamente |
+| Variabili d'ambiente (`.env.local`, un segreto del container) | L'amministratore | Segreti richiamati da `openmaic.yml` e tutte le altre opzioni del server | All'avvio |
+
+Le variabili d'ambiente sono facoltative sul proprio computer; una distribuzione richiede `DATABASE_URL` (vedi [Distribuzione](./deployment.mdx)). I provider che utilizzano credenziali del server per selezionare i modelli richiedono anche elenchi di modelli autorizzati, come descritto di seguito. Consulta [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) per le variabili d'ambiente, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) per un esempio di configurazione dei modelli e [Modelli supportati](./supported-models.mdx) per gli ID dei preset e dei modelli.
+
+Le versioni precedenti configuravano i modelli soltanto tramite variabili d'ambiente dei provider, `server-providers.yml`, `DEFAULT_MODEL` e `MODEL_ROUTES`. Dalla versione 1.6.0 utilizza le impostazioni dei modelli o `openmaic.yml`; vedi [Migrazione dalla configurazione precedente](#migrating-from-the-legacy-configuration).
+
+<a id="models-and-providers" />
+
+## Modelli e provider
+
+<a id="concepts" />
+
+### Concetti
+
+- **Provider**: un account a cui il server può rivolgersi, come una chiave OpenAI, un Token Plan MiniMax o un server self-hosted compatibile con OpenAI. Ogni provider ha un ID che scegli tu e un **preset** che indica il fornitore e le funzionalità incluse.
+- **Slot**: un utilizzo dell'IA nel prodotto, come la scaletta del corso, il contenuto delle slide, la sintesi vocale o la ricerca web. Gli slot formano un albero per ciascuna funzionalità; uno slot privo di assegnazione segue il proprio elemento padre.
+- **Assegnazione**: quale provider e modello vengono usati da uno slot (`provider:model`), eventualmente con parametri della chiamata e un modello di fallback, oppure `null` per disattivare lo slot.
+
+Una funzionalità è disponibile esattamente quando il suo slot si risolve in un'assegnazione. Non ci sono interruttori di attivazione/disattivazione separati.
+
+### openmaic.yml
+
+Il server legge `openmaic.yml` dalla cartella da cui viene avviato (la radice del repository; `/app` nell'immagine Docker). Imposta `OPENMAIC_CONFIG` per usare un altro percorso; un percorso relativo viene risolto rispetto alla stessa cartella e il file deve quindi esistere. In assenza del file, il server usa le impostazioni web.
+
+Il file viene letto una sola volta all'avvio: riavvia il server dopo averlo modificato. Viene convalidato completamente prima dell'avvio del server. Una variabile `${VAR}` non impostata, un preset o uno slot sconosciuto, un riferimento a un provider non dichiarato o un provider che non offre la funzionalità dello slot arrestano il server e ogni problema è elencato con la relativa posizione:
+
+```text
+[boot] Invalid server configuration; the server will not start: Invalid model configuration in /app/openmaic.yml:
+  - providers.openai.apiKey: environment variable OPENAI_API_KEY is not set
+  - slots.course.outlines: unknown slot
+```
+
+Mantieni i segreti fuori dal file stesso: richiamali come `${VAR}` e imposta la variabile nell'ambiente. I valori provenienti da una variabile non vengono mai visualizzati in questi messaggi.
+
+<a id="a-complete-example" />
+
+### Un esempio completo
+
+```yaml title="openmaic.yml"
+providers:
+  # <provider id>: lowercase letters, digits and dashes
+  openai:
+    preset: openai
+    apiKey: ${OPENAI_API_KEY}      # read from the environment at startup
+  anthropic:
+    preset: anthropic
+    apiKey: ${ANTHROPIC_API_KEY}
+  openai-image:                    # the same key, used for images
+    preset: openai-image
+    apiKey: ${OPENAI_API_KEY}
+  minimax:                         # a token plan: chat, image, video, TTS, search
+    preset: minimax
+    apiKey: ${MINIMAX_API_KEY}
+  tavily:
+    preset: tavily
+    apiKey: ${TAVILY_API_KEY}
+  local:                           # any OpenAI-compatible server
+    preset: openai-compatible
+    baseUrl: http://ollama:11434/v1
+    models: [qwen3:8b]
+
+slots:
+  llm: openai:gpt-5.5              # default for every chat slot below
+  course.outline:
+    model: anthropic:claude-sonnet-4-6
+    fallback: openai:gpt-5.4-mini  # tried once on a retryable failure
+  course.content.slide:
+    model: minimax:MiniMax-M3
+    thinking: { enabled: false }
+    fallback: minimax:MiniMax-M2.7
+  classroom: local:qwen3:8b        # the model id may contain colons
+  agent:
+    model: openai:gpt-5.5          # needs tool calling
+    api: openai-completions
+  tts: minimax:speech-2.8-turbo
+  image: openai-image:gpt-image-2
+  webSearch: tavily                # provider only: its default model
+  video: null                      # off by default; users may turn it on
+
+lock: [tts]                        # fixed for everyone, with its subtree
+allowUserKeys: false               # users choose among these providers and add none
+```
+
+Con questo file, gli slot scritti sotto `slots` sono i valori predefiniti del server: gli utenti possono modificarli nelle impostazioni dei modelli, ad eccezione di `tts`, che `lock` fissa per tutti. Uno slot di chat omesso, come `course.agents`, segue il proprio padre (`llm`); uno slot radice di una funzionalità omesso, come `asr` o `document`, rimane non configurato finché non viene assegnato da un utente. Con `allowUserKeys: false`, gli utenti scelgono soltanto tra i provider dichiarati qui.
+
+<a id="providers" />
+
+### Provider
+
+Ogni voce sotto `providers` dichiara un provider. La chiave è il suo ID, usato dagli slot nei riferimenti: da 1 a 63 lettere minuscole, cifre e trattini, iniziando con una lettera o una cifra.
+
+| Campo | Obbligatorio | Significato |
+| --- | --- | --- |
+| `preset` | Sì | Preset integrato usato dal provider. Vedi [Modelli supportati → Preset](./supported-models.mdx#presets). |
+| `apiKey` | Di solito | Chiave API. I servizi senza chiave (server locali, Brave, SearXNG, unpdf) lo omettono. |
+| `baseUrl` | Alcuni preset | Endpoint da chiamare al posto di quello del preset. Obbligatorio per `openai-compatible`, `azure`, `searxng` e `mineru`. |
+| `models` | Per credenziali gestite dal server | ID dei modelli autorizzati. Anche i modelli predefiniti e di fallback degli slot dell'installazione per la funzionalità sono autorizzati; cataloghi e assegnazioni delle aree di lavoro non autorizzano ulteriori modelli. Per i provider di chat, una voce può essere anche un oggetto `{ id, vision: true }` per dichiarare il supporto delle immagini per modelli sconosciuti al catalogo integrato (il catalogo ha comunque precedenza quando conosce il modello). |
+| `modelVision` | No | Solo provider di chat. Mappa `modelId: boolean` che dichiara esplicitamente il supporto delle immagini per i modelli di chat serviti dal provider (popolata anche dalle voci `{ id, vision }` in `models`). I metadati del catalogo hanno comunque precedenza quando il catalogo conosce il modello; i modelli sconosciuti restano privi di supporto per impostazione predefinita. |
+| `proxy` | No | URL del proxy HTTP per le richieste del provider. |
+| `credentials` | Alcuni preset | Coppie di chiavi per servizi che non usano una chiave unica. AliDocMind accetta `accessKeyId` e `accessKeySecret`. |
+| `options` | No | Impostazioni non segrete, specifiche del provider, come `backend` per `voxcpm-tts`. I nomi contengono lettere, cifre, `_` e `-`; i valori sono stringhe, numeri o booleani (nessuna mappa o elenco annidati), e `${VAR}` funziona. Le impostazioni dei modelli mostrano le opzioni, quindi non inserire mai una chiave. Solo configurazione dell'installazione: le impostazioni dei modelli non possono definirle. |
+| `voices` | No | Solo preset TTS. Sostituisce il catalogo integrato con un elenco non vuoto di voci: `id` e `name` obbligatori, `language` e `gender` facoltativi (`male`, `female`, `neutral`). Gli ID devono essere univoci e non possono contenere il delimitatore di associazione riservato `::`. I profili vocali degli utenti restano disponibili; i cloni Qwen mantengono il proprio modello di clonazione. Omettere il campo conserva il catalogo integrato. |
+| `options.defaultVoice` | No | ID della voce predefinita locale al provider; deve essere una stringa non vuota. Richiede un elenco `voices` non vuoto contenente tale ID. Con il solo `voices` viene usata la prima voce. Una selezione esplicita valida ha precedenza. Senza nessuna delle due sostituzioni si applicano i valori predefiniti esistenti. |
+
+Per endpoint di chat personalizzati (come `openai-compatible`), indica i modelli con capacità visive direttamente in `models` (o tramite `modelVision` quando un modello è richiamato soltanto da `slots`):
+
+```yaml
+providers:
+  relay:
+    preset: openai-compatible
+    baseUrl: https://relay.example.com/v1
+    apiKey: ${RELAY_KEY}
+    models:
+      - custom-text
+      - id: custom-vlm
+        vision: true
+```
+
+La maggior parte dei preset copre una sola funzionalità, secondo i registri integrati: il preset `openai` riguarda solo la chat, e immagini e voce OpenAI sono i preset `openai-image`, `openai-tts` e `openai-whisper`. Dichiara un provider per funzionalità e richiama la stessa `${VAR}` quando una chiave ne copre più di una. I **preset Token Plan** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) coprono più funzionalità con una sola chiave, ciascuna tramite l'endpoint del piano. Un `baseUrl` su un provider sostituisce l'endpoint per ogni funzionalità coperta da quel provider: assegna quindi un `baseUrl` a un Token Plan solo quando tutte le sue funzionalità vengono trasferite insieme.
+
+Amazon Bedrock (`preset: bedrock`) firma le richieste tramite la catena delle credenziali AWS del server (ambiente, profilo o ruolo) e legge la regione da `BEDROCK_REGION`, `AWS_REGION` o `AWS_DEFAULT_REGION`; usa `AWS_BEARER_TOKEN_BEDROCK` per un provider Bedrock dichiarato oppure imposta esplicitamente il suo `apiKey`. I client non possono selezionare `bedrock:<model>` in una richiesta. Assegna Bedrock tramite uno slot.
+
+<a id="slots" />
+
+### Slot
+
+| Slot | Funzionalità | Padre | Cosa gestisce |
+| --- | --- | --- | --- |
+| `llm` | chat | — | Modello di chat predefinito: tutte le chiamate di chat non coperte dagli slot sottostanti |
+| `course.research` | chat | `llm` | Riscrittura della query di ricerca web durante la ricerca per un corso |
+| `course.outline` | chat | `llm` | Scaletta delle scene |
+| `course.agents` | chat | `llm` | Profili degli agenti insegnanti e compagni |
+| `course.content` | chat | `llm` | Contenuto delle scene, per i tipi di scene privi di uno slot proprio |
+| `course.content.slide` | chat | `course.content` | Scene con slide |
+| `course.content.quiz` | chat | `course.content` | Scene con quiz |
+| `course.content.interactive` | chat | `course.content` | Scene interattive |
+| `course.content.pbl` | chat | `course.content` | Scene di apprendimento basato su progetti |
+| `course.actions` | chat | `llm` | Azioni delle scene (cosa dicono e fanno gli agenti in ogni scena) |
+| `classroom` | chat | `llm` | Chat dell'aula, valutazione dei quiz e Runtime dell'apprendimento basato su progetti |
+| `agent` | chat | `llm` | Agente dell'area di lavoro. **Richiede la chiamata degli strumenti.** Accetta anche `api` e `contextWindow` |
+| `agent.title` | chat | `agent` | Titoli delle sessioni dell'area di lavoro. Configurabile solo in `openmaic.yml`; non compare nelle impostazioni dei modelli |
+| `material.chapters` | chat | `llm` | Riconoscimento facoltativo dei capitoli dopo l'analisi di materiali lunghi con MinerU self-hosted |
+| `tts` | tts | — | Sintesi vocale |
+| `asr` | asr | — | Riconoscimento vocale (input vocale, trascrizioni audio e video) |
+| `image` | image | — | Generazione di immagini |
+| `video` | video | — | Generazione di video |
+| `webFetch` | webFetch | — | Estrazione di pagine web (predefinito: `builtin`) |
+| `webSearch` | webSearch | — | Ricerca web |
+| `document` | document | — | Servizio di analisi dei documenti (MinerU, MinerU Cloud, AliDocMind, MiniCPM-OCR, DeepSeek OCR). L'estrazione del testo PDF integrata non necessita di un servizio |
+
+Come viene risolto uno slot:
+
+- La risoluzione parte dallo slot della chiamata e risale fino alla radice della funzionalità. Prevale la prima assegnazione trovata, dunque l'assegnazione di uno slot padre è il valore predefinito per tutto il suo sottoalbero. Modificare un padre modifica ogni figlio senza assegnazione propria.
+- All'interno di un sottoalbero bloccato (lo slot o un antenato è indicato da `lock`, oppure `lock: all`), conta soltanto `openmaic.yml`: si risale fino allo slot bloccato e prevale la prima assegnazione scritta nel file. In tutti gli altri casi prevale la scelta dell'utente: prima si cerca l'assegnazione propria dell'area di lavoro dallo slot alla radice e, soltanto se non ce n'è nessuna, si cercano i valori predefiniti scritti da `openmaic.yml`, sempre risalendo dallo slot. Così uno slot il cui valore predefinito del server non è stato modificato dall'area di lavoro segue la scelta di quest'ultima su un padre; i valori del server sono solo valori predefiniti.
+- `null` arresta la risalita: lo slot e tutti gli slot sottostanti che non hanno un'assegnazione propria sono disattivati.
+- Raggiungere la radice senza un'assegnazione lascia la funzionalità non configurata. Le chiamate falliscono con un errore che indica lo slot; non c'è fallback verso alcun fornitore.
+- I requisiti appartengono allo slot che li dichiara e sono verificati rispetto al modello a cui si risolve, assegnato o ereditato. `agent` richiede la chiamata degli strumenti; se il catalogo integrato indica che il modello non la supporta, l'agente rifiuta l'esecuzione anziché arrangiarsi. Un modello sconosciuto al catalogo è consentito. `agent.title` non ha requisiti, quindi può usare un modello più piccolo.
+
+<a id="assignments" />
+
+### Assegnazioni
+
+Un'assegnazione può avere una di quattro forme:
+
+```yaml
+slots:
+  llm: openai:gpt-5.5            # provider:model
+  webSearch: tavily              # provider only: the provider's default model
+  course.outline:                # an object with parameters
+    model: openai:gpt-5.5
+    fallback: anthropic:claude-sonnet-4-6
+    thinking: { effort: low }
+  video: null                    # off
+```
+
+Il formato oggetto accetta:
+
+| Campo | Significato |
+| --- | --- |
+| `model` | Obbligatorio. `provider:model`, o il solo `provider` al di fuori degli slot di chat. |
+| `fallback` | Modello su cui ritentare una sola volta, nello stesso formato. Solo slot dei modelli linguistici; vedi [Fallback](#fallbacks). |
+| `thinking` | Parametri di ragionamento dei modelli di chat: `enabled` (true/false), `mode` (`default`, `disabled`, `enabled`, `auto`), `effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), `level` (`minimal`, `low`, `medium`, `high`), `budgetTokens`, `excludeReasoningOutput`. Ogni adattatore applica ciò che la relativa API supporta. |
+| `api` | Solo `agent`: il dialetto di trasporto, `openai-completions` (predefinito) o `openai-responses`. |
+| `contextWindow` | Solo `agent`: la finestra di contesto da considerare per la compattazione, quando deve essere inferiore a quella del catalogo. |
+
+Lo slot `agent` non deve impostare `thinking.effort`: il suo trasporto per la chiamata degli strumenti non può combinare lo sforzo di ragionamento con gli strumenti funzione.
+
+<a id="provider-only-references" />
+
+### Riferimenti al solo provider
+
+Un riferimento senza `:model` indica il modello predefinito del provider: il modello consigliato da un Token Plan per la funzionalità, altrimenti quello predefinito del registro integrato. I servizi di ricerca e analisi dei documenti per lo più non hanno un modello da scegliere, quindi la forma abituale è `webSearch: tavily` o `document: mineru-cloud`. Gli slot di chat indicano sempre un modello; `llm: openai` viene rifiutato all'avvio.
+
+<a id="fallbacks" />
+
+### Fallback
+
+I fallback si applicano agli slot dei modelli linguistici: `llm` e tutti gli slot sottostanti. Un `fallback` su uno slot `tts`, `asr`, `image`, `video`, `webSearch`, `webFetch` o `document` viene rifiutato, all'avvio per `openmaic.yml` e al salvataggio nelle impostazioni dei modelli.
+
+Il `fallback` di uno slot viene provato una volta quando una chiamata al modello primario fallisce, dopo i propri tentativi, con un errore per cui è previsto un nuovo tentativo: errore transitorio dell'SDK, timeout, errore di rete, limite di frequenza (429), capacità (503) o output vuoto. Un rifiuto esplicito dovuto alla quota del provider (codice compatibile con OpenAI come `insufficient_quota`, indipendentemente dallo stato HTTP) non viene ritentato sul modello primario: la chiamata passa subito al fallback. I rifiuti per la sicurezza dei contenuti e gli altri errori 4xx non attivano mai il fallback. Il fallback si applica sia alle chiamate normali sia a quelle in streaming e usa i parametri `thinking` dello slot.
+
+Le richieste di fallback limitano `maxOutputTokens` alla finestra di output nota del modello di fallback, mantenendo un eventuale limite inferiore del chiamante. Se il chiamante omette il limite, viene usata la finestra nota; se la finestra è sconosciuta, il limite della richiesta resta invariato. Le chiamate `eval-*` e `verify-model` non cambiano mai modello, anche quando è configurato un fallback.
+
+Il fallback appartiene all'assegnazione ed è ereditato con essa: `course.content.slide` senza assegnazione propria usa il modello e il fallback di `course.content`. Uno slot con un requisito non ritenta con un fallback che non lo soddisfa.
+
+<a id="turning-a-capability-off" />
+
+### Disattivare una funzionalità
+
+Scrivi `null` nel relativo slot. `video: null` disattiva la generazione video per impostazione predefinita, e gli utenti possono ancora attivarla nelle impostazioni dei modelli; aggiungi `lock: [video]` per mantenerla disattivata per tutti. `course.content.pbl: null` disattiva la generazione di scene di apprendimento basato su progetti mentre il resto di `course.content` continua a funzionare. Una chiamata su uno slot disattivato fallisce immediatamente e le rotte multimediali rispondono `403` anziché scegliere un altro fornitore.
+
+<a id="turning-a-provider-off" />
+
+### Disattivare un provider
+
+`openmaic.yml` disattiva funzionalità, non fornitori. Per rendere un provider integrato indisponibile nell'intera distribuzione mentre la funzionalità continua a operare con altri provider, imposta la relativa variabile a `false` (in `.env.local` con Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+Il provider rimane quindi disattivato indipendentemente da chi lo assegna: non compare più nelle impostazioni dei modelli, e uno slot assegnatogli in `openmaic.yml` o in un'area di lavoro fallisce come uno slot disattivato (le rotte multimediali rispondono `403`). Una variabile non impostata o vuota non disattiva nulla da sola; una voce `enabled: false` ancora presente nel dismesso `server-providers.yml` continua ad applicarsi. Quando migri da quel file, trasferisci prima ogni voce alla relativa variabile, quindi elimina il file. Le variabili vengono lette all'avvio. I provider di chat e documenti non hanno un interruttore di questo tipo.
+
+| Funzionalità | Variabile (ID in `server-providers.yml`) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Immagini | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Ricerca web | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `SEARXNG_ENABLED` (gli stessi ID in minuscolo), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
+<a id="defaults-locks-and-the-model-settings" />
+
+### Valori predefiniti, blocchi e impostazioni dei modelli
+
+Ciò che `openmaic.yml` scrive sotto `slots` è il **valore predefinito** del server: gli utenti possono modificarlo nelle impostazioni dei modelli, dove la scheda indica **Predefinito del server**, e **Ripristina il valore predefinito del server** rimuove la modifica. Ciò che indica sotto `lock` è **fissato dall'amministratore** per tutti, insieme al suo intero sottoalbero:
+
+```yaml
+lock: [llm, video]   # these slots and every slot below them
+# lock: all          # every slot
+```
+
+- Ogni slot dei modelli indicato da `lock` deve essere scritto sotto `slots` (anche `null` vale: `video: null` con `lock: [video]` mantiene i video disattivati per tutti). Uno slot sconosciuto o uno slot bloccato non scritto in `slots` arresta il server all'avvio indicando la propria posizione (`lock.1: ...`).
+- Uno slot bloccato fissa anche i suoi figli: con `lock: [llm]` nessun utente può impostare `course.outline` o qualsiasi altro slot dei modelli linguistici, e tutti si risolvono dal solo `openmaic.yml`.
+- `lock: all` fissa ogni slot, scritto o meno; uno slot radice di una funzionalità omesso da `slots` resta quindi non configurato per tutti. Per `webFetch`, un'assegnazione omessa usa `builtin`; imposta `webFetch: null` per disattivarla.
+- `null`, un valore predefinito del server e un blocco si combinano come previsto: il solo `video: null` è disattivato finché un utente non lo attiva; con `lock: [video]` rimane disattivato.
+
+Le impostazioni assumono una di tre forme, derivata dalla configurazione:
+
+| Modalità | Quando | Cosa viene mostrato |
+| --- | --- | --- |
+| **Configura autonomamente** | `allowUserKeys` è attivo (impostazione predefinita) | Token Plan, Servizi di modelli e Configurazione dei modelli del corso |
+| **Scegli un modello** | `allowUserKeys: false` | Solo Configurazione dei modelli del corso, scegliendo tra i provider dichiarati da `openmaic.yml` |
+| **Configurato dall'amministratore** | Ogni slot è bloccato (`lock: all`) | Il diagramma dei modelli del corso, con ogni scheda in sola lettura (ciascuna mostra il modello oppure che è disattivato o non impostato) |
+
+Una sola regola determina ogni controllo: viene mostrato solo se utilizzandolo si può modificare qualcosa. Una scheda Servizi di modelli e l'aggiunta di un servizio compaiono solo mentre la funzionalità ha uno slot impostabile da un utente; Token Plan compare solo mentre un piano può ancora compilare uno slot non bloccato, e collegare un piano non tocca mai uno slot bloccato. Una scheda bloccata in Configurazione dei modelli del corso è una sola riga in sola lettura contrassegnata come **Fissato dall'amministratore**. Il selettore dei modelli nella pagina iniziale appare solo quando il modello predefinito può essere modificato (`llm` non è bloccato e un provider offre un modello linguistico).
+
+Le impostazioni dei modelli dell'app web leggono e modificano lo stesso albero per l'area di lavoro corrente:
+
+- **Token Plan**: collegare un piano aggiunge il relativo provider con la chiave e compila gli slot consigliati dal piano ancora privi di assegnazione. Un piano con account, come Olive, viene collegato effettuando l'accesso anziché con una chiave. Scollegandolo si rimuove il provider; gli slot che lo usavano seguono nuovamente i propri padri.
+- **Servizi di modelli**: una scheda per funzionalità (modelli linguistici, immagini, video, sintesi vocale, riconoscimento vocale, analisi dei documenti, ricerca web) elenca i relativi servizi. I provider da `openmaic.yml` sono mostrati in sola lettura e senza informazioni sulle loro chiavi. Un servizio configurato dall'area di lavoro diventa un provider dell'area di lavoro: la sua chiave è di sola scrittura e mostrata solo come maschera, ad esempio `…abcd`, un endpoint personalizzato è possibile solo per i modelli linguistici (Azure Speech accetta il proprio endpoint regionale ufficiale, ad esempio `https://<region>.tts.speech.microsoft.com`), e i servizi self-hosted e le coppie di chiavi vengono configurati in `openmaic.yml`. I pulsanti di verifica controllano il provider salvato sul server.
+- **Configurazione dei modelli del corso**: il modello principale è lo slot `llm` e ogni fase del processo è uno slot proprio (seguire il modello principale significa che la fase non dispone di una propria assegnazione); gli interruttori di immagini, video, voce, ricerca e trascrizione impostano il rispettivo slot a `null`. Uno slot bloccato è una sola riga in sola lettura e uno slot con valore predefinito del server offre **Ripristina il valore predefinito del server** una volta che un utente lo ha modificato.
+
+Le impostazioni dei provider conservate nel browser nelle versioni precedenti (provider con chiavi e URL di base, modello scelto, iscrizione ai Token Plan e selezione di ogni funzionalità) vengono importate una sola volta nell'area di lavoro. L'importazione non sostituisce mai un'impostazione esistente dell'area di lavoro o uno slot in un sottoalbero bloccato da `openmaic.yml`, e ignora gli elementi che `allowUserKeys: false` o la convalida rifiutano. Dopo una risposta 2xx, lascia il browser solo ciò che l'area di lavoro contiene ora: ogni elemento ignorato dal server (endpoint personalizzato per un servizio multimediale, preset che un'area di lavoro non può usare, ID di provider dichiarato dall'installazione, ecc.) viene conservato in questo browser con la relativa chiave, non viene mai inviato di nuovo, viene segnalato una sola volta ed elencato in Impostazioni → Servizi di modelli con la motivazione, finché non viene riconfigurato o scartato. Un provider Azure Speech con il suo endpoint regionale viene importato. Un 400 rifiuta l'intera proposta: non viene inviata di nuovo e i suoi elementi vengono conservati in questo browser con le chiavi ed elencati come quelli ignorati. Una proposta illeggibile viene eliminata. La proposta resta nel browser per un tentativo successivo solo in caso di 401, 404, 409, 5xx o errore di rete. L'input vocale disattivato esplicitamente diventa `asr: null`, e narrazione, immagini o video disattivati mentre era configurato un provider utilizzabile diventano `tts: null`, `image: null` o `video: null` (uno slot bloccato da `openmaic.yml` viene lasciato invariato). Questi elementi devono essere riconfigurati manualmente: modelli per fase (in Configurazione dei modelli del corso o `slots` in `openmaic.yml`), impostazioni di ragionamento (`thinking` su uno slot), provider personalizzati di voce e trascrizione e coppia di chiavi di AliDocMind (in `openmaic.yml`; sono conservati nel browser ed elencati con gli elementi ignorati), backend VoxCPM (`options.backend`) e sottosorgenti di ricerca Baidu (si applicano le impostazioni predefinite del server). La disattivazione della ricerca non viene trasferita (arrestava solo la ricerca del corso; chat e agente continuavano a cercare), né viene trasferito un interruttore disattivato soltanto per impostazione predefinita: ogni funzionalità ora opera quando il relativo slot si risolve.
+
+Un'area di lavoro è un proprietario nel senso della [documentazione sulla persistenza](./deployment.mdx#server-side-persistence-postgresql): con la configurazione Docker Compose predefinita (modalità utente singolo) c'è una sola area di lavoro, e in una distribuzione multiutente ogni account autenticato dispone della propria.
+
+<a id="sandbox-execution-experimental" />
+
+### Esecuzione in sandbox (sperimentale)
+
+Il provider di esecuzione condiviso usa lo stesso modello di configurazione di installazione, valori predefiniti e sostituzioni. Configura `sandbox` in `openmaic.yml`; solo un amministratore dell'installazione può sovrascriverla tramite **Impostazioni → Sandbox**. I discenti ordinari non possono leggere o modificare questa configurazione.
+
+```yaml
+sandbox:
+  enabled: true
+  provider: e2b-compatible
+  connectionId: my-installation
+  apiUrl: https://api.e2b.dev
+  domain: e2b.app
+  apiKey: ${SANDBOX_API_KEY}
+  template: your-code-template
+  lifetimeMs: 300000
+  maxActive: 5
+  maxActivePerOwner: 1
+# lock: [sandbox]  # Or add sandbox to your existing lock list
+```
+
+`desktopTemplate` è facoltativo. Una sezione assente è disattivata. Le variabili richiamate mancanti e i valori non validi arrestano l'avvio indicando la relativa posizione (ad esempio `sandbox.apiKey`). Senza un file YAML, le variabili esistenti di connessione e limite `OPENMAIC_SANDBOX_*` forniscono la stessa struttura; un file YAML non usa questi valori come fallback quando omette `sandbox`.
+
+Le modifiche web conservano solo i valori che differiscono dai predefiniti dell'installazione e le chiavi inserite esplicitamente. Salvare un campo con il suo valore di installazione ripristina l'ereditarietà per quel campo senza azzerare le altre sostituzioni. Le chiavi salvate restano vincolate al loro account e agli endpoint. Le chiavi usano la cifratura esistente con il segreto dell'istanza; mantieni `OPENMAIC_SECRET_KEY` stabile tra le repliche. Le chiavi dell'installazione rimangono ereditate, quindi la loro rotazione non lascia una copia obsoleta nel database. `lock: [sandbox]` o `lock: all` rende la pagina di sola lettura ed esclude le impostazioni e chiavi sandbox salvate dall'esecuzione. **Ripristina la configurazione dell'installazione** rimuove le sostituzioni web. Sia il salvataggio sia il ripristino richiedono che tutti gli ambienti siano stati rilasciati o riconciliati e usano scritture con controllo della revisione sotto lo stesso lock del database dell'allocazione sandbox. Completa o rilascia gli ambienti prima delle modifiche a livello di installazione alla connessione o ai blocchi e riavvia tutte le repliche in modo coerente. Le modifiche ai file non sono protette dal controllo delle scritture web.
+
+La configurazione della sandbox è valida per l'intera installazione, separata dall'area di lavoro dei modelli di ogni utente. La chiave di gestione della sandbox non raggiunge mai il browser. La rete delle anteprime e l'archiviazione dei checkpoint sono ancora configurate dall'installazione; salvare questo modulo non verifica la connettività né assegna risorse a pagamento.
+
+Una volta abilitate le sandbox, qualsiasi proprietario ammesso dall'installazione può utilizzarle, inclusi i visitatori anonimi e l'area di lavoro del team condiviso; non è richiesto un ruolo. Ogni proprietario raggiunge soltanto le proprie sandbox, i propri file e le proprie anteprime. Su una distribuzione raggiungibile pubblicamente, abilitare le sandbox consente a ogni visitatore di avviare sandbox a pagamento fino a `maxActivePerOwner` e `maxActive`: proteggila con [`ACCESS_CODE`](#access_code--site-wide-password) o un tuo sistema di accesso, mantieni bassi i limiti e `lifetimeMs` e imposta un budget presso il provider delle sandbox.
+
+### allowUserKeys
+
+```yaml
+allowUserKeys: false
+```
+
+`allowUserKeys` (predefinito `true`) determina se gli utenti possono aggiungere provider, chiavi e Token Plan propri. Con `false`, gli utenti scelgono solo tra i provider dichiarati da `openmaic.yml`, per gli slot non bloccati: Token Plan e aggiunta di servizi non vengono mostrati, e i provider aggiunti in precedenza da un'area di lavoro non vengono più utilizzati. Le intestazioni dei provider e i campi delle richieste deprecati restituiscono HTTP 400 indipendentemente da questa impostazione. Una distribuzione multiutente che paga per tutto l'utilizzo di solito la imposta e blocca gli slot che vuole mantenere fissi.
+
+### allowAccountPlans
+
+```yaml
+allowAccountPlans: false
+```
+
+`allowAccountPlans` (predefinito `true`) determina se vengono offerti i piani integrati basati su account (come Olive o Piano ChatGPT). Impostarlo a `false` nasconde e disabilita questi piani basati su account pur mantenendo `allowUserKeys` attivo, affinché le aree di lavoro possano ancora usare le proprie chiavi API (BYOK) e i Token Plan basati su chiave.
+
+<a id="secrets-and-openmaic_secret_key" />
+
+### Segreti e OPENMAIC_SECRET_KEY
+
+- Le chiavi in `openmaic.yml` provengono dall'ambiente tramite `${VAR}`. Non vengono mai conservate nel database né inviate al browser.
+- Le chiavi inserite da un'area di lavoro nelle impostazioni dei modelli vengono conservate nel database, cifrate con AES-256-GCM tramite il segreto dell'istanza `OPENMAIC_SECRET_KEY`.
+- Quando `OPENMAIC_SECRET_KEY` non è impostato, il server crea al primo utilizzo un segreto casuale in `data/instance-secret.key` (nel volume `openmaic-data` con Docker Compose) e da allora usa quello.
+
+Conserva il segreto insieme ai backup del database: le chiavi salvate con un segreto perso o modificato non possono essere lette e devono essere inserite nuovamente (le impostazioni dei modelli le contrassegnano). Imposta esplicitamente `OPENMAIC_SECRET_KEY` quando più di un'istanza condivide il database o quando il server non ha una cartella dei dati persistente (un container senza il volume dei dati); funziona qualsiasi stringa, ad esempio l'output di `openssl rand -base64 32`.
+
+In sua assenza, una cartella dei dati che non sopravvive al riavvio (container senza volume, disco effimero) comporta un nuovo segreto a ogni avvio, e più repliche ne generano ciascuna uno proprio; in una cartella di lavoro di sola lettura non si può creare alcun segreto, e il salvataggio di una chiave nelle impostazioni dei modelli fallisce. All'avvio il server avvisa quando `OPENMAIC_SECRET_KEY` non è impostato e la cartella dei dati non è scrivibile, e quando il database conserva chiavi cifrate con un segreto diverso da quello corrente (ad esempio perché `data/instance-secret.key` è stato perso); si avvia comunque.
+
+```bash
+OPENMAIC_SECRET_KEY=...        # instance secret for keys saved in the model settings
+OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # optional: another path for openmaic.yml
+```
+
+<a id="what-workspaces-may-add" />
+
+### Cosa possono aggiungere le aree di lavoro
+
+I provider di `openmaic.yml` possono essere qualsiasi cosa accettata dallo schema. I provider aggiunti da un'area di lavoro nelle impostazioni dei modelli sono più limitati, perché endpoint e chiave vengono inseriti da un utente dell'app web:
+
+- Amazon Bedrock non viene offerto: firmerebbe con le credenziali AWS del server stesso.
+- Nessun `proxy` e nessuna coppia di chiavi (`credentials`): i preset che si autenticano con una coppia di chiavi, come AliDocMind, sono riservati alla configurazione dell'installazione.
+- Un `baseUrl` personalizzato è consentito solo per i preset che offrono la chat, e un provider dotato di esso serve solo slot di chat. L'URL non deve contenere credenziali, una stringa di query o un frammento, e deve risolversi in un indirizzo pubblico a meno che il server imposti `ALLOW_LOCAL_NETWORKS=true`. Le relative richieste non seguono reindirizzamenti.
+- I server di modelli locali (Ollama, Lemonade) devono indicare il proprio endpoint anziché usare il valore predefinito `localhost` del preset.
+- I servizi self-hosted multimediali, di ricerca e di documenti (VoxCPM2, FunASR, voce e immagini Lemonade, ComfyUI, SearXNG, MinerU self-hosted) vengono eseguiti sulla rete del server stesso e sono riservati alla configurazione dell'installazione.
+- I provider disattivati dall'amministratore con `<CAP>_<VENDOR>_ENABLED=false` ([Disattivare un provider](#turning-a-provider-off)) non vengono offerti.
+- Un'area di lavoro non può dichiarare un ID provider già dichiarato da `openmaic.yml`.
+
+Una distribuzione che vuole consentire agli utenti di raggiungere servizi interni dichiara quei provider in `openmaic.yml`.
+
+<a id="api-clients-and-deprecated-request-fields" />
+
+### Client API e campi delle richieste deprecati
+
+Nella 1.7.0 i campi di connessione sottostanti restituiscono HTTP 400 con istruzioni di migrazione, indipendentemente da `allowUserKeys`. Usa gli slot per le chiamate normali e `provider` per verificare i provider salvati. Una richiesta PDF può ancora selezionare un analizzatore locale come `unpdf`. Le impostazioni di ragionamento per singola richiesta e le selezioni delle sottosorgenti Baidu vengono ignorate.
+
+| Rotta | Campi ritirati |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (solo remoti) |
+
+Le richieste di generazione non devono più contenere chiavi o scelte dei modelli: le chiamate API senza browser come `/api/generate-classroom` si risolvono tramite gli stessi slot dell'app web, per l'area di lavoro del chiamante.
+
+A partire dalla versione 1.6.0, le richieste con intestazioni deprecate del provider come `x-model` o `x-api-key` restituiscono HTTP 400. Rimuovi le intestazioni e configura il provider e gli slot mediante le impostazioni dei modelli o `openmaic.yml`. Usa `/api/generate-classroom/capabilities` per rilevare le funzionalità di generazione dei corsi e `/api/health` per il valore di concorrenza delle scene precedentemente restituito da `/api/server-providers`. L'endpoint `/api/health` ignora le intestazioni deprecate dei provider affinché i controlli di funzionamento continuino a operare.
+
+<a id="migrating-from-the-legacy-configuration" />
+
+### Migrazione dalla configurazione precedente
+
+A partire dalla versione 1.6.0, all'avvio i nomi delle impostazioni precedenti dei provider rilevate vengono registrati con livello di errore, poi il server prosegue. Un'area di lavoro senza configurazione salvata o modello configurato può usare la procedura di primo avvio. Per migrare i provider gestiti dall'amministratore, dichiara questi ultimi e le relative assegnazioni in `openmaic.yml` come segue.
+
+| Impostazione precedente | `openmaic.yml` |
+| --- | --- |
+| Variabili dei provider (`OPENAI_API_KEY`, `TTS_MINIMAX_API_KEY`, …) e `server-providers.yml` | Provider dell'installazione (in sola lettura nelle impostazioni dei modelli). L'ID provider è l'ID del preset, che corrisponde all'ID precedente del provider tranne per ricerca web MiniMax (`minimax-search`), ricerca web Doubao (`doubao-search`) e immagini Lemonade (`lemonade-image`) |
+| `<PREFIX>_MODELS` | Il campo `models` del provider |
+| `DEFAULT_MODEL` | Imposta un predefinito modificabile dall'area di lavoro in `slots.llm`. Imposta `slots.agent: null` per mantenere l'agente disattivato. |
+| `MODEL_FALLBACK` | Imposta `slots.llm.fallback` quando dichiari il modello primario in `slots.llm.model`. |
+| Il primo provider TTS, ASR, immagini, video e documenti configurato e la ricerca web nel precedente ordine di priorità | Assegna esplicitamente ciascun provider sotto `slots`. Usa `slots.image` per il provider precedentemente scelto da `DEFAULT_IMAGE_PROVIDER`. |
+| `MODEL_ROUTES` | Riscrivi come slot le selezioni per fase (vedi sotto) |
+| `<CAP>_<VENDOR>_ENABLED=false` | Invariato: l'interruttore supportato, vedi [Disattivare un provider](#turning-a-provider-off) |
+| `server-providers.yml` `<section>.<id>.enabled: false` | Ritirato nella 1.7.0. Imposta la variabile per ciascun provider indicato in [Disattivare un provider](#turning-a-provider-off), ad es. `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Trasferisci prima ogni voce del file, poi elimina il file. Una voce lasciata al suo posto si applica ancora e viene registrata con livello di errore all'avvio. Con il file ancora presente, un provider che disattiva torna disponibile solo con un `…_ENABLED=true` esplicito |
+
+Le variabili dei provider e `server-providers.yml` non assegnano più automaticamente i modelli né forniscono le credenziali. Mantieni le variabili d'ambiente richiamate come `${VAR}` nel nuovo file. `<CAP>_<VENDOR>_ENABLED=false` continua ad applicarsi; `enabled: false` in `server-providers.yml` è ritirato (vedi la tabella).
+
+**Variabili d'ambiente.** Prima:
+
+```bash
+OPENAI_API_KEY=sk-...
+ANTHROPIC_API_KEY=sk-ant-...
+DEFAULT_MODEL=openai:gpt-5.5
+MODEL_FALLBACK=anthropic:claude-sonnet-4-6
+IMAGE_OPENAI_MODELS=gpt-image-2
+TTS_MINIMAX_API_KEY=...
+TTS_MINIMAX_MODELS=speech-2.8-turbo
+ASR_OPENAI_API_KEY=sk-...
+ASR_OPENAI_MODELS=whisper-1
+VIDEO_SEEDANCE_API_KEY=...
+VIDEO_SEEDANCE_MODELS=doubao-seedance-2-0-mini-260615
+TAVILY_API_KEY=tvly-...
+```
+
+Dopo (le chiavi restano nell'ambiente):
+
+```yaml title="openmaic.yml"
+providers:
+  openai:
+    preset: openai
+    apiKey: ${OPENAI_API_KEY}
+  anthropic:
+    preset: anthropic
+    apiKey: ${ANTHROPIC_API_KEY}
+  openai-image:
+    preset: openai-image
+    apiKey: ${OPENAI_API_KEY}
+    models: [gpt-image-2]
+  minimax-tts:
+    preset: minimax-tts
+    apiKey: ${TTS_MINIMAX_API_KEY}
+    models: [speech-2.8-turbo]
+  openai-whisper:
+    preset: openai-whisper
+    apiKey: ${ASR_OPENAI_API_KEY}
+    models: [whisper-1]
+  seedance:
+    preset: seedance
+    apiKey: ${VIDEO_SEEDANCE_API_KEY}
+    models: [doubao-seedance-2-0-mini-260615]
+  tavily:
+    preset: tavily
+    apiKey: ${TAVILY_API_KEY}
+
+slots:
+  llm:
+    model: openai:gpt-5.5
+    fallback: anthropic:claude-sonnet-4-6
+  agent: null
+  image: openai-image:gpt-image-2
+  tts: minimax-tts:speech-2.8-turbo
+  asr: openai-whisper:whisper-1
+  video: seedance:doubao-seedance-2-0-mini-260615
+  webSearch: tavily
+```
+
+L'esempio riutilizza `OPENAI_API_KEY` per chat e generazione di immagini, come faceva il precedente fallback delle immagini OpenAI. Se le immagini disponevano di una propria chiave o endpoint, impostali in `openai-image` usando `IMAGE_OPENAI_API_KEY` o `IMAGE_OPENAI_BASE_URL`. Per ogni slot multimediale che seleziona un modello, copia nel riferimento dello slot il modello esatto utilizzato dall'installazione precedente.
+
+Dopo aver copiato gli elenchi dei modelli nello YAML, rimuovi le vecchie variabili `*_MODELS` insieme a `DEFAULT_MODEL` e `MODEL_FALLBACK`. Le variabili dei provider possono rimanere come origine dei riferimenti `${VAR}`. Un `<PREFIX>_BASE_URL` diventa il `baseUrl` del provider (`OPENAI_BASE_URL` → `baseUrl` sotto `openai`; scrivi l'URL o `${OPENAI_BASE_URL}` mentre la variabile rimane impostata), e `<PREFIX>_MODELS` diventa il suo elenco `models`. Come per il `DEFAULT_MODEL` migrato, il `llm` scritto qui è un valore predefinito del server che le aree di lavoro possono modificare; aggiungi `lock: [llm]` per fissarlo per tutti. A differenza della migrazione precedente, `agent` ora segue `llm`: scrivi `agent: null` per mantenere disattivato l'agente dell'area di lavoro.
+
+**server-providers.yml.** Prima:
+
+```yaml title="server-providers.yml"
+providers:
+  azure:
+    apiKey: ...
+    baseUrl: https://YOUR-RESOURCE.openai.azure.com/openai
+    models: [my-deployment]
+pdf:
+  alidocmind:
+    accessKeyId: ...
+    accessKeySecret: ...
+web-search:
+  searxng:
+    baseUrl: http://searxng:8080
+```
+
+Dopo:
+
+```yaml title="openmaic.yml"
+providers:
+  azure:
+    preset: azure
+    apiKey: ${AZURE_OPENAI_API_KEY}
+    baseUrl: https://YOUR-RESOURCE.openai.azure.com/openai
+    models: [my-deployment]
+  alidocmind:
+    preset: alidocmind
+    credentials:
+      accessKeyId: ${ALIDOCMIND_ACCESS_KEY_ID}
+      accessKeySecret: ${ALIDOCMIND_ACCESS_KEY_SECRET}
+  searxng:
+    preset: searxng
+    baseUrl: http://searxng:8080
+
+slots:
+  llm: azure:my-deployment
+  document: alidocmind
+  webSearch: searxng
+```
+
+Ogni sezione di `server-providers.yml` diventa provider con il preset corrispondente (`providers` → preset di chat, `tts`, `asr`, `pdf` → documenti, `image`, `video`, `web-search`), e `accessKeyId`/`accessKeySecret` vengono spostati sotto `credentials`.
+
+**MODEL_ROUTES.** Le rotte per fase non corrispondono uno a uno agli slot, quindi non vengono convertite automaticamente. Riscrivi ogni rotta come lo slot a cui appartiene la fase:
+
+| Fase `MODEL_ROUTES` | Slot |
+| --- | --- |
+| `web-search-query-rewrite` | `course.research` |
+| `scene-outlines-stream` | `course.outline` |
+| `agent-profiles` | `course.agents` |
+| `scene-content` | `course.content` |
+| `scene-content:slide`, `:quiz`, `:interactive`, `:pbl` | `course.content.slide`, `.quiz`, `.interactive`, `.pbl` |
+| `scene-actions` | `course.actions` |
+| `chat-adapter`, `quiz-grade`, `pbl-v2-runtime` e le sue varianti `:instructor`, `:open-task`, `:evaluate`, `:simulator` | `classroom` |
+| `generate-classroom` | `llm` |
+| `maic-agent-driver` | `agent` |
+| `conversation-title` | `agent.title` |
+| `material-chapters` | `material.chapters` |
+| `pbl-chat`, `maic-agent` | Nessuno: queste fasi sono state rimosse. Eliminale |
+
+Più fasi condividono uno slot: assegna allo slot l'unico modello che devono usare. Il `thinking` di una rotta passa al `thinking` dello slot e, per una rotta `maic-agent-driver`, `api` e `contextWindow` passano allo slot `agent`. Prima:
+
+```bash
+DEFAULT_MODEL=openai:gpt-5.5
+MODEL_ROUTES='{"scene-outlines-stream":"anthropic:claude-sonnet-4-6","scene-content:slide":{"model":"openai:gpt-5.4","thinking":{"effort":"low"}},"maic-agent-driver":{"model":"openai:gpt-5.5","api":"openai-completions"}}'
+```
+
+Dopo:
+
+```yaml title="openmaic.yml"
+providers:
+  openai:
+    preset: openai
+    apiKey: ${OPENAI_API_KEY}
+  anthropic:
+    preset: anthropic
+    apiKey: ${ANTHROPIC_API_KEY}
+
+slots:
+  llm: openai:gpt-5.5
+  course.outline: anthropic:claude-sonnet-4-6
+  course.content.slide:
+    model: openai:gpt-5.4
+    thinking: { effort: low }
+  agent:
+    model: openai:gpt-5.5
+    api: openai-completions
+```
+
+Quando esiste `openmaic.yml`, le variabili dei provider non configurano nulla autonomamente: un provider TTS, immagini, documenti o ricerca web che disponeva soltanto delle sue variabili (`TTS_MINIMAX_API_KEY`, `IMAGE_SEEDREAM_API_KEY`, `PDF_MINERU_BASE_URL`, `TAVILY_API_KEY`, …) non viene più utilizzato e le altre funzionalità non ricevono alcun provider predefinito. Dichiara ogni provider che usi sotto `providers` e assegna `tts`, `image`, `document`, `webSearch` (e `asr`, `video`) in `slots`, come nell'esempio precedente delle variabili d'ambiente; uno slot di un'altra funzionalità lasciato senza assegnazione resta non configurato a meno che un'area di lavoro lo assegni nelle impostazioni dei modelli.
+
+Quindi rimuovi `MODEL_ROUTES`, `DEFAULT_MODEL` e `MODEL_FALLBACK`.
+
+**Docker.** Monta il file accanto all'app e conserva le chiavi in `.env.local`:
+
+```yaml
+services:
+  openmaic:
+    volumes:
+      - ./openmaic.yml:/app/openmaic.yml:ro
+```
+
+<a id="access_code--site-wide-password" />
+
+## ACCESS_CODE — password per l'intero sito
+
+Per le distribuzioni condivise, come demo interne o aule, imposta un codice di accesso affinché i visitatori debbano inserire una password prima di poter vedere l'app:
+
+```bash
+ACCESS_CODE=your-secret-code
+```
+
+Usa un valore casuale lungo (almeno 16 caratteri): questo codice è l'unico segreto che protegge l'installazione. Il codice viene memorizzato in un token firmato conservato per 7 giorni in un cookie HTTP-only; la durata viene imposta lato server, quindi i visitatori si autenticano nuovamente dopo la scadenza. La verifica è soggetta a limiti di frequenza solo quando `TRUST_PROXY_HEADERS=true` è impostato dietro un proxy fidato che sovrascrive `x-forwarded-for` / `x-real-ip`: ogni client dispone di 10 tentativi per 60 secondi, e una verifica riuscita azzera il contatore di quel client. Senza un proxy fidato l'app non può attribuire una richiesta a un client, quindi non c'è limitazione; fai affidamento su lunghezza e casualità del codice. Lascialo vuoto per disabilitare il controllo degli accessi.
+
+<a id="feature-flags" />
+
+## Flag delle funzionalità
+
+I flag delle funzionalità accettano `true` o `1`; salvo diversa indicazione, tutti gli altri valori sono trattati come disattivati. I flag `NEXT_PUBLIC_*` vengono inseriti nel client al momento della compilazione, quindi modificarli richiede una nuova compilazione:
+
+```bash
+# MAIC Editor (classroom editor)
+NEXT_PUBLIC_MAIC_EDITOR_ENABLED=true
+
+# PPT and Interactive courseware references in Pi playback (build-time; editor references are separate)
+NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED=true
+
+# Show the video export entry point
+NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
+
+# Docs site opened from the account menu (default: /docs on the same origin)
+NEXT_PUBLIC_DOCS_URL=https://docs.example.com
+```
+
+La chat dell'aula viene sempre eseguita su Pi, che richiede un modello con chiamata degli strumenti (funzioni): selezionane uno per **Aula** in **Configurazione dei modelli del corso**, oppure imposta lo slot `classroom` (o lo slot `llm` da cui eredita) in `openmaic.yml`. Per Gemini usa il preset nativo `google` anziché l'endpoint Google compatibile con OpenAI. Pi rifiuta prima dell'inferenza un modello che il catalogo integrato indica come privo di chiamata degli strumenti, con `400 MODEL_CONFIG_INVALID` (`reason: tool_calling_required`), e **Configurazione dei modelli del corso** indica il requisito sullo slot dell'aula.
+
+La vecchia chat d'aula con grafo di coordinamento è stata rimossa e `NEXT_PUBLIC_PI_CHAT_ENABLED` non seleziona più un percorso di chat. Rimuovila dalla configurazione: una compilazione di produzione accetta soltanto un valore non impostato, una stringa vuota, `true` o `1` (corrispondenza esatta), e fallisce con istruzioni di migrazione per qualsiasi altro valore. Con Docker Compose il file `env_file` (`.env.local`) del servizio fornisce valori di esecuzione, non argomenti di compilazione.
+
+Tutte le variabili `NEXT_PUBLIC_*` precedenti sono flag di compilazione. Le distribuzioni Docker devono passarle anche come argomenti di compilazione; impostarle solo come variabili d'ambiente del container in esecuzione non è sufficiente.
+
+<a id="other-server-options" />
+
+## Altre opzioni del server
+
+Le seguenti opzioni del server possono essere configurate anche mediante variabili d'ambiente:
+
+```bash
+# Parallel scene-content generation; 0 or unset means sequential
+PARALLEL_SCENE_CONCURRENCY=3
+
+# Allow localhost and private-network addresses; self-hosted/private deployments only
+ALLOW_LOCAL_NETWORKS=true
+
+# Optional MP4 rendering service
+RENDER_SERVICE_URL=http://render-service:9000
+# Optional at runtime for multiple replicas. DNS must list their individual IPs.
+# Leave unset to dispatch to RENDER_SERVICE_URL alone.
+# RENDER_SERVICE_PODS_URL=http://render-pods:9000
+
+# Logging and reasoning
+LOG_LEVEL=info
+LOG_FORMAT=pretty
+LLM_THINKING_DISABLED=false
+
+# Stop sending the generic chat_template_kwargs thinking switch for models
+# missing from the built-in catalogue; for gateways whose upstream rejects it
+# OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS=off
+```
+
+I modelli non presenti nel catalogo integrato ricevono un interruttore generico in stile vLLM `chat_template_kwargs.enable_thinking` ogni volta che un chiamante indica esplicitamente la modalità di ragionamento: il coordinatore dell'aula lo fa per mantenere la rapidità delle risposte. Alcuni gateway compatibili con OpenAI inoltrano il parametro a un servizio a monte che lo rifiuta, e ogni domanda in aula fallisce quindi con un errore del servizio a monte. Imposta `OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS=off` per non inviare più l'interruttore a quei backend.
+
+<a id="legacy-provider-environment-variables" />
+
+## Variabili d'ambiente precedenti dei provider
+
+Queste tabelle di riferimento descrivono i nomi precedenti ai fini della migrazione. Dichiara provider e slot in `openmaic.yml` e usa riferimenti `${VAR}` per i valori conservati nell'ambiente.
+
+<a id="llm-providers" />
+
+### Provider LLM
+
+I provider cloud generalmente usano tre variabili d'ambiente: una chiave API, un URL di base e un elenco di modelli. La chiave API è di solito obbligatoria; URL di base ed elenco di modelli sono facoltativi. Azure OpenAI richiede un endpoint della risorsa, mentre Ollama e Lemonade non richiedono una chiave API.
+
+```bash
+OPENAI_API_KEY=sk-...
+OPENAI_BASE_URL=                # optional base URL override
+OPENAI_MODELS=                  # optional model allowlist (comma-separated)
+```
+
+Prefissi dei provider supportati:
+
+| Prefisso | Provider |
+| ------------------ | --------------------------------------------- |
+| `OPENAI_` | OpenAI |
+| `AZURE_OPENAI_` | Azure OpenAI |
+| `ANTHROPIC_` | Anthropic |
+| `GOOGLE_` | Google Gemini |
+| `DEEPSEEK_` | DeepSeek |
+| `QWEN_` | Alibaba Qwen |
+| `KIMI_` | Moonshot Kimi |
+| `MINIMAX_` | MiniMax (endpoint compatibile con Anthropic per impostazione predefinita) |
+| `GLM_` | Zhipu GLM |
+| `SILICONFLOW_` | SiliconFlow |
+| `DOUBAO_` | Doubao (ByteDance) |
+| `OPENROUTER_` | OpenRouter |
+| `GROK_` | xAI Grok |
+| `TENCENT_` | Tencent Hunyuan |
+| `TENCENT_HUNYUAN_` | Tencent Hunyuan (alias) |
+| `XIAOMI_` | Xiaomi MiMo |
+| `MIMO_` | Xiaomi MiMo (alias) |
+| `OLLAMA_` | Ollama (locale) |
+| `LEMONADE_` | Lemonade (locale) |
+
+Azure OpenAI usa il nome della distribuzione come ID del modello:
+
+```bash
+AZURE_OPENAI_API_KEY=...
+AZURE_OPENAI_BASE_URL=https://YOUR-RESOURCE.openai.azure.com/openai
+AZURE_OPENAI_MODELS=your-deployment-name
+```
+
+Per collegare un altro servizio LLM compatibile con OpenAI, dichiara un provider `openai-compatible` con il suo `baseUrl` e `models` in `openmaic.yml`, oppure aggiungine uno con **Aggiungi provider** sotto **Impostazioni → Servizi di modelli → LLM**.
+
+Per l'interazione in aula con Gemini usa il preset nativo `google`: aggiungi Google in **Impostazioni → Servizi di modelli** e selezionalo per **Aula** in **Configurazione dei modelli del corso**. Pi rifiuta l'endpoint ufficiale Google compatibile con OpenAI (`https://generativelanguage.googleapis.com/v1beta/openai`) con indicazioni per la migrazione; il supporto compatibile per la chiamata degli strumenti è seguito in [#1556](https://github.com/THU-MAIC/OpenMAIC/issues/1556). Questo controllo riconosce soltanto tale endpoint ufficiale e non può individuare il servizio a monte dietro gateway di terze parti arbitrari.
+
+<a id="local-models-ollama-and-lemonade" />
+
+### Modelli locali (Ollama e Lemonade)
+
+Ollama e Lemonade non richiedono una chiave API. Inserisci l'URL di base del servizio locale nella configurazione del server affinché superi la convalida SSRF:
+
+```bash
+OLLAMA_BASE_URL=http://localhost:11434/v1
+# LEMONADE_BASE_URL=http://localhost:13305/v1
+```
+
+Per limitare i modelli disponibili usa `OLLAMA_MODELS` o `LEMONADE_MODELS` come elenco di modelli autorizzati.
+
+<a id="tts-providers" />
+
+### Provider di sintesi vocale (TTS)
+
+I provider TTS lato server usano `TTS_<PROVIDER>_API_KEY` e facoltativamente `TTS_<PROVIDER>_BASE_URL`.
+
+```bash
+# Doubao TTS (Volcengine Seed-TTS, native MP3)
+TTS_DOUBAO_API_KEY=appId:accessKey
+TTS_DOUBAO_BASE_URL=       # optional override
+
+# Qwen TTS
+TTS_QWEN_API_KEY=
+TTS_QWEN_BASE_URL=         # optional override
+
+# Xiaomi MiMo TTS
+TTS_XIAOMI_API_KEY=
+TTS_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
+
+# DeepSeek TTS
+TTS_DEEPSEEK_API_KEY=
+TTS_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+
+# Any OpenAI-compatible TTS endpoint
+TTS_OPENAI_API_KEY=
+TTS_OPENAI_BASE_URL=
+
+# VoxCPM2 (self-hosted TTS with voice cloning; see the dedicated VoxCPM2 page)
+TTS_VOXCPM_BASE_URL=http://localhost:8000
+```
+
+I prefissi TTS supportati comprendono `TTS_OPENAI_`, `TTS_AZURE_`, `TTS_GLM_`, `TTS_QWEN_`, `TTS_MINIMAX_`, `TTS_DOUBAO_`, `TTS_ELEVENLABS_`, `TTS_GOOGLE_`, `TTS_VOXCPM_`, `TTS_XIAOMI_`, `TTS_DEEPSEEK_` e `TTS_LEMONADE_`. Lemonade TTS locale e VoxCPM2 non richiedono una chiave API. La sintesi vocale nativa del browser non richiede configurazione del server.
+
+Gli amministratori possono disattivare forzatamente un provider TTS sul server con `TTS_<PROVIDER>_ENABLED=false`. Consulta la sezione dedicata a [VoxCPM2](./voxcpm.mdx) per la sintesi vocale self-hosted e la clonazione della voce.
+
+Per i servizi TTS self-hosted lenti o eseguiti solo su CPU (come Kokoro o VoxCPM), le operazioni di sintesi per frasi di narrazione più lunghe possono superare il timeout predefinito per richiesta di 30 secondi (`30000` ms). Gli amministratori possono configurare `TTS_REQUEST_TIMEOUT_MS` (ad es. `TTS_REQUEST_TIMEOUT_MS=120000` o `300000`) in `.env.local` per consentire tempi di sintesi adeguati ed evitare errori di timeout.
+
+Per usare un altro endpoint TTS compatibile con OpenAI, dichiara un provider `openai-tts` con quel `baseUrl` in `openmaic.yml` e assegnagli lo slot `tts`. Le aree di lavoro non possono aggiungere endpoint TTS personalizzati nelle impostazioni dei modelli.
+
+<a id="asr-speech-to-text" />
+
+### ASR (riconoscimento vocale)
+
+```bash
+# OpenAI Whisper
+ASR_OPENAI_API_KEY=
+ASR_OPENAI_BASE_URL=       # optional override
+
+# Qwen ASR
+ASR_QWEN_API_KEY=
+ASR_QWEN_BASE_URL=         # optional override
+
+# Xiaomi MiMo ASR
+ASR_XIAOMI_API_KEY=
+ASR_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
+
+# DeepSeek ASR
+ASR_DEEPSEEK_API_KEY=
+ASR_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+
+# Azure ASR
+ASR_AZURE_API_KEY=
+ASR_AZURE_BASE_URL=https://{region}.api.cognitive.microsoft.com
+
+# FunASR (local, no key required)
+ASR_FUNASR_BASE_URL=http://localhost:8000/v1
+
+# Lemonade ASR (local, no key required)
+ASR_LEMONADE_BASE_URL=http://localhost:13305/v1
+```
+
+Avvia il servizio FunASR compatibile con OpenAI mediante `funasr-server --device cuda`. Accetta file WAV caricati su `/v1/audio/transcriptions` e offre SenseVoiceSmall, Paraformer e Fun-ASR-Nano mediante il selettore dei modelli.
+
+Il riconoscimento vocale nativo del browser non richiede configurazione del server.
+
+Per usare un altro endpoint ASR compatibile con OpenAI, dichiaralo in `openmaic.yml` con il preset `openai-whisper` e il suo `baseUrl`, quindi assegnagli lo slot `asr`. Le aree di lavoro non possono aggiungere endpoint ASR personalizzati nelle impostazioni dei modelli:
+
+```yaml title="openmaic.yml"
+providers:
+  my-asr:
+    preset: openai-whisper
+    apiKey: ${MY_ASR_API_KEY}
+    baseUrl: https://asr.example.com/v1
+
+slots:
+  asr: my-asr:whisper-1
+```
+
+<a id="image-generation-providers" />
+
+### Provider di generazione delle immagini
+
+I provider di generazione delle immagini usano `IMAGE_<PROVIDER>_API_KEY` e facoltativamente `IMAGE_<PROVIDER>_BASE_URL`. I prefissi supportati comprendono:
+
+`IMAGE_OPENAI_`, `IMAGE_SEEDREAM_`, `IMAGE_QWEN_IMAGE_`, `IMAGE_NANO_BANANA_`, `IMAGE_MINIMAX_`, `IMAGE_GLM_` e `IMAGE_LEMONADE_`.
+
+GLM Image (Zhipu CogView) genera immagini con i modelli CogView (`cogview-3-flash`, `cogview-4`):
+
+```yaml title="openmaic.yml"
+providers:
+  glm-image-service:
+    preset: glm-image
+    apiKey: ${IMAGE_GLM_API_KEY}
+    # Optional:
+    baseUrl: https://open.bigmodel.cn/api/paas/v4
+
+slots:
+  image: glm-image-service:cogview-3-flash
+```
+
+Oppure configura tramite variabili d'ambiente:
+
+```bash
+IMAGE_GLM_API_KEY=
+# Optional:
+IMAGE_GLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4
+```
+
+Lemonade è un servizio locale e non richiede una chiave:
+
+```bash
+IMAGE_LEMONADE_BASE_URL=http://localhost:13305/v1
+```
+
+ComfyUI Image non richiede una chiave API. Viene eseguito sulla tua rete, perciò viene configurato dall'installazione: dichiaralo in `openmaic.yml` con l'indirizzo del tuo server ComfyUI e assegnagli lo slot `image`.
+
+```yaml title="openmaic.yml"
+providers:
+  comfyui:
+    preset: comfyui-image
+    baseUrl: http://host.docker.internal:8188
+
+slots:
+  image: comfyui
+```
+
+Inserisci i JSON dei workflow esportati in formato API nella cartella `public/` di OpenMAIC. Usa nomi file corrispondenti a `comfyui-*.json` o contenenti `workflow`; OpenMAIC rileva automaticamente questi file e li offre come workflow. Con Docker, aggiungi il workflow prima di compilare l'immagine o monta un singolo file di workflow in `/app/public/` nel container. Poiché il provider è dichiarato dall'installazione, un server ComfyUI sull'host o su una rete privata non necessita di `ALLOW_LOCAL_NETWORKS`. Per i titoli dei nodi richiesti nel workflow e la procedura di esportazione in formato API, consulta [ComfyUI Image](./comfyui.mdx).
+
+<a id="video-generation-providers" />
+
+### Provider di generazione dei video
+
+I provider di generazione dei video usano `VIDEO_<PROVIDER>_API_KEY` e facoltativamente `VIDEO_<PROVIDER>_BASE_URL`. I prefissi supportati comprendono:
+
+`VIDEO_SEEDANCE_`, `VIDEO_KLING_`, `VIDEO_SORA_` e `VIDEO_MINIMAX_`.
+
+<a id="document-and-media-parsing" />
+
+### Analisi dei documenti e contenuti multimediali
+
+I formati esatti dei materiali dei corsi dipendono dall'analizzatore selezionato. OpenMAIC attualmente supporta testo, PDF, documenti Office, immagini e alcuni formati audio/video; i formati e le funzionalità supportati variano secondo il provider.
+
+```bash
+# MinerU self-hosted
+PDF_MINERU_BASE_URL=http://localhost:8888
+
+# Optional backend for self-hosted MinerU
+PDF_MINERU_BACKEND=pipeline
+
+# Optional, read at runtime: total PDF page limit / pages per chunk / concurrent requests.
+# Defaults: 1000 / 50 / 4; positive integers only. Applies to self-hosted PDF parsing.
+# CHUNK_PAGES also sets the length threshold for chapter recognition in PDF, Word and PPT.
+PDF_MINERU_MAX_PAGES=1000
+PDF_MINERU_CHUNK_PAGES=50
+PDF_MINERU_CHUNK_CONCURRENCY=4
+
+# MinerU Cloud
+PDF_MINERU_CLOUD_API_KEY=
+PDF_MINERU_CLOUD_BASE_URL=https://mineru.net/api/v4
+
+# AliDocMind (uses Alibaba Cloud AccessKey, not a separate API key)
+ALIDOCMIND_ACCESS_KEY_ID=
+ALIDOCMIND_ACCESS_KEY_SECRET=
+ALIDOCMIND_BASE_URL=       # optional override
+
+# MiniCPM-OCR (hosted API by default)
+PDF_MINICPM_OCR_API_KEY=
+# Optional. Leave it commented to use the hosted default
+# (https://api.modelbest.cn/v1). A self-hosted MiniCPM-OCR web demo serves the
+# same routes under /api and usually needs no key.
+# PDF_MINICPM_OCR_BASE_URL=http://127.0.0.1:8966/api
+
+# DeepSeek OCR (uses a DeepSeek API key)
+PDF_DEEPSEEK_OCR_API_KEY=
+PDF_DEEPSEEK_OCR_BASE_URL=https://api.deepseek.com/v1
+```
+
+`unpdf` è integrato in OpenMAIC e supporta l'analisi di base dei PDF. Per documenti Office, immagini e materiali che richiedono OCR o analisi di tabelle, formule o impaginazione, seleziona un provider compatibile tra MinerU, AliDocMind, MiniCPM-OCR e DeepSeek OCR.
+
+DeepSeek OCR (`deepseek-ocr`) supporta PDF, DOC, DOCX, PPT, PPTX, PNG, JPEG, WebP, GIF e BMP, fino a 100 MiB e 1.000 pagine per file; il servizio limita una richiesta a 180 secondi. Restituisce Markdown con titoli, tabelle HTML ed equazioni LaTeX. Le figure vengono ritagliate da PDF e immagini; i file Word e PowerPoint restituiscono soltanto testo.
+
+L'analisi documentale AliDocMind supporta PDF, DOCX, PPTX, XLSX e PNG, JPG/JPEG, BMP e GIF. MiniCPM-OCR analizza PDF e PNG, JPG/JPEG, BMP e WebP. I materiali audio e video sono attualmente supportati soltanto tramite AliDocMind: MP4, MOV, AVI, MKV e WMV per video; MP3, WAV e AAC per audio. M4A non è supportato.
+
+<a id="web-search" />
+
+### Ricerca web
+
+Configura Tavily, Exa, Firecrawl, Jina AI, Bocha, SearXNG o MiniMax:
+
+```bash
+TAVILY_API_KEY=
+TAVILY_BASE_URL=           # optional override
+
+EXA_API_KEY=
+EXA_BASE_URL=https://api.exa.ai  # optional override
+
+FIRECRAWL_API_KEY=
+FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # optional override
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # optional override
+
+BOCHA_API_KEY=
+BOCHA_BASE_URL=            # optional override
+
+# Self-hosted SearXNG, no API key required
+SEARXNG_BASE_URL=
+
+WEB_SEARCH_MINIMAX_API_KEY=
+WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # optional override
+```
+
+SearXNG non richiede una chiave API. La ricerca web non ha un interruttore per ciascuna generazione: viene eseguita ogni volta che lo slot `webSearch` dell'area di lavoro si risolve, e disattivarla (`webSearch: null` in `openmaic.yml`, oppure tramite l'interruttore della ricerca in **Impostazioni → Configurazione dei modelli del corso**) influisce sulle generazioni successive di quell'area di lavoro. La ricerca web Grok viene fornita tramite lo strumento di ricerca dell'LLM Grok, non da un provider di ricerca web autonomo.
+
+### server-providers.yml
+
+Ritirato. I provider sono passati a `openmaic.yml` nella versione 1.6.0 e nella 1.7.0 vengono ritirate anche le sue voci `enabled: false`: sostituisci ciascuna con la variabile indicata in [Disattivare un provider](#turning-a-provider-off), poi elimina il file. Fino a quel momento si applicano ancora e all'avvio ciascuna viene registrata con livello di errore. L'esempio sottostante mostra il vecchio file come riferimento per la migrazione.
+
+```yaml title="server-providers.yml"
+providers:
+  openai:
+    apiKey: sk-...
+    baseUrl: https://api.openai.com/v1
+    models:
+      - gpt-5.5
+  anthropic:
+    apiKey: sk-ant-...
+
+tts:
+  doubao-tts:
+    apiKey: appId:accessKey
+
+asr:
+  openai-whisper:
+    apiKey: sk-...
+
+pdf:
+  mineru:
+    baseUrl: http://localhost:8888
+  alidocmind:
+    accessKeyId: your-access-key-id
+    accessKeySecret: your-access-key-secret
+  minicpm-ocr:
+    apiKey: your-minicpm-ocr-api-key
+
+image:
+  seedream:
+    apiKey: ...
+
+video:
+  seedance:
+    apiKey: ...
+
+web-search:
+  tavily:
+    apiKey: tvly-...
+  exa:
+    apiKey: ...
+  firecrawl:
+    apiKey: fc-...
+  jina:
+    apiKey: jina_...
+  searxng:
+    baseUrl: http://localhost:8080
+```
+
+<a id="model-authorization-for-server-managed-providers" />
+
+## Autorizzazione dei modelli per i provider gestiti dal server
+
+Per i provider che usano credenziali dell'installazione per inviare un modello selezionato a monte, imposta un elenco `models` esplicito in `openmaic.yml` (`providers.<id>.models`). Si applica a chat, immagini, video, sintesi vocale, riconoscimento vocale e ricerca web basata su modelli. Gli ID dei modelli corrispondono esattamente, comprese maiuscole e minuscole, dopo la rimozione degli spazi bianchi iniziali e finali al caricamento della configurazione. Gli alias deterministici degli adattatori usano l'ID dichiarato del modello per l'autorizzazione. Le richieste di modelli non elencati restituiscono HTTP 403 con `PROVIDER_DISABLED` e il messaggio «This model is not authorized for server-managed credentials» (il modello non è autorizzato per le credenziali gestite dal server).
+
+**Modifica incompatibile:** senza un elenco esplicito, sono utilizzabili soltanto i modelli predefiniti e di fallback dell'installazione e i modelli primari e di fallback richiamati dagli slot per quella funzionalità. Uno slot multimediale che indica soltanto un provider autorizza il solo modello predefinito dell'adattatore; non autorizza il catalogo del preset. Le assegnazioni delle aree di lavoro non possono ampliare l'insieme autorizzato dall'installazione. Anche la registrazione e la sintesi delle voci devono autorizzare ogni modello selezionato per la compatibilità vocale.
+
+Per migrare, elenca ogni modello che gli utenti dovrebbero poter selezionare, riavvia il server e aggiorna tutte le selezioni delle aree di lavoro non più autorizzate. I registri di avvio indicano l'impostazione da aggiungere per ciascun provider che ha credenziali ma non un elenco. Le credenziali proprie dei provider degli utenti e i provider locali senza chiave come Ollama e Lemonade non sono interessati. Un provider configurato senza credenziali non è limitato, quindi non indirizzarlo a un gateway che aggiunge una propria credenziale a monte (ad esempio un proxy interno compatibile con OpenAI): assegna al gateway una chiave e configuralo come provider con credenziali e un elenco `models`, oppure limita i modelli nel gateway stesso. Gli analizzatori di documenti e i servizi di ricerca senza selezione dei modelli (come Tavily) non necessitano di un elenco di modelli.
+
+```yaml
+providers:
+  openai:
+    preset: openai
+    apiKey: ${OPENAI_API_KEY}
+    models: [gpt-5.4-mini]
+slots:
+  llm: openai:gpt-5.4-mini
+```
+
+<a id="deepseek-web-search-and-fetch" />
+
+### Ricerca e recupero di pagine web con DeepSeek
+
+Il preset `deepseek` condivide `DEEPSEEK_API_KEY` e l'URL di base dell'API fra chat, ricerca web ed estrazione Markdown ospitata. La ricerca usa `POST /v1/tools/search`, restituisce fino a 50 risultati, tronca le query a 128 punti di codice Unicode e usa `summary` con `snippet` come alternativa. Il recupero usa `POST /v1/tools/fetch` e legge `content` e un eventuale `title` non vuoto.
+
+Dichiara il provider e assegna `webSearch` e/o `webFetch` in `openmaic.yml`. `WEB_SEARCH_DEEPSEEK_ENABLED=false` continua a disattivare forzatamente la ricerca.
+
+L'URL di base dell'API predefinito è `https://api.deepseek.com/v1`. Su `api.deepseek.com`, ogni percorso di base (incluso `/beta`) viene normalizzato in `/v1` prima di aggiungere `/tools/search` o `/tools/fetch`. Gli URL di base dei gateway personalizzati mantengono il prefisso di percorso configurato; a una radice senza percorso viene aggiunto prima `/v1`. Gli endpoint personalizzati appartengono alla configurazione dell'installazione, mentre le modifiche lato client e dell'area di lavoro restano limitate agli endpoint ufficiali. Il lettore predefinito per il recupero rimane `builtin`. Consulta i [prezzi ufficiali di DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) per i costi aggiornati delle richieste. Le richieste non riuscite e le ricerche senza risultati non vengono fatturate.
+
+```yaml
+providers:
+  deepseek:
+    preset: deepseek
+    apiKey: ${DEEPSEEK_API_KEY}
+    baseUrl: https://api.deepseek.com/v1
+slots:
+  webSearch: deepseek
+  webFetch: deepseek
+```
+
+<a id="kimi-chat-and-web-search" />
+
+### Chat e ricerca web con Kimi
+
+Dichiara un account Kimi e assegnagli entrambi gli slot:
+
+```yaml
+providers:
+  kimi:
+    preset: kimi
+    apiKey: ${KIMI_API_KEY}
+    # Optional: https://api.moonshot.ai/v1 for the international Open Platform.
+    # baseUrl: https://api.moonshot.ai/v1
+slots:
+  llm: kimi:kimi-k3
+  webSearch: kimi
+```
+
+Per una chiave Coding Plan, usa `preset: kimi-coding-plan` e `llm: kimi:kimi-for-coding`; il suo URL di base predefinito è `https://api.kimi.com/coding/v1`. Le chiavi di Open Platform e Coding Plan devono essere abbinate al rispettivo URL di base. `WEB_SEARCH_KIMI_ENABLED=false` disattiva la ricerca Kimi anche quando uno slot gliela assegna. Le impostazioni e la procedura guidata di primo avvio offrono entrambe le funzionalità tramite lo stesso account.
+
+La selezione dell'endpoint segue il percorso di base: dopo aver rimosso le barre finali, un percorso che termina con `/coding/v1` usa `/search`; altrimenti usa `/tools/search_pro`. I proxy personalizzati configurati dall'installazione devono conservare quella struttura dei percorsi. La procedura guidata consiglia la ricerca soltanto per gli URL di base degli account ufficiali, quindi un proxy di chat personalizzato dell'area di lavoro non riceve automaticamente un'assegnazione di ricerca.
+
+Per configurare la ricerca Kimi in un'installazione, dichiara `providers.<id>: { preset: kimi }` in `openmaic.yml` e imposta `slots.webSearch: <id>`.
+
+<a id="web-fetch-provider-slot" />
+
+## Slot del provider di recupero delle pagine web
+
+`webFetch` seleziona il lettore usato dallo strumento `fetch_url` dell'agente. Usa per impostazione predefinita `builtin` nelle configurazioni precedenti, vuote e YAML, compresa una radice omessa sotto `lock: all`. Un `webFetch: null` esplicito disattiva il recupero e rimuove lo strumento e il relativo prompt dalle esecuzioni successive. Ogni richiesta usa un solo provider, senza fallback o passaggio a un altro provider. Un riferimento al provider non valido o un endpoint dell'area di lavoro rifiutato dai criteri fa fallire l'intera esecuzione dell'agente durante la risoluzione delle funzionalità, prima che l'agente parta, come con `webSearch`. Si tratta di un errore di configurazione, non di un risultato `fetch_url` fallito; non passa al lettore integrato.
+
+| Provider | Credenziali | Estrazione |
+| --- | --- | --- |
+| `builtin` | Nessuna | Lettore locale Readability/Turndown; i PDF usano lo slot `document` |
+| `kimi` | Chiave e URL di base del provider Kimi esistente | Estrazione Markdown ospitata, inclusi URL di PDF |
+| `deepseek` | Chiave di chat e URL di base API DeepSeek esistenti | Estrazione Markdown ospitata |
+| `firecrawl` | Chiave API Firecrawl (`preset: firecrawl`) | Estrazione Markdown ospitata del contenuto principale della pagina, inclusi URL di PDF |
+| `jina` | Chiave API Jina AI (`preset: jina`) | Estrazione Markdown ospitata tramite Jina Reader (`https://r.jina.ai`), inclusi URL di PDF |
+
+```yaml
+providers:
+  reader:
+    preset: kimi
+    apiKey: ${KIMI_API_KEY}
+    baseUrl: https://api.moonshot.cn/v1
+slots:
+  webFetch: reader
+```
+
+Sia il preset `kimi` sia `kimi-coding-plan` offrono `webFetch`. Per le credenziali Coding Plan usa `preset: kimi-coding-plan`; il suo URL di base predefinito è `https://api.kimi.com/coding/v1`. Qualsiasi URL di base configurato esplicitamente viene conservato. Gli URL di base di Moonshot Open Platform (`https://api.moonshot.cn/v1` e `https://api.moonshot.ai/v1`) usano `/tools/fetch`; Coding Plan usa `/fetch`. Entrambi inviano `POST` con `{ "url": ... }` e autenticazione Bearer. L'adattatore accetta `markdown` o `content`. Un maintainer ha verificato dal vivo `POST https://api.kimi.com/coding/v1/fetch` con una chiave reale e confermato `{ markdown, title, url }`; la disponibilità dell'endpoint internazionale resta non verificata. Le richieste rispettano l'impostazione `proxy` del provider e le variabili d'ambiente proxy standard.
+
+DeepSeek offre anche l'estrazione Markdown ospitata tramite il preset `deepseek`, riutilizzando la chiave e l'URL di base della chat. Assegna `webFetch` esplicitamente come mostrato sopra. Usa `/v1/tools/fetch`; un URL di base esplicito del gateway dell'installazione viene conservato. Mantiene gli stessi limiti temporali di trasporto e l'unico nuovo tentativo in caso di errore di trasporto previsti da Kimi, senza ritentare in caso di errori HTTP o risposte non valide.
+
+In **Impostazioni → Servizi di modelli → Recupero di pagine web** usa le credenziali esistenti del provider. La chiave è condivisa con il servizio di chat di quel provider: modificarla o rimuoverla influisce anche sulla chat. Scegli il lettore in **Configurazione dei modelli del corso → Recupero di pagine web**. I blocchi dell'amministratore rendono la scheda di sola lettura. La configurazione di primo avvio mantiene il lettore integrato predefinito finché non viene selezionato esplicitamente un lettore. Le credenziali dell'area di lavoro possono usare gli URL di base API ufficiali; gli endpoint di recupero e i proxy arbitrari devono essere dichiarati dall'amministratore in `openmaic.yml`.
+
+A differenza di `kimi`, `firecrawl` ha una propria chiave: dichiara un provider con `preset: firecrawl` e `apiKey` (ad esempio `${FIRECRAWL_API_KEY}`), oppure inserisci la chiave in **Impostazioni → Servizi di modelli → Recupero di pagine web**. Invia `POST /v2/scrape` con autenticazione Bearer e chiede il contenuto principale della pagina come Markdown. L'URL di base predefinito è `https://api.firecrawl.dev`; un URL di base Firecrawl self-hosted deve essere dichiarato dall'amministratore in `openmaic.yml`.
+
+Lo stesso provider `firecrawl` serve anche la ricerca web (`POST /v2/search`): una chiave e un URL di base coprono entrambi, quindi un singolo provider può essere assegnato a `slots.webSearch` e `slots.webFetch`. Le precedenti variabili `FIRECRAWL_API_KEY` e `FIRECRAWL_BASE_URL` configurano quel provider; il recupero web rimane su `builtin` finché non gli viene assegnato `webFetch`.
+
+Analogamente, `jina` condivide una sola chiave API Jina AI tra ricerca web (`POST https://s.jina.ai/` con `X-Respond-With: no-content`) e recupero web (`POST https://r.jina.ai/` con autenticazione Bearer). A partire dalla versione 1.6.0, dichiara un provider `preset: jina` con `apiKey: ${JINA_API_KEY}` in `openmaic.yml` (oppure inserisci la chiave in **Impostazioni → Servizi di modelli → Recupero di pagine web**); un provider può essere assegnato sia a `slots.webSearch` sia a `slots.webFetch`, e `webFetch` rimane su `builtin` finché non viene assegnato. La mappatura automatica tra host si applica soltanto alle radici ufficiali `https://s.jina.ai` e `https://r.jina.ai`: un `baseUrl` di gateway personalizzato dichiarato dall'amministratore in `openmaic.yml` mantiene host e percorso configurati come scritti e non viene riscritto tra host (dichiara provider distinti quando la ricerca e il lettore usano URL di gateway personalizzati diversi).
+
+Il controllo degli URL di sessione, la normalizzazione rigorosa degli URL e tutti i controlli DNS degli indirizzi locali vengono eseguiti prima di inoltrare un URL a un lettore ospitato. Gli stessi controlli vengono eseguiti sull'URL finale segnalato prima di accettarne il contenuto. I lettori ospitati controllano il proprio DNS e i reindirizzamenti intermedi; i controlli locali non possono vincolare le loro reti. I loro testi restano non attendibili, con rilevamento delle pagine di verifica, limiti in byte, avviso di troncamento e i meccanismi esistenti di persistenza dei materiali web e risultato `{trusted, untrusted}`.
+
+<a id="interactive-scene-libraries" />
+
+## Librerie delle scene interattive
+
+Le scene interattive caricano KaTeX, Three.js (con i suoi componenti aggiuntivi), Chart.js e il Runtime browser Tailwind v4 dall'installazione anziché da una CDN pubblica. `pnpm install`, `pnpm dev` e `pnpm build` copiano le versioni fissate dai pacchetti installati in `public/vendor/interactive`, servito in `/vendor/interactive`. KaTeX viene caricato soltanto nelle pagine che contengono formule matematiche.
+
+`INTERACTIVE_ASSET_BASE_URL` è un'impostazione pubblica di compilazione. Per servire questi file dalla tua CDN o dal tuo archivio di oggetti, copia `public/vendor/interactive` mantenendo intatti i percorsi pacchetto/versione, imposta la variabile al nuovo URL di base (ad esempio `https://assets.example.com/interactive`) e ricompila; per Docker, passala con `--build-arg`. Poiché le scene interattive vengono eseguite in iframe con sandbox, l'host deve servire JavaScript, CSS e font con i tipi MIME corretti e inviare `Access-Control-Allow-Origin: *`.
+
+L'HTML interattivo archiviato viene rielaborato all'apertura nell'aula e prima dell'esportazione HTML autonoma o video, quindi i riferimenti compatibili alle CDN pubbliche di queste librerie vengono riscritti senza rigenerare il corso. I riferimenti ad altre librerie, versioni incompatibili, alla precedente CDN Tailwind v3 Play (`cdn.tailwindcss.com`) e a Google Fonts rimangono invariati e richiedono ancora accesso di rete a tali host.

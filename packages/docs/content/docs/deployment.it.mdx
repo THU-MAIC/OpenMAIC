@@ -1,0 +1,273 @@
+---
+title: Distribuzione
+description: Distribuisci OpenMAIC con Docker o con pnpm start sul tuo host.
+---
+
+OpenMAIC è un'applicazione Next.js che richiede un processo Node.js persistente e PostgreSQL. La generazione dei corsi avviene sul server: ogni esecuzione è conservata nel database ed eseguita da un worker all'interno del processo server, che continua anche quando il browser lascia la pagina e viene presa in carico da un altro processo (o dallo stesso dopo un riavvio) dall'ultima fase completata. Sono supportate due modalità di distribuzione:
+
+- **Docker Compose** (consigliata): app e PostgreSQL in due container.
+- **L'immagine Docker o `pnpm start`** con un database PostgreSQL gestito autonomamente.
+
+Gli host serverless come Vercel non sono supportati a partire dalla versione 1.2.0: una funzione che termina con la relativa richiesta non può eseguire una generazione. Vedi [Vercel (fino alla versione 1.1.x)](#vercel-up-to-11x).
+
+<a id="updating-instances-that-share-a-database" />
+
+## Aggiornamento delle istanze che condividono un database
+
+Le istanze che condividono un database devono eseguire versioni compatibili del codice. Alcune funzionalità migrano le proprie tabelle al primo utilizzo, perciò un'istanza precedente può diventare incompatibile dopo aver superato il proprio controllo di avvio, quando un'istanza più recente aggiorna il database.
+
+Per un aggiornamento progressivo, verifica prima nelle note di rilascio o tramite i tuoi test che il codice precedente possa leggere e scrivere lo schema aggiornato. Imposta `OPENMAIC_SCHEMA_AHEAD=stage-meta:3,pbl-v3:14` sulla versione in esecuzione, sostituendo gli esempi con la versione compatibile più alta di ciascun archivio interessato. Riavvia ogni server web e Runtime con questa impostazione prima di avviare la nuova versione. Rimuovila dopo l'aggiornamento. Gli archivi non elencati continuano a rifiutare le versioni più recenti. Questa impostazione non può riportare il database a una versione precedente.
+
+Ogni server Node.js monitora inoltre la compatibilità dello schema ogni 30 secondi, indipendentemente da `OPENMAIC_AGENT_RUNTIME_ENABLED`, così vengono dismesse anche le installazioni dedicate soltanto alla generazione e alla persistenza. In caso di errori temporanei del monitoraggio, viene effettuato un nuovo tentativo al controllo successivo; il monitoraggio si arresta prima della chiusura della persistenza. Il worker degli agenti verifica inoltre la compatibilità dello schema prima della prima presa in carico e riutilizza un controllo riuscito per 30 secondi. Una volta trascorso questo intervallo, la scansione successiva deve superare un nuovo controllo prima di prendere in carico altre attività; gli errori temporanei di controllo vengono ritentati alla scansione successiva senza prendere in carico attività. Un rifiuto dello schema durante l'esecuzione dismette immediatamente l'istanza. Un'istanza incompatibile smette di acquisire attività e tenta di sospendere e rilasciare le prese in carico esistenti prima di terminare. La dismissione ha un limite complessivo di 30 secondi, inclusi lo svuotamento delle attività dei worker e la chiusura del pool; se la pulizia resta bloccata, registra il timeout e termina con un codice diverso da zero. I lease incompleti seguono quindi le regole esistenti di recupero dei lease scaduti. Un'istanza compatibile può riprendere l'input originale. Questa finestra di rilevamento limitata non rende una versione precedente compatibile con uno schema più recente.
+
+Quando distribuisci questa protezione per la prima volta, completa le attività e arresta le istanze precedenti che non la contengono prima di avviare una versione che potrebbe migrare il database. Anche le versioni successive devono evitare di lasciare versioni incompatibili sullo stesso database. Verifica il supporto dello schema prima di tornare a un'immagine precedente; non eliminare mai i record delle migrazioni, non abbassare i relativi numeri di versione e non alterare i checksum per aggirare un rifiuto.
+
+## Docker
+
+Il repository comprende un `Dockerfile` pronto per la produzione. L'immagine usa internamente Node.js 24. Compilala ed eseguila con:
+
+```bash
+docker build -t openmaic .
+
+docker run --env-file .env.local -e DATABASE_URL=postgres://user:password@db-host:5432/openmaic -v openmaic-data:/app/data -p 3000:3000 openmaic
+```
+
+Consigliamo la configurazione Docker Compose del repository:
+
+```bash
+cp .env.example .env.local
+# Edit .env.local (keys and server options), then:
+docker compose up --build
+```
+
+La distribuzione Compose predefinita avvia due container, l'app OpenMAIC e PostgreSQL, li collega mediante `DATABASE_URL` e monta i volumi `openmaic-data` e `openmaic-postgres`. Configura gli altri provider e funzionalità secondo necessità; consulta [Configurazione](./configuration.mdx).
+
+I modelli si configurano in due modi. Per un'installazione personale, avvia lo stack, apri l'app e collega un servizio di modelli nelle impostazioni dei modelli; la configurazione è memorizzata nel database. Per una distribuzione che gestisci tramite file, copia `openmaic.example.yml` in `openmaic.yml`, mantieni le chiavi in `.env.local` e monta il file (vedi sotto). Consulta [Configurazione](./configuration.mdx#models-and-providers).
+
+L'immagine crea la cartella dei dati del volume assegnandola all'utente del Runtime, quindi nei nuovi volumi aule e registri di utilizzo vengono conservati senza ulteriori configurazioni. Un volume creato da un'immagine precedente potrebbe appartenere a root: in tal caso ogni salvataggio lato server fallisce con `EACCES` mentre l'app continua a funzionare normalmente (le aule non arrivano mai su disco senza che venga mostrato un errore; il log riporta `Failed to record usage ... EACCES: permission denied`). Ripara il volume una sola volta, poi riavvia l'app:
+
+```bash
+docker exec -u root <container> chown -R 1001:1001 /app/data
+```
+
+I flag delle funzionalità `NEXT_PUBLIC_*` vengono inseriti durante la compilazione Docker e non possono essere impostati soltanto nel file `.env.local` del Runtime. Ad esempio, per abilitare l'esportazione video:
+
+```bash
+NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
+docker compose --profile video-export up --build
+```
+
+Gli altri flag delle funzionalità lato client possono essere passati nello stesso modo. Quando usi `docker build`, utilizza invece le corrispondenti opzioni `--build-arg`.
+
+Per usare `openmaic.yml`, montalo nella cartella di lavoro dell'app, oppure in qualsiasi altra posizione indicata da `OPENMAIC_CONFIG`:
+
+```yaml
+services:
+  openmaic:
+    volumes:
+      - ./openmaic.yml:/app/openmaic.yml:ro
+```
+
+Non montare un percorso inesistente sull'host: Docker crea al suo posto una cartella e il server rifiuta di avviarsi. Con `docker run`, aggiungi `-v "$PWD/openmaic.yml:/app/openmaic.yml:ro"`. Riavvia il container dopo aver modificato il file. `openmaic.yml` è elencato in `.dockerignore`, quindi non è mai incorporato in un'immagine compilata dal repository: montalo invece in fase di esecuzione.
+
+All'interno di un container Docker, `localhost` fa riferimento al container stesso. Se Ollama, Lemonade, VoxCPM o ComfyUI è in esecuzione sull'host, usa `host.docker.internal`, per esempio `http://host.docker.internal:11434/v1` o `http://host.docker.internal:8188`. Docker su Linux di solito richiede anche `extra_hosts: ["host.docker.internal:host-gateway"]` sul servizio `openmaic`. I provider dichiarati in `openmaic.yml` sono gestiti dal server, quindi i relativi endpoint possono trovarsi sull'host o su una rete privata senza `ALLOW_LOCAL_NETWORKS`. Questa variabile interessa solo gli endpoint inseriti da un utente: gli URL di base della chat aggiunti in **Impostazioni → Servizi di modelli**.
+
+<a id="self-host-on-a-vm" />
+
+## Installazione autonoma su una macchina virtuale
+
+L'host richiede Node.js `24` o successivo e pnpm `10.28.0`. Compila e avvia con `pnpm`:
+
+```bash
+pnpm install
+pnpm build
+DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # listens on port 3000 by default
+```
+
+Eseguilo sotto un gestore dei processi (systemd, pm2, un container) che lo mantenga in esecuzione e lo riavvii, e anteponi nginx o Caddy per la terminazione TLS. I corsi e i contenuti multimediali generati sono conservati in PostgreSQL (o S3), perciò più istanze possono condividere un database, purché condividano anche la cartella dei dati e `OPENMAIC_SECRET_KEY` (vedi sotto).
+
+`pnpm start` esegue `next start`, che avvisa di non funzionare con l'impostazione `output: standalone`. L'avviso è innocuo: `next start` serve la compilazione completa da `.next`. L'immagine Docker esegue invece il server autonomo (`server.js`), ma quel server cambia la propria cartella di lavoro nella propria cartella; perciò su una macchina virtuale mantieni `pnpm start`, che legge `data/` e `openmaic.yml` dalla cartella in cui viene avviato.
+
+<a id="required-configuration" />
+
+## Configurazione obbligatoria
+
+| Impostazione | Docker Compose | Immagine Docker o `pnpm start` |
+| --- | --- | --- |
+| `DATABASE_URL` | impostato per PostgreSQL integrato | obbligatorio per l'immagine; senza di esso `pnpm start` usa il database integrato |
+| Modalità di identità | utente singolo (`OWNER_SINGLE_USER=true` in `docker-compose.defaults.env`) | un proprietario anonimo per browser, salvo scelta diversa |
+| `OPENMAIC_SECRET_KEY` | facoltativo: un segreto generato è conservato nel volume `openmaic-data` | obbligatorio per più istanze o senza una cartella `data/` persistente |
+| Cartella dei dati | volume `openmaic-data` in `/app/data` | cartella persistente `data/` nella cartella di lavoro condivisa da tutte le istanze |
+| Modelli | `openmaic.yml` o **Impostazioni → Modelli** | stessa configurazione |
+
+La **modalità di identità** determina chi possiede un corso. Senza impostarne una, ogni browser costituisce un proprietario anonimo e un secondo browser vede una libreria vuota. Imposta `OWNER_SINGLE_USER=true` per un'installazione personale, `PERSISTENCE_SHARED_OWNER_ID` insieme a `ACCESS_CODE` per un team che condivide una libreria, oppure registra metodi di autenticazione del proprietario per account reali; vedi [Identità del proprietario](./hosting.mdx#owner-identity) e `.env.example`.
+
+**Indirizzo del sito.** In modalità utente singolo senza `ACCESS_CODE`, il server risponde soltanto a `localhost`, un indirizzo IP, un nome senza punti (nome di un computer o container), nomi che terminano con `.local`, `.localhost`, `.internal`, `.lan` o `.home.arpa` e all'host di `OPENMAIC_APP_ORIGIN`. Per aprirlo con qualsiasi altro nome (un dominio proprio, un nome Tailscale MagicDNS), imposta `OPENMAIC_APP_ORIGIN` a quell'indirizzo, ad esempio `https://openmaic.example.com`, oppure imposta `ACCESS_CODE`. Con `TRUST_PROXY_HEADERS=true` il nome viene letto da `X-Forwarded-Host`.
+
+In modalità anonima il cookie del proprietario ha l'attributo `Secure` in produzione, così come il cookie di `ACCESS_CODE`. I browser conservano un cookie `Secure` soltanto tramite HTTPS o su `http://localhost` (Safari non lo conserva nemmeno lì), quindi una distribuzione servita tramite HTTP semplice deve impostare `COOKIE_SECURE=0` (esattamente `0`): altrimenti ogni richiesta diventa un nuovo proprietario, le scritture falliscono con `403` e il codice di accesso viene richiesto nuovamente. Senza TLS i cookie viaggiano in chiaro; effettua questa operazione solo su una rete fidata.
+
+Anche HTTP semplice su qualsiasi indirizzo diverso da `localhost` (un IP LAN, un IP Tailscale o un nome MagicDNS) non è un contesto sicuro, pertanto il browser non dispone dell'API Web Locks. OpenMAIC salva comunque i dati, ma le schede dello stesso corso non sono coordinate: se due schede modificano la stessa chat, prevale l'ultimo salvataggio, e una chat eliminata in una scheda rimane eliminata anche se un'altra scheda la stava ancora modificando. Per un telefono o tablet sulla tua rete, preferisci HTTPS, ad esempio `tailscale serve` davanti al server.
+
+**`OPENMAIC_SECRET_KEY`** cifra le chiavi dei provider salvate nelle impostazioni dei modelli. Senza di esso, ogni istanza crea il proprio segreto in `data/instance-secret.key`, quindi le istanze che condividono un database non possono leggere reciprocamente le chiavi salvate. Conservalo insieme ai backup del database; vedi [Segreti e OPENMAIC_SECRET_KEY](./configuration.mdx#secrets-and-openmaic_secret_key).
+
+**Più istanze** che condividono un database richiedono anche un'unica cartella dei dati condivisa e persistente (`data/` nella cartella di lavoro, `/app/data` nell'immagine; ad esempio lo stesso volume o file system di rete su ogni istanza). I documenti dei corsi risiedono in PostgreSQL. Il pool delle risorse conserva i contenuti multimediali generati, inclusa la narrazione degli agenti e le copie dei materiali, in PostgreSQL o S3 (`ASSET_S3_BUCKET`). La cartella dei dati contiene ancora i file delle conversazioni, i vecchi caricamenti e relativi risultati di estrazione, i registri di utilizzo (`data/usage`) e il segreto dell'istanza generato. Conserva `data/classrooms` (o `OPENMAIC_CLASSROOMS_DIR`) per le importazioni precedenti e i corsi che fanno ancora riferimento a `/api/classroom-media/`.
+
+<a id="database-connections" />
+
+## Connessioni al database
+
+Il server web e il Runtime mantengono ciascuno un pool di al massimo 10 connessioni a PostgreSQL. Quando molte persone usano contemporaneamente una distribuzione, le richieste attendono una connessione libera e una richiesta che attende più di 10 secondi fallisce con `timeout exceeded when trying to connect`. In tal caso aumenta il limite:
+
+| Variabile | Valore predefinito | Significato |
+| --- | --- | --- |
+| `PG_POOL_MAX` | `10` | Connessioni di ciascun processo |
+| `OPENMAIC_RUNTIME_PG_POOL_MAX` | `PG_POOL_MAX` | Connessioni del Runtime, quando necessita di un numero diverso |
+
+Entrambe accettano un numero intero di almeno 5, perché alcune attività mantengono una connessione mentre ne utilizzano un'altra; qualsiasi altro valore arresta il server all'avvio. PostgreSQL deve consentire la somma delle connessioni dei due processi di ogni istanza, più circa 5 ulteriori per istanza per le attività in background, altrimenti rifiuta le connessioni. Il suo `max_connections` è 100, a meno che tu non lo abbia modificato. Con PgBouncer, usa il pooling in modalità sessione.
+
+<a id="generation-runs" />
+
+## Esecuzioni di generazione
+
+Il [Runtime](#the-runtime) di ogni istanza esegue un worker di generazione, che non dipende da `OPENMAIC_AGENT_RUNTIME_ENABLED`. Queste variabili lo regolano (valori predefiniti indicati, interi positivi):
+
+| Variabile | Valore predefinito | Significato |
+| --- | --- | --- |
+| `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | Esecuzioni che un proprietario può avere in corso. Non conta un'esecuzione in attesa di conferma della propria scaletta o sospesa su una fase non riuscita. Oltre il limite, l'avvio, la conferma o il nuovo tentativo rispondono `429 ACTIVE_RUN_LIMIT`. |
+| `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | Esecuzioni che un proprietario può avere in attesa di conferma della scaletta. |
+| `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | Esecuzioni che un processo esegue contemporaneamente. |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | Flussi di eventi delle esecuzioni che un proprietario può mantenere aperti su un processo. |
+| `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | Tempo per cui un'esecuzione completata conserva il registro completo degli eventi prima della compattazione. |
+| `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS` | Non impostato | Imposta un unico limite temporale assoluto in millisecondi per ogni passaggio LLM. I valori predefiniti sono 300000 per ricerca, scaletta e contenuto delle scene, 120000 per i profili degli agenti e 180000 per le azioni delle scene. |
+| `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | Limite del passaggio LLM o `300000` | Sostituisce il limite temporale di ogni tentativo di generazione del contenuto della scena, anche quando è più breve del limite del passaggio LLM. |
+
+Entrambi i limiti temporali sono impostazioni facoltative del Runtime. Usa millisecondi decimali interi da 1 a 2147483647. I valori vuoti sono considerati non impostati. Valori non validi arrestano il server all'avvio.
+
+**Prima di aggiornare**, verifica eventuali valori di `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` già impostati. Le versioni precedenti accettavano forme come `3e5`, `300000.0` e `+300000`. Sostituiscile con `300000` per conservare lo stesso limite di cinque minuti ed evitare un errore di avvio.
+
+Ad esempio, imposta `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS=600000` e `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS=900000` per permettere 15 minuti per tentativo di generazione del contenuto di una scena e 10 minuti per ogni altro passaggio LLM. Anche le azioni delle scene ricevono un nuovo limite temporale a ogni nuovo tentativo. Il limite della scaletta comprende i tentativi interni del suo flusso. Nessuna delle due impostazioni modifica il limite di 30 secondi per tentativo di una clip TTS, l'estrazione dei materiali o i timeout di rete.
+
+Le esecuzioni condividono le temporizzazioni dei lease del Runtime degli agenti (`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`, `_HEARTBEAT_MS`, `_LEASE_TTL_MS`, `_MAX_ATTEMPTS`; vedi `.env.example`). Quando un server si arresta o si riavvia, anche in caso di aggiornamento progressivo, le sue esecuzioni continuano su un'altra istanza o sulla stessa quando riparte, dall'ultimo passaggio completato, e il passaggio in corso viene generato nuovamente. Con SIGTERM (aggiornamento progressivo, `docker compose down`) il server rilascia le proprie esecuzioni durante l'arresto, affinché possano continuare subito. Un server che termina invece in modo anomalo (arresto improvviso o terminazione forzata prima del completamento dell'arresto) le lascia in attesa della scadenza del proprio lease: l'avanzamento si interrompe per circa il TTL del lease (10 secondi per impostazione predefinita). Un'esecuzione il cui server termina in modo anomalo più di `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` volte consecutive (5 per impostazione predefinita) prima di completare un passaggio viene sospesa su tale passaggio con l'opzione Riprova; un'esecuzione rilasciata durante l'arresto non conta ai fini di questo limite.
+
+<a id="the-runtime" />
+
+## Il Runtime
+
+I corsi vengono generati dal Runtime: i worker in background e un'API HTTP per avviare, seguire e indirizzare una generazione. L'app web usa questa API, così come il comando `openmaic`. È un processo autonomo che `pnpm start` e l'immagine Docker avviano insieme al server web, e non è necessario configurare nulla: la sua API è in ascolto su una porta libera di `127.0.0.1`, e soltanto il server web e, tramite `data/runtime/connection.json`, l'utente di questo computer possono chiamarla. Non pubblicare questa porta.
+
+I due processi si avviano e si arrestano insieme. Quando uno dei due non funziona, anche l'altro si arresta e il comando termina con un errore; eseguilo quindi in un ambiente in cui qualcosa lo riavvii: `restart: unless-stopped` in Compose o il tuo gestore dei processi. Avvia il server web tramite `pnpm start` o il comando proprio dell'immagine: `next start` o `node server.js` da soli non avviano il Runtime e rifiutano di funzionare senza di esso.
+
+Due processi necessitano di più memoria del processo unico delle versioni precedenti: circa 150 MB in più a riposo e 200 MB in più dopo aver generato alcuni corsi. L'importazione di un corso ne richiede di più durante l'esecuzione, in base al file più grande: con i file conservati in PostgreSQL, un video di 200 MB ha portato il Runtime a circa 1,8 GB.
+
+Per eseguirli e riavviarli separatamente, ad esempio su due computer, imposta `OPENMAIC_RUNTIME_URL`. `pnpm start` e l'immagine avviano quindi soltanto il server web. Da una copia locale del sorgente, imposta quanto segue per entrambi i processi e avvia `pnpm runtime` accanto al server web:
+
+```bash
+OPENMAIC_RUNTIME_PORT=4000                   # read by pnpm runtime
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000   # read by the web server
+OPENMAIC_RUNTIME_SERVICE_KEY=                # the output of: openssl rand -base64 48
+```
+
+Con Docker Compose, inserisci `OPENMAIC_RUNTIME_URL=http://runtime:4000` e la chiave in `.env.local` e avvia `docker compose --profile runtime up --build`. Il Runtime viene quindi eseguito in un container proprio, dalla stessa immagine.
+
+- `OPENMAIC_RUNTIME_MODE` non viene più letto. **Quando aggiorni** una distribuzione che lo imposta a `external`, mantieni `OPENMAIC_RUNTIME_URL` e `OPENMAIC_RUNTIME_SERVICE_KEY` e rimuovilo.
+- Fornisci a entrambi i processi lo stesso database, la cartella `data/`, `OPENMAIC_SECRET_KEY`, la configurazione dei modelli, le impostazioni di archiviazione e i flag delle funzionalità.
+- Chiunque possegga la chiave di servizio può agire come qualsiasi proprietario. Se il Runtime viene eseguito su un altro computer (`OPENMAIC_RUNTIME_HOST`), mantienilo su una rete privata e usa un URL `https` quando la rete non è fidata.
+- Quando il Runtime è assente, l'avvio e la fruizione dei corsi rispondono `503 RUNTIME_UNAVAILABLE`; il resto dell'app continua a funzionare. Le pagine aperte riprendono da sole quando torna disponibile, senza riavviare il server web.
+- Gli host che registrano hook [li registrano in entrambi i processi](./hosting.mdx#registering-hooks-in-both-processes).
+
+`/api/v1/*` e `/api/generate-classroom` sul server web inoltrano le richieste al Runtime. Un reverse proxy davanti al server web non deve accumulare in un buffer i flussi di eventi sotto `/api/v1/*` (`text/event-stream`), come in precedenza.
+
+<a id="server-side-persistence-postgresql" />
+
+## Persistenza lato server (PostgreSQL)
+
+OpenMAIC conserva corsi, cronologia delle chat, progressi dei discenti e contenuti multimediali generati in PostgreSQL, e **una distribuzione richiede `DATABASE_URL`**: senza di esso, il server visualizza `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` con l'indicazione di come risolvere il problema e termina con codice `1`. Sul tuo computer, `pnpm dev`, `pnpm start` e `openmaic serve` usano invece un [database integrato](https://github.com/THU-MAIC/OpenMAIC#your-data). L'API HTTP di persistenza è integrata in OpenMAIC; non occorre un servizio di persistenza separato.
+
+`docker compose up` avvia PostgreSQL accanto all'app e imposta per essa `DATABASE_URL`. Per lo sviluppo locale, `pnpm db:up` avvia un database di sviluppo separato dalla stessa definizione di servizio (con un progetto e un volume Compose propri, `openmaic-dev-db`, condivisi da tutte le copie del repository sul computer, così non tocca mai il database dello stack), pubblicato su `127.0.0.1` (porta `OPENMAIC_DB_PORT`, predefinita `5432`); `pnpm db:down` lo arresta nuovamente. Quindi imposta la connessione in `.env.local`:
+
+```bash
+DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
+```
+
+Non esiste una credenziale di persistenza separata: ogni richiesta è attribuita al proprietario restituito dalla risoluzione dell'identità (per impostazione predefinita un cookie anonimo per browser), e le sessioni del Runtime e i contenuti multimediali sono separati per quel proprietario. L'identità predefinita isola i browser ma non autentica nessuno, perciò una distribuzione destinata a utenti reali dovrebbe registrare metodi di autenticazione del proprietario basati sui propri account. Le versioni precedenti usavano `PERSISTENCE_DEV_TOKEN` / `NEXT_PUBLIC_PERSISTENCE_TOKEN`; entrambi sono stati rimossi e vengono ignorati, e le sessioni del Runtime archiviate con la vecchia chiave del discente generata dal browser non sono più raggiungibili. Se `PERSISTENCE_DEV_TOKEN` era l'unica protezione di accesso, proteggi l'installazione con `ACCESS_CODE` o un gateway, oppure registra metodi di autenticazione del proprietario, prima dell'aggiornamento.
+
+I dati PostgreSQL sono conservati nel volume `openmaic-postgres`. `PERSISTENCE_POSTGRES_PASSWORD` imposta la password solo quando la cartella del database viene inizializzata per la prima volta. Modificare in seguito la variabile d'ambiente non cambia automaticamente la password dell'utente del database esistente.
+
+Il volume `openmaic-data` contiene anche `instance-secret.key`, il segreto dell'istanza generato che cifra le chiavi dei provider salvate nelle impostazioni dei modelli, a meno che `OPENMAIC_SECRET_KEY` non sia impostato. Eseguine il backup insieme al database: senza di esso, le chiavi salvate devono essere inserite nuovamente. Esegui più repliche, oppure l'app senza volume persistente o su un file system di sola lettura? Imposta invece `OPENMAIC_SECRET_KEY` (lo stesso valore su ogni replica); vedi [Segreti e OPENMAIC_SECRET_KEY](./configuration.mdx#secrets-and-openmaic_secret_key).
+
+Le versioni precedenti potevano conservare i corsi nel browser (IndexedDB). Questa modalità è stata rimossa e la variabile di compilazione `NEXT_PUBLIC_PERSISTENCE` viene ignorata. I corsi conservati in quel modo da un browser vengono spostati automaticamente sul server alla prima apertura dell'app aggiornata da parte di quel browser: un importatore a senso unico li copia (insieme a chat, progressi dei discenti, cartelle e contenuti multimediali) al proprietario individuato dal server per quel browser, lasciando intatta la copia nel browser. Viene eseguito una sola volta per browser: il server associa il browser al primo proprietario che carica l'app aggiornata e un'operazione di rivendicazione trasferisce l'associazione all'account (un proprietario anonimo associato a un account al momento dell'accesso). Il server rifiuta le richieste dell'importatore per qualsiasi altro proprietario, cosicché un altro proprietario che in seguito utilizza lo stesso browser non riceve alcuna importazione. Non richiede alcuna azione e non mostra un'interfaccia; gli eventuali problemi vengono registrati nella console del browser sotto `[legacy-browser-import]`.
+
+<a id="upgrading-from-11x" />
+
+## Aggiornamento dalla versione 1.1.x
+
+| Distribuzione | Operazioni |
+| --- | --- |
+| `docker compose` | Scarica la nuova versione ed esegui `docker compose up --build`. Configura provider e slot in `openmaic.yml` o nelle impostazioni dei modelli. Apri l'app una volta in ogni browser che contiene corsi locali, affinché vengano importati. Se `.env.local` imposta `PERSISTENCE_SHARED_OWNER_ID`, imposta anche `OWNER_SINGLE_USER=false`: Compose ora si avvia in modalità utente singolo. I corsi che un'installazione precedente con persistenza lato server conservava per proprietari anonimi non vengono uniti automaticamente nell'utente singolo; rivendicali con `POST /api/identity/claim` da ogni browser che li ha creati (aprire un browser importa solo ciò che era conservato localmente). |
+| `pnpm start` con un PostgreSQL proprio | Arresta il server, scarica la nuova versione, esegui `pnpm install` e `pnpm build`, quindi avvialo di nuovo con `pnpm start` nella stessa cartella di lavoro, così conserva `data/`. Imposta `DATABASE_URL`, una modalità di identità e `OPENMAIC_SECRET_KEY` quando più istanze condividono il database; più istanze richiedono anche un'unica cartella dei dati condivisa (vedi [Configurazione obbligatoria](#required-configuration)). Impostazioni dei modelli, `MODEL_ROUTES` e corsi nel browser come nella riga precedente. |
+| Vercel | Rimani alla 1.1.x, oppure passa a un host con processo persistente e lo stesso database (vedi sotto). |
+| Skill / API | Segui la skill `openmaic` aggiornata: carica materiali, invia e monitora le richieste come lo stesso proprietario. |
+
+Prima del primo avvio della versione 1.2.0:
+
+- **Conserva la cartella dei dati.** Avvia la 1.2.0 con la stessa `data/` nella cartella di lavoro (o lo stesso `OPENMAIC_CLASSROOMS_DIR`), oppure con lo stesso volume `openmaic-data` in Compose. Le aule che la 1.1.x salvava come file in `data/classrooms` vengono importate nel database una sola volta, in background dopo l'avvio; un server avviato senza quella cartella non ha nulla da importare.
+- **Imposta prima la modalità di identità.** L'importazione assegna quelle aule al proprietario configurato in quel momento: l'utente singolo (`OWNER_SINGLE_USER=true`) o il proprietario del team condiviso (`PERSISTENCE_SHARED_OWNER_ID`), altrimenti (modalità anonima) al proprietario dedicato `system:legacy-classrooms`, con il quale si aprono in sola lettura dai vecchi link e non compaiono in alcuna libreria. Ogni aula viene importata una sola volta, quindi le aule importate in modalità anonima rimangono con `system:legacy-classrooms` anche se imposti in seguito una modalità di identità.
+- **Elenca i modelli.** Ogni provider con credenziali gestite dal server che invia un modello selezionato al servizio a monte (chat, immagini, video, sintesi vocale, trascrizione, ricerca web basata su modelli) necessita di un elenco esplicito di modelli (`openmaic.yml`: `providers.<id>.models`). Senza di esso, sono autorizzati soltanto i modelli predefiniti, di fallback e degli slot, e il registro di avvio indica ogni provider di questo tipo che non dispone di un elenco. I servizi senza selezione dei modelli, come Tavily o un analizzatore di documenti, non richiedono un elenco. Vedi [Autorizzazione dei modelli](./configuration.mdx#model-authorization-for-server-managed-providers).
+- **Aggiorna il render-service insieme all'app.** Se esegui l'esportazione video MP4, aggiorna ogni istanza del render-service insieme all'app o prima di essa: le attività di rendering sono vincolate al loro proprietario e una combinazione di versioni vecchie e nuove viene bloccata in modo sicuro.
+- **Controlla il modello dell'aula.** La chat Pi dell'aula rifiuta un modello indicato nel catalogo integrato come privo di chiamata degli strumenti (`tool_calling_required`) e l'endpoint Gemini di Google compatibile con OpenAI (`gemini_native_required`). Configura Gemini mediante il preset nativo `google`; vedi [Provider LLM](./configuration.mdx#llm-providers).
+
+I dati del browser (corsi, impostazioni dei modelli, agenti personalizzati) vengono importati una sola volta per browser, alla prima apertura dell'app aggiornata. Consulta [Configurazione](./configuration.mdx#migrating-from-the-legacy-configuration) per trasferire le impostazioni dei modelli e il [registro delle modifiche](https://github.com/THU-MAIC/OpenMAIC/blob/main/CHANGELOG.md) per l'elenco completo delle modifiche incompatibili.
+
+<a id="vercel-up-to-11x" />
+
+## Vercel (fino alla versione 1.1.x)
+
+La distribuzione serverless è supportata fino a OpenMAIC 1.1.x, e il [README del repository](https://github.com/THU-MAIC/OpenMAIC#vercel-deployment-up-to-11x) descrive come distribuire il ramo `release/1.1.x` su Vercel. Un'installazione di questo tipo può essere trasferita in seguito a un host con processo persistente senza perdere i dati: punta il `DATABASE_URL` del nuovo host al database utilizzato in precedenza, se presente, e rendilo disponibile allo stesso indirizzo: i browser conservano i dati per sito e i corsi conservati dai visitatori vengono importati la prima volta che ogni browser apre l'app aggiornata.
+
+<a id="optional-mp4-video-export" />
+
+## Facoltativo: esportazione video MP4
+
+I video sono creati da un `render-service` separato, che usa Chromium e FFmpeg per esportare un'aula come MP4 o come progetto Hyperframes da renderizzare autonomamente. Il servizio è facoltativo e non influisce sulla normale generazione delle aule.
+
+Attiva il profilo `video-export`:
+
+```bash
+docker compose --profile video-export up --build
+```
+
+Compose collega OpenMAIC al servizio di rendering mediante `RENDER_SERVICE_URL`. Se il profilo è disattivato o il servizio di rendering non è disponibile, il menu di esportazione non offre i video, soltanto i sottotitoli. Il servizio di rendering usa una rete isolata e richiede all'avvio la capacità `NET_ADMIN`. Consulta [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) per ulteriori limitazioni e istruzioni di distribuzione autonoma. Quando aggiorni, aggiorna il render-service insieme all'app o prima di essa.
+
+<a id="multiple-render-replicas" />
+
+### Più repliche del servizio di rendering
+
+Per due processi di rendering, aggiungi `RENDER_SERVICE_PODS_URL=http://render-service:9000` a `.env.local` ed esegui:
+
+```bash
+docker compose --profile video-export up --build --scale render-service=2
+```
+
+Il DNS di Compose elenca gli indirizzi dei container. Su Kubernetes, usa l'URL di un Service headless per `RENDER_SERVICE_PODS_URL`. Mantieni `RENDER_SERVICE_URL` per il controllo della funzionalità di esportazione e le anteprime. Ogni Runtime deve poter raggiungere direttamente ogni replica. Senza l'impostazione aggiuntiva, esegui un solo processo di rendering perché ogni processo conserva il proprio stato delle attività e i propri file.
+
+La coda attende quando tutte le repliche sono occupate o il DNS non restituisce indirizzi. Vedi [Più repliche del servizio di rendering](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md#multiple-render-replicas) per i limiti di ammissione e il comportamento durante i riavvii.
+
+<a id="environment-variables" />
+
+## Variabili d'ambiente
+
+Consulta [Configurazione](./configuration.mdx) per la configurazione dei modelli (`openmaic.yml` e le impostazioni dei modelli) e tutte le variabili d'ambiente. Prima di generare i corsi è necessario configurare almeno un modello di chat.
+
+Il gateway delle richieste Next.js (`proxy.ts`) è in esecuzione su Node.js. Se compili con `NEXT_PUBLIC_WORKBENCH_ENABLED=true` ma lasci disattivato `OPENMAIC_AGENT_RUNTIME_ENABLED` durante l'esecuzione, il gateway restituisce `404` per `/workbench` e i relativi sottopercorsi. La pagina iniziale si apre comunque in modalità classica e `/workspace` reindirizza a `/`.
+
+<a id="access-control" />
+
+## Controllo degli accessi
+
+Le demo condivise possono usare `ACCESS_CODE` per proteggere l'intero sito con una password. Vedi [Configurazione → ACCESS_CODE](./configuration.mdx#access_code--site-wide-password).
+
+<a id="optional-self-hosted-services" />
+
+## Servizi self-hosted facoltativi
+
+- [VoxCPM2: sintesi vocale self-hosted e clonazione della voce →](./voxcpm.mdx)

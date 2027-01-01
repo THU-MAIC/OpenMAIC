@@ -1,0 +1,1414 @@
+---
+title: Hosting e identità
+description: Cosa conserva il server, a chi appartiene e come un host aggiunge account, archiviazione e hook del prodotto.
+---
+
+Questa pagina raccoglie ciò di cui un amministratore o un host che integra OpenMAIC ha bisogno oltre il primo avvio: cosa conserva il server e chi può leggerlo, come vengono recuperate le risorse non più utilizzate, quali impostazioni arrestano il server, come vengono attribuite le richieste ai proprietari e la [cartella `host/`](#the-host-directory) in cui un host registra i propri punti di estensione. Per installazione e aggiornamenti, parti da [Distribuzione](./deployment.mdx); per i modelli, da [Configurazione](./configuration.mdx).
+
+<a id="docker-compose-as-a-personal-installation" />
+
+## Docker Compose come installazione personale
+
+Il file Compose del repository è predisposto come **installazione personale**:
+
+- **Un proprietario.** `docker-compose.defaults.env` attiva la [modalità utente singolo](#single-user-mode): ogni richiesta si risolve in un proprietario, quindi ogni browser vede la stessa libreria dei corsi e la pubblicazione funziona. Non viene creato alcun cookie anonimo.
+- **Due container.** L'app e PostgreSQL; l'app si avvia quando PostgreSQL risulta operativo.
+- **Solo loopback.** L'app viene pubblicata su `127.0.0.1:3000`, quindi solo questo computer può raggiungerla. PostgreSQL non viene pubblicato affatto.
+
+Per raggiungerla da altri computer, proteggila prima:
+
+1. Imposta un `ACCESS_CODE` lungo e casuale in `.env.local` (vedi [ACCESS_CODE](./configuration.mdx#access_code--site-wide-password)). È vivamente consigliato: senza di esso, chiunque possa raggiungere la porta è il singolo proprietario, condivide, modifica e può eliminare l'intera libreria.
+2. Imposta `PERSISTENCE_POSTGRES_PASSWORD` a un valore casuale composto da lettere e cifre prima del primo avvio (per un volume esistente, vedi [Password PostgreSQL](#postgresql-password)).
+3. Pubblica il servizio sull'indirizzo di rete: `OPENMAIC_PUBLISH_ADDRESS=0.0.0.0 docker compose up -d --build`.
+
+Queste variabili a livello di Compose (`OPENMAIC_PUBLISH_ADDRESS`, `OPENMAIC_PORT` per la porta dell'host, `PERSISTENCE_POSTGRES_PASSWORD`) provengono dalla shell o da un file `.env` accanto a `docker-compose.yml`, non da `.env.local`. La modalità utente singolo senza `ACCESS_CODE` registra un avviso evidente all'avvio, e l'app avvisa anche quando è pubblicata oltre il loopback con la password PostgreSQL predefinita; nessuno dei due avvisi arresta il server. Una futura procedura di primo avvio potrebbe richiedere un codice di accesso; fino ad allora, impostare `ACCESS_CODE` spetta a te.
+
+Ogni valore predefinito in `docker-compose.defaults.env` può essere sovrascritto in `.env.local`, che Compose legge successivamente: ad esempio `OWNER_SINGLE_USER=false` per un proprietario anonimo per browser (ciò che fa `pnpm dev`), oppure per usare `PERSISTENCE_SHARED_OWNER_ID`, o un tuo `DATABASE_URL` per un database esterno. Il servizio `postgres` integrato in tal caso si avvia comunque (l'app attende il suo controllo di funzionamento) ma non viene usato; rimuovilo da una copia del file Compose se non lo vuoi.
+
+<a id="upgrading-a-compose-deployment" />
+
+### Aggiornare una distribuzione Compose
+
+`docker compose up` ora avvia PostgreSQL, l'app conserva sempre i corsi al suo interno e viene pubblicata solo su `127.0.0.1`.
+
+- Se servivi l'app ad altri computer, avviala con `OPENMAIC_PUBLISH_ADDRESS=0.0.0.0` e imposta `ACCESS_CODE`: ogni visitatore ora è lo stesso singolo proprietario.
+- Se apri l'app sotto un tuo dominio senza `ACCESS_CODE`, imposta `OPENMAIC_APP_ORIGIN` in `.env.local` a quell'indirizzo, ad esempio `https://openmaic.example.com` (vedi [Configurazione obbligatoria](./deployment.mdx#required-configuration)).
+- `--profile server-persistence` viene ancora accettato e non modifica nulla; PostgreSQL si avvia sempre.
+- I corsi che una precedente distribuzione esclusivamente browser conservava nel browser non vengono eliminati: alla prima apertura dell'app aggiornata di ciascun browser, un importatore a senso unico li trasferisce automaticamente al server (vedi [Aggiornamento da una versione solo browser](#upgrading-from-a-browser-only-build)) e lascia intatta la copia nel browser.
+- I corsi che una precedente distribuzione con persistenza lato server conservava sotto il cookie anonimo di ogni browser rimangono con quei proprietari anonimi: nulla viene unito automaticamente nel singolo proprietario. Per trasferirli, rivendicali esplicitamente (vedi [Modalità utente singolo](#single-user-mode)). Se più persone utilizzavano quella distribuzione, valuta invece `OWNER_SINGLE_USER=false`, affinché ognuna conservi la propria libreria.
+- Un `DATABASE_URL` in `.env.local` ha ancora precedenza (database esterno o password ruotata); in assenza di esso, l'app usa PostgreSQL integrato con `PERSISTENCE_POSTGRES_PASSWORD`.
+- Se `.env.local` imposta `PERSISTENCE_SHARED_OWNER_ID`, imposta anche `OWNER_SINGLE_USER=false` nello stesso file: le due impostazioni si escludono a vicenda e l'app rifiuta di avviarsi con entrambe.
+- Non esiste più un'immagine con archiviazione esclusivamente nel browser: l'argomento di compilazione `NEXT_PUBLIC_PERSISTENCE` è stato rimosso e viene ignorato.
+
+<a id="what-the-server-stores" />
+
+## Cosa conserva il server
+
+OpenMAIC conserva sempre i corsi sul server. La [distribuzione Docker](./deployment.mdx#docker) esegue esattamente due container, l'app OpenMAIC e PostgreSQL. Il server HTTP di persistenza è integrato nell'app in `/api/persistence`; non esiste un servizio di persistenza autonomo.
+
+**Una distribuzione richiede `DATABASE_URL`.** Senza di esso il server non si avvia: visualizza `[boot] Invalid server configuration; the server will not start: DATABASE_URL is
+not set. ...` con l'indicazione di come risolvere il problema e termina con codice `1`. (`pnpm dev`, `pnpm start` e
+`openmaic serve` usano invece un [database integrato](https://github.com/THU-MAIC/OpenMAIC#your-data) per una persona su questo computer, a meno che non sia configurata una modalità di identità, un `ACCESS_CODE` o un Runtime separato.) Al di fuori di Compose, compila normalmente ed esegui con un `DATABASE_URL`:
+
+```bash
+pnpm build
+DATABASE_URL=postgres://openmaic:password@localhost:5432/openmaic pnpm start
+```
+
+Per sviluppare con un server PostgreSQL, `pnpm db:up` avvia un database di sviluppo separato (la definizione del servizio Compose `postgres` nel suo progetto e volume propri, `openmaic-dev-db`, condivisi da tutte le copie del repository sul computer) e lo pubblica su `127.0.0.1` (porta `OPENMAIC_DB_PORT`, predefinita `5432`); il corrispondente `DATABASE_URL` è commentato in `.env.example`, e `pnpm db:down` lo arresta nuovamente.
+
+Configura i modelli come di consueto (`openmaic.yml` con chiavi in `.env.local`, o Impostazioni → Servizi di modelli). I documenti e le cartelle dei corsi, la cronologia delle chat e le sessioni di esecuzione dei discenti, i contenuti multimediali generati, il profilo e le preferenze del discente (voce, input vocale, riproduzione, agenti) vengono conservati sul server; il browser conserva una copia degli ultimi due. Con `PERSISTENCE_SHARED_OWNER_ID` questi ultimi sono conservati soltanto in ciascun browser, poiché più persone sono un unico proprietario. Nel browser rimane ciò che appartiene al dispositivo e può essere perso senza perdere un corso: volume e disposizione dell'interfaccia, posizione di riproduzione e scena corrente dell'editor, cronologia degli annullamenti dell'editor, cache locale della narrazione e dei contenuti multimediali che il server già conserva (e dati binari rifiutati da uno spazio di archiviazione pieno, conservati per un nuovo tentativo), immagini PDF preparate durante la generazione e profili vocali TTS registrati da quel browser. **Impostazioni → Svuota cache locale** cancella esattamente questo e nulla sul server.
+
+<a id="upgrading-from-a-browser-only-build" />
+
+### Aggiornamento da una versione solo browser
+
+I corsi conservati nel browser da una precedente versione solo browser vengono trasferiti automaticamente sul server, senza intervento e senza interfaccia: alla prima apertura dell'app aggiornata da quel browser, quando la pagina è inattiva, un importatore a senso unico copia ciascun corso, con chat, esecuzione dei discenti, posizione di riproduzione, gruppo di agenti, cartelle e appartenenze, progressi dei quiz e contenuti multimediali, al proprietario individuato dal server per quel browser (per impostazione predefinita il proprietario del cookie anonimo), e il corso compare nella libreria. Ciò avviene una sola volta per browser: il server associa il browser al primo proprietario che ne fa richiesta (`POST /api/identity/legacy-import-binding`), e una rivendicazione trasferisce l'associazione all'account (un proprietario anonimo che effettua l'accesso e viene rivendicato). Ogni richiesta dell'importatore contiene l'ID del browser e viene rifiutata (`409 LEGACY_IMPORT_NOT_BOUND`) per qualsiasi proprietario che non detenga l'associazione, quindi un altro proprietario che in seguito utilizza lo stesso browser non riceve alcuna importazione. La copia nel browser rimane intatta e **Impostazioni → Svuota cache locale** non la elimina. Un corso già presente sul server per quel proprietario rimane come sul server; uno il cui ID appartiene a un altro proprietario viene importato con un nuovo ID; uno eliminato sul server non viene ripristinato. L'importatore registra i propri progressi nel browser (con un ID browser casuale e senza informazioni sul proprietario), perciò un'importazione interrotta riprende a un caricamento successivo e nulla viene importato due volte; i problemi vengono registrati nella console del browser sotto `[legacy-browser-import]`. L'importatore è temporaneo e sarà rimosso dopo alcune versioni.
+
+<a id="course-library-and-agent-runtime" />
+
+### Libreria dei corsi e Runtime degli agenti
+
+La libreria dei corsi del server e le sue cartelle (`/api/v1/courses/**`, `/api/v1/folders/**`, `/api/stages/**`) e i materiali (`/api/v1/materials/**`, `/api/v1/material-folders/**`) funzionano indipendentemente dal fatto che il [Runtime degli agenti](#agent-workbench-and-runtime) (`OPENMAIC_AGENT_RUNTIME_ENABLED`) sia attivo. Le conversazioni con l'agente (`/api/v1/sessions/**`) e le sue skill (`/api/v1/skills/**`) ne hanno bisogno: in sua assenza rispondono `501` e `GET /api/v1/capabilities` non elenca né `sessions` né `skills`. `GET /api/agent/runtime` riporta `persistence`, oltre a `enabled` e `runtimeEnabled` propri del Runtime.
+
+<a id="who-can-read-and-write-stored-data" />
+
+## Chi può leggere e scrivere i dati conservati
+
+Ogni richiesta `/api/persistence` viene attribuita al proprietario individuato dal [punto di integrazione dell'identità del proprietario](#owner-identity): per impostazione predefinita il cookie anonimo (400 giorni, rinnovati durante l'utilizzo), un proprietario per browser; nella distribuzione Compose, il proprietario unico in [modalità utente singolo](#single-user-mode). Non esiste una credenziale di persistenza separata:
+
+- **Documenti.** Una lettura è autorizzata per ID: se i metadati dello stage esistono e non sono contrassegnati come eliminati, `decideDocumentAccess` la consente senza controllare il proprietario (`lib/persistence/document-access.ts`), dunque chiunque possa raggiungere l'endpoint e conosca l'ID di uno stage può leggere quel corso, salvo diversa decisione dell'host ([Chi può leggere un corso](#who-may-read-a-course)). Scritture ed eliminazioni sono soggette al controllo del proprietario.
+- **Sessioni del Runtime** (`/runtime/*`) sono partizionate per chiave del discente, e la chiave del discente **è l'ID del proprietario**. Il browser la apprende da `GET /api/persistence/learner-key`; una richiesta che indica qualsiasi altra chiave del discente viene rifiutata (`403 FORBIDDEN_LEARNER`), e la sessione di un altro discente risponde `404`. Il Runtime di un corso eliminato (contrassegnato come tale) risulta assente in lettura e non accetta nuove scritture. L'unione dei dati dei discenti e le cancellazioni amministrative rimangono rifiutate.
+- **Risorse** sono allocate in una partizione per proprietario, quindi `ASSET_QUOTA_BYTES` è un limite per proprietario e soltanto il proprietario può sostituire o eliminare una voce. Le letture restano autorizzate per ID per i contenuti multimediali necessari a chi visualizza un corso: un proprietario legge le proprie voci e chiunque legge una voce confermata di un altro proprietario mentre un corso attivo di quello stesso proprietario vi fa riferimento. Un corso fa riferimento soltanto ai contenuti multimediali del proprio proprietario (e conferma soltanto quelli): indicare l'ID di una risorsa di un altro proprietario nel proprio corso non registra nulla, quindi non può né esporre i suoi caricamenti non salvati né mantenere in vita i suoi contenuti multimediali. Le voci scritte prima delle partizioni per proprietario (la vecchia partizione condivisa) restano leggibili per ID da tutti e possono essere sostituite o eliminate soltanto da un proprietario che possieda tutti i corsi che vi fanno riferimento; il collettore le recupera quando i corsi smettono di indicarle, come in precedenza.
+
+Senza un metodo di autenticazione dell'host, l'identità del proprietario è forte solo quanto un cookie (o, in modalità utente singolo, quanto `ACCESS_CODE` o il vincolo al loopback): ciò è adatto a distribuzioni localhost, su reti fidate o per singoli team. Una distribuzione con propri account registra metodi di autenticazione del proprietario (vedi [Identità del proprietario](#owner-identity)) e tutte le superfici precedenti li seguono.
+
+<Callout type="warn" title="Aggiornamento della persistenza lato server">
+`PERSISTENCE_DEV_TOKEN`, `NEXT_PUBLIC_PERSISTENCE_TOKEN` e `PERSISTENCE_ALLOW_INSECURE_DEV_AUTH` sono stati rimossi e vengono ignorati; eliminali dall'ambiente e dagli argomenti di compilazione. Le sessioni del Runtime scritte prima di questa modifica sono indicizzate da una chiave del discente creata dal browser, non da un ID proprietario, quindi **non sono più raggiungibili** (documenti dei corsi e contenuti multimediali non sono interessati). Non vengono migrate automaticamente, perché fidarsi di una vecchia chiave fornita dal client reintrodurrebbe un'identità scelta dal client.
+
+**Se `PERSISTENCE_DEV_TOKEN` era l'unica protezione di accesso, intervieni prima di aggiornare.** Senza di esso l'endpoint risponde a ogni visitatore che lo raggiunge, ciascuno come proprio proprietario anonimo. Proteggi la distribuzione con `ACCESS_CODE` o un tuo gateway, oppure registra metodi di autenticazione del proprietario basati sui tuoi account (vedi [Identità del proprietario](#owner-identity)).
+</Callout>
+
+<a id="postgresql-password" />
+
+## Password PostgreSQL
+
+`PERSISTENCE_POSTGRES_PASSWORD` (predefinito `openmaic-dev`, solo per uso locale) inizializza il ruolo PostgreSQL solo quando la cartella dei dati è vuota, e il `DATABASE_URL` predefinito in `docker-compose.defaults.env` è costruito dalla stessa variabile senza codifica, quindi usa solo lettere e cifre (caratteri come `@`, `/`, `#` o `?` rendono l'URL non valido; per una password di questo tipo, imposta invece un `DATABASE_URL` codificato in `.env.local`). Modificarlo in seguito non ruota la password di un volume `openmaic-postgres` esistente. Per un database locale eliminabile, esegui `docker compose down -v`, imposta la nuova password e riavvia. Per conservare i dati, esegui `docker compose exec postgres psql -U openmaic -d openmaic -c "ALTER ROLE openmaic WITH PASSWORD 'new-password';"`, quindi avvia con `PERSISTENCE_POSTGRES_PASSWORD=new-password` (o imposta il `DATABASE_URL` corrispondente in `.env.local`).
+
+<a id="asset-storage" />
+
+## Archiviazione delle risorse
+
+<a id="collection" />
+
+### Recupero delle risorse non utilizzate
+
+Le risorse vengono recuperate da un collettore offline anziché durante una richiesta. **Questa distribuzione esegue il collettore per impostazione predefinita**, quindi non occorre configurare nulla affinché l'archiviazione delle risorse smetta di crescere. Una passata avviene ogni `ASSET_COLLECTION_INTERVAL_MS` (predefinito 15 minuti) e ha due livelli. Prima rilascia le voci del registro — un'allocazione che nessun documento ha rivendicato entro la scadenza della sua finestra di attesa, e una voce il cui ultimo riferimento da un documento è cessato da più di `ASSET_COLLECTION_GRACE_MS` (predefinito 1 ora) — poi elimina i dati binari la cui ultima voce è cessata, dopo lo stesso periodo di tolleranza. I due livelli attendono in sequenza: il rilascio di una voce lascia i relativi dati privi di riferimenti, quindi il periodo di tolleranza dei dati inizia soltanto dopo quello della voce. Il caso peggiore da «l'ultimo documento ha smesso di indicare questo elemento» a «i dati binari sono scomparsi» è quindi di due periodi di tolleranza, non uno. Quella finestra è la durata effettiva di conservazione dei contenuti multimediali eliminati da un utente, quindi aumentala consapevolmente. Imposta `ASSET_COLLECTION_ENABLED=0` per disattivare il recupero in un processo. Una distribuzione scalata orizzontalmente può lasciarlo attivo in ogni istanza — ogni riga viene bloccata e ricontrollata prima di qualsiasi eliminazione, quindi i collettori simultanei vengono serializzati anziché competere — oppure disattivarlo ovunque ed eseguirne uno proprio.
+
+Il server gestisce integralmente questa contabilità e non necessita di configurazione perché qui non è facoltativa: ogni scrittura di un documento registra le risorse indicate dal documento e conferma le allocazioni indicate, ed è esattamente ciò che legge il collettore. Un browser non elimina mai una risorsa e non gli viene mai chiesto di farlo.
+
+<a id="deleting-a-course" />
+
+### Eliminazione di un corso
+
+Eliminare un corso rilascia le risorse che deteneva. L'ID del corso viene dismesso permanentemente anziché rimosso — ciò impedisce di rivendicare nuovamente un ID eliminato — ma i riferimenti che deteneva vengono ritirati nella stessa transazione, così i suoi contenuti multimediali smettono immediatamente di contare nella quota. La voce viene rilasciata dopo un periodo di tolleranza e i relativi dati binari dopo un secondo, come sopra. Il periodo di tolleranza consente l'annullamento: al suo interno le risorse sono ancora presenti.
+
+<a id="pending-allocations" />
+
+### Allocazioni in attesa
+
+`ASSET_PENDING_TTL_MS` (predefinito 24 ore) è il tempo per cui un'allocazione rimane *in attesa*: i relativi dati binari sono conservati, ma nessun documento ne indica ancora l'ID. Un client conserva prima i dati binari e poi scrive l'ID nel documento, e nulla protegge con un lease tale intervallo, quindi la finestra deve durare più di un intero ciclo di generazione oltre al salvataggio in attesa della slide a cui appartiene: i contenuti multimediali abitualmente terminano prima che quella slide esista. Un giorno è volutamente generoso, perché i dati non rivendicati costano spazio mentre una scadenza anticipata fa perdere al corso i contenuti multimediali. Un valore che non sia un intero positivo impedisce l'avvio del server, per lo stesso motivo di `ASSET_QUOTA_BYTES`.
+
+### Quota
+
+Ogni proprietario può detenere `ASSET_QUOTA_BYTES` (predefinito 10 GiB) di risorse attive — in attesa e non scadute o ancora richiamate da un documento — prima che ulteriori allocazioni vengano rifiutate; l'archivio impone il limite nella transazione di scrittura, perciò i caricamenti simultanei non possono superarlo tramite condizioni di concorrenza. Il limite è per proprietario, non per installazione: con i proprietari predefiniti basati su cookie anonimo, un visitatore che cancella il cookie diventa un nuovo proprietario con una nuova quota, quindi limita altrove lo spazio complessivo se è rilevante. Le voci precedenti alle partizioni per proprietario continuano a contare nella precedente partizione condivisa. Imposta `ASSET_QUOTA_BYTES=0` per rinunciare al limite e limitare altrove l'archiviazione; qualsiasi rappresentazione dello zero lo consente. Un valore che non sia un intero non negativo viene rifiutato all'avvio del server, anziché sostituito dal predefinito, affinché un limite digitato erroneamente arresti il processo invece di eseguirlo silenziosamente con un limite non scelto da nessuno.
+
+Il browser non elimina mai una risorsa: una risorsa a cui nulla fa riferimento viene lasciata al collettore e nulla cambia nel protocollo quando viene confermata: una scrittura del documento lo fa come effetto collaterale. La sostituzione o eliminazione tramite l'endpoint è limitata al proprietario, come descritto sopra.
+
+<a id="byte-egress-and-http-contracts" />
+
+### Trasferimento dei dati binari in uscita e contratti HTTP
+
+Il trasferimento in uscita dei dati binari delle risorse è diretto per impostazione predefinita: la rotta integrata materializza i dati nel corpo della risposta. Impostare `ASSET_BYTE_EGRESS=redirect` attiva il trasferimento **indiretto**, per cui un `GET` dei dati binari risponde con un URL S3 firmato di breve durata quando il livello dei dati può firmare (S3 può farlo; la colonna dei dati binari PostgreSQL non può e torna al trasferimento diretto). Due prerequisiti dell'archivio di oggetti rendono sicura questa modalità: il bucket deve consentire l'origine di quest'app tramite CORS ed esporre `Content-Type` nella risposta firmata, e l'identità che firma deve disporre di `s3:ListBucket` sul bucket affinché una chiave mancante risponda `404 NoSuchKey` anziché `403`: un client può interpretare una risorsa recuperata come assente solo quando l'archivio lo conferma tramite codice. I compromessi di questa modalità sono specificati nel [contratto HTTP delle risorse](https://github.com/THU-MAIC/OpenMAIC/blob/main/packages/@openmaic/storage/docs/asset-http-contract.md).
+
+L'endpoint integrato implementa il [contratto HTTP RuntimeStore](https://github.com/THU-MAIC/OpenMAIC/blob/main/packages/@openmaic/storage/docs/runtime-http-contract.md) e il [contratto HTTP DocumentStore](https://github.com/THU-MAIC/OpenMAIC/blob/main/packages/@openmaic/storage/docs/document-http-contract.md) del pacchetto.
+
+<a id="startup-checks" />
+
+## Controlli all'avvio
+
+Una configurazione non valida arresta il server. L'hook `register()` di `instrumentation.ts` rifiuta di avviarsi in caso di:
+
+- `DATABASE_URL` mancante;
+- `ASSET_QUOTA_BYTES`, `ASSET_PENDING_TTL_MS`, `OWNER_WRITE_LOCK_WAIT_MS` o `OWNER_CLAIM_LOCK_WAIT_MS` non validi;
+- `PG_POOL_MAX` o `OPENMAIC_RUNTIME_PG_POOL_MAX` che non è un numero intero di almeno 5;
+- `OWNER_CLAIM_TRIGGER` impostato a qualcosa di diverso da `explicit` o `auto`;
+- `OWNER_ANONYMOUS_PREMINT` che non è un booleano;
+- le variabili rimosse `OWNER_AUTHENTICATOR` / `TRUSTED_PROXY_*`, quando impostate;
+- `PERSISTENCE_SHARED_OWNER_ID` non valido, impostato senza `ACCESS_CODE` o impostato insieme a una registrazione di autenticazione del proprietario che omette `sharedTeamAuthMethod()`; `sharedTeamAuthMethod()` registrato senza la variabile o non come ultimo metodo;
+- `OWNER_SINGLE_USER` che non è un booleano, `OWNER_SINGLE_USER_ID` non valido o impostato mentre la modalità è disattivata, modalità utente singolo insieme a `PERSISTENCE_SHARED_OWNER_ID` o insieme a una registrazione che omette `singleUserAuthMethod()`; `singleUserAuthMethod()` registrato senza l'interruttore o non come ultimo metodo;
+- `ASSET_S3_BUCKET` impostato insieme a un archivio dei dati binari delle risorse registrato oppure `ASSET_BYTE_EGRESS=redirect` con un archivio dei dati binari registrato che non dichiara `signsReadUrls: true`.
+
+In ciascuno di questi casi, il server Node.js visualizza una singola riga, `[boot] Invalid server configuration; the server will not start:` seguita dalla motivazione, e termina con codice `1` (sia per `pnpm start` sia per l'immagine Docker, indipendentemente da quale dei due processi rifiuti), così un supervisore o il Runtime dei container rileva l'errore anziché un processo in ascolto che risponde `500` a ogni richiesta. Anche qualsiasi altro errore durante l'avvio, come un modulo mancante nella compilazione o una chiamata di registrazione dell'host che solleva un'eccezione, termina con codice `1`, visualizzato come `[boot] Server startup failed; the server will not start:` con il relativo stack. Gli avvisi, come quello per `ACCESS_CODE` non impostato e i controlli dell'instradamento dei modelli, non arrestano mai il server.
+
+<a id="agent-workbench-and-runtime" />
+
+## Area di lavoro e Runtime degli agenti
+
+L'area di lavoro è un'interfaccia di creazione dei corsi che, una volta attivata, costituisce la pagina iniziale stessa (quando è disattivata si usa la pagina iniziale classica). La sua barra di navigazione comprimibile, il pannello delle conversazioni e il pannello dell'aula a schede condividono l'API del Runtime (`/api/v1/*`) e il runner delle sessioni del Runtime. È disattivata per impostazione predefinita. Attiva il relativo punto di accesso in fase di compilazione e il Runtime del server; usa la stessa connessione PostgreSQL del resto dell'app:
+
+```bash
+NEXT_PUBLIC_WORKBENCH_ENABLED=true
+OPENMAIC_AGENT_RUNTIME_ENABLED=true
+DATABASE_URL=postgres://openmaic:openmaic-dev@postgres:5432/openmaic
+```
+
+L'agente viene eseguito nello slot `agent` di `openmaic.yml` (o delle impostazioni dei modelli), che segue il modello di chat predefinito se non ha una propria assegnazione e richiede un modello con chiamata degli strumenti:
+
+```yaml
+providers:
+  openai:
+    preset: openai
+    apiKey: ${OPENAI_API_KEY}
+
+slots:
+  llm: openai:gpt-5.5
+  agent:
+    model: openai:gpt-5.5
+    api: openai-completions        # or openai-responses
+```
+
+Mentre il flag è disattivato, `/api/v1/sessions/**` e `/api/v1/skills/**` rispondono `501`; le rotte della libreria dei corsi e delle cartelle non dipendono dal flag (vedi [Libreria dei corsi e Runtime degli agenti](#course-library-and-agent-runtime)). L'`api` dello slot `agent` è `openai-completions` (predefinito) o `openai-responses`, e non deve impostare `thinking.effort` (la configurazione viene rifiutata all'avvio o al salvataggio); può impostare `thinking.mode`. Uno sforzo di ragionamento ereditato dall'agente da `llm` viene scartato per l'agente. Una distribuzione ancora configurata soltanto mediante `DEFAULT_MODEL` ha l'agente disattivato finché non viene assegnato lo slot `agent`.
+
+La cadenza del runner (intervallo di scansione, heartbeat, TTL del lease, concorrenza, tentativi, attesa di arresto) e i parametri riservati della compattazione sono elencati in `.env.example`.
+
+Con SIGTERM il runner smette di acquisire attività e concede alle sessioni in corso `OPENMAIC_AGENT_RUNTIME_STOP_TIMEOUT_MS` (predefinito 10 s) per terminare la fase corrente (la chiamata al modello in corso e il suo gruppo di strumenti) e stabilizzarsi; negli ultimi 5 s interrompe tutto ciò che è ancora in esecuzione, che un'altra istanza riprende. Il server di produzione (`pnpm start` o l'immagine Docker) smette subito di accettare connessioni e termina quando l'arresto è completato; le richieste aperte possono terminare fino ad allora, o fino a 10 s dopo il segnale se successivo. (`pnpm dev` si arresta immediatamente e per impostazione predefinita trasferisce subito le sessioni in corso, come in precedenza.) Il periodo di tolleranza SIGTERM della piattaforma dovrebbe essere più lungo dell'attesa: `terminationGracePeriodSeconds` di Kubernetes ha valore predefinito 30 s, mentre `stop_grace_period` di Docker ha valore predefinito 10 s, interamente occupati dall'attesa predefinita. Per attendere più a lungo, aumenta insieme il periodo di tolleranza; la configurazione Compose integrata attende 25 s entro un periodo di 30 s.
+
+Per richiedere ai discenti conferma prima che un corso cambi cartella in I miei corsi o nella pagina iniziale classica, aggiungi `beforeMoveCourse` al valore del tuo `WorkbenchShellExtensionsProvider` (`lib/workbench/shell-extensions.tsx`):
+
+```tsx
+beforeMoveCourse: (course, folder) =>
+  folder?.id !== sharedFolderId || askToShare(course.name), // your own dialog
+```
+
+La conferma viene richiesta quando un corso viene trascinato o spostato dal suo menu, e `folder` è assente quando il corso esce dalla sua cartella. Il corso rimane dove si trova fino alla risposta e vi rimane se è `false` o la promessa viene rifiutata. Per una cartella creata per il corso da quel menu non viene richiesta conferma. Non si tratta di un'autorizzazione: l'agente, la riga di comando e l'API spostano i corsi senza chiedere.
+
+<a id="the-host-directory" />
+
+## La cartella host
+
+Una distribuzione conserva il proprio codice in `host/`, alla radice del repository. OpenMAIC chiama quattro file al suo interno e li distribuisce vuoti. Sostituisci ciò che esportano e aggiungi eventuali altri file accanto a essi; non occorre modificare altro, così un aggiornamento non ha nulla con cui entrare in conflitto. Nuove pagine e rotte sono nuovi file sotto `app/`.
+
+| File | Esporta | Quando viene chiamato |
+|---|---|---|
+| `host/server.ts` | `registerHost(role)` | Una volta all'avvio di ciascun processo server, con `'next'` nel server web e `'standalone'` nel Runtime |
+| `host/web.tsx` | `HostProviders`, `errorSentences`, `metadata`, `viewport` | Dal layout radice, per ogni pagina |
+| `host/proxy.ts` | `hostProxy(request)` | Per primo, per ogni pagina e richiesta API |
+| `host/next.ts` | `extendNextConfig(config)` | Quando Next.js legge la propria configurazione |
+
+I tipi si trovano in `lib/host/types.ts`. Tutti e quattro fanno parte della compilazione: esegui `pnpm build` (o compila l'immagine) dopo una modifica. `pnpm dev` rileva `host/web.tsx` e `host/proxy.ts` mentre è in esecuzione; riavvialo per gli altri due.
+
+**`host/server.ts`** registra i metodi di autenticazione del proprietario e gli hook, descritti nel resto di questa pagina. Viene eseguito dopo aver verificato le impostazioni integrate e prima della verifica delle registrazioni. Entrambi i processi lo caricano, quindi non inserire React e altro codice browser. Un'eccezione o un rifiuto arrestano il processo con codice di uscita `1`.
+
+```ts
+// host/server.ts
+import type { RegisterHost } from '@/lib/host/types';
+import { configureOwnerAuthentication } from '@/lib/server/identity';
+import { accountMethod } from './account';
+
+export const registerHost: RegisterHost = () => {
+  configureOwnerAuthentication({ methods: [accountMethod] });
+};
+```
+
+**`host/web.tsx`** è un modulo server: `HostProviders` può essere `async` e leggere i cookie. I componenti con stato e le [estensioni dell'area di lavoro](#agent-workbench-and-runtime) contenenti funzioni o icone appartengono a un tuo file `'use client'` che esso renderizza. `HostProviders` è esterno alla finestra `ACCESS_CODE`, quindi non inserirvi nulla che necessiti del codice. `metadata` sostituisce titolo, descrizione, icone e così via, e `viewport` il colore del tema e simili. `errorSentences` è descritto in [Messaggi per i propri codici](#sentences-for-your-own-codes).
+
+```tsx
+// host/web.tsx
+import type { Metadata, Viewport } from 'next';
+import type { ReactNode } from 'react';
+import type { ErrorSentences } from '@/lib/i18n/error-text';
+import { SchoolShell } from './school-shell'; // 'use client'
+
+export function HostProviders({ children }: { children: ReactNode }) {
+  return <SchoolShell>{children}</SchoolShell>;
+}
+export const errorSentences: ErrorSentences = {};
+export const metadata: Metadata = { title: 'Our school' };
+export const viewport: Viewport = { themeColor: '#0f766e' };
+```
+
+Per un'unica distribuzione servita da più domini, `metadata` può invece essere una funzione, asincrona o meno, così come `viewport`. Viene chiamata per ogni richiesta, e `headers()` da `next/headers` le fornisce il dominio:
+
+```tsx
+export async function metadata(): Promise<Metadata> {
+  const domain = (await headers()).get('host');
+  if (domain !== 'north.example.com') return { title: 'South School' };
+  return {
+    metadataBase: new URL('https://north.example.com'), // share images need a full address
+    title: 'North School',
+    icons: '/north.png',
+    openGraph: { images: '/north-share.png' },
+  };
+}
+```
+
+Per omettere le voci integrate che la tua distribuzione non offre, indicale in `hidden`:
+
+```tsx
+// host/school-shell.tsx
+'use client';
+import type { ReactNode } from 'react';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
+
+const extensions = { hidden: ['settings', 'docs', 'github'] } as const;
+
+export function SchoolShell({ children }: { children: ReactNode }) {
+  return (
+    <WorkbenchShellExtensionsProvider value={extensions}>{children}</WorkbenchShellExtensionsProvider>
+  );
+}
+```
+
+| Nome | Cosa viene omesso |
+|---|---|
+| `settings` | Ogni pulsante che apre le impostazioni: menu account, pagina I miei contenuti del telefono, ricerca, intestazione dell'aula, pagina iniziale classica. Lingua e tema rimangono |
+| `library` | Base di conoscenza nella barra laterale, ricerca e menu `@`. I file possono ancora essere allegati |
+| `docs` | Link alla documentazione del menu account |
+| `github` | Link GitHub nella pagina iniziale, nel menu account e nella finestra Informazioni |
+| `projects` | Tipo di pagina progetto quando si modifica una scaletta. L'agente può comunque creare progetti |
+| `about` | Finestra Informazioni del menu account |
+| `guide` | Guida introduttiva del menu account. Si apre comunque automaticamente alla prima visita |
+
+Questo nasconde le voci e non concede né rifiuta nulla: le pagine si aprono comunque tramite indirizzo e le API rispondono ancora. Per rifiutare qualcosa, usa gli hook sottostanti o i tuoi metodi di autenticazione.
+
+Lo stesso valore può aggiungere i tuoi pulsanti a un corso aperto e alle conversazioni. Ciascuno è una funzione che restituisce cosa mostrare, oppure nulla:
+
+| Funzione | Dove viene mostrata |
+|---|---|
+| `courseActions({ id, name })` | Nell'intestazione di un corso aperto, sulla pagina dell'aula e nell'area di lavoro: un pulsante e voci del menu Altro (vedi sotto) |
+| `sceneActions(courseId, sceneId)` | Accanto al numero della pagina, per la pagina a schermo |
+| `courseEndSection(courseId)` | Nella scheda alla fine del corso, sopra i suoi pulsanti |
+| `messageActions(sessionId, { id, text })` | Sotto ogni risposta completata in una conversazione dell'area di lavoro. `id` è lo stesso dopo un ricaricamento |
+| `errorAction(code, retry?)` | Accanto a un errore con quel codice: messaggio o generazione rifiutati, pagina o esecuzione non riuscita. `retry()` ritenta, dove la pagina stessa offre questa possibilità |
+
+```tsx
+const extensions = {
+  courseActions: (course) => ({
+    primary: {
+      id: 'share',
+      label: 'Share',
+      icon: Share2,
+      panel: (close) => <SharePanel courseId={course.id} onDone={close} />,
+    },
+    menuItems: [{ id: 'save', label: 'Save to my courses', icon: Bookmark, onSelect: () => save(course.id) }],
+  }),
+  errorAction: (code) => (code === 'NO_CREDITS' ? <a href="/billing">Top up</a> : null),
+} satisfies WorkbenchShellExtensions;
+```
+
+`courseActions` restituisce ciò che deve essere aggiunto anziché elementi, e l'intestazione lo disegna come i propri controlli, così la riga mantiene dimensione, colore e spaziatura uniformi:
+
+| Campo | Descrizione |
+|---|---|
+| `primary` | Un pulsante icona, appena prima del menu Altro: `{ id, label, icon, disabled?, tooltip?, onSelect?, panel? }`. Esegue `onSelect` o apre `panel(close)` in un popover sottostante. `label` è il suo nome accessibile e, in assenza di `tooltip`, la sua descrizione al passaggio del mouse; anche se disattivato mostra la descrizione, perciò indicane il motivo |
+| `menuItems` | Voci nel proprio gruppo alla fine del menu Altro, dopo esportazione, problemi del corso e guida di modifica. Ciascuna è `{ id, label, icon?, href?, external?, onSelect?, trailing? }`, come in `accountMenuItems` |
+
+Viene chiamato mentre l'intestazione viene renderizzata. Leggi lo stato corrente, per esempio se il corso può già essere condiviso, nel componente che fornisce il valore, affinché una modifica renderizzi di nuovo l'intestazione.
+
+Su un telefono, `sceneActions` e poi il pulsante `courseActions` sono all'inizio della riga fatta comparire toccando la pagina, sopra la pagina e in bianco per impostazione predefinita, con `menuItems` dietro un pulsante ⋯ successivo. Lascia spazio per circa quattro icone. In una pagina quiz, priva di tale riga, si trovano alla fine della barra soprastante.
+
+Il codice è quello con cui il tuo hook ha rifiutato. Il relativo messaggio proviene da `errorSentences`.
+
+Per gli account, `identity` mostra chi ha effettuato l'accesso, o un pulsante di accesso, nella barra laterale e nella barra in alto sul telefono. Il profilo nel menu account diventa quindi il tuo e non viene modificato lì; con `identity.profileEditable` i discenti conservano l'editor del nome e dell'immagine, e ciò che salvano viene mostrato per un `name` o `avatarUrl` da te omesso.
+
+| Nome | Descrizione |
+|---|---|
+| `railFooter(mini)` | Cosa mostrare sopra il blocco account. `mini` è true nella barra laterale compressa, larga un'icona |
+| `composerNotice` | Cosa mostrare sotto il campo di composizione nella pagina iniziale dell'area di lavoro, e sopra di esso nelle conversazioni |
+| `onRemoveCourse(courseId)` | Rimuove dall'elenco del discente un corso aggiunto dal tuo hook `library`. Compare nel menu di tali corsi e l'elenco viene letto nuovamente quando la promessa si risolve |
+| `folderMenuItems({ id, name, courseCount })` | Voci del menu di una cartella in I miei corsi, sopra la voce di eliminazione |
+| `coursesItems` | Le tue schede al livello principale di I miei corsi, dopo quelle fissate |
+
+```tsx
+const extensions = {
+  folderMenuItems: (folder) => [
+    { id: 'share', label: 'Share folder', icon: Share2, onSelect: () => shareFolder(folder.id) },
+  ],
+  coursesItems: lists.map((list) => ({
+    id: list.id,
+    name: list.name,
+    card: (open) => <ListCard list={list} onClick={open} />, // one cell of the grid
+    render: () => <ListCourses listId={list.id} />, // shown once `open` is called
+  })),
+} satisfies WorkbenchShellExtensions;
+```
+
+Una scheda aperta prende il posto dell'elenco, sotto il proprio `name` e il comando per tornare a tutti i corsi, come una cartella. Ricerca, ordinamento, fissaggio e trascinamento escludono queste schede. La pagina iniziale classica non dispone di nessuna delle due posizioni.
+
+I corsi aggiunti dal tuo hook `library` si aprono in sola lettura e I miei corsi può mostrarli da soli. Dopo che il tuo codice ne ha aggiunto o rimosso uno, `window.dispatchEvent(new Event('auth-change'))` legge nuovamente l'elenco.
+
+Mentre l'area di lavoro è disattivata, si usa la pagina iniziale classica. Mostra il logo e il nome del tuo marchio (`BrandProvider` da `@/lib/brand/brand-context`) e dispone di posizioni per i tuoi contenuti in `classicHome`:
+
+```tsx
+// host/school-shell.tsx
+'use client';
+import type { ReactNode } from 'react';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
+
+const extensions = {
+  classicHome: { corner: <a href="https://school.example">School website</a>, footer: 'Our school' },
+};
+
+export function SchoolShell({ children }: { children: ReactNode }) {
+  return (
+    <WorkbenchShellExtensionsProvider value={extensions}>{children}</WorkbenchShellExtensionsProvider>
+  );
+}
+```
+
+| Nome | Dove |
+|---|---|
+| `corner` | Angolo in alto a sinistra, ad esempio un link al tuo sito. Non sui telefoni |
+| `tools` | Strumenti in alto, dopo il tema, ad esempio un saldo |
+| `badge` | Alla fine del logo |
+| `footer` | Al posto della riga a piè di pagina. I telefoni non hanno piè di pagina |
+
+**`host/proxy.ts`** viene eseguito prima che sia stabilito il proprietario anonimo e prima della verifica di `ACCESS_CODE`. Restituisci
+
+- una `Response` terminale per rispondere alla richiesta: un reindirizzamento o un `403` per un dominio sconosciuto. La vede anche una persona senza codice di accesso. Le risposte pass-through (`NextResponse.next()` o `NextResponse.rewrite()`) vengono rifiutate affinché i controlli del nucleo su origine delle scritture, nome host, codice di accesso e intestazioni deprecate non possano essere saltati accidentalmente;
+- `{ requestHeaders?, responseHeaders?, setCookies?, anonymousOwner?, skipAccessCode? }` per lasciarla proseguire modificata. `requestHeaders` sostituisce tutte le intestazioni della richiesta, quindi copiale prima. Tutto ciò che gestisce la richiesta vede i nuovi valori, cookie inclusi. `responseHeaders` aggiunge intestazioni (come `Cache-Control` o `Referrer-Policy`) alla risposta senza toccare le intestazioni `x-middleware-*` di Next.js. `anonymousOwner: false` non crea alcun proprietario anonimo, per una richiesta che uno dei tuoi metodi di autenticazione riconosce. `skipAccessCode: true` salta il controllo `ACCESS_CODE` del sito per le rotte che autenticano i propri chiamanti o per i controlli di disponibilità, mantenendo attivi i controlli di origine delle scritture (CSRF), nome host e intestazioni deprecate;
+- `undefined` per lasciarla proseguire invariata.
+
+Se assegni ai visitatori un'identità propria, emettila qui. La loro prima pagina e ogni richiesta che invia la contengono, e uno dei tuoi [metodi di autenticazione](#registering-owner-auth-methods) la legge dal cookie:
+
+```ts
+// host/proxy.ts
+import type { HostProxy } from '@/lib/host/types';
+import { hasVisitor, newVisitor } from './visitor';
+
+export const hostProxy: HostProxy = async (request) => {
+  if (await hasVisitor(request.cookies.get('my_visitor')?.value)) return { anonymousOwner: false };
+  if (request.headers.get('sec-fetch-dest') !== 'document') return undefined;
+  const visitor = await newVisitor(); // a signed value
+  const requestHeaders = new Headers(request.headers);
+  const cookie = request.headers.get('cookie');
+  requestHeaders.set('cookie', `${cookie ? `${cookie}; ` : ''}my_visitor=${visitor}`);
+  return {
+    requestHeaders,
+    setCookies: [`my_visitor=${visitor}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000`],
+    anonymousOwner: false,
+  };
+};
+```
+
+Il proxy è compilato separatamente dal server: una variabile impostata da `registerHost` non è visibile qui. La rotta macchina propria dell'anteprima sandbox non gli viene mai passata.
+
+**`host/next.ts`** riceve la configurazione di OpenMAIC e restituisce quella da usare, ad esempio con ulteriori `experimental.serverActions.allowedOrigins`. Qui importa tramite percorso relativo, non `@/`. L'immagine Docker usa ciò che era presente in fase di compilazione.
+
+```ts
+// host/next.ts
+import type { ExtendNextConfig } from '../lib/host/types';
+
+export const extendNextConfig: ExtendNextConfig = (config) => ({
+  ...config,
+  experimental: {
+    ...config.experimental,
+    serverActions: { allowedOrigins: ['learn.example.org'] },
+  },
+});
+```
+
+Se in precedenza hai registrato il tuo codice in `lib/server/instrumentation-node.ts`, `app/layout.tsx`, `proxy.ts` o `next.config.ts`, spostalo qui e ripristina quei file.
+
+<a id="owner-identity" />
+
+## Identità del proprietario
+
+Corsi, cartelle, materiali, sessioni degli agenti e skill sono partizionati per **ID proprietario**, che il server risolve per ogni richiesta in un unico punto (`lib/server/identity/`). Ogni rotta con ambito proprietario e Server Action glielo chiede una volta per richiesta; nient'altro legge cookie o intestazioni dell'identità.
+
+La risoluzione interroga un elenco ordinato di **metodi di autenticazione del proprietario**. Ogni metodo cerca un tipo di credenziale e risponde con esattamente uno dei seguenti valori:
+
+| Risposta | Significato | Risoluzione |
+|---|---|---|
+| `authenticated` | La sua credenziale è presente e valida | Quel principal è il proprietario; i metodi successivi non vengono interrogati |
+| `not-applicable` | Non è presente alcuna credenziale del suo tipo | Viene interrogato il metodo successivo |
+| `invalid` | La sua credenziale è presente ma non valida | Subito `401 INVALID_CREDENTIAL`; non viene interrogato alcun metodo successivo né alcun fallback |
+
+Quando ogni metodo risponde `not-applicable`, il **fallback anonimo** integrato risolve la richiesta: un proprietario per browser, `anon:<uuid>` da un cookie `anonymous_id` `HttpOnly` che dura 400 giorni (la durata massima per cui i browser ne conservano uno) e viene rinnovato, con lo stesso valore, a ogni risposta di un route handler e di una Server Action che si risolve in esso, così scade soltanto dopo 400 giorni senza utilizzo. Le risposte delle pagine non lo rinnovano, così le pagine rimangono memorizzabili nella cache, e una risposta che lo cancella (una rivendicazione, un proprietario dismesso) non lo rinnova mai. Perderlo (cancellazione manuale o 400 giorni di inattività) comporta la perdita dell'accesso dal browser alla libreria di quel proprietario: l'identità anonima non ha altra chiave, motivo per cui la distribuzione Compose usa per impostazione predefinita la modalità utente singolo e un host multiutente dovrebbe usare account. Il proxy lo crea nella risposta della pagina del primo caricamento di un browser, affinché ogni richiesta inviata dalla pagina presenti un solo proprietario; un route handler raggiunto senza cookie valido ne crea uno nello stesso modo, e un cookie valido non viene mai sostituito. Non può pubblicare. Un host può disattivare il fallback, e in tal caso anche una richiesta di questo tipo restituisce `401`. Una richiesta rifiutata non viene mai servita come proprietario anonimo.
+
+Per impostazione predefinita non è registrato nulla, quindi ogni richiesta è un proprietario anonimo, a meno che dall'ambiente non venga selezionato uno dei due metodi integrati (si escludono a vicenda):
+
+- `PERSISTENCE_SHARED_OWNER_ID` (richiede `ACCESS_CODE`): il metodo integrato `sharedTeam` risolve ogni richiesta in quell'ID fisso, quindi il team protetto dal codice di accesso condivide una libreria e può pubblicare.
+- `OWNER_SINGLE_USER=true` (predefinito di Compose): il metodo integrato `singleUser` risolve ogni richiesta in un proprietario per un'installazione personale; vedi [Modalità utente singolo](#single-user-mode).
+
+L'autorizzazione legge `kind` e `roles` del principal, mai la forma dell'ID. I ruoli del nucleo sono `course:publish` (pubblicare e ritirare un corso) e `admin` (riservato alle superfici amministrative; nessun metodo integrato lo concede).
+
+<a id="single-user-mode" />
+
+### Modalità utente singolo
+
+`OWNER_SINGLE_USER=true` risolve ogni richiesta in un proprietario fisso, `OWNER_SINGLE_USER_ID` (predefinito `local`; 1-128 caratteri di `[A-Za-z0-9._-]`, quindi il prefisso riservato `anon:` è impossibile). Il principal è `kind: 'user'` con il ruolo `course:publish`: è un'installazione propria di una persona, quindi la pubblicazione funziona e, a differenza di `sharedTeam` (un team dietro un unico codice, non una singola persona), ottiene un candidato alla rivendicazione (vedi sotto). Non viene creato alcun cookie anonimo.
+
+**Esposizione.** Ogni richiesta diventa proprietaria dell'intera libreria e un route handler non può distinguere un client locale da uno remoto (non vede il peer TCP e le intestazioni di inoltro sono impostate dal client), quindi nulla ispeziona le richieste. La modalità utente singolo opera con o senza `ACCESS_CODE`:
+
+- **Con `ACCESS_CODE`**, la protezione del codice di accesso ammette le richieste, come per `sharedTeam`.
+- **Senza di esso**, la distribuzione si basa sul fatto che nessun altro raggiunga il server: vincolalo al loopback o a una rete privata (il file Compose pubblica su `127.0.0.1` per impostazione predefinita; al di fuori di Compose, ad esempio `pnpm start -H 127.0.0.1`). Il server registra all'avvio un avviso evidente, spiegando che chiunque possa raggiungerlo condivide, modifica e può eliminare la singola libreria e come impostare `ACCESS_CODE`. Non rifiuta l'avvio.
+
+Una futura procedura di primo avvio potrebbe richiedere un codice di accesso; per ora imposta autonomamente `ACCESS_CODE` prima che il server sia raggiungibile da altri.
+
+**Lavoro anonimo precedente.** Un browser che in precedenza ha usato la distribuzione in modo anonimo invia ancora il proprio cookie `anonymous_id`. Il principal utente singolo ottiene un `pendingClaim` per esso (vedi [Rivendicare il lavoro anonimo](#claiming-anonymous-work)), ma nulla viene trasferito automaticamente: l'attivazione predefinita è esplicita. Per trasferire quel lavoro al singolo proprietario, invia `POST /api/identity/claim` (JSON della stessa origine, corpo `{}`) da quel browser, oppure imposta consapevolmente `OWNER_CLAIM_TRIGGER=auto`.
+
+<Callout type="warn">
+Una rivendicazione è irreversibile. Con `OWNER_CLAIM_TRIGGER=auto`, **ogni** browser che visita il sito unisce la propria libreria anonima al singolo proprietario alla prima richiesta. Se più persone utilizzavano in precedenza la distribuzione in modo anonimo, ciò unisce tutte le loro librerie in una sola libreria condivisa ed eliminabile.
+</Callout>
+
+**L'ID del proprietario è permanente.** Modificare in seguito `OWNER_SINGLE_USER_ID`, o passare da `PERSISTENCE_SHARED_OWNER_ID`, lascia isolata la libreria del proprietario precedente: non è anonima, quindi non può essere rivendicata. Per conservare una libreria del team condiviso, imposta `OWNER_SINGLE_USER_ID` allo stesso ID.
+
+Un host che registra propri metodi e desidera anche il singolo proprietario come ultima risorsa include per ultimo `singleUserAuthMethod()` (esportato da `@/lib/server/identity`), secondo le stesse regole di `sharedTeamAuthMethod()`.
+
+<a id="registering-owner-auth-methods" />
+
+### Registrare i metodi di autenticazione del proprietario
+
+Un host con i propri account scrive un metodo per ogni credenziale che accetta e li registra una sola volta all'avvio, in `registerHost()` di [`host/server.ts`](#the-host-directory):
+
+```ts
+const { configureOwnerAuthentication } = await import('@/lib/server/identity');
+configureOwnerAuthentication({
+  methods: [
+    {
+      name: 'session',
+      async authenticate(req) {
+        const session = await readSession(req.headers); // host code
+        if (session === undefined) return { status: 'not-applicable' };
+        if (!session.valid) return { status: 'invalid', reason: 'expired session' };
+        return {
+          status: 'authenticated',
+          principal: {
+            ownerId: `user:${session.userId}`,
+            kind: 'user',
+            roles: new Set(session.canPublish ? ['course:publish'] : []),
+            assurance: 'verified',
+          },
+        };
+      },
+      describeStoredOwner: (ownerId) =>
+        ownerId.startsWith('user:') ? { kind: 'user' } : undefined,
+    },
+  ],
+  // anonymousFallback: false, // refuse requests no method applies to
+});
+```
+
+- **Presente ma inutilizzabile è `invalid`, mai `not-applicable`.** Rispondi `not-applicable` solo quando l'intestazione o il cookie del metodo è assente. Un metodo che risponde `not-applicable` per una credenziale non valida o scaduta del proprio tipo passa silenziosamente la richiesta al metodo successivo o a un proprietario anonimo; il nucleo non può distinguerlo. Un metodo che non può decidere (il suo endpoint delle chiavi o archivio delle sessioni non è disponibile) solleva un'eccezione e la richiesta fallisce come errore del server.
+- Un flusso di eventi aperto (avanzamento di una generazione, conversazione, notifiche, terminale di un progetto) interroga nuovamente i metodi ogni 30 secondi con le intestazioni con cui è stato aperto. Termina quando i metodi le rifiutano o rispondono con un altro `ownerId`, così una pagina aperta smette di aggiornarsi poco dopo la fine della sessione. Un metodo che solleva un'eccezione lascia il flusso aperto fino alla volta successiva. I proprietari anonimi non vengono verificati in questo modo.
+- `setCookies` su una risposta `authenticated` accompagna ogni risposta, errori inclusi; quelli restituiti per un flusso già aperto non vengono inviati. `reason` su una risposta `invalid` è solo per i log del server.
+- Le Server Action interrogano gli stessi metodi nello stesso ordine, tramite `authenticateFromContext()` quando un metodo ne dispone, altrimenti `authenticate()` con le intestazioni della richiesta. In una Server Action i cookie devono essere scritti tramite `next/headers`; una risposta contenente `setCookies` viene rifiutata.
+- `describeStoredOwner(ownerId)` indica il tipo di proprietario di un ID conservato, per un'attività che possiede soltanto l'ID (esecuzione di un agente, rivendicazione). Viene interrogato prima il fallback anonimo, poi i metodi in ordine. Un ID non riconosciuto è un `user` senza ruoli.
+- Il proxy Node.js usa le impostazioni d'ambiente per decidere se creare un cookie, senza consultare i metodi di autenticazione registrati. Per impostazione predefinita crea il cookie anonimo durante la navigazione delle pagine se non sono impostati né `OWNER_SINGLE_USER` né `PERSISTENCE_SHARED_OWNER_ID`. Un cookie di pagina accanto a una credenziale dell'host è un candidato alla rivendicazione come qualsiasi altro cookie anonimo.
+  - Con `anonymousFallback: false`, imposta `OWNER_ANONYMOUS_PREMINT=false`: il cookie non servirebbe alcuna richiesta e con `OWNER_CLAIM_TRIGGER=auto` verrebbe rivendicato e cancellato dopo ogni caricamento di pagina senza cookie. Il server avvisa all'avvio quando tale registrazione lascia attiva la creazione anticipata.
+  - Con il fallback anonimo attivo (impostazione predefinita), mantieni la creazione anticipata: senza di essa, le prime richieste API di un visitatore anonimo creano di nuovo ciascuna un proprietario proprio. Per evitare un candidato alla rivendicazione accanto alla tua credenziale, rispondi `anonymousOwner: false` in [`host/proxy.ts`](#the-host-directory) soltanto per le richieste che i tuoi metodi autenticano direttamente (ad esempio una richiesta di pagina contenente il tuo cookie di sessione).
+- `issuesAnonymousOwners: true` con `clearCredential()` è solo per un metodo che autentica autonomamente principal anonimi con un cookie: quei valori `Set-Cookie` accompagnano ogni `403 OWNER_RETIRED`. Il nucleo non chiama mai `clearCredential()` in quella circostanza su nessun altro metodo, perciò il cookie di sessione di un account non viene mai cancellato perché è stata dismessa un'identità anonima.
+- I principal vengono verificati per richiesta: un ID proprietario che non sia da 1 a 256 caratteri ASCII stampabili non costituiti da spazi, un `kind` o `assurance` sconosciuto o un `pendingClaim` impostato dal metodo causano un `500` per quella richiesta anziché essere conservati. Lo stesso proprietario risolto è la chiave del discente del Runtime e la partizione delle risorse di `/api/persistence`, quindi i metodi governano anche questi elementi.
+
+La registrazione viene verificata all'avvio e ciascuno di questi casi solleva un'eccezione da `register()`, quindi il server non si avvia: una seconda chiamata, una chiamata dopo l'inizio della risoluzione del proprietario, un elenco di metodi vuoto, un metodo non valido o con nome duplicato, e le regole `sharedTeam` sottostanti. Per mantenere un proprietario del team condiviso insieme ai metodi dell'host, includi `sharedTeamAuthMethod()` (anch'esso esportato da `@/lib/server/identity`) come **ultimo** metodo: autentica sempre, perciò nulla dopo di esso verrebbe interrogato. `PERSISTENCE_SHARED_OWNER_ID` impostato insieme a una registrazione che non lo include, o `sharedTeamAuthMethod()` registrato senza la variabile, fa fallire l'avvio anziché essere ignorato.
+
+`OWNER_AUTHENTICATOR` e le variabili `TRUSTED_PROXY_*` di un precedente autenticatore integrato basato sulle intestazioni del gateway non esistono più; se una qualsiasi è impostata, l'avvio fallisce con un messaggio che rimanda qui, anziché servire silenziosamente ogni richiesta come proprietario anonimo.
+
+<a id="recipe-accounts-through-an-identity-gateway-signed-jwt" />
+
+### Esempio: account tramite gateway di identità (JWT firmato)
+
+OpenMAIC non ha un autenticatore gateway integrato. Una distribuzione dietro un gateway di identità scrive un piccolo metodo che verifica l'asserzione **firmata** inoltrata dal gateway rispetto alle chiavi pubblicate dal provider di identità. A differenza di una semplice intestazione utente, un token firmato non può essere falsificato da un client che raggiunge l'app aggirando il gateway. Fonti comuni:
+
+| Gateway | Intestazione | Emittente / chiavi |
+|---|---|---|
+| oauth2-proxy con `--pass-authorization-header` (o `injectRequestHeaders` in `--alpha-config` impostando `Authorization: Bearer <id_token>`) | `Authorization: Bearer …` | Emittente e `jwks_uri` dell'IdP; l'audience è l'ID client OAuth |
+| Cloudflare Access | `Cf-Access-Jwt-Assertion` | `https://<team>.cloudflareaccess.com`, chiavi in `/cdn-cgi/access/certs`; l'audience è il tag AUD dell'applicazione |
+| Google Cloud IAP | `x-goog-iap-jwt-assertion` | `https://cloud.google.com/iap`, chiavi in `https://www.gstatic.com/iap/verify/public_key-jwk` |
+
+Lo schema sottostante usa la libreria [`jose`](https://github.com/panva/jose), che l'host aggiunge come propria dipendenza. **È un esempio di cui l'host è responsabile e che deve verificare**, non codice distribuito o mantenuto da OpenMAIC. Inserisci il file in `host/`: il test dei confini (`tests/server/identity/cookie-guard.test.ts`) fallisce alla lettura di intestazioni di identità gateway o di un'intestazione `Authorization` in ingresso nel nucleo, compresi i file di identità del nucleo. Registra il metodo all'avvio come descritto sopra.
+
+```ts
+// host/gateway-jwt.ts
+import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
+
+import type { OwnerAuthMethod } from '@/lib/server/identity';
+
+const ISSUER = 'https://idp.example.org/';
+const AUDIENCE = 'openmaic';
+const JWKS = createRemoteJWKSet(new URL('https://idp.example.org/.well-known/jwks.json'));
+const ADMIN_GROUPS = new Set(['openmaic-admins']);
+/** jose errors that mean "this token is bad", as opposed to "the keys could not be fetched". */
+const TOKEN_ERRORS = [
+  errors.JWTExpired, // exp / nbf
+  errors.JWTClaimValidationFailed, // iss, aud, other claim checks
+  errors.JWTInvalid, // not a usable JWT payload
+  errors.JWSInvalid, // malformed compact serialization
+  errors.JWSSignatureVerificationFailed,
+  errors.JWKSNoMatchingKey, // unknown kid
+  errors.JWKSMultipleMatchingKeys, // no kid and several candidate keys
+  errors.JOSEAlgNotAllowed, // alg outside `algorithms`
+  errors.JOSENotSupported, // alg or header this library cannot verify
+];
+
+/** The token, `undefined` when this method does not apply. */
+function bearerToken(headers: Headers): string | undefined {
+  // Cloudflare Access / IAP: return headers.get('cf-access-jwt-assertion') ?? undefined;
+  const match = /^Bearer\s+(\S+)$/i.exec(headers.get('authorization')?.trim() ?? '');
+  return match?.[1];
+}
+
+export const gatewayJwtMethod: OwnerAuthMethod = {
+  name: 'gatewayJwt',
+  async authenticate(req) {
+    const token = bearerToken(req.headers);
+    if (token === undefined) return { status: 'not-applicable' };
+    let payload;
+    try {
+      // Checks the signature against the IdP's keys, `iss`, `aud`, `exp` and `nbf`.
+      ({ payload } = await jwtVerify(token, JWKS, {
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        algorithms: ['RS256', 'ES256'],
+        clockTolerance: 30,
+      }));
+    } catch (error) {
+      // Only a failure of the token itself is `invalid`. Anything else (the key
+      // endpoint unreachable, answering non-200 or unparsable data, a timeout)
+      // is a server fault: rethrown, it fails the request as a 500 instead of
+      // refusing every user as if their token were forged.
+      if (TOKEN_ERRORS.some((type) => error instanceof type)) {
+        return { status: 'invalid', reason: (error as errors.JOSEError).code };
+      }
+      throw error;
+    }
+    const ownerId = `user:${payload.sub ?? ''}`;
+    if (!payload.sub || !/^[\x21-\x7e]{1,256}$/.test(ownerId)) {
+      return { status: 'invalid', reason: 'unusable sub' };
+    }
+    const groups: unknown[] = Array.isArray(payload.groups) ? payload.groups : [];
+    const roles = new Set(['course:publish']);
+    if (groups.some((group) => typeof group === 'string' && ADMIN_GROUPS.has(group))) {
+      roles.add('admin');
+    }
+    return {
+      status: 'authenticated',
+      principal: { ownerId, kind: 'user', roles, assurance: 'verified', channel: 'gateway' },
+    };
+  },
+  describeStoredOwner: (ownerId) =>
+    ownerId.startsWith('user:') ? { kind: 'user', roles: new Set(['course:publish']) } : undefined,
+};
+```
+
+```ts
+// host/server.ts
+import type { RegisterHost } from '@/lib/host/types';
+import { configureOwnerAuthentication } from '@/lib/server/identity';
+import { gatewayJwtMethod } from './gateway-jwt';
+
+export const registerHost: RegisterHost = () => {
+  configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
+};
+```
+
+Note per l'host:
+
+- **Assente significa not-applicable, presente ma non valido significa invalid.** Una richiesta senza intestazione passa oltre (al fallback anonimo, o a `401` con `anonymousFallback: false`, la scelta abituale quando il gateway copre ogni rotta). Firma, emittente o audience errati oppure token scaduto producono `401`, mai un proprietario anonimo.
+- **L'indisponibilità di un endpoint delle chiavi non è un token non valido.** Soltanto gli errori di token elencati rispondono `invalid`. `jose` segnala un endpoint JWKS irraggiungibile, che risponde con un codice diverso da 200 o restituisce dati non interpretabili come `JOSEError` generico (`ERR_JOSE_GENERIC`), che l'esempio rilancia: la richiesta fallisce come errore server anziché rifiutare ogni utente come se il suo token fosse falsificato.
+- **Vincola `issuer`, `audience` e `algorithms`.** Senza un controllo dell'audience verrebbe accettato qualsiasi token emesso dall'IdP per un'altra applicazione.
+- **`sub` è l'ID stabile**; un indirizzo email può cambiare o essere riassegnato. Scegli una volta lo schema dell'ID proprietario: cambiarlo in seguito modifica ogni proprietario.
+- **I gruppi** sono specifici dell'IdP (un claim `groups` richiede che l'IdP lo rilasci; IAP non ne invia). Elimina l'associazione all'amministratore se il tuo IdP non ha tale claim.
+- Il gateway non dovrebbe comunque poter essere aggirato e non deve esentare le rotte dell'app dall'autenticazione, ma un client che raggiunge direttamente l'app non può creare un token valido, quindi non è necessario un segreto condiviso.
+
+<a id="signing-in-or-out-without-a-page-load" />
+
+### Accesso o uscita senza ricaricare la pagina
+
+Una pagina che rimane aperta mentre cambia l'account deve esserne informata: invia `auth-change` su `window`. Un corso aperto viene quindi letto nuovamente per il nuovo account e ciò che l'account precedente non aveva ancora salvato viene scartato, non salvato per quello nuovo. Invialo quando il browser presenta il nuovo account. Dopo la disconnessione, richiedi prima `/api/persistence/learner-key` e attendi la risposta: fornisce al visitatore il suo ID anonimo, che più richieste simultanee creerebbero ciascuna in modo diverso.
+
+<a id="claiming-anonymous-work" />
+
+### Rivendicare il lavoro anonimo
+
+Un visitatore che lavora in modo anonimo e poi effettua l'accesso ha due proprietari: quello anonimo con cui sono stati scritti i suoi corsi e l'account. Una **rivendicazione** trasferisce tutto ciò che il proprietario anonimo detiene all'account in un'unica transazione del database e dismette l'ID anonimo.
+
+**Quando può sorgere una rivendicazione.** Il nucleo associa autonomamente il candidato alla rivendicazione: quando un metodo dell'host autentica un principal non anonimo e la stessa richiesta contiene anche un cookie `anonymous_id` valido, il principal ottiene un `pendingClaim` che indica quel proprietario anonimo. Ciò copre un visitatore che ha lavorato in modo anonimo e poi ha effettuato l'accesso (con fallback anonimo attivo), e una distribuzione passata dall'uso anonimo agli account mentre i visitatori conservano ancora il vecchio cookie (con fallback attivo o disattivato). Non c'è candidato senza cookie valido, per un principal anonimo o per il metodo integrato `sharedTeam` (non ha credenziale propria, quindi nulla indica a chi appartenga il lavoro del browser); un metodo non può impostarne uno autonomamente. Il metodo integrato `singleUser` ne ottiene uno: la sua distribuzione è per una persona, dunque il cookie indica il lavoro anonimo precedente di quella persona.
+
+Nulla viene trasferito finché la rivendicazione non viene attivata:
+
+- **Esplicitamente (impostazione predefinita):** l'app chiama `POST /api/identity/claim` con un corpo JSON (`{}`) dalle proprie pagine. La risposta è `200 { status: 'claimed', moved }` o `200 { status: 'already-claimed' }`, con un `Set-Cookie` che elimina il cookie anonimo.
+- **Automaticamente:** `OWNER_CLAIM_TRIGGER=auto` rivendica alla prima richiesta di rotta che contiene una rivendicazione in attesa, prima che l'handler venga eseguito. Le rotte esplicite sono esenti, quindi riportano ancora la propria rivendicazione. Le Server Action non la attivano mai. Preferisci l'attivazione esplicita quando un browser può essere condiviso da più persone: chi effettua l'accesso per primo acquisisce il lavoro anonimo che vi si trova.
+
+**Il cookie anonimo è una credenziale al portatore.** Chiunque lo presenti può leggere e modificare quel lavoro anonimo e, insieme a un account autenticato, rivendicarlo nell'account. Sui dispositivi condivisi, cancellalo (la rivendicazione lo fa) prima che la persona successiva effettui l'accesso. Il cookie non è firmato né vincolato all'account ed è il candidato alla rivendicazione letto dal nucleo. È limitato all'host, ma un sottodominio fratello dello stesso dominio registrabile può impostare un `anonymous_id` esteso al dominio che il browser potrebbe inviare per primo, quindi un sottodominio ostile potrebbe predisporre quale identità anonima venga rivendicata da un visitatore autenticato. Servi OpenMAIC su un proprio dominio registrabile (o dove nessuna parte non fidata controlli un sottodominio fratello). Il rafforzamento del cookie stesso (nome `__Host-` nelle distribuzioni HTTPS, rifiuto di una richiesta che presenta più di un `anonymous_id`) è un intervento rimandato.
+
+| Richiesta | Risultato |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| JSON non della stessa origine (`Sec-Fetch-Site` diverso da `same-origin`, `Origin` esterna o qualsiasi tipo di contenuto diverso da `application/json`) | `403 CROSS_ORIGIN_REFUSED`, nulla cambia |
+| Un richiedente anonimo | `403 TARGET_ANONYMOUS` |
+| Nessun cookie anonimo accanto all'account | `409 NO_PENDING_CLAIM` |
+| Il proprietario anonimo è già stato rivendicato da un altro account | `409 ALREADY_CLAIMED_ELSEWHERE`; il cookie viene eliminato |
+| Scrittura in corso per uno dei due proprietari (la rivendicazione non è riuscita ad acquisire i lock in tempo) | `503 OWNER_BUSY` con `Retry-After`; ritenta senza modifiche |
+| Rivendicazione rifiutata dalle regole sottostanti | `4xx` con il codice della regola; nulla cambia |
+
+Cosa viene trasferito, in questo ordine fisso (un host aggiunge le proprie tabelle con `registerClaimParticipant`, vedi sotto):
+
+1. **Cartelle.** Una cartella il cui nome è già utilizzato dall'account (confrontato senza distinzione tra maiuscole e minuscole, come `createFolder`) viene unita a quella dell'account; quella il cui ID è già utilizzato dall'account per un altro nome viene trasferita con un nuovo ID; le altre vengono trasferite così come sono, dopo quelle dell'account. Segue l'archiviazione nelle cartelle.
+2. **Corsi** (`stage_meta`), compresi quelli eliminati.
+3. **Materiali.**
+4. **Sessioni degli agenti** e relativa cronologia dell'elenco delle sessioni.
+5. **Skill degli utenti.** Un handle già utilizzato dall'account viene rinominato con il primo handle non detenuto da nessuna delle due parti (`my-notes-2`, `my-notes-3`, ...).
+6. **Sessioni del Runtime** (la chiave del discente). Le relative chiavi vengono riassegnate così come conservate, quindi una sessione scritta da una versione più recente non arresta la rivendicazione.
+7. **Voci delle risorse** (la partizione per proprietario), affinché un corso rivendicato continui a riprodurre i propri contenuti multimediali per ogni spettatore.
+8. **Associazioni di importazione precedenti** (temporanee, con l'importazione a senso unico dal browser precedente): un browser i cui dati precedenti al server erano detenuti dal proprietario anonimo appartiene quindi all'account, così l'importazione prosegue per esso.
+9. **Agenti personalizzati.** Un ID agente già utilizzato dall'account mantiene l'agente dell'account.
+10. **Profilo e preferenze**, ciascuno soltanto se l'account non ne ha ancora uno proprio.
+
+Le quote non vengono applicate a ciò che viene trasferito: l'account conserva tutto, e se ora supera il proprio limite di risorse, materiali, skill, agenti o cartelle, non può aggiungerne altri finché non rientra sotto il limite. La rivendicazione è registrata in `owner_merges`.
+
+Regole: soltanto un proprietario anonimo può essere rivendicato, e soltanto da uno non anonimo; rivendicare nuovamente la stessa coppia riesce senza fare nulla; un proprietario anonimo già rivendicato da un account non può essere rivendicato da un altro; e non esistono catene (un account dismesso non può rivendicare, e un proprietario che ne ha assorbiti altri non può essere rivendicato), così ogni ID dismesso viene inoltrato in un solo passaggio.
+
+Dopo una rivendicazione l'ID anonimo è **dismesso**. Una richiesta che lo presenta ancora non scrive nulla sotto di esso:
+
+- Le creazioni tramite `/api/persistence` (documenti, cartelle, risorse, sessioni del Runtime), le rotte di caricamento di cartelle, corsi, materiali e skill, e ogni altra scrittura tramite `/api/persistence` rispondono `403 OWNER_RETIRED`.
+- Anche una scrittura per ID su una riga trasferita (eliminazione di una skill, invio a una sessione di agente) risponde `403 OWNER_RETIRED`.
+- Il flusso di notifiche (`/api/v1/notifications`) aperto con tale identità termina e riaprirlo con quell'identità risponde `403 OWNER_RETIRED`. Se non è possibile consultare la rivendicazione, l'identità conta come corrente.
+- Ogni risposta di questo tipo contiene i valori `Set-Cookie` che eliminano il cookie anonimo dismesso (e quelli di qualsiasi metodo che dichiari `issuesAnonymousOwners`), così il browser ottiene un nuovo proprietario anonimo alla richiesta successiva. Il cookie anonimo integrato rimane quando indica un'identità diversa da quella dismessa. La libreria dell'ID dismesso risulta vuota in lettura.
+
+Il lavoro iniziato prima della rivendicazione e che prosegue senza richiesta (modifiche ai corsi di un'esecuzione di agente, contenuti multimediali generati e nuove skill) segue invece l'ID nell'account, così un corso ancora in generazione quando il suo autore ha effettuato l'accesso arriva nel suo account. Una sessione di agente creata da una richiesta che compete con la rivendicazione viene scritta per l'account, come se fosse stata creata subito prima della rivendicazione.
+
+Ogni scrittura che crea o modifica le righe di un proprietario acquisisce un advisory lock PostgreSQL per proprietario (il lock dell'identità) in modalità condivisa come prima istruzione della transazione. Una rivendicazione lo acquisisce in modalità esclusiva per entrambi i proprietari prima di toccare una riga. Una scrittura protetta in concorrenza con una rivendicazione quindi o effettua prima il commit e viene trasferita, oppure attende e viene rifiutata; i test mostrano assenza di deadlock e nulla lasciato sotto l'ID dismesso per tali scritture.
+
+Le attese sono limitate:
+
+- Una rivendicazione attende fino a `OWNER_CLAIM_LOCK_WAIT_MS` (predefinito 5000) per i due lock dell'identità. Durante l'attesa, PostgreSQL accoda dietro di essa i nuovi scrittori di entrambi i proprietari, perciò l'attesa è mantenuta breve.
+- Una scrittura attende fino a `OWNER_WRITE_LOCK_WAIT_MS` (predefinito 30000) per il lock del suo proprietario.
+- Un caricamento detiene il lock mentre i suoi dati binari vengono scritti, quindi una rivendicazione attende i caricamenti in corso, entro il proprio limite.
+- Esaurire il tempo restituisce `503 OWNER_BUSY` con `Retry-After`, e nulla viene scritto.
+
+Il collettore delle risorse non acquisisce il lock dell'identità; una sua passata in concorrenza con una rivendicazione sulle stesse voci può indurre PostgreSQL ad annullare una delle due, e una rivendicazione annullata in questo modo risponde anch'essa `OWNER_BUSY`.
+
+Un host registra i partecipanti per le proprie tabelle indicizzate per proprietario insieme ai suoi metodi di autenticazione del proprietario:
+
+```ts
+const { registerClaimParticipant } = await import('@/lib/persistence/owner-claims');
+registerClaimParticipant({
+  name: 'course-notes',
+  order: 1000, // after core's 100-980; see lib/persistence/owner-claims.ts
+  rekey: async (tx, fromOwnerId, toOwnerId) =>
+    (
+      await tx.query('UPDATE course_notes SET owner_id = $2 WHERE owner_id = $1 RETURNING 1', [
+        fromOwnerId,
+        toOwnerId,
+      ])
+    ).rows.length,
+});
+```
+
+Un partecipante viene eseguito all'interno della transazione di rivendicazione; se solleva un'eccezione, nulla di ciò che qualsiasi partecipante ha fatto viene conservato. `claimOwner(from, to)` e `claimPendingOwner(principal)` eseguono una rivendicazione dal codice host.
+
+L'origine di una rivendicazione deve essere descritta come anonima (`describeStoredOwner`, tramite `principalFromStoredOwner`). L'inoltro di un ID dismesso è proprio del nucleo (`owner_merges`); non esiste un hook dell'host per esso. `owner_merges` registra soltanto le rivendicazioni di proprietari anonimi, perché i vincoli di scrittura impongono la dismissione soltanto per gli ID descritti come anonimi: `describeStoredOwner` deve continuare a descrivere un ID nello stesso modo, e una riga che dismette qualsiasi altro proprietario viene rifiutata quando letta. Un host che unisce due account autenticati trasferisce autonomamente le righe (i propri partecipanti) e rifiuta l'account assorbito nel suo metodo di autenticazione. `OWNER_WRITE_LOCK_WAIT_MS` e `OWNER_CLAIM_LOCK_WAIT_MS` vengono verificati all'avvio.
+
+<a id="host-extension-hooks" />
+
+## Hook di estensione dell'host
+
+Un host può aggiungere comportamenti del prodotto senza creare un fork di una rotta. Gli hook sono registrati una sola volta all'avvio insieme ai metodi di autenticazione del proprietario, quindi sigillati al primo utilizzo (una seconda chiamata o una chiamata dopo che il server ha iniziato a utilizzarli solleva un'eccezione). Funzionano sia un oggetto semplice sia un'istanza di classe; ogni hook viene letto una sola volta alla registrazione e associato all'oggetto passato. Un hook scritto erroneamente viene rifiutato anziché non essere mai chiamato silenziosamente: un oggetto semplice può contenere soltanto le chiavi note e un'istanza di classe non può avere metodi pubblici diversi da un hook, quindi mantieni privati i metodi ausiliari di una classe host (`#helper`) o registra un oggetto semplice. Se non è registrato nulla, ogni punto si comporta esattamente come descritto sopra.
+
+```ts
+// host/server.ts, inside registerHost(), next to configureOwnerAuthentication
+const { configurePersistenceHooks, configureAssetByteStore } =
+  await import('@/lib/server/persistence-hooks');
+
+configurePersistenceHooks({
+  name: 'my-host',
+  courses: {
+    // May this course be created? Attributes are stored with it, atomically.
+    async authorizeCreate({ actor }) {
+      const plan = await planOf(actor.ownerId); // host code
+      return plan.full
+        ? { allow: false, message: 'plan limit reached' }
+        : { allow: true, attributes: { plan: plan.id } };
+    },
+    // After it committed, on the host's own connection. Can be missed, so repeatable.
+    async onCreated({ actor, courseId, attributes }) {
+      await hostDb.query(
+        `INSERT INTO host_favorites (owner_id, course_id, plan) VALUES ($1, $2, $3)
+         ON CONFLICT (owner_id, course_id) DO NOTHING`,
+        [actor.ownerId, courseId, attributes.plan],
+      );
+    },
+    // Who besides its owner may read it. Without this, everyone who has its link.
+    async authorizeRead({ principal, courseId }) {
+      return { allow: await isEnrolled(principal.ownerId, courseId) }; // host code
+    },
+  },
+  // The courses the web app lists besides the owner's own.
+  library: {
+    name: 'owned-and-saved',
+    async list({ principal, ownedStageIds }) {
+      const saved = await hostDb.query<{ stage_id: string }>(
+        'SELECT stage_id FROM host_saved_courses WHERE owner_id = $1',
+        [principal.ownerId],
+      );
+      return [...(await ownedStageIds()), ...saved.rows.map((row) => row.stage_id)];
+    },
+  },
+  // Upload admission (req.operation: 'create' | 'replace'), before any byte
+  // is stored or counted. The files of an imported course are not asked about
+  // here: authorizeUpload is asked about its package.
+  async beforeAssetAllocate(principal, req) {
+    const exhausted = await uploadBudgetExhausted(principal.ownerId, req.headers); // host code
+    return exhausted
+      ? Response.json({ error: { code: 'UPLOAD_BUDGET' } }, { status: 429 })
+      : undefined;
+  },
+});
+
+// Where asset bytes live, for the request path and the collector alike.
+configureAssetByteStore({
+  name: 'my-object-store',
+  create: () => createMyObjectByteStore(), // host code: an AssetByteStore
+  signsReadUrls: true, // required for ASSET_BYTE_EGRESS=redirect
+});
+```
+
+| Hook | Quando viene chiamato | Contratto |
+|---|---|---|
+| `courses.authorizeCreate({ actor, courseId })` | Una volta per corso creato, prima del commit | Risolve `{ allow: true, attributes? }` o `{ allow: false, message? }`. Un rifiuto non crea nulla e risponde `403 CREATE_REFUSED` (su `/api/persistence` e `POST /v1/courses`). `attributes` (valori stringa, al massimo 8 KiB) sono conservati nella transazione che crea il corso. La creazione detiene i lock durante l'attesa: un'eccezione, una risposta non valida o nessuna risposta entro 5 secondi producono `500`, e nulla viene creato. Nessun'altra connessione vede ancora il corso, quindi scrivi le righe che vi fanno riferimento in `onCreated`. |
+| `courses.onCreated({ actor, courseId, attributes })` | Dopo il commit della creazione | Best effort, **al massimo una volta: una chiamata può andare persa**, e un errore viene registrato e ignorato. La creazione non attende il suo completamento. Vedi [Creazione dei corsi](#creating-courses). |
+| `courses.authorizeRead({ principal, courseId, ownerId })` | Ogni lettura di un corso da parte di chi non lo possiede | Risolve `{ allow: true }` o `{ allow: false }`. Un rifiuto risponde come per un corso inesistente. Un'eccezione, una risposta non valida o nessuna risposta entro 5 secondi fanno fallire la lettura con `500`. Vedi [Chi può leggere un corso](#who-may-read-a-course). |
+| `courses.fetchMedia({ courseId, segments, destination })` | Un lettore può leggere un corso attivo, ma un file di una versione precedente è mancante su disco | Scrivi il file in `destination` e restituisci `true`. Restituisci `false` se il file è assente. Solleva un'eccezione se il download fallisce. Il server conserva il file su disco per letture successive. |
+| `library.list({ principal, ownedStageIds })` | Elenco dei corsi dell'app web (`/v1/courses`) e lettura di un corso non di proprietà del lettore | Riceve anche `queryable`, una connessione in pool al database del nucleo (deprecata: usa quella propria dell'host). Risolve al massimo 5000 ID di stage (di più produce `500`). L'elenco li contiene oltre ai corsi propri del principal, come elementi normali, prima quelli modificati più recentemente e senza duplicati, e scarta ogni ID che non indica un corso attivo (eliminato, non rivendicato o non indirizzabile, come `..` o uno contenente NUL). `folderId` è mostrato soltanto sui corsi propri del principal. |
+| `beforeAssetAllocate(principal, req)` | Ogni caricamento tramite `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) e `PUT /assets/{id}/content` (`'replace'`, con `req.assetId` decodificato), dopo la risoluzione del proprietario e prima della lettura del corpo. | Risolve `undefined` per proseguire o una `Response` per rispondere con essa; nulla viene conservato e nessuna quota viene conteggiata. Decidi in base a `operation` / `assetId`, che costituiscono l'instradamento proprio del gestore di archiviazione; `url` è la richiesta come ricevuta. I contenuti multimediali generati sul server da un'esecuzione di agente e i file di un [corso importato](#uploaded-files) non sono un caricamento HTTP e non passano questo hook; la quota per proprietario li limita comunque. |
+| `configureAssetByteStore({ name, create, signsReadUrls? })` | Su richiesta, dalla rotta di persistenza e dal collettore delle risorse | `create({ queryable })` restituisce un `AssetByteStore` (`@openmaic/storage`) che conserva i dati binari fuori dal database del registro e lo dichiara con `writesOutsideRegistryDatabase: true`. Il flag è considerato attendibile: un archivio che lo imposta ma scrive tramite il database del registro può causare deadlock. Sostituisce l'interruttore `ASSET_S3_BUCKET`; impostare entrambi arresta il server. |
+
+<a id="files-of-older-materials" />
+
+#### File dei materiali precedenti
+
+I file dei materiali caricati prima che OpenMAIC li conservasse insieme alle altre risorse, i loro risultati di estrazione, e le pagine web e i file raccolti da una conversazione sono nella cartella dei dati, sotto chiavi come `materials/<owner>/<id>`. Se i tuoi si trovano in un archivio di oggetti, registralo con le stesse chiavi. OpenMAIC quindi li legge, scrive ed elimina lì, e lo usa anche la pulizia dei materiali eliminati:
+
+```ts
+// host/server.ts, in registerHost()
+const { configureMaterialByteStore } = await import('@/lib/server/persistence-hooks');
+configureMaterialByteStore({
+  put: (key, body, mime) => bucket.upload(key, body, mime), // host code
+  get: (key) => bucket.download(key), // a Buffer; rejects when there is none
+  delete: (key) => bucket.remove(key), // resolves when there is none
+  deletePrefix: (prefix) => bucket.removeAll(prefix), // ends with `/`
+});
+```
+
+Nulla viene copiato: i file già nella cartella dei dati devono essere spostati da te. `configureAssetByteStore` e `ASSET_S3_BUCKET` non coprono questi file.
+
+<a id="creating-courses" />
+
+#### Creazione dei corsi
+
+**Cosa conta come creazione.** Un corso viene creato dalla transazione che registra il suo proprietario per la prima volta: il primo salvataggio di un nuovo ID stage, da una richiesta o da un'esecuzione di agente. Salvare, modificare o rinominare un corso già detenuto dal proprietario è un aggiornamento e non chiama nessuno dei due hook di creazione; lo stesso vale per una creazione che perde una concorrenza con una creazione simultanea dello stesso ID da parte dello stesso proprietario. `actor.ownerId` è sempre il proprietario. `actor.source` indica chi scrive: `'request'` contiene `actor.principal`, il principal a cui si è risolta la richiesta; `'background'` è un'esecuzione di agente che scrive per conto del proprietario dopo la fine della relativa richiesta, e non ha un principal perché un'esecuzione registra soltanto l'ID proprietario. Una scrittura in background non è un chiamante fidato: l'ha iniziata il proprietario, quindi applicale gli stessi limiti. In una scrittura in background un rifiuto raggiunge l'agente come risultato fisso «rifiutato da questa distribuzione»; `message` viene inviato solo ai client delle richieste.
+
+I corsi scritti prima dell'esistenza delle righe di proprietà vengono adottati da un'operazione di completamento una tantum quando il server si avvia. Viene eseguita al di fuori di qualsiasi richiesta, quindi non viene eseguito alcun hook di creazione per essi; il server registra quanti ne ha adottati.
+
+**`onCreated` può andare perso.** Viene chiamato al massimo una volta: un processo che termina fra il commit e la chiamata non la ripete, e un'eccezione viene soltanto registrata. Scrivilo affinché possa essere eseguito nuovamente (un upsert, come sopra), e ripetilo per i corsi mancati a partire da ciò che è stato conservato insieme a essi:
+
+```sql
+SELECT m.stage_id, m.owner_id, a.attributes
+  FROM course_host_attributes a JOIN stage_meta m USING (stage_id)
+ WHERE m.deleted_at IS NULL AND a.created_at > $1;
+```
+
+Un corso ha una riga lì solo quando `courses.authorizeCreate` vi ha associato qualcosa; `m.owner_id` è ora il suo proprietario, dopo eventuali rivendicazioni. Non far dipendere l'accesso di un proprietario al proprio corso da `onCreated`: il nucleo elenca e serve i corsi di un proprietario dai propri record di proprietà.
+
+**Entrambi i processi creano corsi**: il server web per un salvataggio da una pagina, il Runtime per una generazione, l'agente e `/v1/courses`. Vedi [Registrare gli hook in entrambi i processi](#registering-hooks-in-both-processes).
+
+<a id="who-may-read-a-course" />
+
+#### Chi può leggere un corso
+
+Chiunque disponga del link di un corso non eliminato può leggerlo e apprendere al suo interno. Un host che vuole limitare questo comportamento, ad esempio ai membri di una classe, registra `courses.authorizeRead`. Viene interrogato ovunque venga letto un corso:
+
+- aprendolo nell'aula;
+- il relativo stato (`/api/stage-meta/{id}`), gruppo di agenti e copia;
+- leggendolo e apprendendo al suo interno tramite il Runtime: `/v1/courses/{id}`, chat dell'aula, progetti;
+- immagini, video e registrazioni, sotto `/api/classroom-media/{id}` e tramite il loro ID (`/api/persistence/assets/{id}/content`). Un file è leggibile da chiunque possa leggere uno dei corsi che lo utilizzano. Una copia di un corso ottiene i file che chi lo copia può leggere; gli altri sono assenti dalla copia;
+- esportandolo. Il file contiene i contenuti multimediali che chi lo esporta può leggere;
+- indicando un file della vecchia partizione condivisa in un proprio corso. Se chi scrive non può leggere nessuno dei corsi che lo utilizzano, la scrittura viene rifiutata con `403 ASSET_NOT_FOUND`. Ciò che un corso indica già rimane.
+
+Cosa sapere quando ne scrivi uno:
+
+- Il proprietario legge sempre il proprio corso; l'hook non viene interrogato.
+- Decide soltanto la lettura. Escludi anche da `library.list` un corso che rifiuti, altrimenti viene elencato e non può essere aperto. La modifica di un corso resta al suo proprietario.
+- Viene interrogato nuovamente per ogni richiesta, anche per ciascuna immagine, quindi rispondi da una cache o da una tabella indicizzata. Una nuova risposta conta dalla richiesta successiva; ciò che una pagina ha già caricato rimane al suo interno.
+- Il lavoro senza richiesta, come il resoconto di un progetto o un'esportazione, conosce il lettore soltanto tramite il suo ID proprietario: `principal.channel` è `'stored'` e i ruoli portati da un accesso sono assenti. Decidi in base a `principal.ownerId`.
+- Con l'hook, `/api/classroom-media/{id}`, che altrimenti non necessita di identità, risolve il proprietario della richiesta come gli altri.
+- I file di un'aula precedenti alla conservazione dei corsi nel database non hanno un proprietario su cui interrogarsi e rimangono leggibili dal loro indirizzo, finché l'aula non viene importata. Lo stesso vale per un file della vecchia partizione condivisa che nessun corso utilizza.
+
+<a id="removed-the-transaction-hooks" />
+
+#### Rimossi: gli hook delle transazioni
+
+`authorizeCreate(tx, actor, stageId)` e `onCreate(tx, actor, stageId)` sono rimossi nella v1.8.0. Registrare uno dei due arresta il server. Usa invece `courses.authorizeCreate` e `courses.onCreated`, con la connessione propria dell'host. Ciò che `onCreated` scrive non viene confermato insieme al corso: restituisci tutto ciò che non deve mai mancare come `attributes`.
+
+Anche `authorizeStart` non riceve più `tx`: viene interrogato prima della transazione che crea l'esecuzione. Un hook che usava `tx` migra come segue:
+
+- **Le letture** passano tramite la connessione propria dell'host.
+- **Un limite tra proprietari** viene bloccato e conteggiato in una transazione propria dell'host, che scrive anche una prenotazione indicizzata per `runId`. L'esecuzione viene creata esattamente con quell'ID, oppure non viene creata: una prenotazione senza esecuzione in `generation_runs` dopo un breve tempo è stata abbandonata.
+- **Una riga che deve accompagnare l'esecuzione** viene scritta anch'essa lì, sotto `runId`.
+
+```ts
+// At most 100 courses a day for the whole school. hostDb is host code; here its
+// tables are in core's database, so one statement can look for the runs.
+async authorizeStart({ runId, ownerId, action }) {
+  // A confirmation or a Retry continues a course that was counted at its start.
+  if (action !== 'start') return { allow: true };
+  return hostDb.transaction(async (db) => {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('my-host.starts'))");
+    await db.query(
+      `DELETE FROM host_run_reservations h
+        WHERE h.created_at < now() - interval '5 minutes'
+          AND NOT EXISTS (SELECT 1 FROM generation_runs g WHERE g.id = h.run_id)`,
+    );
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM host_run_reservations
+        WHERE created_at > now() - interval '1 day'`,
+    );
+    if (rows[0].n >= 100) {
+      return { allow: false, status: 429, code: 'SCHOOL_LIMIT', message: 'No courses left today' };
+    }
+    await db.query('INSERT INTO host_run_reservations (run_id, owner_id) VALUES ($1, $2)', [
+      runId,
+      ownerId,
+    ]);
+    return { allow: true };
+  });
+}
+```
+
+**Cosa può elencare una libreria.** Le letture dei corsi sono autorizzate per ID, quindi elencare un ID significa consegnarlo: un provider elenca il corso di un altro proprietario solo quando il principal ha diritto di conoscerne l'ID (lo ha salvato, gli è stato condiviso). Il Runtime garantisce il resto: non elenca mai un corso eliminato o senza proprietario.
+
+La risposta del provider *aggiunge* soltanto corsi all'elenco del Runtime (`/v1/courses`), attraverso cui l'app web elenca i suoi corsi. Un proprietario elenca sempre i propri corsi. Il Runtime elenca per primo il corso modificato più recentemente, indipendentemente dall'ordine della risposta del provider, e interroga il provider una volta per pagina dell'elenco.
+
+Il provider decide cosa viene elencato, non cosa può essere letto: nel Runtime, come nella rotta dei documenti, chiunque conosca l'ID di un corso non eliminato può leggerlo e apprendere al suo interno, e soltanto il suo proprietario può modificarlo. Escludere di nuovo un corso dall'elenco non lo sottrae a chi ne possiede il link; lo fa [`courses.authorizeRead`](#who-may-read-a-course).
+
+**Quando aggiorni:** l'elenco dei corsi dell'app web era `GET /api/stages`, che è stato rimosso. Un provider non può più nascondere i corsi propri di un proprietario né sceglierne l'ordine. L'elenco dell'app web è quello del Runtime: senza `library` registrato lì, elenca soltanto i corsi del proprietario.
+
+**Trasferimento in uscita tramite reindirizzamento.** I livelli integrati sono invariati (S3 firma; la colonna PostgreSQL torna ai dati binari diretti). Un archivio configurato che non dichiara `signsReadUrls: true` arresta il server all'avvio con `ASSET_BYTE_EGRESS=redirect`, anziché essere individuato alla prima lettura. Uno che lo dichiara ma risulta privo di `signReadUrl` viene registrato nel log e servito con dati binari diretti, come il fallback integrato; il collettore non firma mai.
+
+<a id="registering-hooks-in-both-processes" />
+
+### Registrare gli hook in entrambi i processi
+
+Il server web e il Runtime sono due processi, e ciascuno interroga gli hook registrati al proprio interno. Inserisci ogni registrazione in `registerHost()`, come fanno gli esempi qui: viene eseguito all'avvio di entrambi. Un hook che conserva lo stato in memoria ha una copia in ciascun processo; conserva ciò che serve a entrambi nel tuo database.
+
+| Hook | Server web | Runtime |
+|---|---|---|
+| Metodi di autenticazione del proprietario | Ogni richiesta di un browser, anche quelle che inoltra al Runtime | |
+| `courses.authorizeCreate`, `courses.onCreated` | Un corso salvato da una pagina | Un corso creato da una generazione, dall'agente o da `/v1/courses` |
+| `courses.authorizeRead` | Pagina dell'aula, contenuti multimediali, copia | `/v1/courses/{id}`, chat dell'aula, progetti |
+| `courses.fetchMedia` | Servizio dei contenuti multimediali e copia dei corsi | Esportazione dei corsi |
+| `library` | Apertura di un progetto di un corso che non appartiene al discente | `/v1/courses`, tramite cui l'app web elenca i propri corsi, e ogni altra lettura di un corso non di proprietà del lettore |
+| `beforeAssetAllocate` | Ogni caricamento | |
+| `configureMaterialByteStore` | Letture, scritture ed eliminazioni | Letture, scritture, eliminazioni e pulizia |
+| `configureAssetByteStore` | Caricamenti e download | Contenuti multimediali generati e collettore |
+| `authorizeStart` | | Ogni avvio di una generazione |
+| `authorizeSessionTurn` | | Ogni messaggio all'agente |
+| `authorizePblTeaching` | | Un discente avvia una fase di insegnamento in un progetto guidato o gioco di ruolo |
+| `authorizeUpload`, `authorizeMaterial` | | Ogni caricamento di un file nella base di conoscenza |
+| `authorizeExport` | | Ogni esportazione di un corso in un file |
+| `wrapExecution`, `classifyFailure` | | Ogni generazione, estrazione ed esecuzione dell'agente |
+| `onRunEvent` | Un'esecuzione conclusa perché il suo corso è stato eliminato lì | Tutto il resto |
+| `configureServiceCalls` | Ciò che una pagina richiede autonomamente a un servizio: chat dell'aula, narrazione, voci, trascrizione, analisi dei documenti, test delle connessioni | Ogni generazione, estrazione ed esecuzione dell'agente e valutazioni dei quiz |
+
+<a id="generation-run-hooks" />
+
+### Hook delle esecuzioni di generazione
+
+La generazione dei corsi avviene sul server: la avvia `POST /v1/generations` del Runtime, che viene usato dall'app web (come `/api/v1/generations`) e chiamato da `POST /api/generate-classroom` senza interfaccia. Un host che misura l'utilizzo, impone una quota o mantiene una traccia di audit registra i propri hook delle esecuzioni di generazione all'avvio. La registrazione è convalidata e sigillata come per gli hook precedenti. Senza alcuna registrazione, le esecuzioni si comportano esattamente come prima.
+
+Anche l'agente dell'area di lavoro attraversa gli hook registrati con esse: i suoi messaggi `authorizeSessionTurn`, le sue esecuzioni `wrapExecution` e `classifyFailure`. Lo stesso vale per i file caricati: `authorizeUpload` prima del caricamento, `authorizeMaterial` prima che qualcosa li utilizzi.
+
+Il Runtime esegue le generazioni, e `registerHost()` sottostante viene eseguito anche lì. Una registrazione soltanto nel server web vedrebbe solo le esecuzioni concluse da un corso eliminato. Vedi [Registrare gli hook in entrambi i processi](#registering-hooks-in-both-processes).
+
+```ts
+// host/server.ts, inside registerHost()
+const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
+
+configureGenerationRunHooks({
+  name: 'my-host',
+  // After every built-in check, before the transaction that creates the run.
+  async authorizeStart({ principal, input, origin }) {
+    const plan = await planFor(principal.ownerId); // host code
+    return plan.exhausted
+      ? { allow: false, status: 402, code: 'QUOTA_EXHAUSTED', message: 'No quota left' }
+      : { allow: true, attributes: { plan: plan.id } };
+  },
+  // Around every claimed execution, in whichever process claims it.
+  wrapExecution: (context, execute) => usageScope.run(context, execute), // an AsyncLocalStorage
+  classifyFailure: (error) =>
+    error instanceof QuotaExhaustedError // thrown by host code inside the scope
+      ? { errorCode: 'QUOTA_EXHAUSTED', retryable: false }
+      : undefined,
+  onRunEvent: (event) => auditLog.write(event), // host code
+});
+```
+
+| Hook | Quando viene chiamato | Contratto |
+|---|---|---|
+| `authorizeStart(context)` | Per un avvio su ogni rotta, dopo i controlli del corpo, dei modelli richiesti, dei materiali e degli agenti e **prima** della transazione che crea l'esecuzione, così può usare la rete o il tuo database. Anche quando il proprietario conferma una scaletta o ritenta; vedi [Conferme e nuovi tentativi](#confirmations-and-retries). Un `allow` non è una ricevuta: i limiti delle esecuzioni vengono decisi nella transazione, quindi la richiesta può ancora essere rifiutata. Non addebitare costi qui. `context` contiene `action` (`'start'`, `'confirm-outline'` o `'retry'`), `runId` (l'ID con cui viene creata l'esecuzione), `principal`, `ownerId`, `input`, `headers` e `origin` (`'generation-runs'`). Ogni avvio attraversa il Runtime e dispone delle [intestazioni descritte sotto](#what-authorizestart-sees-of-the-request); uno ripetuto con lo stesso `Idempotency-Key` restituisce la prima esecuzione e non interroga nuovamente l'hook, mentre due simultanei interrogano entrambi, ciascuno con il proprio `runId`, e creano una sola esecuzione. Riprova per un'immagine o un video in un corso non prodotto da alcuna esecuzione avvia un'esecuzione che genera soltanto quello: `input.media` indica il corso e gli elementi. Riporta immediatamente `started` e `completed`, e il suo lavoro è un'esecuzione propria (`wrapExecution`). | Risolve `{ allow: true, attributes?, limits? }` o `{ allow: false, status, code, message, headers? }`, con stato 400-499 diverso da 401. `limits` indica quanti corsi può avere questo proprietario; vedi [Limiti per un proprietario](#limits-for-one-owner). Un rifiuto risponde con quello stato, `errorCode: code` e `error: message` (sanificato a una riga, al massimo 300 caratteri), e non viene creata alcuna esecuzione. L'app web mostra [il messaggio del codice](#what-the-owner-sees-of-a-generations-failure), non `message`. `attributes` (valori stringa, al massimo 8 KiB) sono conservati sull'esecuzione, mai mostrati al proprietario e consegnati agli altri hook. Un'eccezione, una risposta non valida, un rifiuto 401/5xx o nessuna risposta entro 5 secondi producono `500 START_CHECK_FAILED`, e nessuna esecuzione viene creata. |
+| `authorizeSessionTurn(context)` | Per ogni messaggio all'agente dell'area di lavoro, prima dell'invio: uno che avvia una conversazione (`action: 'create'`), uno inviato a essa (`'send'`) e una risposta a una domanda (`'answer'`). Non per arrestare, rinominare o eliminare una conversazione. `context` contiene anche `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` e `headers`. Vedi [Messaggi all'agente](#messages-to-the-agent). | Risolve `{ allow: true, attributes? }` o `{ allow: false, status, code, message, headers? }`, con stato 400-499 diverso da 401. Un rifiuto risponde con quello stato, codice e messaggio, e nulla viene inviato. L'app web mostra il proprio messaggio, non `message`; vedi [Messaggi all'agente](#messages-to-the-agent). Un'eccezione, una risposta non valida o nessuna risposta entro 5 secondi producono `500 TURN_CHECK_FAILED`, con lo stesso effetto. |
+| `authorizePblTeaching(context)` | Prima che il comando di un discente metta in coda l'insegnamento in un progetto guidato o gioco di ruolo, incluso un nuovo tentativo esplicito. Riceve `principal`, `courseId`, `studyId` e `headers` filtrati come per `authorizeSessionTurn`. Il Runtime interroga al di fuori della transazione. Richieste simultanee possono interrogare entrambe, quindi non addebitare né prenotare qui. Ripetizioni di comandi accettati, attività successive automatiche e recupero in background saltano questo controllo. | Rispondi `{ allow: true }` o `{ allow: false, status, code, message, headers? }` con stato 4xx diverso da 401. Un rifiuto lascia invariati i progressi e la chiave del comando riutilizzabile. Un'eccezione, una risposta non valida o nessuna risposta entro 5 secondi produce `500 INTERNAL_ERROR`. |
+| `authorizeUpload(context)` | Prima che un file venga caricato nella base di conoscenza, dalla pagina iniziale, da una conversazione, dalla riga di comando o dall'API: quando viene registrato, dopo i controlli del tipo e della dimensione. Anche prima che venga caricato un pacchetto di corso per l'importazione (`mimeType: 'application/zip'`). `context` contiene `principal`, `ownerId`, `name`, `mimeType`, `bytes` e `headers`. Vedi [File caricati](#uploaded-files). | Come per `authorizeSessionTurn`. Dopo un rifiuto non c'è materiale o non c'è importazione. Un'eccezione, una risposta non valida o nessuna risposta entro 5 secondi producono `500 UPLOAD_CHECK_FAILED`, con lo stesso effetto. |
+| `authorizeExport(context)` | Quando un corso viene esportato in un file, nell'app web, dalla riga di comando o dall'API, dopo la verifica dei limiti della coda e prima dell'accodamento dell'esportazione. `context` contiene `principal`, `exportId` (l'ID che l'esportazione avrà), `courseId`, `options` (ciò che è stato richiesto: `format`, come `video`, `pptx` o `course-package`, e per un video `resolution`, `fps`, `quality` e `burnInSubtitles`, ciascuno assente quando è stato lasciato il predefinito) e [`headers` come per `authorizeStart`](#what-authorizestart-sees-of-the-request). | Rispondi `{ allow: true }` o `{ allow: false, status, code, message, headers? }` con uno stato 4xx diverso da 401, come per `authorizeStart`. Un'eccezione, una risposta non valida, un rifiuto 401/5xx o nessuna risposta entro 5 secondi producono `500`. Vedi [Esportazioni](#exports). |
+| `authorizeMaterial(context)` | In background, per ogni file caricato: con `stage: 'original'` prima che qualcosa lo legga, poi con `stage: 'text'` prima che venga conservato il testo individuato. `context` contiene anche `materialId`, `ownerId`, `currentOwnerId`, `attributes`, `mimeType`, `bytes` e `read()` o `text`. Vedi [File caricati](#uploaded-files). | Risolve `{ allow: true }` o `{ allow: false, code, message }`. Finché entrambe le fasi non sono state autorizzate, nulla usa il file. Dopo un rifiuto, la sua elaborazione è fallita con il tuo codice. Un'eccezione, una risposta non valida o nessuna risposta entro 30 minuti viene ritentata, al massimo tre volte in totale. |
+| `wrapExecution(context, execute)` | Intorno a ogni esecuzione presa in carico: la prima presa in carico, un subentro dopo la scadenza del lease (`takeover: true`), la presa in carico dopo una conferma della scaletta o un nuovo tentativo e una per i contenuti multimediali di un'esecuzione sospesa o completata (`kind: 'generation-run'`, con `runId`, `ownerId` come conservato, `currentOwnerId` dopo le rivendicazioni degli account, `stageId?`, `attributes`). Anche intorno a ogni estrazione in background di un materiale caricato (`kind: 'material-extraction'`, con `materialId`, `attributes` da `authorizeUpload`, `attempt`, che parte da 1 e aumenta finché il proprietario non ritenta, e `origin`: `'library'` per un file caricato, `'session'` per un file allegato a una conversazione prima che fossero conservati nella base di conoscenza). Un'estrazione è un'esecuzione, indipendentemente da ciò che ha tentato: un servizio di analisi non riuscito e l'analizzatore integrato subentrato non vengono conteggiati separatamente. Riutilizzare un risultato conservato dello stesso file non è un'esecuzione. Un'estrazione interrotta da un errore temporaneo o un riavvio viene presa in carico nuovamente, e questa è un'esecuzione propria (al massimo tre finché il proprietario non ritenta). Anche intorno a ogni esecuzione dell'agente dell'area di lavoro (`kind: 'agent-session'`) e alla richiesta che assegna un nome a una conversazione (`kind: 'session-title'`); vedi [Esecuzioni dell'agente](#runs-of-the-agent) per entrambe. **Possono essere aggiunti altri tipi**: agisci sui tipi che conosci e chiama `execute` per qualsiasi altro. | Chiama `execute` una volta e restituisci ciò che risponde. Sollevare un'eccezione prima di `execute` rifiuta l'esecuzione: l'esecuzione si sospende alla propria fase con l'errore classificato (i suoi contenuti multimediali in attesa falliscono invece, per un'esecuzione solo multimediale), e Riprova del proprietario la riprende; un'estrazione fallisce; un'esecuzione dell'agente fallisce e il messaggio viene conservato; una conversazione per ora non ha titolo. |
+| `classifyFailure(error)` | Prima delle decisioni integrate di nuovo tentativo e codice di errore di una fase di esecuzione, dei tentativi dello stream della scaletta, del fallback del modello, di un elemento multimediale, di un'estrazione di materiale e di un'esecuzione dell'agente. Vengono interrogati anche gli errori racchiusi da un errore (`cause`, `lastError`, `errors`). | Rispondi `{ errorCode, retryable, statusCode? }` per gli errori propri dell'host, `undefined` altrimenti. `retryable: false` salta i restanti tentativi automatici (inclusi i tentativi dell'SDK del provider per uno stato ritentabile) e il modello di fallback e sospende l'esecuzione a quella fase con `errorCode`. Una risposta sostituisce anche la regola integrata per un rifiuto esplicito di quota del provider, che altrimenti salta i tentativi automatici ma può ancora usare il modello di fallback. Un elemento multimediale conserva Riprova; un'estrazione registra `retryable`; un'esecuzione dell'agente non viene ritentata autonomamente. Un classificatore che solleva un'eccezione viene ignorato. |
+| `onRunEvent(event)` | Dopo il commit della transizione di un'esecuzione: `started`, `outline-ready`, `scene-appended`, `paused`, `completed`, `ended` (anche per uno scarto o l'eliminazione di un corso). Ciascuno contiene `runId`, `ownerId` (come conservato), `currentOwnerId` (l'account in cui l'esecuzione è stata da allora rivendicata, risolto come per `wrapExecution`) e `attributes`. | Attribuisci l'utilizzo a `currentOwnerId`. Chiamato nell'ordine dei commit all'interno di un processo, senza attenderne il completamento. Il proprietario corrente viene cercato per al massimo 5 s (altrimenti viene riportato il proprietario conservato, con un avviso), e al massimo 1000 notifiche attendono in un processo: quella che trova la coda piena viene scartata, con un avviso che conta gli scarti; un'eccezione o un rifiuto vengono registrati e ignorati e non influiscono mai sull'esecuzione. Best effort, al massimo una volta: un processo che termina fra il commit e la chiamata non la ripete, quindi non usarlo per fatturare. Il registro degli eventi dell'esecuzione rimane il record. |
+
+<a id="confirmations-and-retries" />
+
+#### Conferme e nuovi tentativi
+
+`authorizeStart` viene interrogato anche quando il proprietario rimette al lavoro un'esecuzione esistente:
+
+- `action: 'confirm-outline'`: il proprietario conferma la scaletta.
+- `action: 'retry'`: il proprietario ritenta da dove l'esecuzione si è fermata. Con `media: { elementId }`, viene generata nuovamente soltanto quell'immagine o quel video; il corso può essere già completo. Ciò comprende un corso che nessuna esecuzione ha prodotto: il primo tentativo Riprova di un'immagine lì è uno `start`, e ritentare dopo che è fallito è un `retry`.
+
+`runId` è quello dell'esecuzione, `input` è ciò con cui è stata creata e `attributes` è ciò che vi hai associato prima. Gli attributi nella tua risposta sostituiscono quelli; omettili per conservarli. Dopo un rifiuto, un'eccezione o nessuna risposta entro 5 secondi, l'esecuzione rimane com'era e il proprietario può riprovare.
+
+Vieni interrogato soltanto per un comando che verrebbe eseguito: non per la ripetizione di uno con lo stesso `Idempotency-Key`, un'esecuzione di un altro proprietario o un'esecuzione in uno stato non adatto al comando. Non vieni interrogato quando una scaletta si conferma da sola dopo il conto alla rovescia o quando un'esecuzione prosegue dopo un riavvio: in quel caso nessuno ha richiesto nulla. Un hook che conta i corsi dovrebbe guardare `action`, altrimenti conteggia nuovamente un corso a ogni Riprova.
+
+<a id="limits-for-one-owner" />
+
+#### Limiti per un proprietario
+
+`OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` e `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` valgono per ogni proprietario. `authorizeStart` può rispondere con altri limiti per il proprietario che chiede, ad esempio quando un account rappresenta un'intera classe:
+
+```ts
+return { allow: true, limits: { maxActive: 10, maxWaiting: null } };
+```
+
+- `maxActive`: corsi in corso. Si applica a un avvio, una conferma e un Riprova, ma non a un Riprova di una singola immagine o video, che non occupa alcun posto.
+- `maxWaiting`: corsi in attesa di conferma della scaletta. Si applica a un avvio.
+
+Un limite è un numero intero a partire da 1, oppure `null` per nessun limite. Quello che ometti è quello dell'installazione. I limiti della risposta valgono per quella richiesta e le richieste simultanee non possono superarli. `limits` nell'elenco delle generazioni (`GET /v1/generations`) rimane quello dell'installazione.
+
+<a id="what-authorizestart-sees-of-the-request" />
+
+#### Cosa vede `authorizeStart` della richiesta
+
+L'app web e `POST /api/generate-classroom` avviano un corso tramite il Runtime: il server web risolve il proprietario e inoltra l'avvio. `context.headers` contiene quindi le intestazioni inviate dal chiamante (incluse quelle personalizzate), con queste eccezioni:
+
+- `authorization`, `proxy-authorization` e `cookie` non vengono mai inoltrate. Un host il cui metodo di autenticazione legge un token bearer o cookie trova ciò che ha risolto in `context.principal` (ID proprietario, tipo, ruoli e livello di garanzia).
+- `x-openmaic-principal` viene scartata, così come le intestazioni hop-by-hop (`connection` e quelle che indica, `te`, `upgrade` e così via) e quelle sulla connessione propria del browser (`host`, `content-length`, `content-encoding`, `accept-encoding`, `expect`).
+- La chiave di servizio del Runtime non vi compare mai.
+- `context.principal.channel` è `'runtime-service'`, e `pendingClaim` non è impostato.
+
+Arriva anche un'intestazione aggiunta dal tuo gateway davanti al server web. Tutte le intestazioni insieme possono arrivare al massimo a 32 KiB. Un rifiuto 4xx valido (diverso da 401) torna con il proprio stato, `code`, `message` sanificato e intestazioni, inclusi più valori `Set-Cookie`.
+
+<a id="what-the-owner-sees-of-a-generations-failure" />
+
+#### Cosa vede il proprietario di una generazione non riuscita
+
+L'app web sceglie il proprio messaggio tramite il codice di errore, nella lingua del proprietario. Un codice [proprio del Runtime](https://github.com/THU-MAIC/OpenMAIC/blob/main/runtime/contract/schema/error-codes.ts) può avere un messaggio nel gruppo `errors` di `lib/i18n/locales`. Per un tuo codice, ad esempio uno di `authorizeStart` o `classifyFailure`, [fornisci il messaggio](#sentences-for-your-own-codes); senza di esso, viene indicato in generale cosa è fallito («Impossibile generare l'aula; riprova»).
+
+Il `message` dell'hook non è quel messaggio. Quando `authorizeStart` rifiuta, si trova nella console del browser. Quando un'esecuzione fallisce, il testo del suo errore si trova in «Dettagli tecnici» insieme al codice, nell'anteprima della generazione e sulla pagina dell'aula per la scena non riuscita. La chiave e l'indirizzo del servizio chiamato dalla fase non riuscita sono esclusi dai dettagli tecnici.
+
+<a id="sentences-for-your-own-codes" />
+
+#### Messaggi per i propri codici
+
+Esportali da [`host/web.tsx`](#the-host-directory), per lingua e codice:
+
+```tsx
+export const errorSentences: ErrorSentences = {
+  'en-US': { QUOTA_EXHAUSTED: 'Your balance is used up. Top up to continue.' },
+  'fr-FR': { QUOTA_EXHAUSTED: 'Votre solde est épuisé. Rechargez votre compte pour continuer.' },
+};
+```
+
+L'app web li mostra ovunque un errore contenga il codice: un corso che non si avvia o si ferma a metà, un messaggio all'agente rifiutato, un'esecuzione dell'agente non riuscita, un'immagine o un video sulla relativa slide e un materiale che non è stato possibile leggere.
+
+- Indica cosa fare in una o due brevi frasi. Sono testo semplice, senza link né segnaposto, e vengono inviate a ogni browser.
+- Un codice è composto da lettere maiuscole, cifre e caratteri di sottolineatura, e inizia con una lettera.
+- Una lingua che ometti mostra il messaggio generico, non un'altra lingua.
+- Il tuo messaggio per un codice proprio del Runtime sostituisce quello integrato in queste posizioni.
+
+<a id="messages-to-the-agent" />
+
+#### Messaggi all'agente
+
+`authorizeSessionTurn` viene interrogato prima della transazione che invia il messaggio, quindi può usare la rete, e non riceve alcuna transazione. Tra la sua risposta e la scrittura le cose possono cambiare:
+
+- **Un `allow` non è una ricevuta.** La conversazione può essere stata eliminata, la domanda può aver ricevuto risposta altrove, oppure il proprietario anonimo può essere stato rivendicato in un account. Il messaggio viene allora rifiutato come accadrebbe senza l'hook e nulla della risposta viene conservato. Non addebitare né prenotare in questo hook.
+- **`running: true`** significa che l'agente sta lavorando e il messaggio si unisce a quell'esecuzione. Se l'esecuzione termina o viene arrestata prima che il messaggio sia inviato, il messaggio avvierebbe un'esecuzione propria, quindi l'hook viene nuovamente interrogato con `running: false`. Un messaggio a cui l'esecuzione non arriva avvia la successiva senza essere verificato nuovamente.
+- **Alcuni messaggi di troppo.** Più messaggi simultanei vengono verificati ciascuno prima che ne sia inviato uno qualsiasi. Un limite rigoroso richiede un secondo controllo nel punto in cui viene svolto il lavoro.
+
+Dopo un rifiuto nulla è stato inviato: il testo torna alla persona che lo ha scritto, una domanda rimane aperta e `Idempotency-Key` può essere riutilizzata. Un comando ripetuto dopo essere stato accettato risponde come prima e non interroga l'hook; due simultanei con una sola chiave interrogano entrambi e viene inviato un solo messaggio.
+
+**Cosa vede il proprietario.** L'app web sceglie il proprio messaggio tramite `code`, come per [una generazione](#what-the-owner-sees-of-a-generations-failure): per un tuo codice mostra [il tuo messaggio](#sentences-for-your-own-codes), o indica in generale che il messaggio non è stato inviato. `message` va alla console del browser. La riga di comando visualizza `code` e `message` come testo semplice: le interruzioni di riga e i caratteri di controllo diventano spazi e oltre 300 caratteri il testo viene troncato.
+
+**Cosa non vede l'hook.** Il testo del messaggio, i suoi file e riferimenti non sono in `context`. `headers` sono le intestazioni della richiesta senza `authorization`, `proxy-authorization` e `cookie`, e senza le credenziali proprie del Runtime; `principal` indica chi chiede. Una credenziale che il tuo gateway inserisce in una propria intestazione arriva.
+
+Gli **attributi** (valori stringa, al massimo 8 KiB) vengono conservati in `agent_session_turn_attributes` dalla transazione che invia il messaggio. C'è una riga per conversazione, per il suo messaggio più recente, e nessuna se a esso non è stato associato nulla. Non vengono mai inviati a un client. La riga segue la conversazione quando il suo proprietario viene rivendicato in un account, e viene rimossa quando la conversazione viene eliminata.
+
+Il Runtime interroga questo hook.
+
+<a id="exports" />
+
+#### Esportazioni
+
+`authorizeExport` viene interrogato prima della transazione che occupa un posto nella coda, per ogni formato. Un host che limita soltanto i video guarda `options.format` e consente gli altri. Non addebitare costi qui: la coda può riempirsi mentre rispondi. Una ripetizione di un comando accettato non interroga nuovamente. Due richieste simultanee con la stessa chiave possono interrogare entrambe, ciascuna con il proprio `exportId`, e registrare una sola esportazione.
+
+Dopo un rifiuto non viene occupato alcun posto, non si produce nulla e il
+proprietario può riprovare. L'app web mostra [la frase associata al proprio codice](#sentences-for-your-own-codes)
+oppure il consueto errore di esportazione. L'API restituisce il codice e il messaggio.
+
+<a id="uploaded-files" />
+
+#### File caricati
+
+`authorizeUpload` decide se si può caricare un file. Quanto descritto in
+[Messaggi all'agente](#messages-to-the-agent) per `authorizeSessionTurn` vale anche
+in questo caso: un `allow` non è una ricevuta, più caricamenti contemporanei
+vengono verificati singolarmente prima che esista uno qualsiasi di essi, un
+comando ripetuto non richiede una nuova verifica e le intestazioni non contengono
+credenziali.
+
+Dopo un rifiuto l'app web sceglie la frase in base a `code`, come per
+[una generazione](#what-the-owner-sees-of-a-generations-failure): per un proprio
+codice mostra [la frase personalizzata](#sentences-for-your-own-codes), oppure
+segnala che il caricamento non è riuscito. `message` viene registrato nella console
+del browser. La riga di comando stampa `code` e `message`, e l'API restituisce entrambi.
+
+I suoi **attributi** vengono memorizzati insieme al materiale (`owner_material.host_attributes`)
+e non vengono mai inviati a un client. `authorizeMaterial` e `wrapExecution`
+li ricevono anche dopo un riavvio e dopo l'associazione del proprietario a un account.
+
+`authorizeMaterial` viene consultato sul file e quindi sul testo estratto.
+Spetta all'host decidere cosa verificare, per esempio la presenza di virus,
+il formato o il contenuto:
+
+```ts
+async authorizeMaterial(context) {
+  const accepted =
+    context.stage === 'original'
+      ? await checks.file(await context.read(), context.mimeType) // host code
+      : await checks.text(context.text);
+  return accepted
+    ? { allow: true }
+    : { allow: false, code: 'FILE_NOT_ACCEPTED', message: 'The check of the file failed' };
+}
+```
+
+- **Prima dell'autorizzazione**, il proprietario può allegare il file a un messaggio,
+  ma l'agente non riceve né il file né il testo o le immagini in esso contenuti:
+  gli viene chiesto di attendere il termine dell'elaborazione. Anche un corso
+  avviato con il file attende.
+- **Dopo un rifiuto** nulla di quanto trovato nel file viene conservato e nessuna
+  conversazione o corso può utilizzarlo. Se è già allegato, viene segnalato che
+  non è utilizzabile. Il proprietario può comunque aprire il proprio file,
+  eliminarlo o farlo elaborare di nuovo; in quest'ultimo caso l'hook viene consultato nuovamente.
+- **Il proprietario vede** «Non disponibile» con [la frase personalizzata](#sentences-for-your-own-codes)
+  associata al codice, oppure «Impossibile utilizzare questo file». `message`
+  viene registrato nella console del browser. L'API restituisce il motivo
+  `refused`, `errorCode` e `message` nel campo `failure` del materiale.
+- **Un pacchetto di corso** (`.maic.zip`) importato passa attraverso
+  `authorizeUpload` con il tipo `application/zip`, non attraverso
+  `authorizeMaterial`. Gli attributi della risposta non vengono conservati.
+- **Ogni caricamento viene verificato**, anche quando il testo proviene da
+  un precedente caricamento dello stesso file.
+- **Ogni tentativo riparte da zero**: un errore temporaneo o un riavvio
+  richiede una nuova verifica del file; fornire quindi la stessa risposta
+  per lo stesso materiale.
+- Un file privo di testo, come una fotografia, viene verificato soltanto come
+  `original`. Lo stesso vale per un file autorizzato che poi non è stato possibile
+  leggere: l'agente può comunque utilizzarlo come immagine, registrazione o
+  presentazione da importare.
+- **I file elaborati prima della registrazione dell'hook non vengono verificati.**
+  Restano utilizzabili, a meno che non vengano elaborati nuovamente.
+
+Il file e il testo vengono letti in memoria per la chiamata. Durante la verifica
+viene occupato uno dei posti per le estrazioni, perciò un controllo lento ritarda
+i file in coda.
+
+<a id="runs-of-the-agent" />
+
+#### Esecuzioni dell'agente
+
+`wrapExecution` viene chiamato con `kind: 'agent-session'` per ogni esecuzione
+dell'agente dell'ambiente di lavoro relativa a una conversazione: dalla presa in
+carico fino alla successiva interruzione, che può essere una risposta, una domanda
+al proprietario, un errore o un riavvio che la affida a un altro processo.
+
+```ts
+wrapExecution: (context, execute) => {
+  switch (context.kind) {
+    case 'generation-run':
+    case 'agent-session':
+      return usageScope.run({ owner: context.currentOwnerId, ...context.attributes }, execute);
+    default:
+      return execute(); // extractions, titles, and kinds this host does not know
+  }
+},
+```
+
+Indicare esplicitamente i tipi su cui intervenire, come sopra. Un controllo come
+`kind !== 'material-extraction'` considera qualsiasi tipo aggiunto in seguito
+come un'esecuzione di generazione.
+
+| Campo | Descrizione |
+|---|---|
+| `sessionId` | La conversazione. |
+| `ownerId`, `currentOwnerId` | Il proprietario registrato al momento della presa in carico e l'account a cui nel frattempo è stato associato. |
+| `stageId` | L'ID del corso con cui è stata creata la conversazione. L'agente potrebbe non aver ancora creato quel corso e può lavorare su altri corsi del proprietario. |
+| `attributes` | Gli attributi che `authorizeSessionTurn` ha allegato al messaggio più recente all'inizio dell'esecuzione; vuoto se non ne sono stati allegati. Un messaggio che si aggiunge all'esecuzione in seguito non li modifica. |
+| `attempt` | 1 per la prima esecuzione dopo un messaggio; aumenta quando l'esecuzione viene ritentata. |
+| `takeover` | Il precedente processo incaricato si è fermato prima di terminare. |
+
+- **Rifiutare un'esecuzione.** Generare un'eccezione prima di `execute`.
+  L'esecuzione termina con un errore e il messaggio del proprietario resta nella
+  conversazione per quella successiva. L'app web mostra
+  [la frase associata al codice](#sentences-for-your-own-codes) oppure segnala
+  che l'esecuzione non è riuscita; sotto «Dettagli tecnici» mostra il codice e
+  il testo dell'errore. La riga di comando stampa entrambi. Un'esecuzione che
+  fallisce prima di arrivare al messaggio viene ritentata automaticamente, fino
+  a `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` volte, a meno che `classifyFailure`
+  restituisca `retryable: false`.
+- **Fermare un'esecuzione in corso.** Generare un'eccezione nel codice dell'host
+  attraversato da una richiesta al modello. L'esecuzione termina con tale errore
+  e l'evento `session_end` contiene `errorCode` e `statusCode` restituiti da
+  `classifyFailure`. Un'eccezione generata all'interno di uno strumento viene
+  invece restituita al modello come risultato di quello strumento.
+- **Prima di `execute`, agire rapidamente.** La conversazione risulta in corso
+  mentre l'host si prepara, e un'interruzione richiesta dal proprietario ha effetto
+  una volta chiamato `execute`. Impostare un limite di tempo per le attese.
+- **Anche le conversazioni didattiche** dell'apprendimento basato su progetti
+  passano attraverso questo meccanismo. Per i loro messaggi non viene consultato
+  `authorizeSessionTurn`, perciò `attributes` è vuoto.
+- `onRunEvent` non segnala le esecuzioni dell'agente.
+
+**I video richiesti nella chat** possono terminare dopo la risposta dell'agente.
+Ogni esecuzione del video avviene sotto `wrapExecution` con `kind: 'agent-session'`,
+la sessione, il tentativo e gli attributi originali e il corso di destinazione
+come `stageId`. Il rifiuto provoca il fallimento del video. Un worker che riprende
+un'attività video già accettata utilizza il `callId` della chiamata di servizio
+originale per le richieste successive.
+
+**Assegnare un nome a una conversazione** è una breve richiesta al modello
+separata dalla prima esecuzione, non parte di essa. Per questa richiesta viene
+chiamato `wrapExecution` con `kind: 'session-title'`, `sessionId`, `ownerId`
+e `currentOwnerId`. Se si genera un'eccezione prima di `execute`, la conversazione
+prosegue ed è identificata dal primo messaggio; l'esecuzione successiva riprova.
+
+<a id="service-calls" />
+
+### Chiamate ai servizi
+
+Ogni richiesta che il server invia a un servizio a pagamento può passare attraverso
+un hook dell'host: modelli linguistici (compresi quelli dell'agente), sintesi vocale,
+trascrizione, immagini, video, ricerca web, lettura di pagine tramite servizi
+ospitati e analisi di documenti. È possibile utilizzarlo per limitare la spesa
+di un proprietario, inviare una chiamata attraverso il proprio gateway o account
+oppure contabilizzare l'utilizzo. Se non è registrato alcun hook, ogni richiesta
+viene inviata esattamente come prima.
+
+```ts
+// host/server.ts, inside registerHost()
+const { configureServiceCalls } = await import('@/lib/server/service-calls');
+
+configureServiceCalls({
+  name: 'my-host',
+  async fetch(context, request, next) {
+    // Host code from here on. Work that was accepted is always finished.
+    if (!context.followUp && !(await budget.allows(context.ownerId, context.kind))) {
+      return { allow: false, status: 402, code: 'QUOTA_EXHAUSTED', message: 'No quota left' };
+    }
+    request.headers.set('x-usage-owner', context.ownerId ?? 'unknown');
+    const response = await next(request);
+    // Read a copy, and do not wait for it: a model's answer streams through `response`.
+    void ledger
+      .record(context, response.status, response.clone())
+      .catch((error) => console.error('usage was not recorded', error));
+    return response;
+  },
+});
+```
+
+| `context` | Descrizione |
+|---|---|
+| `kind` | `llm`, `tts`, `asr`, `image`, `video`, `web-search`, `web-fetch` o `document`. |
+| `purpose` | Lo scopo nell'ambito del tipo: `agent-runtime` è la risposta dell'agente, `conversation-title` la richiesta che assegna un nome a una conversazione, `quiz-grade` una valutazione. Una verifica dalle impostazioni è `verify-model` o `connection-test`. Nuovi valori possono apparire in qualsiasi versione: trattare quelli sconosciuti come gli altri del medesimo tipo. |
+| `ownerId` | A chi è attribuito l'utilizzo. In background è l'account a cui è stato associato il lavoro di un visitatore, una volta effettuata l'associazione. |
+| `runId`, `sessionId`, `materialId`, `courseId` | La generazione, la conversazione, il file caricato e il corso a cui appartiene, quando presenti. Una chiamata effettuata autonomamente da una pagina indica il proprietario e, in un'aula, il corso. Si tratta del corso che la pagina dichiara di mostrare: verificarlo prima di addebitare i costi a chiunque non sia `ownerId`. |
+| `headers` | Per una chiamata effettuata autonomamente da una pagina: le intestazioni della richiesta, senza `authorization`, `cookie` e le credenziali del Runtime, come per `authorizeSessionTurn`. Assenti in tutti gli altri casi. |
+| `document` | Solo per `document`. `id` è lo stesso per tutte le richieste di una singola analisi del documento. Un PDF lungo può essere inviato a un MinerU self-hosted in parti (`PDF_MINERU_CHUNK_PAGES`); `pages` contiene quindi la pagina `first` e `last` della parte, numerate a partire da 1, e il `total` del documento. Più parti vengono inviate contemporaneamente e una parte non riuscita viene inviata di nuovo: il documento è completato quando le parti elaborate con successo coprono tutte le pagine, non quando termina l'ultima parte. Senza `pages` il documento viene inviato interamente. |
+| `pbl` | Per l'insegnamento in background nei progetti guidati e nei giochi di ruolo, e l'analisi dei resoconti nei progetti di programmazione. Raggruppare le chiamate per `studyId` e `stepId`. Un nuovo tentativo riceve un nuovo `attemptId` per lo stesso passaggio. Riavviare un progetto avvia nuovi passaggi. Diverse richieste possono condividere un tentativo e avere comunque distinti valori di `callId`. Trattare i tre identificatori come stringhe opache. |
+| `callId`, `followUp` | Vedere [quali richieste costituiscono nuovo lavoro](#which-requests-are-new-work). |
+
+- **Modificare una richiesta.** Impostare le intestazioni su `request` oppure
+  chiamare `next` con un'altra `Request` per modificarne anche l'indirizzo o
+  il corpo ([un esempio](#changing-the-body-of-a-request)). I controlli
+  dell'indirizzo originale si applicano anche a quello nuovo: una richiesta
+  a un endpoint configurato dal proprietario non può essere inviata a un
+  indirizzo privato, a meno che `ALLOW_LOCAL_NETWORKS` lo consenta.
+- **Rifiutare una richiesta.** Restituire `{ allow: false, status, code, message, headers? }`
+  con uno stato 400–499 diverso da 401: non viene inviato nulla, né vengono
+  effettuati nuovi tentativi o utilizzati modelli di fallback. Alla richiesta
+  di una pagina si risponde con tale stato, codice e intestazioni; uno stream
+  termina con un errore di quel codice; una generazione, un'estrazione o
+  un'esecuzione dell'agente fallisce con quel codice, come se
+  `classifyFailure` avesse restituito `retryable: false`. L'app web mostra
+  [la frase associata al codice](#sentences-for-your-own-codes). Uno strumento
+  dell'agente a cui è negata la richiesta lo segnala all'agente, che prosegue.
+- **Errore.** Un'eccezione o una risposta diversa da quelle previste provoca
+  il fallimento della chiamata e viene registrata. In background si consulta
+  `classifyFailure` per interpretare l'errore.
+- **Leggere la risposta.** `response.clone()` ne contiene l'intero contenuto:
+  le intestazioni, il JSON e, per uno stream, la sua ultima parte, dove i modelli
+  riportano l'utilizzo. La copia termina insieme alla risposta e la lettura
+  fallisce quando lo stream si interrompe o il chiamante si ferma, perciò si
+  può chiudere anche una chiamata interrotta. Una lettura lenta o non riuscita
+  non blocca la risposta. Ciò che non è ancora stato letto viene conservato
+  in memoria. Restituire la risposta stessa senza leggerla.
+- **Tempo.** La chiamata attende ciò che viene fatto prima di `next`; imporre
+  quindi un limite. `request.signal` viene annullato quando il chiamante
+  smette di attendere.
+- **Chiavi del proprietario.** Anche una richiesta effettuata con una chiave
+  configurata dal proprietario passa attraverso l'hook. L'indirizzo e le
+  credenziali si trovano in `request`.
+
+<a id="changing-the-body-of-a-request" />
+
+#### Modifica del corpo di una richiesta
+
+Un gateway potrebbe accettare soltanto alcuni valori di un parametro.
+L'esempio seguente invia un valore accettato, sia per le risposte complete sia
+per quelle in streaming:
+
+```ts
+async fetch(context, request, next) {
+  if (context.kind !== 'llm') return next(request);
+  const body = JSON.stringify({ ...(await request.json()), reasoning_effort: 'none' });
+  return next(new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body,
+    signal: request.signal,
+  }));
+}
+```
+
+Il corpo è nel formato del provider a cui è destinata la richiesta.
+
+<a id="which-requests-are-new-work" />
+
+#### Quali richieste costituiscono nuovo lavoro
+
+L'hook viene chiamato una volta per ogni richiesta inviata. `callId` identifica
+il lavoro per cui la richiesta comporta un pagamento, quindi un registro
+contabile può utilizzarlo come chiave:
+
+| Richiesta | `callId` | `followUp` |
+|---|---|---|
+| Una richiesta al modello, di ricerca o di lettura di una pagina | Nuovo | `false` |
+| Nuovo invio: un tentativo successivo, un modello di fallback, dopo l'interruzione di uno stream | Nuovo ogni volta. Il servizio potrebbe addebitare ciascuna richiesta. | `false` |
+| Sintesi vocale, trascrizione, immagine, video, documento: l'invio | Nuovo a ogni tentativo, finché il servizio non ne accetta uno con uno stato 2xx | `false` |
+| Ciò che segue l'invio accettato: polling, caricamento del file, recupero del risultato | Quello dell'invio | `true` |
+| Un video del corso o della chat di cui si attende nuovamente il risultato dopo un riavvio | Quello dell'invio, memorizzato insieme a esso | `true` |
+
+Un documento inviato in parti comporta un invio per ciascuna parte, con un
+proprio `callId` e lo stesso `document.id`.
+
+Non rifiutare una richiesta con `followUp: true`: il lavoro a cui appartiene
+è stato accettato e potrebbe essere già stato addebitato. Una richiesta non
+riuscita o a cui si è risposto con un errore è identificabile dalla risposta
+oppure dall'eccezione generata da `next`.
+
+Un video inviato prima dell'aggiornamento non ha un ID memorizzato. Le sue
+richieste di polling ne contengono uno formato dal provider e dall'attività,
+identico dopo ogni riavvio.
+
+<a id="what-the-hook-does-not-see-or-cannot-change" />
+
+#### Cosa l'hook non vede o non può modificare
+
+- Le richieste inviate ad Amazon Bedrock e Alibaba Document Mind sono firmate
+  con le chiavi dell'installazione. Per Bedrock una richiesta modificata non
+  corrisponde più alla propria firma. L'SDK di Document Mind invia direttamente
+  le proprie richieste: l'hook vede una `POST` all'indirizzo con l'azione,
+  può rifiutarla e leggere il corpo della risposta, ma una richiesta modificata
+  fallisce.
+- Un'immagine completata o un'immagine di un documento scaricata da un
+  indirizzo pubblico, gli elenchi dei modelli, i saldi, gli accessi a un piano
+  e il servizio di rendering non sono chiamate ai servizi.
+- Sintesi vocale, trascrizione e modelli eseguiti nel browser non raggiungono
+  mai il server.
+
+`wrapExecution` e questo hook collaborano: `wrapExecution` vede una generazione
+o un'esecuzione dell'agente nel suo insieme, questo hook vede ogni singola
+richiesta al suo interno.
+
+<a id="model-access-for-learner-projects" />
+
+### Accesso ai modelli per i progetti degli studenti
+
+Un progetto che dichiara l'accesso a un modello può chiamare un endpoint HTTPS
+dell'host dall'immagine di esecuzione del codice standard. Registrare lo stesso
+provider in entrambi i processi server.
+
+```ts
+// host/server.ts
+import { configureProjectModelProvider } from '@/lib/server/project-model';
+
+export const registerHost = () => {
+  configureProjectModelProvider({
+    baseUrl: () => 'https://models.example.org/api/v1',
+    issue: async (context) => ({ OPENAI_API_KEY: await issueScopedToken(context) }),
+    verify: assertTokenValid,
+  });
+};
+```
+
+Implementare entrambe le funzioni ausiliarie nell'host. Ognuna riceve `studyId`,
+`environmentId`, `ownerId` e `stageId`. Restituire le stesse variabili per
+i tentativi successivi riguardanti lo stesso ambiente. Solo `OPENAI_API_KEY`
+è obbligatoria da `issue`. Il Runtime imposta `OPENAI_BASE_URL` a partire da
+`baseUrl()` (un URL HTTPS che termina con `/v1`) e `OPENAI_MODEL` a `project`.
+È possibile fornire variabili aggiuntive. Una chiave mancante o vuota, oppure
+un valore in conflitto con una delle due variabili fisse, interrompe la
+preparazione prima dell'allocazione.
+
+Se l'accesso dipende dal proprietario, aggiungere al provider una funzione
+sincrona `access(ownerId)`. Restituire `'available'` per abilitare i progetti
+con modelli per quell'autore, `'sign-in-required'` quando l'accesso verrebbe
+concesso dopo l'autenticazione, oppure `'unavailable'` negli altri casi.
+Senza questo hook, un provider registrato resta disponibile per tutti gli
+autori. Se l'endpoint limita i token di output, verificare che accetti
+`PROJECT_COMPLETION_TOKENS` da `@/lib/server/pbl-v3/generation/model-client`
+per le applicazioni generate.
+
+Per uno studente, solo `'sign-in-required'` aggiunge `signInRequired: true`
+alla panoramica del progetto, e soltanto quando il progetto da aprire utilizza
+il modello. L'avvio o la ripresa chiama `identity.signIn.onProjectStart`
+della shell o, per impostazione predefinita, `identity.signIn.onSelect`.
+Un resoconto salvato resta leggibile. Continuare ad applicare i controlli di
+accesso in `issue` e `verify`, poiché i client possono saltare l'anteprima.
+
+La preparazione di un ambiente esistente verifica soltanto il suo token.
+Entrambi gli hook possono generare un `SandboxError` con un rifiuto pubblico.
+Per un codice personalizzato, utilizzare `hostErrorCode('PROJECT_TOKEN_EXPIRED')`
+da `@/runtime/contract/schema/error-codes` e
+[registrare la frase da mostrare allo studente](#sentences-for-your-own-codes)
+in `host/web.tsx`. Gli altri errori e il timeout di 10 secondi restituiscono
+un messaggio generico che invita a riprovare.
+
+La sandbox consente il traffico in uscita esclusivamente verso il **nome host**
+dell'endpoint. Utilizzare un dominio dedicato, poiché la regola di rete non
+può limitare percorsi o porte. Il codice dello studente può leggere le
+variabili: emettere quindi un token con autorizzazioni limitate e conservare
+le chiavi dei servizi a monte al di fuori della sandbox. Le sandbox di
+verifica restano offline. Senza un provider, i progetti con modelli richiedono
+ancora `OPENMAIC_PROJECT_MODEL_TEMPLATE` e il relativo relay locale.
