@@ -265,7 +265,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
             {
               op: 'set',
               path: '/content/html',
-              value: '<button>Updated</button><script>publishState({})</script>',
+              value:
+                "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"></head><button>Updated</button><script>publishState({})</script>",
             },
           ],
         },
