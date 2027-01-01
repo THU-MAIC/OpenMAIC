@@ -990,6 +990,23 @@ describe('cutoff and board recovery across control changes', () => {
     expect(f.view()).toMatchObject({ draft: 'First', retryable: true });
   });
 
+  it.each([503, 404])('keeps the queued draft when takeover returns %s', async (status) => {
+    const f = fixture();
+    await f.chat.open('chat');
+    const resume = Promise.withResolvers<Response>();
+    f.respond.mockImplementationOnce(() => resume.promise);
+    const gate = vi.fn(async () => true);
+    const taking = f.chat.takeControl();
+    const asking = f.chat.ask('Draft', selection, gate);
+    expect(f.view()).toMatchObject({ paused: true, draft: 'Draft' });
+    resume.resolve(refuse(status, status === 503 ? 'RUNTIME_UNAVAILABLE' : 'NOT_FOUND'));
+    await Promise.all([taking, asking]);
+    await f.chat.ask('Second', selection, gate);
+    expect(gate).not.toHaveBeenCalled();
+    expect(f.posts().map((c) => c.path)).toEqual(['/chat/resume']);
+    expect(f.view()).toMatchObject({ controller: false, draft: 'Draft', retryable: true });
+  });
+
   it.each(['plain', 'save'])(
     'keeps a %s draft if another page wins the takeover race',
     async (mode) => {
@@ -1025,26 +1042,46 @@ describe('cutoff and board recovery across control changes', () => {
     expect(f.posts()[1].body).toMatchObject({ controlSeq: 4, position: stored, question: 'Draft' });
   });
 
-  it.each(['progress', 'publications'])(
-    'allows a gated ask after a lost %s response',
+  it.each(['progress', 'whiteboard/publications'])(
+    'accepts a gated ask after a lost %s response',
     async (path) => {
       const f = fixture(
         snapshot(path === 'progress' ? { fragments: [fragment('A')] } : { actions: [edit] }),
       );
-      f.respond.mockImplementation((p) =>
-        p.endsWith(path) ? refuse(503, 'RUNTIME_UNAVAILABLE') : undefined,
-      );
+      const reply = Promise.withResolvers<Response>();
+      f.respond.mockImplementation((p) => {
+        if (p.endsWith(path)) return refuse(503, 'RUNTIME_UNAVAILABLE');
+        if (p.endsWith('/ask')) return reply.promise;
+      });
       await f.chat.start(question);
       await tick(500);
-      expect(f.view().retryable).toBe(true);
+      expect(f.view()).toMatchObject({ retryable: true, issue: 'RUNTIME_UNAVAILABLE' });
       const gate = vi.fn(async () => true);
-      await f.chat.ask('Draft', selection, gate);
+      const asking = f.chat.ask('Draft', selection, gate);
+      await tick();
       expect(gate).toHaveBeenCalledOnce();
-      expect(f.posts().at(-1)?.body).toMatchObject({
+      expect(f.view().draft).toBe('Draft');
+      expect(f.onBoardRelease).not.toHaveBeenCalled();
+      expect(f.posts()[2].body).toMatchObject({
         question: 'Draft',
         position: path === 'progress' ? { ...first, offset: 1 } : null,
       });
-      expect(f.posts()).toHaveLength(3);
+      f.set(snapshot({ seq: 5, turnSeq: 5, controlSeq: 5, question: 'Draft' }));
+      reply.resolve(f.receipt(f.posts()[2].key, 5));
+      await asking;
+      expect(f.posts().map((c) => c.path)).toEqual(['', `/chat/${path}`, '/chat/ask']);
+      expect(f.view()).toMatchObject({ turnSeq: 5, controller: true, retryable: false });
+      expect(f.view().draft).toBeUndefined();
+      if (path === 'progress') expect(f.onBoardRelease).not.toHaveBeenCalled();
+      else {
+        expect(f.onBoardRelease).toHaveBeenCalledOnce();
+        expect(f.onBoardRelease.mock.calls[0][0]).toMatchObject({
+          id: 'chat',
+          turnSeq: 1,
+          publications: [],
+          unresolved: { seq: 2, event: 1 },
+        });
+      }
     },
   );
 
