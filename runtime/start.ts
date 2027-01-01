@@ -212,8 +212,16 @@ const noIdentity: RuntimeIdentity = {
 };
 
 function webExtensions(options: StartRuntimeOptions): RuntimeWebExtensions | undefined {
-  const { requestGate, httpRoutes, staticDir, renderBootstrap, renderHtmlHead } = options;
-  const web = { requestGate, httpRoutes, staticDir, renderBootstrap, renderHtmlHead };
+  const { requestGate, httpRoutes, staticDir, pageTemplate, renderBootstrap, renderHtmlHead } =
+    options;
+  const web = {
+    requestGate,
+    httpRoutes,
+    staticDir,
+    pageTemplate,
+    renderBootstrap,
+    renderHtmlHead,
+  };
   return Object.values(web).some((value) => value !== undefined) ? web : undefined;
 }
 

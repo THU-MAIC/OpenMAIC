@@ -1,6 +1,6 @@
 /**
  * How the files of `public/` are cached and shared, wherever they are served:
- * by the Runtime, and by Vite's development server (`vite.config.ts`).
+ * by the Runtime, and by Vite's development server (`launcher/development.ts`).
  */
 const RULES: readonly {
   readonly prefix: string;

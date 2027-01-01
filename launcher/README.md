@@ -9,12 +9,16 @@ server in front of it. The Docker image needs no launcher: it runs `runtime/run.
 | `app.mjs` | `pnpm dev` and `pnpm start` |
 | `settings.mjs` | Reads the `.env` files, for the build and both commands |
 | `start.mjs` | `pnpm dev` with a configured database |
+| `development.ts` | What Vite's development server asks the Runtime for, and which files it never serves |
 | `supervisor.ts` | Both commands with the local database (the rest of this page) |
 | `processes.mjs`, `lifetime.mjs` | What the two share: starting processes, and stopping them together |
 
-In development Vite serves the pages and passes `/api/*`, `/auth/callback` and
+In development Vite serves the sources and passes `/api/*`, `/auth/callback` and
 `/oauth/{plan}/callback` on to the Runtime, streams and uploads as they arrive
-(`vite.config.ts`). Hot reloads do not reach the Runtime: restart `pnpm dev` after a
+(`vite.config.ts`). It asks the Runtime for every page too, so a host's `proxy.ts`
+and `renderHtmlHead()` work as in production, and adds its own scripts to the answer.
+It never serves `openmaic.yml`, `.env` files, `data/` or `logs/`; the rest of the
+checkout can be read by whoever reaches the port. Hot reloads do not reach the Runtime: restart `pnpm dev` after a
 change to what it runs, `host/server.ts` and `host/proxy.ts` included.
 
 `pnpm start` listens on every address, on `PORT` or 3000. There it writes no

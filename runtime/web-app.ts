@@ -102,12 +102,14 @@ async function applyPublicSettings(staticDir: string): Promise<void> {
  * only: there is no build of the web app, or other machines reach this process
  * with a service key and nobody said that browsers may (`OPENMAIC_RUNTIME_PUBLIC`).
  *
- * In development Vite serves the pages and passes the rest on, so there is no
- * `staticDir`.
+ * In development Vite serves the files and asks here for the pages, so there is
+ * the source of `index.html` and no `staticDir`.
  */
 export async function webApp(): Promise<RuntimeWebExtensions | undefined> {
   const extensions = { requestGate: hostProxy, renderBootstrap, renderHtmlHead };
-  if (process.env.NODE_ENV === 'development') return extensions;
+  if (process.env.NODE_ENV === 'development') {
+    return { ...extensions, pageTemplate: path.join(process.cwd(), 'index.html') };
+  }
 
   const staticDir = path.join(process.cwd(), 'dist/web');
   if (!existsSync(path.join(staticDir, 'index.html'))) return undefined;

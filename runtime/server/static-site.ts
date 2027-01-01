@@ -119,14 +119,16 @@ const notFound = () => new Response('Not found', { status: 404 });
 
 export function createStaticSite({
   staticDir,
+  pageTemplate,
   renderBootstrap,
   renderHtmlHead,
 }: RuntimeWebExtensions): (request: Request) => Promise<Response> {
-  if (!staticDir) return async () => notFound();
-  const root = path.resolve(staticDir);
+  const root = staticDir && path.resolve(staticDir);
+  const indexFile = root ? path.join(root, 'index.html') : pageTemplate;
+  if (!indexFile) return async () => notFound();
 
   const page = async (request: Request): Promise<Response> => {
-    const template = await readFile(path.join(root, 'index.html'), 'utf8').catch(() => undefined);
+    const template = await readFile(indexFile, 'utf8').catch(() => undefined);
     if (template === undefined) return notFound();
     const [head, bootstrap] = await Promise.all([
       renderHtmlHead?.(request),
@@ -157,7 +159,7 @@ export function createStaticSite({
     if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
     const { pathname } = getUrl(request);
     if (pathname === '/' || pathname === '/index.html') return page(request);
-    const file = fileOf(root, pathname);
+    const file = root && fileOf(root, pathname);
     const answer = file && (await answerFile(request, pathname, file));
     if (answer) return answer;
     // A missing script or image is missing; an address with a dot can still be a page.

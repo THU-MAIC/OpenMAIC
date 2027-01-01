@@ -8,7 +8,7 @@ editing other files. An upgrade then has nothing to conflict with.
 | --- | --- |
 | `server.ts` | `registerHost()` once at the start of the Runtime; `renderBootstrap()` and `renderHtmlHead()` for every page |
 | `web.tsx` | In the browser: providers around every page, pages of your own, a wrapper for the classroom, what `/` is |
-| `proxy.ts` | First for every request, with a standard `Request`. Restart `pnpm dev` after a change |
+| `proxy.ts` | First for every request, with a standard `Request`. In `pnpm dev` not for the files Vite serves itself, such as scripts. Restart `pnpm dev` after a change |
 | `vite.ts` | When Vite reads its configuration, for the build and for `pnpm dev` |
 
 `web.tsx` is part of the browser's bundle and read synchronously. What differs by request,

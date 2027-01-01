@@ -1,7 +1,4 @@
-/**
- * What core puts in the `<head>` of the page: used by the Runtime, and by
- * Vite's development server (`vite.config.ts`).
- */
+/** What core puts in the `<head>` of the page. */
 const DEFAULTS: readonly { readonly html: string; readonly replacedBy: RegExp }[] = [
   { html: '<title>OpenMAIC</title>', replacedBy: /<title[\s>]/i },
   {

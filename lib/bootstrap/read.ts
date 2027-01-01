@@ -9,7 +9,7 @@ declare global {
 const RETRY_MS = 1_000;
 
 /**
- * The page the Runtime served has it. One from Vite's development server asks
+ * The page has it where the Runtime rendered it. One from another server asks
  * for it, and waits for a Runtime that is still starting.
  */
 export async function readBootstrap(): Promise<Bootstrap> {

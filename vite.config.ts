@@ -1,7 +1,7 @@
 /**
  * The web app's build, into `dist/web/` for the Runtime to serve, and its
- * development server, which passes everything the Runtime answers on to it.
- * `launcher/app.mjs` starts both.
+ * development server, which passes everything the Runtime answers on to it
+ * (`launcher/development.ts`). `launcher/app.mjs` starts both.
  */
 import path from 'node:path';
 
@@ -10,10 +10,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type ProxyOptions } from 'vite';
 
 import { extendViteConfig } from './host/vite';
+import { developmentServer } from './launcher/development';
 import { loadSettings } from './launcher/settings.mjs';
-import { buildFrameSecurityHeaders } from './lib/server/frame-security';
-import { pageHead } from './lib/server/page-head';
-import { staticFileHeaders } from './lib/server/static-headers';
 
 const root = import.meta.dirname;
 
@@ -48,36 +46,18 @@ function publicSettings(settings: NodeJS.ProcessEnv): Record<string, string> {
   };
 }
 
-function openmaic(values: Record<string, string>, frameAncestors: string | undefined): Plugin[] {
-  return [
-    {
-      name: 'openmaic:settings',
-      apply: 'build',
-      generateBundle() {
-        this.emitFile({
-          type: 'asset',
-          fileName: 'public-env.json',
-          source: JSON.stringify(values, null, 2),
-        });
-      },
+function settingsFile(values: Record<string, string>): Plugin {
+  return {
+    name: 'openmaic:settings',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'public-env.json',
+        source: JSON.stringify(values, null, 2),
+      });
     },
-    {
-      // The Runtime does both where it serves the build.
-      name: 'openmaic:development',
-      apply: 'serve',
-      transformIndexHtml: (html) => html.replace('<!--OPENMAIC_HEAD-->', pageHead()),
-      configureServer(server) {
-        server.middlewares.use((request, response, next) => {
-          for (const { key, value } of buildFrameSecurityHeaders(frameAncestors)) {
-            response.setHeader(key, value);
-          }
-          const { pathname } = new URL(request.url ?? '/', 'http://localhost');
-          response.setHeaders(new Map(Object.entries(staticFileHeaders(pathname))));
-          next();
-        });
-      },
-    },
-  ];
+  };
 }
 
 export default defineConfig(({ command }) => {
@@ -86,14 +66,17 @@ export default defineConfig(({ command }) => {
   const values = publicSettings(settings);
 
   // The Runtime checks a write's origin against the address the browser used.
-  const runtime: ProxyOptions = {
-    target: settings.OPENMAIC_DEV_RUNTIME_URL?.trim() || 'http://127.0.0.1:3001',
-    changeOrigin: false,
-  };
+  const target = settings.OPENMAIC_DEV_RUNTIME_URL?.trim() || 'http://127.0.0.1:3001';
+  const runtime: ProxyOptions = { target, changeOrigin: false };
 
   return extendViteConfig({
     root,
-    plugins: [react(), tailwindcss(), openmaic(values, settings.ALLOWED_FRAME_ANCESTORS)],
+    plugins: [
+      react(),
+      tailwindcss(),
+      settingsFile(values),
+      developmentServer({ root, runtime: target, settings }),
+    ],
     resolve: { alias: { '@': root } },
     envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
     define: {

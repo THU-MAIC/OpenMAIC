@@ -56,11 +56,10 @@ provider sends the browser back to, `/auth/callback` and `/oauth/{plan}/callback
 `server/gate.ts` first.
 
 - `index.html` answers every page address. It has the page's `<head>` and its bootstrap
-  put in: the language, the features that are on and the host's own values. A page from
-  Vite's development server asks `GET /api/bootstrap` for the same. Neither needs the
-  access code, so nothing private may be in it.
+  put in: the language, the features that are on and the host's own values. `GET
+  /api/bootstrap` answers with the same values. Neither needs the access code, so nothing private may be in it.
 - `pnpm start` and the Docker image run this process alone. In development Vite serves the
-  pages and passes everything else on ([`launcher/`](../launcher/README.md)). Hot reloads
+  sources and passes everything else on, pages included ([`launcher/`](../launcher/README.md)). Hot reloads
   do not reach the Runtime: restart it after a change to what it runs.
 - `OPENMAIC_RUNTIME_ROLE` splits it: `api` serves pages and API without the workers,
   `worker` runs the workers alone.
@@ -273,6 +272,7 @@ the types are in `extensions.ts`:
 | `requestGate(request)` | Runs first. Answers a `Response` to end the request, or changes to go on with, as `host/proxy.ts` does. It gets the request without its body |
 | `httpRoutes` | `{ method, pattern, handler, rawHandler }`, with patterns such as `/api/lists/{id}` and `/files/*`. They come before core's routes, and `next()` goes on to what a route shadows. A `rawHandler` gets Node's own request and response and comes before every `handler` |
 | `staticDir` | The built web app. `index.html` answers every page address |
+| `pageTemplate` | The `index.html` alone, where another server has the files: `pnpm dev` |
 | `renderBootstrap(request)` | JSON for `window.__OPENMAIC_BOOTSTRAP__`, escaped and put in place of `<!--OPENMAIC_BOOTSTRAP-->`. Also `GET /api/bootstrap` |
 | `renderHtmlHead(request)` | HTML in place of `<!--OPENMAIC_HEAD-->`, put in as it is |
 

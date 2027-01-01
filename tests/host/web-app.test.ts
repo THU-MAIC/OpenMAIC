@@ -155,6 +155,7 @@ describe('what a Runtime serves browsers', () => {
     build();
     const extensions = await webApp();
     expect(extensions).toMatchObject({ renderBootstrap, renderHtmlHead });
+    expect(extensions?.pageTemplate).toBe(path.join(directory, 'index.html'));
     expect(extensions).not.toHaveProperty('staticDir');
   });
 
