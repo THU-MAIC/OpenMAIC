@@ -8,6 +8,19 @@ export const UsageQuery = Type.Object({
       description: 'Months as `YYYY-MM`, separated by commas. Left out: all of them.',
     }),
   ),
+  days: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 366,
+      description: 'Only the last days up to today; `byDay` then lists each one, also without use.',
+    }),
+  ),
+  timeZone: Type.Optional(
+    Type.String({
+      pattern: '^[A-Za-z0-9_+/-]{1,64}$',
+      description: 'IANA time zone the days and hours are counted in. Left out: UTC.',
+    }),
+  ),
 });
 
 export const UsageBucket = Type.Object({
@@ -39,6 +52,9 @@ export const Usage = Type.Object({
   totals: Type.Object({ requests: Type.Number(), llmTokens: Type.Number() }),
   byModel: Type.Array(UsageBucket),
   byDay: Type.Array(UsageBucket),
+  byHour: Type.Array(UsageBucket, {
+    description: 'Today up to now, each hour keyed as `YYYY-MM-DDTHH`.',
+  }),
   byKind: Type.Array(UsageBucket),
 });
 export type Usage = Static<typeof Usage>;

@@ -152,10 +152,10 @@ slots:
 | 升级：将旧服务商配置和模型路由迁移到 `openmaic.yml` 或模型设置 | [从旧配置迁移](packages/docs/content/docs/configuration.zh-cn.mdx#从旧配置迁移) |
 | 用户可选哪些模型：由服务端持有 key、并选择上游模型的服务商只提供其 `models` 列表中的模型，以及槽位、默认和回退模型 | [模型授权](packages/docs/content/docs/configuration.zh-cn.mdx#服务端托管服务商的模型授权) |
 
-**支持的服务商与 Token Plan：** OpenAI、Azure OpenAI、Anthropic、Amazon Bedrock、Google Gemini、DeepSeek、通义千问 Qwen、Kimi、MiniMax、Grok (xAI)、OpenRouter、TokenDance、豆包 / 火山方舟、腾讯混元 / TokenHub、小米 MiMo、智谱 GLM、Jina AI（联网搜索与网页抓取）、Ollama、[Lemonade](#lemonade-local-ai) 与 [FunASR](#funasr-local-asr)（本地），以及任何兼容 OpenAI API 的对话或生图服务。在 **设置 → Token Plan** 中，也可以通过账号登录直接连接 **Olive**（无需 API Key，按订阅额度统一覆盖对话、生图、视频、语音合成、语音转写、文档解析、联网搜索与网页抓取），或接入单 Key 的 Token Plan（TokenDance、MiniMax、火山方舟 Agent Plan、小米 MiMo、Kimi、DeepSeek）。
+**支持的服务商与 Token Plan：** OpenAI、Azure OpenAI、Anthropic、Amazon Bedrock、Google Gemini、DeepSeek、通义千问 Qwen、Kimi、MiniMax、Grok (xAI)、OpenRouter、TokenDance、豆包 / 火山方舟、腾讯混元 / TokenHub、小米 MiMo、智谱 GLM、Jina AI（联网搜索与网页抓取）、Ollama、[Lemonade](#lemonade-local-ai) 与 [FunASR](#funasr-local-asr)（本地），以及任何兼容 OpenAI API 的对话或生图服务。在 **设置 → 模型与服务** 中，既可以填写自己的 API Key（BYOK）或接入单 Key 的 Token Plan（TokenDance、MiniMax、火山方舟 Agent Plan、小米 MiMo、Kimi、DeepSeek），也可以通过账号登录连接 **Olive**（可选的外部托管服务，独立于 THU-MAIC，无需 API Key，按订阅额度统一覆盖六项能力）；自托管部署可在 `openmaic.yml` 中设置 `allowAccountPlans: false` 隐藏内置账号登录型套餐。
 
 > [!TIP]
-> **推荐配置：** 打开全部模态时 OpenMAIC 效果最好，配图、语音讲解、视频片段、联网检索与网页抓取都会参与生成。可以在 **设置 → Token Plan** 中登录 **Olive**，或用单个 Key 配置支持的 Token Plan（见下方示例），默认模型选 `deepseek-v4.1-flash` 这类速度快、长上下文的模型即可。
+> **推荐配置：** 打开全部模态时 OpenMAIC 效果最好，配图、语音讲解、视频片段、联网检索与网页抓取都会参与生成。可以在 **设置 → 模型与服务** 中登录 **Olive**（可选的外部托管服务，独立于 THU-MAIC），或用单个 Key 配置支持的 Token Plan（见下方示例），默认模型选 `deepseek-v4.1-flash` 这类速度快、长上下文的模型即可。
 
 <details>
 <summary><b>更多示例</b>：Token Plan、小米 MiMo 与智谱 GLM、Amazon Bedrock</summary>

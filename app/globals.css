@@ -5,6 +5,7 @@
 /* Workbench chat (agent workbench surface): scoped .wbchat tokens + prose skin. */
 @import '../components/workbench/chat/workbench-chat.css';
 @import '../components/workbench/composer-input.css';
+@import '../components/settings/settings.css';
 
 /* Streamdown (AI sidebar markdown) styles itself with Tailwind utilities —
    Tailwind must scan its dist so those classes get generated. */
@@ -68,6 +69,16 @@
      a single latin-only file, which left Cyrillic and Vietnamese text to OS
      fallback fonts. */
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  /* Shared with workspace pages and their settings, including portals. */
+  --ui-page-size: 1.625rem;
+  --ui-page-weight: var(--font-weight-bold);
+  --ui-section-weight: 650;
+  --ui-nav-size: 0.84375rem;
+  --ui-nav-radius: 0.5625rem;
+  --ui-ink: var(--color-slate-900);
+  --ui-ink-on-light: #334155;
+  --ui-ink-soft: var(--ui-ink-on-light);
+  --ui-ink-mute: var(--color-slate-500);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -102,7 +113,18 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
+/* The desktop shell uses a more compact page title and rail. */
+[data-desktop] {
+  --ui-page-size: 1.3125rem;
+  --ui-page-weight: var(--ui-section-weight);
+  --ui-nav-size: 0.8125rem;
+  --ui-nav-radius: 0.4375rem;
+}
+
 .dark {
+  --ui-ink: var(--color-slate-50);
+  --ui-ink-soft: var(--color-slate-300);
+  --ui-ink-mute: var(--color-slate-400);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

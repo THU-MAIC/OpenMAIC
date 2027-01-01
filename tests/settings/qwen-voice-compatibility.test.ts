@@ -100,7 +100,7 @@ async function render(props: { cloneTarget?: string } = { cloneTarget: target })
 function row(name: string): HTMLElement {
   const label = [...host.querySelectorAll('span')].find((node) => node.textContent === name);
   expect(label).toBeDefined();
-  return label!.closest('.group') as HTMLElement;
+  return label!.closest('li') as HTMLElement;
 }
 const notice = (name: string) => row(name).querySelector('[role="status"]');
 async function preview(name: string) {
@@ -119,7 +119,7 @@ it('marks a voice cloned for a previous target on mount, without a preview', asy
   mocks.profiles = [teacher, previousAssistant];
   await render();
   expect(notice('Assistant')?.textContent).toBe(instruction);
-  expect(row('Assistant').textContent).toContain('assistant.wav');
+  expect(row('Assistant').querySelector('[title="assistant.wav"]')).not.toBeNull();
   expect(notice('Teacher')).toBeNull();
   expect(mocks.fetch).not.toHaveBeenCalled();
   expect(mocks.setTTSVoice).not.toHaveBeenCalled();
@@ -216,7 +216,7 @@ it('keeps the re-clone instruction on only the voice a preview finds stale', asy
   mocks.fetch.mockResolvedValueOnce(rejected());
   await preview('Teacher');
   expect(notice('Teacher')?.textContent).toBe(instruction);
-  expect(row('Teacher').textContent).toContain('teacher.wav');
+  expect(row('Teacher').querySelector('[title="teacher.wav"]')).not.toBeNull();
   expect(notice('Assistant')).toBeNull();
   expect(mocks.setTTSVoice).not.toHaveBeenCalled();
   expect(mocks.deleteVoice).not.toHaveBeenCalled();

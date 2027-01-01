@@ -1,71 +1,36 @@
 'use client';
-import { registryIdsFor } from '@/components/settings/service-display';
 
-/**
- * The "Model Services" section: one tab per capability, each with the list of
- * its services and the selected one's panel. The list and the panels read the
- * workspace's model configuration on the server; keys are written there and
- * never come back, and services the server configures are shown read-only.
- */
-import { isServerAccount } from '@/lib/model-settings/server-accounts';
-import { useMemo, useState } from 'react';
-import {
-  Box,
-  FileText,
-  Film,
-  Image as ImageIcon,
-  Mic,
-  MoreHorizontal,
-  Search,
-  Trash2,
-  Volume2,
-  type LucideIcon,
-} from 'lucide-react';
+// Models and services: quick access on top, then one row per capability with the
+// provider and model that serve it. Everything else (a capability's providers, a
+// provider's form) opens in place of this page, with the way back at its top.
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
-import type { SlotCapability } from '@/lib/config/model-slots';
-import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/preset-ids';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
+
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
-import { serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';
-import { canAddService } from '@/lib/model-settings/shape';
-import { cn } from '@/lib/utils';
+import type { SandboxSettingsView } from '@/lib/sandbox/settings';
 import type { SettingsSection } from '@/lib/types/settings';
 
-import { AddProviderDialog } from './add-provider-dialog';
-import { ASRSettings } from './asr-settings';
-import { ImageSettings } from './image-settings';
-import { PDFSettings } from './pdf-settings';
-import { ProviderConfigPanel } from './provider-config-panel';
-import { PINNED_PROVIDER_ID } from './provider-links';
-import { ProviderList } from './provider-list';
-import { removeServiceProvider, rootUse } from './server-settings';
-import { entryIcon, entryName, isEntryConfigured } from './service-display';
-import { TTSSettings } from './tts-settings';
+import {
+  CAPABILITY_GROUPS,
+  groupOf,
+  type CapabilityGroupId,
+  type CapabilityPart,
+} from './capability-groups';
+import { CapabilityView } from './capability-view';
+import { RowPicker } from './models/row-picker';
+import { OLIVE_ID, useOlivePlan } from './olive-plan';
+import { PlanView } from './plan-view';
+import { ProviderForm } from './provider-form';
+import { hasQuickCard, QuickAccess } from './quick-access';
+import { groupTarget } from './service-summary';
+import { useSettingsEscape } from './settings-dialog-context';
+import { SettingsGlyph, SettingsPage } from './settings-layout';
+import { SettingsTag } from './sub-view';
 import { UnimportedSettingsNotice } from './unimported-settings-notice';
-import { VideoSettings } from './video-settings';
-import { WebFetchSettings } from './web-fetch-settings';
-import { WebSearchSettings } from './web-search-settings';
 
-/** 「模型服务」分区内的服务 tab：沿用旧一级分区的值与面板组件。 */
+/** The capability values the settings dialog still accepts as opener sections. */
 export type ServiceTab = Extract<
   SettingsSection,
   'providers' | 'image' | 'video' | 'tts' | 'asr' | 'pdf' | 'web-search' | 'web-fetch'
@@ -93,31 +58,9 @@ export const SERVICE_TAB_LABELS: Record<ServiceTab, string> = {
   'web-search': 'settings.webSearchSettings',
 };
 
-const SERVICE_TAB_ICONS: Record<ServiceTab, LucideIcon> = {
-  providers: Box,
-  image: ImageIcon,
-  video: Film,
-  tts: Volume2,
-  asr: Mic,
-  pdf: FileText,
-  'web-fetch': FileText,
-  'web-search': Search,
-};
-
-export const SERVICE_TAB_DESCRIPTIONS: Record<ServiceTab, string> = {
-  providers: 'settings.modelServices.desc.providers',
-  image: 'settings.modelServices.desc.image',
-  video: 'settings.modelServices.desc.video',
-  tts: 'settings.modelServices.desc.tts',
-  asr: 'settings.modelServices.desc.asr',
-  pdf: 'settings.modelServices.desc.pdf',
-  'web-fetch': 'settings.modelServices.desc.webFetch',
-  'web-search': 'settings.modelServices.desc.webSearch',
-};
-
-/** The capability (and root slot) each tab configures. */
-export const TAB_CAPABILITY: Record<ServiceTab, SlotCapability> = {
-  providers: 'chat',
+/** The capability, and the half of it, a section an opener asked for lands on. */
+const TAB_SLOT: Record<ServiceTab, string> = {
+  providers: 'llm',
   image: 'image',
   video: 'video',
   tts: 'tts',
@@ -127,231 +70,214 @@ export const TAB_CAPABILITY: Record<ServiceTab, SlotCapability> = {
   'web-search': 'webSearch',
 };
 
-export { REGISTRY_INFO, entryIcon, entryName, isEntryConfigured } from './service-display';
+/** E2B by name; a compatible service of one's own by its domain. */
+export function sandboxServiceName({
+  apiUrl,
+  domain,
+}: Pick<SandboxSettingsView['fields'], 'apiUrl' | 'domain'>): string {
+  const own = domain || apiUrl;
+  return !own || /(^|[./])e2b\.(app|dev)/.test(own) ? 'E2B' : own;
+}
+
+/** What is open: the page itself, or one of the views under a capability. */
+type Nav =
+  | { view: 'main' }
+  | { view: 'capability'; group: CapabilityGroupId; slot: string }
+  /** `entryId` null: an endpoint of the workspace's own. */
+  | { view: 'form'; group: CapabilityGroupId; slot: string; entryId: string | null }
+  | { view: 'plan'; group: CapabilityGroupId; slot: string; presetId: string };
+
+const DEPTH: Record<Nav['view'], number> = { main: 0, capability: 1, form: 2, plan: 2 };
+
+const landing = (tab: ServiceTab | undefined): Nav => {
+  const slot = tab && TAB_SLOT[tab];
+  const group = CAPABILITY_GROUPS.find(({ parts }) => parts.some((part) => part.slot === slot));
+  return group && slot ? { view: 'capability', group: group.id, slot } : { view: 'main' };
+};
 
 export function ModelServicesPanel({
   view,
   apply,
-  tabs = SERVICE_TABS,
-  tab,
-  onTabChange,
+  initialTab,
 }: {
   view: ModelSettingsView;
   apply: ApplyChange;
-  /** The tabs shown: the capabilities where adding a service can change something. */
-  tabs?: readonly ServiceTab[];
-  tab: ServiceTab;
-  onTabChange: (tab: ServiceTab) => void;
+  /** A section an opener asked for: starts on that capability. */
+  initialTab?: ServiceTab;
 }) {
   const { t } = useI18n();
-  const capability = TAB_CAPABILITY[tab];
-  const entries = useMemo(() => {
-    const list = serviceEntries(view, capability, registryIdsFor(view, capability));
-    // Kimi 推广位：置顶于内置服务之首（其他账号/自定义服务在前，其余保持原顺序）。
-    const rank = (entry: ServiceEntry) =>
-      entry.provider && !entry.serviceId ? 0 : entry.id === PINNED_PROVIDER_ID ? 1 : 2;
-    return capability === 'chat'
-      ? list.filter((entry) => !isServerAccount(entry.registryId)).sort((a, b) => rank(a) - rank(b))
-      : list;
-  }, [view, capability]);
-  const [selected, setSelected] = useState<Partial<Record<ServiceTab, string>>>({});
-  const [showAddProvider, setShowAddProvider] = useState(false);
-  const [deleting, setDeleting] = useState<ServiceEntry | null>(null);
+  const [nav, setNav] = useState<Nav>(() => landing(initialTab));
+  const [motion, setMotion] = useState('');
+  const [plan, setPlan] = useState<string | null>(null);
+  const olive = useOlivePlan(view, apply, nav.view === 'main' && plan === OLIVE_ID, () =>
+    setPlan(null),
+  );
 
-  // Until one is picked, the service in use (its voices and settings), else the first.
-  const entry =
-    entries.find((item) => item.id === selected[tab]) ??
-    entries.find((item) => item.provider && rootUse(view, capability, item.id).inUse) ??
-    entries[0];
-  const select = (id: string) => setSelected((prev) => ({ ...prev, [tab]: id }));
-  const canAdd = canAddService(view, capability);
-  const canAddCustomProvider =
-    canAdd &&
-    (capability === 'chat' ||
-      (capability === 'image' &&
-        view.presets.some((preset) => preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID)));
+  // Going back returns to where the page was, and to the control that led away.
+  const root = useRef<HTMLDivElement>(null);
+  const places = useRef<{ scroll: number; focus: string | undefined }[]>([]);
+  const scroller = () => root.current?.closest<HTMLElement>('[data-settings-scroll]');
+  const restore = useRef<{ scroll: number; focus?: string } | null>(null);
+  useLayoutEffect(() => {
+    const place = restore.current;
+    if (!place) return;
+    restore.current = null;
+    const el = scroller();
+    if (el) el.scrollTop = place.scroll;
+    if (place.focus) document.getElementById(place.focus)?.focus({ preventScroll: true });
+  }, [nav]);
 
-  const header = () => {
-    if (!entry) return null;
-    const name = entryName(entry, capability, t);
-    const icon = entryIcon(entry, capability);
-    const configured = isEntryConfigured(entry, capability);
-    // "Fill in credentials" only where this service can be set up here.
-    const settable = canAdd && entry.state !== 'server-only' && entry.state !== 'deployment';
-    return (
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/10">
-            {icon ? (
-              <img
-                src={icon}
-                alt={name}
-                className={cn(
-                  'size-5 object-contain',
-                  MONO_LOGO_PROVIDERS.has(entry.serviceId ?? entry.registryId) && 'dark:invert',
-                )}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).style.display = 'none';
-                }}
-              />
-            ) : (
-              <Box className="size-5 text-primary" />
-            )}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{name}</p>
-            <p className="text-[11px] text-muted-foreground">
-              {configured
-                ? t('settings.modelServices.configuredHint')
-                : settable
-                  ? t('settings.modelServices.notConfiguredHint')
-                  : t('settings.modelServices.notConfigured')}
-            </p>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {entry.state === 'workspace' && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  aria-label={t('settings.more')}
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onSelect={() => setDeleting(entry)}
-                >
-                  <Trash2 className="size-4" />
-                  {t('settings.deleteProvider')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {entry.provider && rootUse(view, capability, entry.id).inUse && (
-            <Badge variant="outline" className="shrink-0 text-primary">
-              {t('settings.serverConfig.inUse')}
-            </Badge>
-          )}
-          {configured ? (
-            <Badge variant="secondary" className="shrink-0 text-emerald-600 dark:text-emerald-400">
-              {t('settings.modelServices.ready')}
-            </Badge>
-          ) : (
-            <Badge variant="secondary" className="shrink-0 text-amber-600 dark:text-amber-400">
-              {t(
-                settable
-                  ? 'settings.modelServices.pending'
-                  : 'settings.modelServices.notConfigured',
-              )}
-            </Badge>
-          )}
-        </div>
-      </div>
-    );
+  const go = (next: Nav, from?: string) => {
+    const change = DEPTH[next.view] - DEPTH[nav.view];
+    if (change > 0) {
+      for (let depth = DEPTH[nav.view]; depth < DEPTH[next.view]; depth++) {
+        places.current[depth] = {
+          scroll: scroller()?.scrollTop ?? 0,
+          focus: from ?? (document.activeElement?.id || undefined),
+        };
+      }
+      restore.current = { scroll: 0 };
+    } else if (change < 0) {
+      restore.current = places.current[DEPTH[next.view]] ?? { scroll: 0 };
+      places.current.length = DEPTH[next.view];
+    } else {
+      restore.current = { scroll: 0 };
+    }
+    setMotion(change > 0 ? 'settings-forward' : change < 0 ? 'settings-backward' : '');
+    setNav(next);
+  };
+  const toMain = () => go({ view: 'main' });
+  const leave = () => {
+    if (nav.view === 'form' || nav.view === 'plan') {
+      go({ view: 'capability', group: nav.group, slot: nav.slot });
+    } else {
+      toMain();
+    }
+  };
+  useSettingsEscape(nav.view === 'capability' || nav.view === 'plan', leave);
+
+  const group = nav.view === 'main' ? undefined : groupOf(nav.group);
+  const part: CapabilityPart | undefined =
+    nav.view === 'main'
+      ? undefined
+      : (group?.parts.find((entry) => entry.slot === nav.slot) ?? group?.parts[0]);
+
+  const openPlan = (presetId: string) => {
+    if (nav.view === 'main') return;
+    if (!hasQuickCard(presetId)) return go({ ...nav, view: 'plan', presetId });
+    toMain();
+    restore.current = { scroll: 0, focus: `quick-card-${presetId}` };
+    setPlan(presetId);
+    // Its card starts signing in when pressed; asking for it by name is the same.
+    if (presetId === olive.preset?.id && !olive.expired && !olive.connected) olive.connect();
   };
 
-  const panelProps = entry ? { view, apply, entry } : null;
+  const frame = (key: string, content: ReactNode) => (
+    <div ref={root} key={key} className={motion}>
+      {content}
+    </div>
+  );
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Settings of an earlier build that could not be moved to the server. */}
-      <UnimportedSettingsNotice view={view} />
-      {/* 七个服务的胶囊 tab（收拢后的一级列） */}
-      <div className="flex gap-1 overflow-x-auto pb-3" role="tablist">
-        {tabs.map((id) => {
-          const Icon = SERVICE_TAB_ICONS[id];
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={active}
-              onClick={() => onTabChange(id)}
-              className={cn(
-                'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-colors',
-                active
-                  ? 'bg-primary/10 font-medium text-primary ring-1 ring-inset ring-primary/15'
-                  : 'text-muted-foreground hover:bg-muted',
-              )}
-            >
-              <Icon className="size-3.5" />
-              {t(SERVICE_TAB_LABELS[id])}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* provider 列表 + 配置面板（统一容器，对齐原型） */}
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border/50 max-sm:flex-col">
-        <div className="w-52 shrink-0 border-r border-border/50 bg-muted/20 p-2 max-sm:max-h-48 max-sm:w-full max-sm:border-b max-sm:border-r-0">
-          <ProviderList
-            providers={entries.map((item) => ({
-              id: item.id,
-              name: entryName(item, capability, t),
-              icon: entryIcon(item, capability),
-              registryId: item.serviceId ?? item.registryId,
-              configured: isEntryConfigured(item, capability),
-            }))}
-            selectedProviderId={entry?.id ?? ''}
-            onSelect={select}
-            onAddProvider={canAddCustomProvider ? () => setShowAddProvider(true) : undefined}
-          />
-        </div>
-
-        <div className="min-w-0 flex-1 overflow-y-auto p-4">
-          {header()}
-          {panelProps && (
-            <div className="mt-4" key={`${tab}:${entry!.id}`}>
-              {tab === 'providers' && <ProviderConfigPanel {...panelProps} />}
-              {tab === 'image' && <ImageSettings {...panelProps} />}
-              {tab === 'video' && <VideoSettings {...panelProps} />}
-              {tab === 'tts' && <TTSSettings {...panelProps} />}
-              {tab === 'asr' && <ASRSettings {...panelProps} />}
-              {tab === 'pdf' && <PDFSettings {...panelProps} />}
-              {tab === 'web-fetch' && <WebFetchSettings {...panelProps} />}
-              {tab === 'web-search' && <WebSearchSettings {...panelProps} />}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <AddProviderDialog
-        open={showAddProvider}
-        onOpenChange={setShowAddProvider}
+  if (nav.view === 'form' && group && part) {
+    return frame(
+      `form:${part.slot}:${nav.entryId}`,
+      <ProviderForm
         view={view}
         apply={apply}
-        capability={capability === 'image' ? 'image' : 'chat'}
-        onAdded={(id) => {
-          setShowAddProvider(false);
-          select(id);
-        }}
-      />
+        group={group}
+        part={part}
+        entryId={nav.entryId}
+        onBack={leave}
+        onMain={toMain}
+      />,
+    );
+  }
+  if (nav.view === 'plan' && group) {
+    return frame(
+      `plan:${nav.presetId}`,
+      <PlanView view={view} apply={apply} group={group} presetId={nav.presetId} onBack={leave} />,
+    );
+  }
+  if (nav.view === 'capability' && group && part) {
+    return frame(
+      `capability:${part.slot}`,
+      <CapabilityView
+        view={view}
+        apply={apply}
+        group={group}
+        part={part}
+        onPart={(next) => go({ ...nav, slot: next.slot })}
+        onSwitch={(id) => go({ view: 'capability', group: id, slot: groupOf(id).parts[0].slot })}
+        onBack={toMain}
+        onOpen={(entryId) => go({ ...nav, view: 'form', entryId })}
+        onCustom={() => go({ ...nav, view: 'form', entryId: null })}
+        onPlan={openPlan}
+      />,
+    );
+  }
 
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('settings.deleteProvider')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('settings.deleteProviderConfirm')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('settings.cancelEdit')}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (deleting?.provider) void removeServiceProvider(view, apply, deleting.id, t);
-                setDeleting(null);
-              }}
-            >
-              {t('settings.deleteProvider')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+  return frame(
+    'main',
+    <SettingsPage title={t('settings.modelServices.nav')}>
+      <UnimportedSettingsNotice view={view} />
+      <QuickAccess view={view} apply={apply} olive={olive} open={plan} onOpenChange={setPlan} />
+      <section aria-labelledby="settings-services">
+        <h3 id="settings-services" className="settings-label mb-2">
+          {t('settings.serviceRows.title')}
+        </h3>
+        <ul className="grid grid-cols-1 gap-2.5 @lg:grid-cols-2">
+          {CAPABILITY_GROUPS.map((entry) => {
+            const target = groupTarget(view, entry, t);
+            const name = t(entry.nameKey);
+            return (
+              <li
+                key={entry.id}
+                data-testid={`settings-capability-${entry.id}`}
+                className="settings-card flex min-h-13 min-w-0 items-center gap-2.5 py-2 pe-2.5 ps-3"
+              >
+                <SettingsGlyph icon={entry.icon} hue={entry.hue} />
+                <span className="flex shrink-0 items-center gap-2 text-[13.5px] font-medium">
+                  {name}
+                  {entry.id === 'chat' && !target && (
+                    <SettingsTag>{t('settings.serviceRows.required')}</SettingsTag>
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 justify-end">
+                  {target ? (
+                    <RowPicker
+                      view={view}
+                      apply={apply}
+                      group={entry}
+                      onManage={(chosen) =>
+                        go(
+                          { view: 'capability', group: entry.id, slot: chosen.slot },
+                          `settings-pick-${entry.id}`,
+                        )
+                      }
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      id={`settings-pick-${entry.id}`}
+                      aria-label={`${t('settings.serviceRows.configure')} ${name}`}
+                      onClick={() =>
+                        go({ view: 'capability', group: entry.id, slot: entry.parts[0].slot })
+                      }
+                      className="settings-focus inline-flex h-8 items-center gap-0.5 rounded-lg px-2 text-[13px] font-medium text-(--settings-soft) outline-none transition-colors hover:bg-(--settings-hover) hover:text-foreground"
+                    >
+                      {t('settings.serviceRows.configure')}
+                      <ChevronRight
+                        className="size-3.5 text-(--settings-mute) rtl:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </SettingsPage>,
   );
 }

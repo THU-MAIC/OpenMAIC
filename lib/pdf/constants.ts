@@ -24,6 +24,7 @@ export const PDF_PROVIDERS: Record<PDFProviderId, PDFProviderConfig> = {
   unpdf: {
     id: 'unpdf',
     name: 'unpdf',
+    nameKey: 'settings.modelServices.builtIn',
     requiresApiKey: false,
     icon: '/logos/unpdf.svg',
     features: ['text', 'images', 'metadata'],
@@ -96,6 +97,22 @@ export const PDF_PROVIDERS: Record<PDFProviderId, PDFProviderConfig> = {
  */
 export function getAllPDFProviders(): PDFProviderConfig[] {
   return Object.values(PDF_PROVIDERS);
+}
+
+/** What a document parser is called in the interface. */
+export function pdfProviderName(providerId: string, t: (key: string) => string): string {
+  const provider = Object.hasOwn(PDF_PROVIDERS, providerId)
+    ? PDF_PROVIDERS[providerId as PDFProviderId]
+    : undefined;
+  return provider?.nameKey ? t(provider.nameKey) : (provider?.name ?? providerId);
+}
+
+/** The same, as the subject of a sentence. */
+export function pdfParserName(providerId: string, t: (key: string) => string): string {
+  return Object.hasOwn(PDF_PROVIDERS, providerId) &&
+    PDF_PROVIDERS[providerId as PDFProviderId].nameKey
+    ? t('upload.builtInParser')
+    : pdfProviderName(providerId, t);
 }
 
 /**

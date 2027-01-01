@@ -401,7 +401,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       return apiError(
         'MODEL_CONFIG_INVALID',
         400,
-        'Pi classroom chat requires a model that supports tool calling. Select one for the classroom slot in Settings → Course Model Config, or contact your administrator if this setting is managed.',
+        'Pi classroom chat requires a model that supports tool calling. Change the default model in Settings → Models and services, or ask your administrator to check the classroom slot.',
         undefined,
         'tool_calling_required',
       );

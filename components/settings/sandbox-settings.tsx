@@ -1,15 +1,30 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { readSandboxSettings, saveSandboxSettings } from '@/components/sandbox/client';
 import type { SandboxSettingsFields, SandboxSettingsView } from '@/lib/sandbox/settings';
 import { CredentialStorageHint } from './server-settings';
+import { sandboxServiceName } from './model-services';
+import { ServiceLogo } from './service-logo';
+import { SettingsNote, SettingsOutcome, SettingsPage, SettingsRow } from './settings-layout';
 
-const textFields = ['apiUrl', 'domain', 'template'] as const;
 const limits = ['lifetimeMs', 'maxActivePerOwner', 'maxActive'] as const;
-export function SandboxSettings() {
+
+/**
+ * Where course code runs: one service for everyone on this server. A view of
+ * models and services, which shows its state (`onChange`) in a row.
+ */
+export function SandboxSettings({
+  back,
+  onChange,
+}: {
+  back?: ComponentProps<typeof SettingsPage>['back'];
+  onChange?: (view: SandboxSettingsView) => void;
+}) {
   const { t } = useI18n();
   const tr = (key: string) => t(`sandbox.settings.${key}`);
   const [view, setView] = useState<SandboxSettingsView | null>(null);
@@ -18,16 +33,20 @@ export function SandboxSettings() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   const accept = (next: SandboxSettingsView) => {
     setView(next);
     setFields(next.fields);
     setApiKey('');
+    onChange?.(next);
   };
   useEffect(() => {
     let active = true;
     readSandboxSettings().then(
       (next) => {
-        if (active) accept(next);
+        if (!active) return;
+        setView(next);
+        setFields(next.fields);
       },
       (e) => {
         if (active) setError(e instanceof Error ? e.message : t('sandbox.requestFailed'));
@@ -71,168 +90,196 @@ export function SandboxSettings() {
     }
   };
   const changed = !!view && (JSON.stringify(fields) !== JSON.stringify(view.fields) || !!apiKey);
+  // The saved key belongs to the service it was entered for.
+  const rekey =
+    !!view?.keySet &&
+    !!fields &&
+    !apiKey &&
+    (['apiUrl', 'domain', 'connectionId'] as const).some((key) => fields[key] !== view.fields[key]);
   const locked = busy || !!view?.locked || !!view?.activeEnvironments;
+  const edit = (change: Partial<SandboxSettingsFields>) => {
+    if (fields) setFields({ ...fields, ...change });
+    setSaved(false);
+  };
+  const textRow = (
+    key: 'apiUrl' | 'domain' | 'template' | 'connectionId' | 'desktopTemplate',
+    values: SandboxSettingsFields,
+  ) => (
+    <SettingsRow key={key} label={tr(key)} htmlFor={`sandbox-${key}`} field>
+      <Input
+        id={`sandbox-${key}`}
+        value={values[key]}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => edit({ [key]: e.target.value })}
+      />
+    </SettingsRow>
+  );
+
+  const service = sandboxServiceName(view?.fields ?? { apiUrl: '', domain: '' });
+
   return (
-    <div className="max-w-2xl space-y-5" data-testid="sandbox-settings">
-      <p className="text-sm text-muted-foreground">{tr('description')}</p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {!view || !fields ? (
-        <Button variant="outline" onClick={() => void refresh()} disabled={busy}>
-          {tr(error ? 'retry' : 'loading')}
-        </Button>
-      ) : (
-        <>
-          <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1" role="status">
-            <p>
-              {tr(view.configured ? 'enabledStatus' : 'disabledStatus')} · {tr(view.source)}
+    <SettingsPage
+      title={tr('title')}
+      back={back}
+      icon={<ServiceLogo text={service === 'E2B' ? service : undefined} size={40} />}
+    >
+      <div className="space-y-5" data-testid="sandbox-settings">
+        {error && <SettingsOutcome failed>{error}</SettingsOutcome>}
+        {!view || !fields ? (
+          error ? (
+            <Button variant="outline" onClick={() => void refresh()} disabled={busy}>
+              {tr('retry')}
+            </Button>
+          ) : (
+            <p className="flex items-center gap-2 text-base font-medium" role="status">
+              <Loader2 className="size-5 animate-spin motion-reduce:animate-none" />
+              {tr('loading')}
             </p>
-            <p>
-              {tr('preview')}: {tr(view.previewConfigured ? 'configured' : 'notConfigured')} ·{' '}
-              {tr('checkpoint')}: {tr(view.checkpointConfigured ? 'configured' : 'notConfigured')}
-            </p>
-            <p className="text-xs text-muted-foreground">{tr('dependencyHint')}</p>
-          </div>
-          {view.locked && (
-            <p role="status" className="rounded border p-3 text-sm">
-              {tr('locked')}
-            </p>
-          )}
-          {view.activeEnvironments > 0 && (
-            <p role="alert" className="rounded border border-amber-400 p-3 text-sm">
-              {tr('activeWarning')} ({view.activeEnvironments})
-            </p>
-          )}
-          <fieldset disabled={locked} className="space-y-4 disabled:opacity-70">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={fields.enabled}
-                onChange={(e) => {
-                  setFields({ ...fields, enabled: e.target.checked });
-                  setSaved(false);
-                }}
-              />
-              {tr('enabled')}
-            </label>
-            <div className="space-y-1">
-              <label htmlFor="sandbox-provider" className="text-sm font-medium">
-                Provider
-              </label>
-              <select
-                id="sandbox-provider"
-                className="w-full rounded-md border bg-background p-2 text-sm"
-                value={fields.provider}
-                onChange={() => {}}
-              >
-                <option value="e2b-compatible">E2B-compatible</option>
-              </select>
-            </div>
-            {textFields.map((key) => (
-              <div key={key} className="space-y-1">
-                <label htmlFor={`sandbox-${key}`} className="text-sm font-medium">
-                  {tr(key)}
-                </label>
-                <Input
-                  id={`sandbox-${key}`}
-                  value={fields[key]}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(e) => {
-                    setFields({ ...fields, [key]: e.target.value });
-                    setSaved(false);
-                  }}
-                />
-              </div>
-            ))}
-            <div className="space-y-1">
-              <label htmlFor="sandbox-key" className="text-sm font-medium">
-                API Key
-              </label>
-              <Input
-                id="sandbox-key"
-                type="password"
-                autoComplete="new-password"
-                value={apiKey}
-                placeholder={tr(view.keySet ? 'keyStored' : 'keyMissing')}
-                onChange={(e) => {
-                  setApiKey(e.target.value);
-                  setSaved(false);
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                {tr(view.keyUnreadable ? 'keyUnreadable' : 'keyHint')}
-              </p>
-              <CredentialStorageHint />
-            </div>
-            <details className="space-y-3">
-              <summary className="cursor-pointer text-sm font-medium">{tr('advanced')}</summary>
-              {(['connectionId', 'desktopTemplate'] as const).map((key) => (
-                <div key={key} className="space-y-1">
-                  <label htmlFor={`sandbox-${key}`} className="text-sm font-medium">
-                    {tr(key)}
-                  </label>
-                  <Input
-                    id={`sandbox-${key}`}
-                    value={fields[key]}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(e) => {
-                      setFields({ ...fields, [key]: e.target.value });
-                      setSaved(false);
-                    }}
+          )
+        ) : (
+          <>
+            {view.locked && (
+              <SettingsNote warn>
+                <span role="status">{tr('locked')}</span>
+              </SettingsNote>
+            )}
+            {view.activeEnvironments > 0 && (
+              <SettingsNote warn>
+                <span role="alert">
+                  {t('sandbox.settings.activeWarning', { count: view.activeEnvironments })}
+                </span>
+              </SettingsNote>
+            )}
+            {view.fields.enabled && !view.configured && (
+              <SettingsNote warn>{tr('incomplete')}</SettingsNote>
+            )}
+            <div className="settings-panel pt-1!">
+              <fieldset disabled={locked} className="divide-y disabled:opacity-70">
+                <SettingsRow
+                  label={<span title={tr('description')}>{tr('enabled')}</span>}
+                  htmlFor="sandbox-enabled"
+                  className="min-h-[68px]"
+                >
+                  <Switch
+                    id="sandbox-enabled"
+                    checked={fields.enabled}
+                    onCheckedChange={(enabled) => edit({ enabled })}
                   />
-                </div>
-              ))}
-              <div className="grid gap-3 sm:grid-cols-3">
-                {limits.map((key) => (
-                  <div key={key} className="space-y-1">
-                    <label htmlFor={`sandbox-${key}`} className="text-sm font-medium">
-                      {tr(key)}
-                    </label>
+                </SettingsRow>
+                {textRow('apiUrl', fields)}
+                {textRow('domain', fields)}
+                {textRow('template', fields)}
+                <SettingsRow
+                  field
+                  label={tr('key')}
+                  htmlFor="sandbox-key"
+                  note={
+                    (view.keyUnreadable || rekey) && (
+                      <span className="text-(--settings-warn-ink)">
+                        {tr(view.keyUnreadable ? 'keyUnreadable' : 'keyHint')}
+                      </span>
+                    )
+                  }
+                >
+                  <span className="relative block w-full">
                     <Input
-                      id={`sandbox-${key}`}
-                      type="number"
-                      min={key === 'lifetimeMs' ? 60 : 1}
-                      max={key === 'lifetimeMs' ? 3600 : key === 'maxActive' ? 100 : 20}
-                      value={key === 'lifetimeMs' ? fields[key] / 1000 : fields[key]}
+                      id="sandbox-key"
+                      data-secured=""
+                      type="password"
+                      autoComplete="new-password"
+                      value={apiKey}
+                      placeholder={tr(view.keySet ? 'keyStored' : 'keyMissing')}
                       onChange={(e) => {
-                        setFields({
-                          ...fields,
-                          [key]: Number(e.target.value) * (key === 'lifetimeMs' ? 1000 : 1),
-                        });
+                        setApiKey(e.target.value);
                         setSaved(false);
                       }}
                     />
+                    <CredentialStorageHint />
+                  </span>
+                </SettingsRow>
+                {more && (
+                  <>
+                    {textRow('connectionId', fields)}
+                    {textRow('desktopTemplate', fields)}
+                    {limits.map((key) => (
+                      <SettingsRow
+                        key={key}
+                        label={<span title={tr('limitsHint')}>{tr(key)}</span>}
+                        htmlFor={`sandbox-${key}`}
+                        field
+                      >
+                        <Input
+                          id={`sandbox-${key}`}
+                          type="number"
+                          min={key === 'lifetimeMs' ? 60 : 1}
+                          max={key === 'lifetimeMs' ? 3600 : key === 'maxActive' ? 100 : 20}
+                          value={key === 'lifetimeMs' ? fields[key] / 1000 : fields[key]}
+                          onChange={(e) =>
+                            edit({
+                              [key]: Number(e.target.value) * (key === 'lifetimeMs' ? 1000 : 1),
+                            })
+                          }
+                        />
+                      </SettingsRow>
+                    ))}
+                  </>
+                )}
+                {/* Set on the server only: named while something is missing there. */}
+                {!view.previewConfigured && (
+                  <SettingsRow label={tr('preview')}>
+                    <span className="text-(--settings-warn-ink)">{tr('notConfigured')}</span>
+                  </SettingsRow>
+                )}
+                {!view.checkpointConfigured && (
+                  <SettingsRow label={tr('checkpoint')}>
+                    <span className="text-(--settings-warn-ink)">{tr('notConfigured')}</span>
+                  </SettingsRow>
+                )}
+              </fieldset>
+              <div className="settings-panel-foot mt-0! flex flex-row-reverse flex-wrap items-center justify-start gap-2">
+                <Button size="sm" onClick={() => void save()} disabled={locked || !changed}>
+                  {tr(busy ? 'saving' : 'save')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-expanded={more}
+                  onClick={() => setMore(!more)}
+                >
+                  {tr(more ? 'less' : 'advanced')}
+                </Button>
+                {more && view.hasOverrides && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void save(true)}
+                    disabled={locked}
+                  >
+                    {tr('reset')}
+                  </Button>
+                )}
+                {more && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    title={tr(view.source)}
+                    onClick={() => void refresh()}
+                    disabled={busy}
+                  >
+                    {tr('refresh')}
+                  </Button>
+                )}
+                {saved && (
+                  <div className="me-auto w-auto">
+                    <SettingsOutcome>{tr('saved')}</SettingsOutcome>
                   </div>
-                ))}
+                )}
               </div>
-              <p className="text-xs text-muted-foreground">{tr('limitsHint')}</p>
-            </details>
-          </fieldset>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={() => void save()} disabled={locked || !changed}>
-              {tr(busy ? 'saving' : 'save')}
-            </Button>
-            {view.hasOverrides && (
-              <Button variant="outline" onClick={() => void save(true)} disabled={locked}>
-                {tr('reset')}
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => void refresh()} disabled={busy}>
-              {tr('refresh')}
-            </Button>
-          </div>
-          {saved && (
-            <p role="status" className="text-sm text-green-700 dark:text-green-400">
-              {tr('saved')}
-            </p>
-          )}
-        </>
-      )}
-    </div>
+            </div>
+          </>
+        )}
+      </div>
+    </SettingsPage>
   );
 }

@@ -22,6 +22,16 @@ const VISION_ON: Record<string, { contextWindow: number; outputWindow?: number }
   'doubao-seed-2.1-lite': { contextWindow: 1024 * K, outputWindow: 256 * K },
   // Model list: doubao-seed-2-0-mini-260428 is 多模态理解. Plan table: 256k / 128k.
   'doubao-seed-2.0-mini': { contextWindow: 256 * K, outputWindow: 128 * K },
+  // Model list: deepseek-v4-1-flash supports multimodal understanding, 1024k / 384k.
+  'deepseek-v4.1-flash': { contextWindow: 1024 * K, outputWindow: 384 * K },
+  // Keeps the GLM catalog's 1_000_000 / 128_000 encoding of 1024k / 128k.
+  'glm-5.4': { contextWindow: 1_000_000, outputWindow: 128_000 },
+  // The vendor does not state a max output.
+  'kimi-k3.1-pro': { contextWindow: 1024 * K },
+};
+
+/** Plan ids that left the list: a saved configuration may still name them. */
+const RETIRED: Record<string, { contextWindow: number; outputWindow?: number }> = {
   // 原生多模态. Plan table 1024k / 128k, not MiniMax-M3's 32k output.
   'minimax-m3': { contextWindow: 1024 * K, outputWindow: 128 * K },
   // 原生支持视觉理解. Kimi catalog already stores 1024k / 128k.
@@ -37,13 +47,10 @@ const VISION_ON: Record<string, { contextWindow: number; outputWindow?: number }
 /**
  * Plan ids the same docs do not describe as image input.
  * `ark-code-latest` is a console router, not one model, so it has no single window.
- * `glm-5.3` keeps the GLM catalog's 1_000_000 / 128_000 encoding of 1024k / 128k.
  */
 const VISION_OFF: Record<string, { contextWindow?: number; outputWindow?: number }> = {
   'ark-code-latest': {},
   'deepseek-v4-pro': { contextWindow: 1024 * K, outputWindow: 384 * K },
-  'deepseek-v4-flash': { contextWindow: 1024 * K, outputWindow: 384 * K },
-  'glm-5.3': { contextWindow: 1_000_000, outputWindow: 128_000 },
 };
 
 const ARK_CHAT_IDS = [...Object.keys(VISION_ON), ...Object.keys(VISION_OFF)];
@@ -65,7 +72,7 @@ describe('Ark Agent Plan model metadata', () => {
     expect(new Set(ARK_CHAT_IDS)).toEqual(new Set(ark.modalities.llm!.defaultModels));
   });
 
-  it.each(Object.entries(VISION_ON))(
+  it.each(Object.entries({ ...VISION_ON, ...RETIRED }))(
     'reports image input and plan windows for %s',
     (modelId, windows) => {
       const info = getModelInfo('doubao', modelId);
@@ -117,9 +124,9 @@ describe('Ark Agent Plan model metadata', () => {
     expect(models.find((model) => model.id === 'doubao-seed-2.1-pro')?.capabilities?.vision).toBe(
       true,
     );
-    expect(models.find((model) => model.id === 'glm-5.3')?.capabilities?.vision).toBe(false);
-    expect(models.find((model) => model.id === 'kimi-k3')).toMatchObject({
-      id: 'kimi-k3',
+    expect(models.find((model) => model.id === 'glm-5.4')?.capabilities?.vision).toBe(true);
+    expect(models.find((model) => model.id === 'kimi-k3.1-pro')).toMatchObject({
+      id: 'kimi-k3.1-pro',
       contextWindow: 1024 * K,
       capabilities: {
         vision: true,
@@ -182,7 +189,7 @@ describe('Ark Agent Plan model metadata', () => {
 
     const ark = presetModels(getProviderPreset('volcengine-ark')!, 'chat').map((model) => model.id);
     expect(ark).toEqual(
-      expect.arrayContaining(['doubao-seed-2.1-pro', 'kimi-k2.8-preview', 'ark-code-latest']),
+      expect.arrayContaining(['doubao-seed-2.1-pro', 'kimi-k3.1-pro', 'ark-code-latest']),
     );
     const coding = presetModels(getProviderPreset('kimi-coding-plan')!, 'chat').map(
       (model) => model.id,

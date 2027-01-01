@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { hostErrorText } from '@/lib/i18n/error-text';
 import type { SettingsSection } from '@/lib/types/settings';
-import { PDF_PROVIDERS } from '@/lib/pdf/constants';
+import { PDF_PROVIDERS, pdfParserName, pdfProviderName } from '@/lib/pdf/constants';
 import type { PDFProviderId } from '@/lib/pdf/types';
 import { toast } from 'sonner';
 import { findSlot, type ModelSettingsChange } from '@/lib/model-settings/client';
@@ -141,12 +141,8 @@ export function GenerationToolbar({
   const llmEditable = !!view && canChangeDefaultModel(view);
   // Where the settings can still set up a language model, if anywhere.
   const setupSection: SettingsSection | undefined = view
-    ? (chatSetupSection(view) ?? (slotEditable(llmSlot) ? 'course-models' : undefined))
+    ? (chatSetupSection(view) ?? (slotEditable(llmSlot) ? 'model-services' : undefined))
     : undefined;
-  const needsPlanSetup =
-    !!onSettingsOpen &&
-    setupSection === 'token-plan' &&
-    !llmPickerGroups.some((group) => group.models.length);
   const applyChange = async (change: ModelSettingsChange | undefined) => {
     if (!change) return;
     const result = await modelSettingsClient.apply(change);
@@ -205,7 +201,7 @@ export function GenerationToolbar({
     () => getAcceptStringForProviders(activeDocumentProviderIds),
     [activeDocumentProviderIds],
   );
-  const extractorName = PDF_PROVIDERS[documentProviderId]?.name ?? documentProviderId;
+  const extractorName = pdfParserName(documentProviderId, t);
 
   const handleFilesSelect = (incomingFiles: File[]) => {
     // Belt-and-braces mirror of the parent's freeze guard: while generate-prep
@@ -291,7 +287,7 @@ export function GenerationToolbar({
             disabled={materialsLocked}
           >
             <SelectTrigger className="h-7 text-xs flex-1 min-w-0">
-              <SelectValue placeholder={PDF_PROVIDERS.unpdf?.name ?? 'unpdf'} />
+              <SelectValue placeholder={t('settings.modelServices.builtIn')} />
             </SelectTrigger>
             <SelectContent>
               {documentEntries.map((entry) => {
@@ -299,10 +295,8 @@ export function GenerationToolbar({
                 return (
                   <SelectItem key={entry.id} value={entry.id}>
                     <div className="flex items-center gap-1.5">
-                      {provider?.icon && (
-                        <img src={provider.icon} alt={provider.name} className="w-3.5 h-3.5" />
-                      )}
-                      {provider?.name ?? entry.id}
+                      {provider?.icon && <img src={provider.icon} alt="" className="w-3.5 h-3.5" />}
+                      {provider ? pdfProviderName(provider.id, t) : entry.id}
                       {entry.state === 'deployment' && (
                         <span className="text-[9px] px-1 py-0 rounded border text-muted-foreground">
                           {t('settings.serverConfigured')}
@@ -431,7 +425,7 @@ export function GenerationToolbar({
   return (
     <div className="flex items-center gap-1 flex-wrap">
       {/* ── Course model: pill (picker popover), or Set-up CTA (#580) ── */}
-      {llmEditable && !needsPlanSetup ? (
+      {llmEditable ? (
         // Editable: the picker, with nothing selected while `llm` resolves to
         // nothing (no default model); picking a model sets the llm slot, which
         // every slot that follows it (the course stages, the classroom, the
@@ -454,7 +448,7 @@ export function GenerationToolbar({
         />
       ) : (
         view &&
-        (needsPlanSetup || !courseGenerationUsable(modelCapabilities(view))) &&
+        !courseGenerationUsable(modelCapabilities(view)) &&
         onSettingsOpen &&
         setupSection && (
           <Tooltip>

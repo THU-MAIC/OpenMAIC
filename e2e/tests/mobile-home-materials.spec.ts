@@ -220,7 +220,7 @@ test.describe('transient course material feedback', () => {
       });
       const notice = options.getByTestId('course-material-notice');
       await expect(notice).toBeVisible();
-      await expect(notice).toContainText("unpdf can't read unsupported.docx");
+      await expect(notice).toContainText("The built-in parser can't read unsupported.docx");
       await expect(page.locator('.home-error')).toHaveCount(0);
       if (dismissal === 'back') {
         await options.getByRole('button', { name: 'Back to course options', exact: true }).click();

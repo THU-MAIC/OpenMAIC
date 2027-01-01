@@ -4,6 +4,7 @@ import { useCallback, useState, useEffect, useRef } from 'react';
 import { Pencil, Check, ImagePlus, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -76,8 +77,13 @@ export const PROFILE_BIO_SAVE_DELAY_MS = 500;
  */
 export function UserProfileCard({
   className,
+  compact = false,
   onSaved,
-}: { readonly className?: string; readonly onSaved?: () => void } = {}) {
+}: {
+  readonly compact?: boolean;
+  readonly className?: string;
+  readonly onSaved?: () => void;
+}) {
   const { t } = useI18n();
   const avatar = useUserProfileStore((s) => s.avatar);
   const nickname = useUserProfileStore((s) => s.nickname);
@@ -151,14 +157,32 @@ export function UserProfileCard({
     });
   };
 
+  const bioProps = {
+    value: bioDraft ?? bio,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setBioDraft(event.target.value);
+      bioPending.current = event.target.value;
+      if (bioTimer.current) clearTimeout(bioTimer.current);
+      bioTimer.current = setTimeout(flushBio, PROFILE_BIO_SAVE_DELAY_MS);
+    },
+    onBlur: () => {
+      flushBio();
+      setBioDraft(null);
+    },
+    placeholder: t('profile.bioPlaceholder'),
+    'aria-label': t('profile.bioPlaceholder'),
+    maxLength: 200,
+  };
+
+  const cardClass = cn(
+    compact
+      ? 'gap-2 py-3 shadow-none ring-0 overflow-visible bg-transparent @sm:grid @sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @sm:items-center'
+      : 'p-5 !gap-0 shadow-xl border-muted/40 backdrop-blur-xl bg-white/80 dark:bg-slate-900/80',
+    className,
+  );
   if (!hydrated) {
     return (
-      <Card
-        className={cn(
-          'p-5 !gap-0 shadow-xl border-muted/40 backdrop-blur-xl bg-white/80 dark:bg-slate-900/80',
-          className,
-        )}
-      >
+      <Card className={cardClass}>
         <div className="flex items-center gap-3">
           <div className="size-11 rounded-full bg-muted animate-pulse" />
           <div className="flex-1 space-y-2">
@@ -171,12 +195,7 @@ export function UserProfileCard({
   }
 
   return (
-    <Card
-      className={cn(
-        'p-5 !gap-0 shadow-xl border-muted/40 backdrop-blur-xl bg-white/80 dark:bg-slate-900/80',
-        className,
-      )}
-    >
+    <Card className={cardClass}>
       {/* File input — sr-only keeps it in the flow but invisible; label triggers it */}
       <input
         id={FILE_INPUT_ID}
@@ -238,7 +257,10 @@ export function UserProfileCard({
             <button
               onClick={startEditName}
               // Room on the right for the host's "Saved" tick and collapse button.
-              className="group/name flex max-w-[calc(100%-4.5rem)] items-center gap-1.5 cursor-pointer"
+              className={cn(
+                'group/name flex items-center gap-1.5 cursor-pointer',
+                compact ? 'max-w-full' : 'max-w-[calc(100%-4.5rem)]',
+              )}
             >
               <span
                 data-profile-name=""
@@ -249,13 +271,15 @@ export function UserProfileCard({
               <Pencil className="size-3 shrink-0 text-muted-foreground/40 opacity-0 group-hover/name:opacity-100 transition-opacity" />
             </button>
           )}
-          <p
-            data-profile-hint=""
-            title={t('profile.avatarHint')}
-            className="truncate text-[10px] text-muted-foreground/50 mt-0.5"
-          >
-            {t('profile.avatarHint')}
-          </p>
+          {!compact && (
+            <p
+              data-profile-hint=""
+              title={t('profile.avatarHint')}
+              className="truncate text-xs text-muted-foreground mt-0.5"
+            >
+              {t('profile.avatarHint')}
+            </p>
+          )}
         </div>
       </div>
 
@@ -269,7 +293,7 @@ export function UserProfileCard({
             transition={{ duration: 0.2, ease: 'easeInOut' }}
             // The clip stands 4px past the content so a selected ring and a hover
             // scale are not cut; the grid itself keeps the bio's left and right.
-            className="-mx-1 overflow-hidden px-1"
+            className="-mx-1 col-span-full overflow-hidden px-1"
           >
             <div data-profile-avatars="" className="grid grid-cols-8 gap-1 pb-1 pt-3">
               {AVATAR_OPTIONS.map((url) => (
@@ -311,24 +335,20 @@ export function UserProfileCard({
       </AnimatePresence>
 
       {/* Bio input */}
-      <Textarea
-        value={bioDraft ?? bio}
-        onChange={(e) => {
-          setBioDraft(e.target.value);
-          bioPending.current = e.target.value;
-          if (bioTimer.current) clearTimeout(bioTimer.current);
-          bioTimer.current = setTimeout(flushBio, PROFILE_BIO_SAVE_DELAY_MS);
-        }}
-        onBlur={() => {
-          flushBio();
-          setBioDraft(null);
-        }}
-        placeholder={t('profile.bioPlaceholder')}
-        maxLength={200}
-        rows={3}
-        data-profile-bio=""
-        className="mt-3 resize-none bg-background/50 min-h-[80px]"
-      />
+      {compact ? (
+        <Input
+          {...bioProps}
+          data-profile-bio=""
+          className="@sm:col-start-2 @sm:row-start-1 h-8 border-transparent shadow-none hover:border-input focus-visible:border-ring dark:bg-transparent"
+        />
+      ) : (
+        <Textarea
+          {...bioProps}
+          rows={3}
+          data-profile-bio=""
+          className="mt-3 resize-none bg-background/50 min-h-[80px]"
+        />
+      )}
     </Card>
   );
 }

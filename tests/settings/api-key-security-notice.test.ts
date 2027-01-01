@@ -3,13 +3,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 describe('credential security notices', () => {
-  it('renders the hint from the shared API key field', () => {
-    const source = readFileSync(
-      resolve(process.cwd(), 'components/settings/server-settings.tsx'),
-      'utf8',
-    );
-    expect(source).toContain('export function CredentialStorageHint');
-    expect(source).toContain('<CredentialStorageHint />');
+  it('renders the hint beside the key in the provider form', () => {
+    const read = (file: string) =>
+      readFileSync(resolve(process.cwd(), 'components/settings', file), 'utf8');
+    expect(read('server-settings.tsx')).toContain('export function CredentialStorageHint');
+    expect(read('provider-form.tsx')).toContain('<CredentialStorageHint />');
   });
 
   it('covers every password input in settings panels', () => {
@@ -32,8 +30,8 @@ describe('credential security notices', () => {
   it('uses credential-neutral wording', () => {
     const locale = JSON.parse(
       readFileSync(resolve(process.cwd(), 'lib/i18n/locales/en-US.json'), 'utf8'),
-    ) as { settings: { credentialStorageHint: string; credentialStorageHintDetail: string } };
-    expect(locale.settings.credentialStorageHint).toContain('Encrypted');
+    ) as { settings: { credentialStorageHintDetail: string } };
+    expect(locale.settings.credentialStorageHintDetail.toLowerCase()).toContain('encrypted');
     expect(locale.settings.credentialStorageHintDetail).toContain('operator');
   });
 });

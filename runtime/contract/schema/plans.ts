@@ -1,13 +1,11 @@
 /**
- * Plans an owner connects by signing in to an account, and what can be bought
- * for them. What a plan is and where it signs in is its own module's matter:
- * here a plan is an id.
+ * Plans an owner connects by signing in to an account. What a plan is and where
+ * it signs in is its own module's matter: here a plan is an id.
  */
 import { Type, type Static } from 'typebox';
 
 export const PlanId = Type.String({ pattern: '^[a-z0-9][a-z0-9-]{0,62}$' });
 export const PlanSignInId = Type.String({ minLength: 1, maxLength: 256 });
-export const PlanOrderId = Type.String({ pattern: '^[A-Za-z0-9_-]{1,128}$' });
 
 export const PlanConnection = Type.Object({
   available: Type.Boolean({ description: 'Whether this owner can connect the plan here.' }),
@@ -124,68 +122,3 @@ export const PlanDisconnected = Type.Object({
   }),
 });
 export type PlanDisconnected = Static<typeof PlanDisconnected>;
-
-const Product = Type.Union([Type.Literal('subscription'), Type.Literal('credits')]);
-const PaymentMethod = Type.Union([Type.Literal('wechat'), Type.Literal('alipay')]);
-
-export const PlanOrder = Type.Object({
-  id: PlanOrderId,
-  product: Product,
-  offerId: Type.String(),
-  method: PaymentMethod,
-  amount: Type.Number({ description: 'In fen (1/100 CNY).' }),
-  state: Type.Union(
-    [
-      Type.Literal('pending'),
-      Type.Literal('paid'),
-      Type.Literal('credited'),
-      Type.Literal('closed'),
-    ],
-    {
-      description:
-        '`paid`: the money arrived and what was bought is about to. `closed`: it can no longer be paid.',
-    },
-  ),
-  paymentUrl: Type.Optional(
-    Type.String({ description: 'While pending: what the payment code encodes.' }),
-  ),
-});
-export type PlanOrder = Static<typeof PlanOrder>;
-
-export const PlanShop = Type.Object({
-  offers: Type.Array(
-    Type.Object({
-      product: Product,
-      id: Type.String(),
-      credits: Type.Number(),
-      price: Type.Number({ description: 'In fen (1/100 CNY).' }),
-      laterPrice: Type.Optional(
-        Type.Number({ description: '`price` is for the first month; the later ones cost this.' }),
-      ),
-    }),
-  ),
-  methods: Type.Array(PaymentMethod),
-  agreements: Type.Array(
-    Type.Object({
-      type: Type.String(),
-      version: Type.String(),
-      title: Type.String(),
-      url: Type.String(),
-    }),
-  ),
-  orders: Type.Array(PlanOrder, { description: 'The ones not finished yet.' }),
-});
-export type PlanShop = Static<typeof PlanShop>;
-
-export const OrderFromPlanBody = Type.Object(
-  {
-    product: Product,
-    offerId: Type.String({ minLength: 1 }),
-    method: PaymentMethod,
-    agreements: Type.Array(Type.Object({ type: Type.String(), version: Type.String() }), {
-      description: 'The agreements the user accepted, in the version the shop answered.',
-    }),
-  },
-  { additionalProperties: false },
-);
-export type OrderFromPlanBody = Static<typeof OrderFromPlanBody>;

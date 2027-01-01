@@ -171,7 +171,7 @@ describe('the unsupported course-material error', () => {
       notes,
     );
     expect(onPdfError).toHaveBeenLastCalledWith(
-      "unpdf can't read refused.bin, lesson.docx. Supported: PDF, TXT, MD, PPTX",
+      "The built-in parser can't read refused.bin, lesson.docx. Supported: PDF, TXT, MD, PPTX",
     );
     expect(onCourseMaterialsAdd).toHaveBeenCalledExactlyOnceWith([pdf, notes]);
   });
@@ -180,14 +180,16 @@ describe('the unsupported course-material error', () => {
     const { onPdfError, onCourseMaterialsAdd } = await dropOnto('unpdf', docx());
     expect(onCourseMaterialsAdd).not.toHaveBeenCalled();
     expect(onPdfError).toHaveBeenCalledWith(
-      "unpdf can't read lesson.docx. Supported: PDF, TXT, MD, PPTX",
+      "The built-in parser can't read lesson.docx. Supported: PDF, TXT, MD, PPTX",
     );
   });
 
   it('localizes the error', async () => {
     i18nState.locale = 'zh-CN';
     const { onPdfError } = await dropOnto('unpdf', docx());
-    expect(onPdfError).toHaveBeenCalledWith('unpdf 无法读取 lesson.docx。支持：PDF、TXT、MD、PPTX');
+    expect(onPdfError).toHaveBeenCalledWith(
+      '「内置解析」无法读取 lesson.docx。支持：PDF、TXT、MD、PPTX',
+    );
   });
 
   it('accepts the same file once the extractor supports it', async () => {

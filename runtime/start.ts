@@ -87,17 +87,13 @@ import {
 } from '@/runtime/handlers/imports';
 import {
   acknowledgePlanNotice,
-  cancelPlanOrder,
   cancelPlanSignIn,
-  checkPlanOrder,
   checkPlanSignIn,
   completePlanSignIn,
   disconnectPlan,
   forgetPlanRegistration,
   getPlanConnection,
-  getPlanShop,
   listPlanModels,
-  orderFromPlan,
   startPlanSignIn,
 } from '@/runtime/handlers/plans';
 import {
@@ -287,10 +283,6 @@ const handlers: HandlerTable = {
   acknowledgePlanNotice,
   forgetPlanRegistration,
   disconnectPlan,
-  getPlanShop,
-  orderFromPlan,
-  checkPlanOrder,
-  cancelPlanOrder,
 };
 
 /**

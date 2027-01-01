@@ -59,6 +59,10 @@ function loopbackPort(origin: string | undefined): string | undefined {
   return url.port || '80';
 }
 
+/** Whether a sign-in started at `origin` brings the browser back; any other needs a code. */
+export const returnsToThisMachine = (origin: string | undefined) =>
+  loopbackPort(origin) !== undefined;
+
 /** One attempt per workspace and plan: starting again ends the one before. */
 async function savePending(
   pool: Parameters<typeof nodePostgresTransaction>[0],

@@ -188,7 +188,6 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/server/model-config/provider-checks.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'lib/server/model-fetch.ts': { reason: 'lists the models of a provider' },
   'lib/server/plan-accounts/oauth.ts': { reason: 'signs in to a plan' },
-  'lib/server/plan-accounts/olive-checkout.ts': { reason: 'buys a plan' },
   'lib/server/plan-status/index.ts': { reason: 'reads the balance of a plan' },
   'lib/server/provider-fetch.ts': TRANSPORT,
   'lib/server/provider-result-fetch.ts': TRANSPORT,
