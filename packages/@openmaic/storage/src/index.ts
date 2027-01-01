@@ -170,6 +170,7 @@ export { BrowserRuntimeStore, type BrowserRuntimeStoreOptions } from './runtime/
 
 export {
   AGENT_SESSION_CLAIM_PROTOCOL,
+  AGENT_SESSION_SCHEMA_CHECK_CACHE_MS,
   AGENT_SESSION_LIFECYCLE,
   AGENT_SESSION_STATUSES,
   AGENT_SESSION_URL_SOURCES,

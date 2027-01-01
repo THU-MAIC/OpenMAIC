@@ -219,13 +219,15 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
     );
   });
 
-  it('refuses new course tasks while a pre-upgrade worker is live', async () => {
+  it('refuses new course tasks until a pre-upgrade worker cannot claim from its cached schema check', async () => {
     const input = task();
+    // Older than the lease TTL, but inside the window where the legacy runner
+    // may still claim using a schema check it cached before its heartbeat stopped.
     await kernel.pool.query(
       `INSERT INTO agent_runner_workers
          (worker_id, max_concurrent, active_count, draining, heartbeat_at)
        VALUES ('legacy-worker', 1, 0, false, $1)`,
-      [Date.now()],
+      [Date.now() - 15_000],
     );
     try {
       await expect(submitAgentLoopJob(principal, input)).rejects.toMatchObject({
@@ -234,7 +236,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('unattended workbench session', ()
       expect(await readAgentLoopJob(input)).toBeNull();
       expect(selectPolicy).not.toHaveBeenCalled();
       await kernel.pool.query(
-        `UPDATE agent_runner_workers SET draining = true WHERE worker_id = 'legacy-worker'`,
+        `UPDATE agent_runner_workers SET heartbeat_at = $1 WHERE worker_id = 'legacy-worker'`,
+        [Date.now() - 60_000],
       );
       const started = await submit(input);
       expect(await readAgentLoopJob(started)).toMatchObject({ state: 'queued' });

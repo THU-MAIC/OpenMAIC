@@ -21,6 +21,7 @@ import {
 } from '@earendil-works/pi-agent-core';
 import {
   AGENT_SESSION_CLAIM_PROTOCOL,
+  AGENT_SESSION_SCHEMA_CHECK_CACHE_MS,
   AgentSessionLeaseLostError,
   type AgentSessionClaimReason,
   type AgentSessionMeta,
@@ -3256,12 +3257,13 @@ export function startAgentRunner(
     if (scanning || ctx.shuttingDown) return;
     scanning = true;
     try {
-      // Check before the first claim, then reuse success for 30 seconds instead
-      // of re-reading every schema and hashing every migration on each scan.
-      // Failed checks never extend this window or allow this scan to claim work.
+      // Check before the first claim, then reuse success for a fixed window
+      // instead of re-reading every schema and hashing every migration on each
+      // scan. Failed checks never extend this window or allow this scan to
+      // claim work.
       if (Date.now() >= nextSchemaCheckAt) {
         await assertRuntimeSchemaCompatibility();
-        nextSchemaCheckAt = Date.now() + 30_000;
+        nextSchemaCheckAt = Date.now() + AGENT_SESSION_SCHEMA_CHECK_CACHE_MS;
       }
       while (ctx.running.size < config.maxConcurrent && !ctx.shuttingDown) {
         const claimed = await withAgentSessionClaim(async (store) => {

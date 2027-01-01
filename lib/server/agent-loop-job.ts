@@ -15,6 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   AGENT_SESSION_CLAIM_PROTOCOL,
+  AGENT_SESSION_SCHEMA_CHECK_CACHE_MS,
   DocumentNotFoundError,
   type AgentSessionMeta,
 } from '@openmaic/storage';
@@ -210,12 +211,18 @@ export async function submitAgentLoopJob(
     const previous = await findAcceptedCommand(db, ownerId, command);
     if (!previous) {
       if (!isAgentRuntimeConfigured()) throw new CourseTaskError('TASK_DISABLED');
+      // A worker behind this protocol may still claim using a cached schema
+      // compatibility check after its heartbeat stops, so keep admission closed
+      // until that cache is certainly expired as well as the lease TTL.
+      const staleBefore =
+        Date.now() -
+        Math.max(
+          agentRuntimeConfig.leaseTtlMs,
+          AGENT_SESSION_SCHEMA_CHECK_CACHE_MS + agentRuntimeConfig.heartbeatIntervalMs,
+        );
       const behind = await (
         await getAgentSessionStore()
-      ).countWorkersBehindProtocol(
-        Date.now() - agentRuntimeConfig.leaseTtlMs,
-        AGENT_SESSION_CLAIM_PROTOCOL,
-      );
+      ).countWorkersBehindProtocol(staleBefore, AGENT_SESSION_CLAIM_PROTOCOL);
       if (behind > 0) throw new CourseTaskError('TASK_WORKERS_UPGRADING');
       const grant = await selectCoursePolicy(principal, task);
       await assertWorkspaceModelsAuthorized(ownerId, ['agent']);

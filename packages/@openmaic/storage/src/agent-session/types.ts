@@ -166,6 +166,13 @@ export type AgentSessionClaimReason = 'queued' | 'orphaned';
 export const AGENT_SESSION_CLAIM_PROTOCOL = 1;
 
 /**
+ * How long a runner may reuse a successful schema compatibility check before
+ * re-reading it. A pre-upgrade runner can therefore still claim with its cached
+ * check after it stops heartbeating, so admission waits out this window too.
+ */
+export const AGENT_SESSION_SCHEMA_CHECK_CACHE_MS = 30_000;
+
+/**
  * A runner's word on its own capacity, written to the shared store on a
  * periodic heartbeat: the claim loop's concurrency cap, how many slots are
  * busy right now, whether the runner has stopped claiming (draining), the
