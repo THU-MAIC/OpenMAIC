@@ -1284,3 +1284,237 @@ describe('playback failures during a learner action', () => {
     expect(f.posts()[2]).toEqual(f.posts()[1]);
   });
 });
+
+describe('unsettled progress across browser actions', () => {
+  const text = fragment('abcdefghijklmnopqrstuvwxyz', 1);
+  const stored = { seq: 2, event: 1, offset: 10 };
+  const visible = { ...stored, offset: 20 };
+
+  async function duringInterrupt() {
+    const initial = snapshot({
+      seq: 2,
+      status: 'running',
+      position: stored,
+      actions: [base],
+      fragments: [text],
+    });
+    const f = fixture(initial);
+    const checkpoint = Promise.withResolvers<Response>();
+    const interrupted = { ...initial, seq: 3, controlSeq: 3, status: 'interrupted' as const };
+    let interrupt!: () => void;
+    f.respond.mockImplementation((path, _, key) => {
+      if (path.includes('/events'))
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              const emit = (e: Frame) =>
+                c.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(e) + '\n\n'));
+              emit(caught(2, 2));
+              interrupt = () =>
+                emit(
+                  change(3, {
+                    phase: 'live',
+                    status: 'interrupted',
+                    controlSeq: 3,
+                    position: stored,
+                  }),
+                );
+            },
+          }),
+        );
+      if (path.endsWith('/progress') && f.posts().length === 2) return checkpoint.promise;
+      if (path.endsWith('/ask')) {
+        f.set(snapshot({ seq: 4, controlSeq: 4, turnSeq: 4 }));
+        return f.receipt(key, 4);
+      }
+    });
+    await f.chat.start(question);
+    await tick(330);
+    f.set(interrupted);
+    interrupt();
+    await tick();
+    expect(f.posts()[1].body).toMatchObject({ controlSeq: 3, position: visible });
+    return { ...f, checkpoint, interrupted };
+  }
+
+  it.each(['accepted', 'lost', 'leave', 'takeover'])(
+    'does not let refresh discard a leading interrupted cutoff (%s)',
+    async (result) => {
+      const f = await duringInterrupt();
+      const refreshing = f.chat.refresh();
+      await tick();
+      expect(f.view().position).toEqual(visible);
+      expect(f.paths().filter((p) => p.endsWith('snapshot'))).toHaveLength(1);
+      if (result === 'leave') f.chat.leave();
+      const taking = result === 'takeover' ? f.chat.takeControl() : undefined;
+      if (result !== 'lost') f.set({ ...f.interrupted, seq: 4, position: visible });
+      f.checkpoint.resolve(
+        result === 'lost' ? refuse(503, 'RUNTIME_UNAVAILABLE') : f.receipt(f.posts()[1].key, 4),
+      );
+      await Promise.all([refreshing, taking]);
+      await tick();
+      if (result === 'leave') {
+        expect(f.view().id).toBeUndefined();
+        expect(f.paths().filter((p) => p.endsWith('snapshot'))).toHaveLength(1);
+        return;
+      }
+      expect(f.view().position).toEqual(visible);
+      if (!taking) await f.chat.takeControl();
+      expect(f.posts().map((c) => c.path)).toEqual(
+        result === 'lost' ? ['', '/chat/progress'] : ['', '/chat/progress', '/chat/resume'],
+      );
+      expect(f.view().retryable).toBe(result === 'lost');
+      if (result === 'accepted')
+        expect(f.paths().filter((p) => p.endsWith('snapshot'))).toHaveLength(3);
+    },
+  );
+
+  it('keeps an ask started while refresh waits for the interrupted checkpoint', async () => {
+    const f = await duringInterrupt();
+    const refreshing = f.chat.refresh();
+    const gate = Promise.withResolvers<boolean>();
+    const asking = f.chat.ask('Draft', selection, () => gate.promise);
+    f.set({ ...f.interrupted, seq: 4, position: visible });
+    f.checkpoint.resolve(f.receipt(f.posts()[1].key, 4));
+    await refreshing;
+    expect(f.paths().filter((p) => p.endsWith('snapshot'))).toHaveLength(1);
+    gate.resolve(true);
+    await asking;
+    expect(f.posts().map((c) => c.path)).toEqual(['', '/chat/progress', '/chat/ask']);
+    expect(f.posts()[2].body.position).toEqual(visible);
+  });
+
+  it.each(['accepted', 'lost', 'revoked'])(
+    'keeps interrupted progress when the course save recheck fails (%s)',
+    async (result) => {
+      const f = await duringInterrupt();
+      const revoked = result === 'revoked';
+      f.respond.mockReturnValueOnce(
+        revoked ? refuse(403, 'FORBIDDEN') : refuse(503, 'RUNTIME_UNAVAILABLE'),
+      );
+      const asking = f.chat.ask('Draft', selection, async () => true);
+      await tick();
+      if (revoked) expect(f.view().id).toBeUndefined();
+      if (result === 'accepted') f.set({ ...f.interrupted, seq: 4, position: visible });
+      f.checkpoint.resolve(
+        result === 'accepted' ? f.receipt(f.posts()[1].key, 4) : refuse(503, 'RUNTIME_UNAVAILABLE'),
+      );
+      await asking;
+      await f.chat.refresh();
+      expect(f.posts()).toHaveLength(2);
+      if (revoked) {
+        expect(f.view().id).toBeUndefined();
+        return;
+      }
+      expect(f.view()).toMatchObject({
+        draft: 'Draft',
+        position: visible,
+        retryable: result === 'lost',
+      });
+      if (result === 'lost') {
+        await f.chat.takeControl();
+        expect(f.posts()).toHaveLength(2);
+        f.set({ ...f.interrupted, seq: 4, position: visible });
+        await f.chat.retry();
+        expect(f.posts()[2]).toEqual(f.posts()[1]);
+      }
+      await f.chat.takeControl();
+      expect(f.posts().at(-1)?.path).toBe('/chat/resume');
+      expect(f.view().position).toEqual(visible);
+    },
+  );
+
+  it.each(['saved', 'failed', 'revoked', 'leave', 'replaced', 'stop'])(
+    'handles a failed interrupted checkpoint during a course save (%s)',
+    async (result) => {
+      const f = await duringInterrupt();
+      const gate = Promise.withResolvers<boolean>();
+      const asking = f.chat.ask('Draft', selection, () => gate.promise);
+      f.checkpoint.resolve(
+        result === 'revoked' ? refuse(404, 'NOT_FOUND') : refuse(503, 'RUNTIME_UNAVAILABLE'),
+      );
+      await tick();
+      f.chat.visible();
+      f.chat.pageHide();
+      await tick();
+      expect(f.paths().filter((p) => p.endsWith('/frames/2'))).toHaveLength(1);
+      expect(f.posts()).toHaveLength(2);
+      if (result === 'leave') f.chat.leave();
+      if (result === 'replaced') f.set(snapshot({ seq: 5, turnSeq: 5, controlSeq: 5 }));
+      if (result === 'stop') await f.chat.stop();
+      gate.resolve(result !== 'failed');
+      await asking;
+      if (result === 'saved') {
+        expect(f.posts().map((c) => c.path)).toEqual(['', '/chat/progress', '/chat/ask']);
+        expect(f.posts()[2].body).toMatchObject({
+          question: 'Draft',
+          controlSeq: 3,
+          position: visible,
+        });
+        expect(f.view().draft).toBeUndefined();
+      } else if (result === 'stop') {
+        expect(f.posts().map((c) => c.path)).toEqual(['', '/chat/progress', '/chat/stop']);
+        expect(f.posts()[2].body.position).toEqual(visible);
+      } else if (result === 'replaced') {
+        expect(f.posts()).toHaveLength(2);
+        expect(f.view()).toMatchObject({
+          draft: 'Draft',
+          issue: 'conflict',
+          controller: false,
+          turnSeq: 5,
+        });
+      } else if (result === 'failed') {
+        expect(f.view()).toMatchObject({ retryable: true, draft: 'Draft', position: visible });
+        f.set({ ...f.interrupted, seq: 4, position: visible });
+        await f.chat.retry();
+        expect(f.posts()[2]).toEqual(f.posts()[1]);
+        expect(f.posts()).toHaveLength(3);
+      } else {
+        expect(f.view().id).toBeUndefined();
+        expect(f.posts()).toHaveLength(2);
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'pagehide never replaces an unknown progress key while the save is pending (%s)',
+    async (saved) => {
+      const fragments = [fragment('a'.repeat(300))];
+      const f = fixture(snapshot({ fragments }));
+      const reply = Promise.withResolvers<Response>();
+      const gate = Promise.withResolvers<boolean>();
+      f.respond.mockImplementation((path, _, key) => {
+        if (path.endsWith('/progress') && f.posts().length === 2) return reply.promise;
+        if (path.endsWith('/ask')) {
+          f.set(snapshot({ seq: 5, turnSeq: 5, controlSeq: 5 }));
+          return f.receipt(key, 5);
+        }
+      });
+      await f.chat.start(question);
+      await tick(2600);
+      const earlier = f.posts()[1].body.position as typeof visible;
+      const frozen = f.view().position!;
+      expect(frozen.offset).toBeGreaterThan(earlier.offset);
+      const asking = f.chat.ask('Draft', selection, () => gate.promise);
+      reply.resolve(refuse(503, 'RUNTIME_UNAVAILABLE'));
+      await tick(3000);
+      expect(f.posts()).toHaveLength(2);
+      f.chat.pageHide();
+      f.chat.pageHide();
+      await tick();
+      expect(f.posts()).toHaveLength(2);
+      gate.resolve(saved);
+      await asking;
+      if (!saved) {
+        f.set(snapshot({ seq: 4, position: earlier, fragments }));
+        await f.chat.retry();
+        expect(f.posts()[2]).toEqual(f.posts()[1]);
+        expect(f.view()).toMatchObject({ paused: true, draft: 'Draft', position: frozen });
+        await f.chat.ask('Draft', selection);
+      }
+      expect(f.posts()).toHaveLength(saved ? 3 : 4);
+      expect(f.posts().at(-1)).toMatchObject({ path: '/chat/ask', body: { position: frozen } });
+      expect(f.view().draft).toBeUndefined();
+    },
+  );
+});

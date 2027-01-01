@@ -143,14 +143,13 @@ export class Playback {
     if (this.disposed || !this.host.control || !ahead(this.position, this.turn.position)) return;
     if (this.saving) return this.checkpoint(keepalive);
     const position = this.position;
-    this.saving = this.host
-      .progress(position, undefined, keepalive)
-      .then(() => {
-        if (ahead(position, this.turn.position)) this.turn.position = position;
-      })
-      .finally(() => {
-        this.saving = undefined;
-      });
+    // Keep a failed write attached to this player. While a course save
+    // defers error handling, pagehide and timers must join that same write.
+    // Explicit retry uses the original command and installs a new player.
+    this.saving = this.host.progress(position, undefined, keepalive).then(() => {
+      if (ahead(position, this.turn.position)) this.turn.position = position;
+      this.saving = undefined;
+    });
     return this.saving;
   }
 

@@ -318,7 +318,7 @@ export class NativeChat {
       this.cutoff.playbackFailure = { error };
       return;
     }
-    void this.failed(signal, error);
+    return this.failed(signal, error);
   }
 
   private async failed(signal: AbortSignal, error: unknown, reconcile = true) {
@@ -522,8 +522,8 @@ export class NativeChat {
     // A failed restore must not cancel the interrupted turn's only copy of
     // the visible prefix. Settle its checkpoint before starting the frame read.
     if (controller && status === 'interrupted' && ahead(position, turn.position)) {
-      void this.saveInterrupted().then(() => {
-        if (!signal.aborted) this.player?.hold(this.state.paused, false, false);
+      void this.saveInterrupted().then((saved) => {
+        if (saved && !signal.aborted) this.player?.hold(this.state.paused, false, false);
       });
     } else this.player.hold(this.state.paused, false, false);
     this.watch(turn, signal);
@@ -582,9 +582,20 @@ export class NativeChat {
     return this.attach(id);
   }
 
-  refresh() {
+  async refresh() {
     const id = this.state.id;
     if (!id || this.state.busy || this.pending) return;
+    // Replacing the reader aborts its writes. Wait for the visible cutoff
+    // before reading a snapshot that could otherwise roll back this turn.
+    if (
+      this.turn?.status === 'interrupted' &&
+      this.state.controller &&
+      this.player &&
+      ahead(this.state.position, this.turn.position)
+    ) {
+      const { signal } = this.active;
+      if (!(await this.saveInterrupted()) || signal.aborted || this.taking || this.cutoff) return;
+    }
     return this.attach(
       id,
       this.expected,
@@ -615,7 +626,8 @@ export class NativeChat {
         command.grant ? receipt.seq : command.controlSeq,
         fresh ? receipt.seq : undefined,
         undefined,
-        resume,
+        // A retried playback write can acknowledge less than the learner saw.
+        resume || command.controlSeq !== undefined,
       );
     } catch (error) {
       await this.failed(signal, error);
@@ -659,8 +671,10 @@ export class NativeChat {
     const { signal } = this.active;
     try {
       await this.player?.checkpoint();
+      return true;
     } catch (error) {
-      await this.failed(signal, error);
+      await this.playbackFailed(signal, error);
+      return false;
     }
   }
 
@@ -679,8 +693,7 @@ export class NativeChat {
     const { signal } = this.active;
     const resume = async () => {
       if (turn.status === 'interrupted' && this.state.controller) {
-        await this.saveInterrupted();
-        if (ahead(this.state.position, turn.position)) return;
+        if (!(await this.saveInterrupted()) || ahead(this.state.position, turn.position)) return;
       }
       if (signal.aborted) return;
       const { id } = turn;
@@ -790,6 +803,14 @@ export class NativeChat {
         return true;
       await this.attach(id, undefined, undefined, 'conflict');
     } catch (error) {
+      // A transient recheck failure must not abort the only write of the
+      // interrupted prefix. Access failures still detach immediately.
+      if (
+        !signal.aborted &&
+        turn.status === 'interrupted' &&
+        (!(error instanceof RuntimeApiError) || error.status >= 500)
+      )
+        await this.saveInterrupted();
       await this.failed(signal, error);
     }
     return false;
