@@ -223,24 +223,7 @@ export function SlideThumbnail({
   sceneId,
 }: SlideThumbnailProps) {
   const { t } = useI18n();
-  const resolved = useResolvedSlideMedia(slide);
   const autoSize = size === undefined;
-
-  // A thumbnail draws a Retry for a failure a retry could change, and a full
-  // store is one of those. Without the reason beside it, that button reads as
-  // an ordinary failure the author should keep clicking; the message is short
-  // enough to sit where the "generation is off" message already does.
-  //
-  // Beside a Retry and nowhere else: a thumbnail has never explained a failure
-  // it offers no action for, and a permanent refusal must keep painting what it
-  // painted before this branch, which changes nothing in browser-only mode.
-  const thumbnailFailureMessage = (
-    media: ResolvedSlideMediaEntry | undefined,
-    type: 'image' | 'video',
-  ) => {
-    if (!mediaResolutionCanRetry(media?.resolution)) return undefined;
-    return mediaFailureNotice(t, media?.task?.errorCode, type);
-  };
 
   const containerClass = autoSize
     ? 'thumbnail-slide relative bg-white overflow-hidden select-none pointer-events-none w-full h-full'
@@ -261,44 +244,68 @@ export function SlideThumbnail({
 
   return (
     <div className={containerClass} style={containerStyle}>
-      <SlideCanvas
-        mathPriority="background"
-        slide={resolved.slide}
-        chrome={false}
-        renderImage={(element, src, defaultContent) =>
-          renderThumbnailImage(
-            element,
-            src,
-            defaultContent,
-            resolved.byElementId[element.id],
-            t('settings.mediaGenerationDisabled'),
-            thumbnailFailureMessage(resolved.byElementId[element.id], 'image'),
-            t('settings.mediaRetry'),
-            () => {
-              const media = resolved.byElementId[element.id];
-              if (media?.ref) {
-                retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId: slide.id });
-              }
-            },
-          )
-        }
-        renderVideo={(element) =>
-          renderThumbnailVideo(
-            element,
-            resolved.byElementId[element.id],
-            t('settings.mediaGenerationDisabled'),
-            thumbnailFailureMessage(resolved.byElementId[element.id], 'video'),
-            t('settings.mediaRetry'),
-            () => {
-              const media = resolved.byElementId[element.id];
-              if (media?.ref) {
-                retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId: slide.id });
-              }
-            },
-          )
-        }
-        videoInteractive={false}
-      />
+      <SlideThumbnailCanvas slide={slide} sceneId={sceneId} />
     </div>
+  );
+}
+
+function SlideThumbnailCanvas({ slide, sceneId }: Pick<SlideThumbnailProps, 'slide' | 'sceneId'>) {
+  const { t } = useI18n();
+  const resolved = useResolvedSlideMedia(slide);
+  // A thumbnail draws a Retry for a failure a retry could change, and a full
+  // store is one of those. Without the reason beside it, that button reads as
+  // an ordinary failure the author should keep clicking; the message is short
+  // enough to sit where the "generation is off" message already does.
+  //
+  // Beside a Retry and nowhere else: a thumbnail has never explained a failure
+  // it offers no action for, and a permanent refusal must keep painting what it
+  // painted before this branch, which changes nothing in browser-only mode.
+  const thumbnailFailureMessage = (
+    media: ResolvedSlideMediaEntry | undefined,
+    type: 'image' | 'video',
+  ) => {
+    if (!mediaResolutionCanRetry(media?.resolution)) return undefined;
+    return mediaFailureNotice(t, media?.task?.errorCode, type);
+  };
+
+  return (
+    <SlideCanvas
+      mathPriority="background"
+      slide={resolved.slide}
+      chrome={false}
+      renderImage={(element, src, defaultContent) =>
+        renderThumbnailImage(
+          element,
+          src,
+          defaultContent,
+          resolved.byElementId[element.id],
+          t('settings.mediaGenerationDisabled'),
+          thumbnailFailureMessage(resolved.byElementId[element.id], 'image'),
+          t('settings.mediaRetry'),
+          () => {
+            const media = resolved.byElementId[element.id];
+            if (media?.ref) {
+              retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId: slide.id });
+            }
+          },
+        )
+      }
+      renderVideo={(element) =>
+        renderThumbnailVideo(
+          element,
+          resolved.byElementId[element.id],
+          t('settings.mediaGenerationDisabled'),
+          thumbnailFailureMessage(resolved.byElementId[element.id], 'video'),
+          t('settings.mediaRetry'),
+          () => {
+            const media = resolved.byElementId[element.id];
+            if (media?.ref) {
+              retryMediaTask(media.ref, { elementId: element.id, sceneId, slideId: slide.id });
+            }
+          },
+        )
+      }
+      videoInteractive={false}
+    />
   );
 }

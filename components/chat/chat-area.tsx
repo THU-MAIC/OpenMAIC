@@ -31,6 +31,7 @@ import { LectureNotesView } from './lecture-notes-view';
 
 interface ChatAreaProps {
   mobile?: boolean;
+  notesVisible: boolean;
   mobileQuickReply?: {
     fromAgentId?: string;
     host: HTMLDivElement | null;
@@ -45,7 +46,6 @@ interface ChatAreaProps {
   activeBubbleId?: string | null;
   onActiveBubble?: (messageId: string | null) => void;
   onLiveSpeech?: (text: string | null, agentId?: string | null) => void;
-  onSpeechProgress?: (ratio: number | null) => void;
   onThinking?: (state: { stage: string; agentId?: string } | null) => void;
   onCueUser?: (fromAgentId?: string, prompt?: string, options?: string[]) => void;
   onLiveSessionError?: () => void;
@@ -103,6 +103,7 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
   (
     {
       mobile = false,
+      notesVisible,
       mobileQuickReply,
       onTabChange,
       className,
@@ -113,7 +114,6 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
       activeBubbleId,
       onActiveBubble,
       onLiveSpeech,
-      onSpeechProgress,
       onThinking,
       onCueUser,
       onLiveSessionError,
@@ -157,7 +157,6 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
       resumeActiveLiveBuffer,
     } = useChatSessions({
       onLiveSpeech,
-      onSpeechProgress,
       onThinking,
       onCueUser,
       onActiveBubble,
@@ -433,15 +432,17 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
 
             {/* Notes Tab */}
             <TabsContent value="lecture" className="flex-1 overflow-hidden flex flex-col">
-              <LectureNotesView
-                mobile={mobile}
-                notes={lectureNotes}
-                target={noteTarget}
-                currentSceneId={currentSceneId}
-                currentActionIndex={currentActionIndex}
-                canJumpToAction={canJumpToAction}
-                onJumpToAction={onJumpToAction}
-              />
+              {notesVisible && activeTab === 'lecture' && (
+                <LectureNotesView
+                  mobile={mobile}
+                  notes={lectureNotes}
+                  target={noteTarget}
+                  currentSceneId={currentSceneId}
+                  currentActionIndex={currentActionIndex}
+                  canJumpToAction={canJumpToAction}
+                  onJumpToAction={onJumpToAction}
+                />
+              )}
             </TabsContent>
 
             {/* Chat Tab */}

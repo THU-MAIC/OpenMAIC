@@ -89,7 +89,6 @@ interface RoundtableProps {
   readonly speakingAgentId?: string | null;
   readonly audioIndicatorState?: AudioIndicatorState;
   readonly audioAgentId?: string | null;
-  readonly speechProgress?: number | null; // StreamBuffer reveal progress (0–1) for auto-scroll
   readonly showEndFlash?: boolean;
   readonly endFlashSessionType?: 'qa' | 'discussion';
   readonly thinkingState?: { stage: string; agentId?: string } | null;
@@ -180,7 +179,6 @@ export function Roundtable({
   speakingAgentId,
   audioIndicatorState,
   audioAgentId,
-  speechProgress: _speechProgress,
   showEndFlash,
   endFlashSessionType = 'discussion',
   thinkingState,
