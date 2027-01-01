@@ -1,5 +1,27 @@
-import { marks } from 'prosemirror-schema-basic';
 import type { MarkSpec } from 'prosemirror-model';
+import { marks as basicMarks } from 'prosemirror-schema-basic';
+
+const UNSAFE_FONT_FAMILY_CHARS = /["\\]/;
+const FONT_QUOTE_CHARS = /["']/g;
+
+function inlineStyleMark(attrName: string, cssProperty: string): MarkSpec {
+  return {
+    attrs: { [attrName]: {} },
+    inline: true,
+    group: 'inline',
+    parseDOM: [
+      {
+        style: cssProperty,
+        getAttrs: (value) => (value ? { [attrName]: value } : {}),
+      },
+    ],
+    toDOM: (mark) => {
+      const val = mark.attrs[attrName];
+      const style = val ? `${cssProperty}: ${val};` : '';
+      return ['span', { style }, 0];
+    },
+  };
+}
 
 const subscript: MarkSpec = {
   excludes: 'subscript',
@@ -7,7 +29,7 @@ const subscript: MarkSpec = {
     { tag: 'sub' },
     {
       style: 'vertical-align',
-      getAttrs: (value) => value === 'sub' && null,
+      getAttrs: (value) => (value === 'sub' ? null : false),
     },
   ],
   toDOM: () => ['sub', 0],
@@ -19,7 +41,7 @@ const superscript: MarkSpec = {
     { tag: 'sup' },
     {
       style: 'vertical-align',
-      getAttrs: (value) => value === 'super' && null,
+      getAttrs: (value) => (value === 'super' ? null : false),
     },
   ],
   toDOM: () => ['sup', 0],
@@ -30,11 +52,11 @@ const strikethrough: MarkSpec = {
     { tag: 'strike' },
     {
       style: 'text-decoration',
-      getAttrs: (value) => value === 'line-through' && null,
+      getAttrs: (value) => (value === 'line-through' ? null : false),
     },
     {
       style: 'text-decoration-line',
-      getAttrs: (value) => value === 'line-through' && null,
+      getAttrs: (value) => (value === 'line-through' ? null : false),
     },
   ],
   toDOM: () => ['span', { style: 'text-decoration-line: line-through;' }, 0],
@@ -45,119 +67,41 @@ const underline: MarkSpec = {
     { tag: 'u' },
     {
       style: 'text-decoration',
-      getAttrs: (value) => value === 'underline' && null,
+      getAttrs: (value) => (value === 'underline' ? null : false),
     },
     {
       style: 'text-decoration-line',
-      getAttrs: (value) => value === 'underline' && null,
+      getAttrs: (value) => (value === 'underline' ? null : false),
     },
   ],
   toDOM: () => ['span', { style: 'text-decoration: underline;' }, 0],
 };
 
-const forecolor: MarkSpec = {
-  attrs: {
-    color: {},
-  },
-  inline: true,
-  group: 'inline',
-  parseDOM: [
-    {
-      style: 'color',
-      getAttrs: (color) => (color ? { color } : {}),
-    },
-  ],
-  toDOM: (mark) => {
-    const { color } = mark.attrs;
-    let style = '';
-    if (color) style += `color: ${color};`;
-    return ['span', { style }, 0];
-  },
-};
-
-const backcolor: MarkSpec = {
-  attrs: {
-    backcolor: {},
-  },
-  inline: true,
-  group: 'inline',
-  parseDOM: [
-    {
-      style: 'background-color',
-      getAttrs: (backcolor) => (backcolor ? { backcolor } : {}),
-    },
-  ],
-  toDOM: (mark) => {
-    const { backcolor } = mark.attrs;
-    let style = '';
-    if (backcolor) style += `background-color: ${backcolor};`;
-    return ['span', { style }, 0];
-  },
-};
-
-const fontsize: MarkSpec = {
-  attrs: {
-    fontsize: {},
-  },
-  inline: true,
-  group: 'inline',
-  parseDOM: [
-    {
-      style: 'font-size',
-      getAttrs: (fontsize) => (fontsize ? { fontsize } : {}),
-    },
-  ],
-  toDOM: (mark) => {
-    const { fontsize } = mark.attrs;
-    let style = '';
-    if (fontsize) style += `font-size: ${fontsize};`;
-    return ['span', { style }, 0];
-  },
-};
-
-const letterSpacing: MarkSpec = {
-  attrs: {
-    letterSpacing: {},
-  },
-  inline: true,
-  group: 'inline',
-  parseDOM: [
-    {
-      style: 'letter-spacing',
-      getAttrs: (letterSpacing) => (letterSpacing ? { letterSpacing } : {}),
-    },
-  ],
-  toDOM: (mark) => ['span', { style: `letter-spacing: ${mark.attrs.letterSpacing};` }, 0],
-};
+const forecolor = inlineStyleMark('color', 'color');
+const backcolor = inlineStyleMark('backcolor', 'background-color');
+const fontsize = inlineStyleMark('fontsize', 'font-size');
+const letterSpacing = inlineStyleMark('letterSpacing', 'letter-spacing');
 
 const fontname: MarkSpec = {
-  attrs: {
-    fontname: {},
-  },
+  attrs: { fontname: {} },
   inline: true,
   group: 'inline',
   parseDOM: [
     {
       style: 'font-family',
-      getAttrs: (fontname) => {
-        return {
-          fontname: fontname && typeof fontname === 'string' ? fontname.replace(/[\"\']/g, '') : '',
-        };
-      },
+      getAttrs: (raw) => ({
+        fontname: typeof raw === 'string' ? raw.replace(FONT_QUOTE_CHARS, '') : '',
+      }),
     },
   ],
   toDOM: (mark) => {
-    const { fontname } = mark.attrs;
-    let style = '';
-    // Quote the family name — unquoted, a name with spaces or a trailing digit
-    // (e.g. "Source Sans 3") is an invalid font-family value and gets dropped.
-    // parseDOM's getAttrs strips the quotes again, so the attr round-trips clean.
-    // Reject `"` or `\` (illegal in a CSS family name): rendering them unescaped
-    // here would let a hand-crafted mark close the quoted string and inject
-    // arbitrary CSS at `toDOM`.
-    if (fontname && !/["\\]/.test(fontname)) {
-      style += `font-family: "${fontname}";`;
-    }
+    const family = mark.attrs.fontname;
+    // Quote the family name so spaces and trailing digits remain valid CSS,
+    // while blocking quotes or backslashes that could break out of the string.
+    const style =
+      typeof family === 'string' && family.length > 0 && !UNSAFE_FONT_FAMILY_CHARS.test(family)
+        ? `font-family: "${family}";`
+        : '';
     return ['span', { style }, 0];
   },
 };
@@ -173,13 +117,15 @@ const link: MarkSpec = {
     {
       tag: 'a[href]',
       getAttrs: (dom) => {
-        const href = (dom as HTMLElement).getAttribute('href');
-        const title = (dom as HTMLElement).getAttribute('title');
-        return { href, title };
+        const element = dom as HTMLElement;
+        return {
+          href: element.getAttribute('href'),
+          title: element.getAttribute('title'),
+        };
       },
     },
   ],
-  toDOM: (node) => ['a', node.attrs, 0],
+  toDOM: (mark) => ['a', mark.attrs, 0],
 };
 
 const mark: MarkSpec = {
@@ -189,25 +135,23 @@ const mark: MarkSpec = {
   parseDOM: [
     {
       tag: 'mark',
-      getAttrs: (dom) => {
-        const index = (dom as HTMLElement).dataset.index;
-        return { index };
-      },
+      getAttrs: (dom) => ({
+        index: (dom as HTMLElement).dataset.index,
+      }),
     },
   ],
-  toDOM: (node) => ['mark', { 'data-index': node.attrs.index }, 0],
+  toDOM: (markNode) => ['mark', { 'data-index': markNode.attrs.index }, 0],
 };
 
-const { em, strong, code } = marks;
-
+// Keep fontname ahead of fontsize so serialized font-family wraps font-size
+// and prevents the host system font from shifting Latin baselines.
 const schemaMarks = {
-  em,
-  strong,
-  // Family must wrap size: a size wrapper in the host font shifts Latin baselines.
+  em: basicMarks.em,
+  strong: basicMarks.strong,
   fontname,
   fontsize,
   letterSpacing,
-  code,
+  code: basicMarks.code,
   forecolor,
   backcolor,
   subscript,

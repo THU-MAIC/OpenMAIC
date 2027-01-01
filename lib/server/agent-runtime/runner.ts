@@ -2070,6 +2070,7 @@ async function executeSession(
           const supportsVision = driver.connection.modelInfo?.capabilities?.vision === true;
           const courseDeps: Parameters<typeof buildDslCourseToolset>[0] = {
             projectFence: mutationFence,
+            currentOwner,
             supportsVision,
             locale: () => runLocale,
             store: ownerScopedStore,

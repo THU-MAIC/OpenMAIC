@@ -200,6 +200,33 @@ describe('NarrationPlayer', () => {
     await expect(done).resolves.toBe(true);
     expect(element.pause).toHaveBeenCalled();
   });
+
+  it('reports clamped playback progress on timeupdate and cleans up on end', async () => {
+    const { narration, audio, element } = player();
+    const ctl = control();
+    const progress: number[] = [];
+    const done = narration.play('k', ctl, (fraction) => progress.push(fraction));
+    audio.started();
+    await flush();
+
+    // Non-finite duration is ignored.
+    element.currentTime = 2;
+    element.dispatchEvent(new Event('timeupdate'));
+    expect(progress).toEqual([]);
+
+    audio.state.duration = 10;
+    element.currentTime = 4;
+    element.dispatchEvent(new Event('timeupdate'));
+    element.currentTime = 12;
+    element.dispatchEvent(new Event('timeupdate'));
+    expect(progress).toEqual([0.4, 1]);
+
+    audio.end();
+    await expect(done).resolves.toBe(true);
+    element.currentTime = 5;
+    element.dispatchEvent(new Event('timeupdate'));
+    expect(progress).toEqual([0.4, 1]);
+  });
 });
 
 describe('VideoRegistry', () => {

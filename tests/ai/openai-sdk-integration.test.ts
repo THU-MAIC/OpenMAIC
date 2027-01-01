@@ -8,6 +8,38 @@ import { getModel, preservesReasoningForModel } from '@/lib/ai/providers';
 import type { ThinkingConfig } from '@/lib/types/provider';
 
 describe('OpenAI SDK integration', () => {
+  it('treats GPT-6 as a reasoning model on the Responses API', async () => {
+    let url = '';
+    let body: Record<string, unknown> | undefined;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      url = String(input instanceof Request ? input.url : input);
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response('{"error":{"message":"stop"}}', { status: 400 });
+    });
+    try {
+      const { model } = getModel({
+        providerId: 'openai',
+        modelId: 'gpt-6.2-sol',
+        apiKey: 'sk-test',
+      });
+      await expect(
+        generateText({
+          model,
+          prompt: 'hi',
+          temperature: 0,
+          maxRetries: 0,
+          providerOptions: resolveThinkingProviderOptions(model, { mode: 'disabled' }),
+        }),
+      ).rejects.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(url).toContain('/responses');
+    // It cannot be switched off, so the lightest effort is asked for.
+    expect(body).toMatchObject({ model: 'gpt-6.2-sol', reasoning: { effort: 'low' } });
+    expect(body).not.toHaveProperty('temperature');
+  });
+
   it('carries the custom gateway toggle in and reasoning_content back out', async () => {
     let requestBody: Record<string, unknown> | undefined;
     const originalFetch = globalThis.fetch;

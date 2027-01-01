@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  Get an immersive, multi-agent learning experience in just one click
+  Build and run multi-agent interactive classrooms from any topic or learning material
 </p>
 
 <p align="center">
@@ -48,15 +48,17 @@
 
 ## 🗞️ News
 
-- **2026-12-30** — [v1.8.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.0): **Standalone Runtime, `openmaic` CLI & zero-setup bundled PostgreSQL** — course generation, workbench conversations, incremental course editing, quizzes, cross-device progress, project studies (programming, guided projects, and role-plays), Native classroom chat, unified materials, and server-side import/export now run through one dedicated Runtime process behind a public OpenAPI contract and TypeScript SDK, alongside the new `openmaic` CLI and bundled PostgreSQL 16 for source checkouts on macOS, Linux (glibc), and Windows (x64). Also adds Olive Token Plan sign-in and in-page subscription/credit purchases, PowerPoint import as editable courses, an editor course-issues panel with "Fix with AI", standardized localized error reporting, a `host/` directory for self-hosted deployments, and Debian slim Docker images on Node.js 24 (read **Breaking Changes** and **Behavior Changes** before upgrading).
-- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport fix** — the shared provider transport now limits the decompressed size of provider responses. A patch release on top of 1.7.0 with no configuration, database or API changes; every deployment should upgrade.
-- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **A redesigned four-stage PBL classroom & runnable programming projects you can generate yourself** — each project milestone now runs in four learner-paced stages (discuss and decide, review the plan, write and test the code, recap with a quiz) with a mentor, a planner and a coder, whiteboard explanations, code highlighting, an avatar-sized assistant and replies you can pause, resume or interrupt; in the Workbench the agent builds runnable programming projects, checks them in an offline sandbox and publishes them once they pass. Also adds local PPTX extraction, ElevenLabs voice cloning, MiniMax-M4 and Xiaomi MiMo Token Plan presets, and per-model image and video checks (read **Breaking Changes** before upgrading).
-- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): **Workbench attachments, context-limit recovery, per-model video validation & stability fixes** — adds a workbench attachment strip with thumbnails and any-file paste/drop, "Start a new chat" recovery when a conversation hits the context limit, and GLM-5.4 / MiniMax Flash effort controls; removes retired image models and validates Seedance and Kling video options per model (read **Behavior Changes** before upgrading), alongside classroom failure toasts, Pi director loop protection, graceful agent-runtime shutdown, multi-replica PBL sandbox maintenance, and malformed-table rendering fixes.
-- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion & explanation boards, durable video export queue, and package-only slide rendering** — adds a guided PBL tutor companion with project explanation boards, opt-in PostgreSQL video export queuing (`RENDER_DURABLE_QUEUE`), Token Plan quota visibility, workbench voice dictation, and MiniMax voice management; removes the legacy in-app slide renderers and retires legacy provider environment variables and headers (read **Breaking Changes** before upgrading).
-- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0): **A brand-new home, redesigned end to end** — the home page becomes the workbench, with the course beside the conversation and one full-screen classroom for learning and editing; now also on phones. Off by default (`NEXT_PUBLIC_WORKBENCH_ENABLED`); one-way upgrade where the agent runtime runs.
+- **2027-01-01** — [v1.8.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.1): **Default direct page authoring & 3-tab Settings** — direct page authoring on by default, streamlined 3-tab Settings, and classroom, caption, and export upgrades.
+- **2026-12-30** — [v1.8.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.8.0): **Standalone Runtime, `openmaic` CLI & bundled PostgreSQL** — dedicated `/api/v1` Runtime, new CLI, zero-setup PostgreSQL 16, PowerPoint import, and Node 24 Docker images.
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport security patch** — enforces decompressed response size limits across provider calls; recommended for all deployments.
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **Four-stage PBL & generated coding projects** — redesigned four-stage PBL classroom with three AI partners, sandbox-verified coding projects, and local PPTX extraction.
 
 <details>
 <summary>Earlier releases</summary>
+
+- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): workbench attachment strip, context-limit recovery, per-model video validation, and runtime stability fixes.
+- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion**, durable PostgreSQL video export queue, voice dictation, and package-only slide rendering.
+- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0): **redesigned Workbench home** — course beside chat, unified full-screen classroom, and mobile support (opt-in; one-way upgrade).
 
 - **2026-11-09** — [v1.4.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.2): **course-level undo** for manual edits and agent runs; sandboxes open to every admitted owner.
 - **2026-11-05** — [v1.4.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.1): edits and learner progress kept through background syncs; faster loading on slow connections.
@@ -88,18 +90,18 @@ Full history in the [changelog](CHANGELOG.md).
 
 ## 📖 Overview
 
-**OpenMAIC** (Open Multi-Agent Interactive Classroom) is an open-source AI platform that turns any topic or document into a rich, interactive classroom experience. Powered by multi-agent orchestration, it generates slides, quizzes, interactive simulations, and project-based learning activities — all delivered by AI teachers and AI classmates who can speak, draw on a whiteboard, and engage in real-time discussions with you. The built-in OpenMAIC Skill works with [OpenClaw](https://github.com/openclaw/openclaw) as well as agent workbenches such as Codex, DeepSeek, and WorkBuddy, so you can generate classrooms from messaging apps like Feishu, Slack, or Telegram, or right inside your IDE.
+**OpenMAIC** (Open Multi-Agent Interactive Classroom) is an open-source platform for creating and delivering multi-agent interactive courses from a prompt or uploaded source materials. Powered by a standalone Runtime, a conversational Agent Workbench, and an extensible multi-agent classroom engine, OpenMAIC produces narrated slide decks, graded quizzes, interactive HTML simulations, and four-stage project-based learning (PBL) workspaces — complete with live AI teachers, AI classmates, shared whiteboard explanations, and real-time voice or text Q&A. Through the bundled `openmaic` CLI and the standard OpenMAIC Skill (`skills/openmaic/`), you can also automate course creation from terminals, IDEs (such as Codex, DeepSeek, or WorkBuddy), or chat assistants like [OpenClaw](https://github.com/openclaw/openclaw).
 
 https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 
 ### Highlights
 
-- **One-click lesson generation** — Describe a topic or attach your materials; the AI builds a full lesson in minutes
-- **Multi-agent classroom** — AI teachers and peers lecture, discuss, and interact with you in real time
-- **Rich scene types** — Slides, quizzes, interactive HTML simulations, and project-based learning (PBL)
-- **Whiteboard & TTS** — Agents draw diagrams, write formulas, and explain out loud
-- **[Export anywhere](packages/docs/content/docs/getting-started.mdx#export-a-classroom)** — A `.pptx` that keeps every scene, one offline `.html` file that plays the whole lesson, or a classroom ZIP to move it to another deployment
-- **[Agent workbench integration](#-agent-workbench-integration)** — The OpenMAIC Skill supports OpenClaw, Codex, DeepSeek, WorkBuddy, and more — generate classrooms from Feishu, Slack, Telegram, 20+ messaging apps, or your IDE
+- **Standalone Runtime & zero-setup local start** — One dedicated Runtime process serves `/api/v1` with a generated OpenAPI spec, TypeScript SDK, `openmaic` CLI, and bundled PostgreSQL 16 on macOS, Linux (glibc), and Windows (x64)
+- **Conversational Agent Workbench** — Plan curricula, build and edit slides incrementally, inspect course issues with **Fix with AI**, import `.pptx` decks, and verify runnable programming projects in an offline sandbox
+- **Multi-agent interactive classrooms** — AI teachers and classmates lecture with TTS narration, spotlight/laser cues, shared whiteboard drawings, and live discussions
+- **Four learning scene types** — Narrated slides, AI-graded quizzes, responsive HTML interactive simulations, and four-stage PBL workspaces (programming, guided projects, and role-plays)
+- **[Flexible exports](packages/docs/content/docs/getting-started.mdx#export-a-classroom)** — Export editable `.pptx` decks, single-file offline `.html` classrooms, lecture scripts/subtitles, durable MP4 videos, or portable `.maic.zip` packages
+- **[Agent workbench skill integration](#-agent-workbench-integration)** — Load `skills/openmaic/` in OpenClaw, Codex, DeepSeek, or WorkBuddy to generate and manage classrooms from messaging apps or your IDE
 
 ## 🚀 Quick Start
 
@@ -108,9 +110,7 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 - **Node.js** >= 24
 - **pnpm** >= 10
 
-There is no database to install: macOS, Linux (glibc) and Windows (x64) get one with
-`pnpm install`. On Alpine Linux and Windows on ARM, use [a database of your own](#your-data) or
-[Docker](#docker-deployment).
+No external database setup is required for local checkouts on macOS, Linux (glibc), or Windows (x64): `pnpm install` provisions a bundled PostgreSQL 16 binary automatically. On Alpine Linux or Windows on ARM, connect [your own PostgreSQL 16 instance](#your-data) or run the [Docker stack](#docker-deployment).
 
 ### 1. Clone & Install
 
@@ -123,8 +123,8 @@ pnpm install
 ### 2. Configure
 
 ```bash
-cp .env.example .env.local            # API keys and server options
-cp openmaic.example.yml openmaic.yml  # which models the server uses
+cp .env.example .env.local            # API keys, secrets, and runtime options
+cp openmaic.example.yml openmaic.yml  # Server-side provider and slot routing
 ```
 
 The copied example needs only `OPENAI_API_KEY` in `.env.local` (or change its provider to one you have a key for); everything else in it is commented out until you want it. `openmaic.yml` declares **providers** (accounts the server can call) and gives each **slot** (a use of AI: the outline, slide content, text to speech, web search, …) a model. Keys stay in `.env.local` and are referenced as `${VAR}`:
@@ -153,10 +153,10 @@ The slots you write are the server's defaults; users can change them, or connect
 | Upgrading: migrate provider variables, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK` and `MODEL_ROUTES` to `openmaic.yml` or Model Settings | [Migrating from the legacy configuration](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) |
 | Which models users may pick: a provider whose key the server holds and that selects an upstream model offers only the models in its `models` list, plus the slot, default and fallback models | [Model authorization](packages/docs/content/docs/configuration.mdx#model-authorization-for-server-managed-providers) |
 
-**Providers & Token Plans:** OpenAI, Azure OpenAI, Anthropic, Amazon Bedrock, Google Gemini, DeepSeek, Qwen, Kimi, MiniMax, Grok (xAI), OpenRouter, TokenDance, Doubao / Volcengine Ark, Tencent Hunyuan / TokenHub, Xiaomi MiMo, GLM (Zhipu), Jina AI (web search & fetch), Ollama, [Lemonade](#lemonade-local-ai) and [FunASR](#funasr-local-asr) (local), and any OpenAI-compatible chat or image API. In **Settings → Token Plan**, you can also connect **Olive** by signing in (no API key required) to cover chat, images, video, speech, transcription, document parsing, web search, and page reading from one subscription, or connect single-key Token Plans (TokenDance, MiniMax, Volcengine Ark Agent Plan, Xiaomi MiMo, Kimi, DeepSeek).
+**Providers & Token Plans:** OpenAI, Azure OpenAI, Anthropic, Amazon Bedrock, Google Gemini, DeepSeek, Qwen, Kimi, MiniMax, Grok (xAI), OpenRouter, TokenDance, Doubao / Volcengine Ark, Tencent Hunyuan / TokenHub, Xiaomi MiMo, GLM (Zhipu), Jina AI (web search & fetch), Ollama, [Lemonade](#lemonade-local-ai) and [FunASR](#funasr-local-asr) (local), and any OpenAI-compatible chat or image API. In **Settings → Models and services**, you can configure individual providers with your own API keys (BYOK) or connect single-key Token Plans (MiniMax, Kimi, Xiaomi MiMo, DeepSeek, TokenDance, Volcengine Ark Agent Plan). **Olive** — an optional external hosted service (independent of THU-MAIC) — is also available by signing in (no API key required); self-hosted deployments can hide built-in account-based plans with `allowAccountPlans: false` in `openmaic.yml`.
 
 > [!TIP]
-> **Recommended setup:** OpenMAIC is at its best with every modality turned on — generated illustrations, narration, video clips, web search, and web fetch. Sign in to **Olive** in **Settings → Token Plan**, or configure a single-key token plan (see the examples below), and choose a fast long-context model such as `deepseek-v4.1-flash` as the default.
+> **Recommended setup:** OpenMAIC is at its best with every modality turned on — generated illustrations, narration, video clips, web search, and web fetch. Configure your own API keys in **Settings → Models and services** or connect a single-key token plan (such as MiniMax, Kimi, Xiaomi MiMo, or DeepSeek; see the examples below) with a fast long-context model as the default. You can alternatively sign in to **Olive** (an optional external hosted service, independent of THU-MAIC).
 
 <details>
 <summary><b>More examples</b>: token plans, Xiaomi MiMo and GLM, Amazon Bedrock</summary>
@@ -235,8 +235,7 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 pnpm dev
 ```
 
-Open the address it prints, **http://127.0.0.1:3000**, and start learning! The
-first start creates a database for this checkout, and later starts open it again.
+Visit **http://127.0.0.1:3000** (or the address printed in the terminal) to launch OpenMAIC. The launcher starts both the Next.js web server and the standalone Runtime process, initializing a checkout-local bundled PostgreSQL database on first launch when `DATABASE_URL` is unset.
 
 #### Your data
 
@@ -356,11 +355,11 @@ differences. The commands are for PowerShell, including the Windows PowerShell
 
 ```bash
 cp .env.example .env.local
-# Edit .env.local with your API keys, then:
+# Add your provider keys or Olive / Token Plan credentials to .env.local, then launch:
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. The stack is two containers, the app and PostgreSQL. Courses, generated media and runtime sessions live in the named volumes `openmaic-postgres` and `openmaic-data`, which survive `docker compose down` and rebuilds; `docker compose down -v` deletes them. To configure models with `openmaic.yml`, create it from `openmaic.example.yml` and uncomment its mount in `docker-compose.yml`; otherwise connect a model service in the model settings once the app is running.
+Open **http://localhost:3000**. The Compose stack runs two containers: the OpenMAIC app (Debian slim on Node.js 24, supervising both web and Runtime) and PostgreSQL 16. Course records, assets, and runtime sessions persist in the `openmaic-postgres` and `openmaic-data` named volumes across restarts and rebuilds (`docker compose down -v` removes them). To supply server-side model routing via `openmaic.yml`, copy `openmaic.example.yml` to `openmaic.yml` and uncomment its volume mount in `docker-compose.yml`; otherwise configure providers directly in **Settings → Model Services** after startup.
 
 The Compose file is a **personal installation**: it runs in [single-user mode](#server-backed-persistence-postgresql) (every browser sees one shared library) and listens on `127.0.0.1:3000` only. To serve other machines, protect it first:
 
@@ -676,7 +675,7 @@ blobs:
 | **Configure the classroom** | List available voices, set the agent roster, and clone/register voices when supported by the speech provider |
 
 Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
-lecture, workshop, vocational, Journal Style, Papercraft GenUI, and other teaching styles, slide/stage craft,
+lecture, workshop, Journal Style, Papercraft GenUI, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
 and can be created, read, and patched through the Runtime.
 
@@ -692,13 +691,9 @@ layout, and local caches) stays in the browser.
 
 ### Deep Interactive Mode
 
-**Passive listening? ❌  Hands-on exploration! ✅**
+While **Standard Mode** generates structured slide lectures quickly, **Deep Interactive Mode** produces sandboxed, interactive HTML learning modules where learners manipulate parameters, test hypotheses, and observe live feedback directly inside the classroom.
 
-As Einstein said: *"Play is the highest form of research."*
-
-While **Standard Mode** focuses on quickly generating classroom content, **Deep Interactive Mode** goes further — creating interactive, explorable, hands-on learning experiences. Students don't just watch knowledge; they adjust experiments, observe simulations, and actively explore how things work.
-
-#### Five Types of Interactive UI
+#### Five Interactive Formats
 
 <table>
 <tr>
@@ -706,7 +701,7 @@ While **Standard Mode** focuses on quickly generating classroom content, **Deep 
 
 **🌐 3D Visualization**
 
-Three-dimensional visual representations that make abstract structures more intuitive.
+Interactive three-dimensional models and spatial scenes that clarify complex structures and geometry.
 
 <img src="assets/interactive_mode/3D_interactive.gif" width="100%"/>
 
@@ -715,7 +710,7 @@ Three-dimensional visual representations that make abstract structures more intu
 
 **⚙️ Simulation**
 
-Process simulations and experimental environments for observing dynamic changes and outcomes.
+Configurable parameter sandboxes and process models for exploring cause-and-effect dynamics in real time.
 
 <img src="assets/interactive_mode/simulation_interactive.gif" width="100%"/>
 
@@ -726,7 +721,7 @@ Process simulations and experimental environments for observing dynamic changes 
 
 **🎮 Game**
 
-Knowledge-based mini-games that reinforce understanding and memory through interactive challenges.
+Targeted concept challenges and mini-games designed to reinforce recall and problem solving.
 
 <img src="assets/interactive_mode/game_interactive.gif" width="100%"/>
 
@@ -735,7 +730,7 @@ Knowledge-based mini-games that reinforce understanding and memory through inter
 
 **🧭 Mind Map**
 
-Structured knowledge organization to help learners build an overall conceptual framework.
+Explorable concept graphs that organize prerequisite relationships and high-level topic maps.
 
 <img src="assets/interactive_mode/mindmap_interactive.gif" width="100%"/>
 
@@ -746,7 +741,7 @@ Structured knowledge organization to help learners build an overall conceptual f
 
 **💻 Online Programming**
 
-In-browser coding and instant execution for learning by writing, testing, and iterating.
+In-browser code execution and guided iteration for learning algorithms and programming concepts hands-on.
 
 <img src="assets/interactive_mode/code_interactive.gif" width="100%"/>
 
@@ -757,15 +752,15 @@ In-browser coding and instant execution for learning by writing, testing, and it
 </tr>
 </table>
 
-#### AI Teacher Guidance
+#### Guided Teacher Actions
 
-The AI teacher can actively operate the UI to guide students — highlighting key areas, setting conditions, providing hints, and directing attention at the right moments.
+During playback, the AI teacher can drive interactive scenes directly — highlighting target controls, adjusting simulation inputs, and pairing visual actions with spoken explanations.
 
 <img src="assets/interactive_mode/teacher_action_interative.gif" width="100%"/>
 
-#### Available on Any Device
+#### Responsive Across Viewports
 
-All generated interactive UI is fully responsive — desktop, tablet, or mobile.
+Generated interactive modules adapt cleanly across desktop browsers, tablets, and mobile screens.
 
 <table>
 <tr>
@@ -795,25 +790,20 @@ All generated interactive UI is fully responsive — desktop, tablet, or mobile.
 </tr>
 </table>
 
-#### Need a More Complete and Professional UI Generation Experience?
-If you are looking for a version with richer functionality, stronger interactivity, and deeper optimization for high-quality educational UI production, please visit [MAIC-UI](https://github.com/THU-MAIC/MAIC-UI).
+#### Looking for a Dedicated Educational UI Generator?
+For specialized educational UI authoring with expanded interactive templates and dedicated optimization, check out [MAIC-UI](https://github.com/THU-MAIC/MAIC-UI).
 
 ### Lesson Generation
 
-Describe what you want to learn or attach reference materials. PDF, Word,
-PowerPoint, spreadsheet, text, image, audio, and video inputs can enter the
-material pipeline; configured extractors turn supported sources into content
-for generation. OpenMAIC's classic two-stage pipeline handles the rest:
+Provide a topic prompt or attach reference materials — PDF, Word, PowerPoint,
+spreadsheets, plain text, images, audio, and video can all enter the unified
+material extraction pipeline. The Runtime runs OpenMAIC's two-stage generation
+workflow in the background so generation continues even if you close the tab:
 
 | Stage | What Happens |
 |-------|-------------|
-| **Outline** | AI analyzes your input and generates a structured lesson outline |
-| **Scenes** | Each outline item becomes a rich scene — slides, quizzes, interactive modules, or PBL activities |
-
-<!-- PLACEHOLDER: generation pipeline GIF -->
-<!-- <img src="assets/generation-pipeline.gif" width="100%"/> -->
-
-
+| **Outline** | Analyzes your prompt and extracted materials to propose an editable lesson plan |
+| **Scenes** | Compiles each outline item into slides, quizzes, interactive simulations, or PBL milestones with media and narration |
 
 ### Classroom Components
 
@@ -823,7 +813,7 @@ for generation. OpenMAIC's classic two-stage pipeline handles the rest:
 
 **🎓 Slides**
 
-AI teachers deliver lectures with voice narration, spotlight effects, and laser pointer animations — just like a real classroom.
+Narrated slide presentations with synchronized TTS, spotlight focus, laser pointer actions, embedded video, and direct editing.
 
 <img src="assets/slides.gif" width="100%"/>
 
@@ -832,7 +822,7 @@ AI teachers deliver lectures with voice narration, spotlight effects, and laser 
 
 **🧪 Quiz**
 
-Interactive quizzes (single / multiple choice, short answer) with real-time AI grading and feedback.
+Runtime-backed single-choice, multiple-choice, and short-answer checks with instant AI grading and cross-device progress tracking.
 
 <img src="assets/quiz.gif" width="100%"/>
 
@@ -843,7 +833,7 @@ Interactive quizzes (single / multiple choice, short answer) with real-time AI g
 
 **🔬 Interactive Simulation**
 
-HTML-based interactive experiments for visual, hands-on learning — physics simulators, flowcharts, and more.
+Sandboxed HTML experiments — from physics models to interactive diagrams — that can be explored live or exported offline.
 
 <img src="assets/interactive.gif" width="100%"/>
 
@@ -852,7 +842,7 @@ HTML-based interactive experiments for visual, hands-on learning — physics sim
 
 **🏗️ Project-Based Learning (PBL)**
 
-Choose a role and collaborate with AI agents on structured projects with milestones and deliverables.
+Four-stage learner-paced project workspaces (programming, guided projects, and role-plays) backed by mentor, planner, and coder AI companions.
 
 <img src="assets/pbl.gif" width="100%"/>
 
@@ -866,10 +856,10 @@ Choose a role and collaborate with AI agents on structured projects with milesto
 <tr>
 <td valign="top">
 
-- **Classroom Discussion** — Agents proactively initiate discussions; you can jump in anytime or get called on
-- **Roundtable Debate** — Multiple agents with different personas discuss a topic, with whiteboard illustrations
-- **Q&A Mode** — Ask questions freely; the AI teacher responds with slides, diagrams, or whiteboard drawings
-- **Whiteboard** — AI agents draw on a shared whiteboard in real time — solving equations step by step, sketching flowcharts, or illustrating concepts visually.
+- **Classroom Discussion** — Multi-agent dialogue driven by the server-side director loop, letting learners listen, pause, or jump in at any point
+- **Roundtable Debate** — Distinct agent personas examine trade-offs from multiple perspectives and illustrate key points on the whiteboard
+- **Element-Aware Q&A** — Reference any slide element, interactive widget, or whiteboard item to ask targeted questions in real time
+- **Shared Whiteboard** — Agents sketch diagrams, write LaTeX equations, render code blocks, and save restorable snapshots on a pannable, zoomable board
 
 </td>
 <td width="360" valign="top">
@@ -886,9 +876,9 @@ Choose a role and collaborate with AI agents on structured projects with milesto
 <tr>
 <td valign="top">
 
-The OpenMAIC skill package (`skills/openmaic/`) uses the standard SKILL.md format and can be loaded by various agent workbenches — besides OpenClaw, this includes **Codex**, **DeepSeek**, **WorkBuddy**, and others. It is a guided SOP covering the live demo, local setup, classroom generation, and secondary development on top of the `@openmaic/*` SDK.
+OpenMAIC ships a portable skill bundle (`skills/openmaic/`) authored in standard `SKILL.md` format for external agent workbenches including [OpenClaw](https://github.com/openclaw/openclaw), **Codex**, **DeepSeek**, and **WorkBuddy**. It guides assistants step by step through hosted usage, local installation, asynchronous course generation, and building custom apps with the `@openmaic/*` packages.
 
-[OpenClaw](https://github.com/openclaw/openclaw) is a personal AI assistant that connects to the messaging platforms you already use (Feishu, Slack, Discord, Telegram, WhatsApp, etc.). With this integration, you can **generate and view interactive classrooms directly from your chat app** without ever touching a terminal.
+When connected through [OpenClaw](https://github.com/openclaw/openclaw), you can **request, monitor, and open OpenMAIC classrooms directly inside messaging apps** (Feishu, Slack, Discord, Telegram, WhatsApp, and more) without switching to a terminal.
 
 </td>
 <td width="360" valign="top">
@@ -899,38 +889,36 @@ The OpenMAIC skill package (`skills/openmaic/`) uses the standard SKILL.md forma
 </tr>
 </table>
 
-Just tell your agent assistant what you want to learn — it handles everything else:
+Describe what you want to teach or learn and the skill coordinates the workflow with explicit confirmation before every action:
 
-- **Hosted mode** — Grab an access code from [open.maic.chat](https://open.maic.chat/), save it in your config, and generate classrooms instantly — no local setup required
-- **Self-hosted mode** — Clone, install dependencies, configure API keys, and start the server — the skill guides you through each step
-- **Track progress** — Poll the async generation job and send you the link when ready
-- **Secondary development** — Guide you through building on top of OpenMAIC: create your own app with the `@openmaic/*` SDK (see the extend docs inside the skill)
-
-Every step asks for your confirmation first. No black-box automation.
+- **Hosted mode** — Connect to [open.maic.chat](https://open.maic.chat/) with an access code and generate courses without local infrastructure
+- **Self-hosted mode** — Step through repository checkout, dependency setup, configuration, and server startup
+- **Async job tracking** — Submit generation jobs to the Runtime API, monitor progress, and return the finished classroom URL
+- **SDK extension guides** — Reference built-in extension docs for embedding `@openmaic/dsl`, `@openmaic/renderer`, `@openmaic/editor`, `@openmaic/exporter`, and `@openmaic/storage`
 
 <table><tr><td>
 
-**Available on ClawHub** — Install with one command:
+**Install from ClawHub** in one command:
 
 ```bash
 clawhub install openmaic
 ```
 
-Or, in other agent workbenches such as Codex, DeepSeek, or WorkBuddy, import the `skills/openmaic/` folder from the repo (or its zipped archive) into the workbench to use it:
+Or import the `skills/openmaic/` directory (or its archive) directly into Codex, DeepSeek, WorkBuddy, or any other `SKILL.md`-compatible workbench:
 
 </td></tr></table>
 
 <details>
 <summary>Configuration & details</summary>
 
-| Phase | What the skill does |
+| Phase | What the skill handles |
 |------|-------------|
-| **Clone** | Detect an existing checkout or ask before cloning/installing |
-| **Startup** | Choose between `pnpm dev`, `pnpm build && pnpm start`, or Docker |
-| **Provider Keys** | Recommend a provider path; you edit `.env.local` yourself |
-| **Generation** | Submit an async generation job and poll until it completes |
+| **Checkout** | Detects an existing local clone or asks before cloning and installing dependencies |
+| **Launch** | Helps pick `pnpm dev`, `pnpm build && pnpm start`, or Docker Compose |
+| **Configuration** | Recommends provider routing while letting you edit `.env.local` and `openmaic.yml` directly |
+| **Generation** | Submits an async classroom job and polls until completion |
 
-Optional config in `~/.openclaw/openclaw.json`:
+Optional OpenClaw configuration in `~/.openclaw/openclaw.json`:
 
 ```jsonc
 {
@@ -938,9 +926,9 @@ Optional config in `~/.openclaw/openclaw.json`:
     "entries": {
       "openmaic": {
         "config": {
-          // Hosted mode: paste your access code from open.maic.chat
+          // Hosted mode: access code from open.maic.chat
           "accessCode": "sk-xxx",
-          // Self-hosted mode: local repo path and URL
+          // Self-hosted mode: local checkout path and running URL
           "repoDir": "/path/to/OpenMAIC",
           "url": "http://localhost:3000"
         }
@@ -956,28 +944,28 @@ Optional config in `~/.openclaw/openclaw.json`:
 
 | Format | Description |
 |--------|-------------|
-| **PowerPoint (.pptx)** | Editable slides with images, charts, and LaTeX formulas. Interactive, quiz, and PBL scenes can stay in place as placeholder slides with an **Open online** button and a QR code |
-| **Resource Pack** | The PPTX plus each interactive scene as a self-contained web page |
-| **Offline HTML** | One file that plays the classroom without a network connection: narration with captions, spotlight and laser, slide video, quizzes and interactive scenes; with or without narration |
-| **Scripts & Subtitles** | Lecture scripts as Markdown or Word (`.docx`), plus standalone `.srt` and `.vtt` subtitles |
-| **MP4 Video / Hyperframes** | Durable server-rendered MP4 video or Hyperframes project archive (requires optional `render-service`) |
-| **Classroom ZIP** | Full classroom export (course structure + media) for backup, sharing, or moving between deployments |
+| **PowerPoint (.pptx)** | Editable slides preserving images, charts, and Office Math formulas; quiz, interactive, and PBL scenes can optionally render as placeholder slides with an **Open online** link and QR code |
+| **Resource Pack** | The generated `.pptx` bundled alongside standalone web pages for every interactive scene |
+| **Offline HTML** | A self-contained HTML player that runs without internet access — including narration, captions, spotlight/laser effects, slide video, quizzes, and interactive scenes (with or without audio) |
+| **Scripts & Subtitles** | Lecture scripts exported to Markdown or Word (`.docx`), plus standalone `.srt` and `.vtt` subtitle tracks |
+| **MP4 Video / Hyperframes** | Durable server-rendered MP4 video or Hyperframes project archive (requires the optional `render-service`) |
+| **Classroom ZIP** | Full portable archive (course structure + media assets) for backup, sharing, or cross-deployment migration |
 
-See [Exporting a classroom](packages/docs/content/docs/getting-started.mdx#export-a-classroom) for the options, the ZIP that classrooms over 400 MB are saved as, and opening an exported file on a phone.
+See [Exporting a classroom](packages/docs/content/docs/getting-started.mdx#export-a-classroom) for export options, automatic ZIP packaging for large courses over 400 MB, and mobile playback notes.
 
-A classroom ZIP is made and imported by the server, in the background: you can close the page meanwhile (when importing, once the file is uploaded). It may have up to 1 GB, and each audio, image or video file in it up to 200 MB. A ZIP is also a way to move a course between deployments: export it from one and import it on the other. `openmaic export <course-id>` makes the same file on the command line, and with `--format` the other exports.
+Classroom ZIP exports and imports execute in the background inside the Runtime (you can close the browser once an upload completes), supporting packages up to 1 GB and individual media files up to 200 MB. You can also trigger exports from the terminal with `openmaic export <course-id>` and `--format`.
 
-**Offline / intranet classrooms:** When you export a classroom (`.maic.zip`) or a Resource Pack, OpenMAIC inlines the external assets referenced by interactive scenes (KaTeX, Three.js incl. `three/addons`, Tailwind CDN, Google Fonts, images) into the exported HTML as `data:` URIs. The exported course then plays fully offline after import into an air-gapped/intranet instance — no public CDN is contacted at playback time. Assets that can't be fetched at export time (e.g. CORS-restricted image hosts) are reported and left as URLs. Classrooms exported *before* this feature still reference CDNs and must be re-exported to gain offline support.
+**Offline / intranet classrooms:** Exporting a classroom (`.maic.zip`) or Resource Pack inlines external assets used by interactive scenes (KaTeX, Three.js including `three/addons`, Tailwind CDN, Google Fonts, and images) into the exported HTML as `data:` URIs so courses play cleanly inside air-gapped or intranet deployments without reaching public CDNs. Any assets blocked at export time (for example by remote CORS policies) are reported and left as external URLs. Older archives created prior to asset inlining need to be re-exported to gain offline playback.
 
 ### And More
 
-- **Text-to-Speech** — Multiple voice providers with customizable voices
-- **Speech Recognition** — Talk to your AI teacher using your microphone
-- **Web Search** — Agents search the web for up-to-date information during class
-- **Provider controls** — Server-side capability discovery, model resolution, force-off switches, and fail-loud routing keep deployments explicit
-- **Course freshness** — Database-triggered per-scene revision counters, freshness events, and targeted scene fetches keep workbench views synchronized
-- **i18n** — Interface supports 12 locales across 11 languages: Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Russian, Arabic, Portuguese (Brazil), Spanish (Mexico), French, Vietnamese, and German
-- **Dark Mode** — Easy on the eyes for late-night study sessions
+- **Text-to-Speech & Voice Cloning** — Server-configured speech synthesis providers with per-agent voices and optional voice cloning
+- **Speech Recognition** — Live microphone input during classroom discussions and workbench dictation
+- **Web Search & Fetch** — Agents search the web and read referenced pages during course authoring and class Q&A
+- **Explicit provider governance** — Server-side capability discovery, slot resolution, force-off switches, and fail-loud startup validation
+- **Real-time course freshness** — Per-scene revision tracking, SSE notifications, and incremental saving keep concurrent workbench and classroom views in sync
+- **Internationalization (i18n)** — Full UI localization across 12 locales in 11 languages: Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Russian, Arabic, Portuguese (Brazil), Spanish (Mexico), French, Vietnamese, and German
+- **Light & Dark Themes** — Adaptive interface styling for both daylight and low-light study environments
 
 ---
 
@@ -1022,7 +1010,7 @@ A classroom ZIP is made and imported by the server, in the background: you can c
 
 ## 🤝 Contributing
 
-We welcome contributions from the community! Whether it's bug reports, feature ideas, or pull requests — every bit helps.
+Contributions are welcome — from bug reports and documentation improvements to new provider adapters and feature PRs. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, CI checks, and package versioning rules.
 
 ### Project Structure
 
@@ -1091,8 +1079,7 @@ OpenMAIC/
 │   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML, scripts and ZIP
 │   ├── @openmaic/generation/   #   Generation contracts, pipeline, and prompt assets
 │   ├── @openmaic/storage/      #   Browser, HTTP, PostgreSQL, and S3 persistence primitives
-│   ├── pptxgenjs/              #   Customized PowerPoint generation
-│   └── mathml2omml/            #   MathML → Office Math conversion
+│   └── pptxgenjs/              #   Customized PowerPoint generation
 │
 ├── render-service/             # MP4 video export render service (Chromium + FFmpeg, standalone container)
 │
@@ -1121,23 +1108,23 @@ OpenMAIC/
 
 ### How to Contribute
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+1. Fork the repository and clone your fork
+2. Create a topic branch from `main` (for example `git checkout -b feat/your-feature`)
+3. Run formatting, linting, type checks, and relevant tests locally (`pnpm format`, `pnpm lint`, `npx tsc --noEmit`)
+4. Commit your changes using Conventional Commits and push to your fork
+5. Open a Pull Request against `main`
 
 ---
 
 ## 💼 Partnerships
 
-This project is licensed under the MIT License, so commercial use is permitted free of charge. For partnership or collaboration inquiries, please contact: **thu_maic@mail.tsinghua.edu.cn**
+OpenMAIC is released under the MIT License and may be used in commercial products at no cost. For institutional partnerships or collaboration inquiries, contact **thu_maic@mail.tsinghua.edu.cn**.
 
 ---
 
 ## 📝 Citation
 
-If you find OpenMAIC useful in your research, please consider citing:
+If OpenMAIC supports your research or academic work, please cite:
 
 ```bibtex
 @Article{JCST-2509-16000,
@@ -1164,13 +1151,12 @@ If you find OpenMAIC useful in your research, please consider citing:
 
 ## 📄 License
 
-This project is licensed under the [MIT License](LICENSE).
+OpenMAIC is distributed under the [MIT License](LICENSE).
 
 ### Third-Party Components
 
-The repository bundles workspace packages that are **not** covered by the root MIT license and keep their own terms:
+The following bundled workspace packages retain their own licenses rather than the root MIT license:
 
-- `packages/mathml2omml` — [LGPL-3.0-or-later](packages/mathml2omml/LICENSE)
 - `packages/pptxgenjs` — [MIT](packages/pptxgenjs/package.json) (third-party)
 
-When redistributing the repository as a whole, the terms of each bundled package above apply to that package's files.
+Any full redistribution of this repository must comply with the license terms of each bundled package above.

@@ -96,8 +96,9 @@ one of:
   live (buffering or executing).
 - `preview_per_user_limit` — this client identity already holds
   `RENDER_PREVIEW_MAX_PER_USER` previews.
-- `capacity_busy` — all preview execution slots are occupied by other previews.
-  Previews never queue for these slots; retry later.
+- `capacity_busy` — all preview execution slots remained occupied past the
+  bounded FIFO wait (`RENDER_PREVIEW_WAIT_MS`, default 2000 ms; or
+  `RENDER_INTERACTIVE_RUNTIME_WAIT_MS` for runtime checks); retry shortly.
 
 An aborted or timed-out preview keeps its execution slot until Chromium launch
 settles and any browser it returns finishes bounded cleanup. Cancellation is
@@ -151,11 +152,15 @@ Known limitations of the exit condition:
 
 Previews have their own execution budget, defaulting to one concurrent preview,
 independent of the video render queue. Once a preview has passed its body and
-semantic checks, it renders immediately or fails with `capacity_busy`. Each
-executing preview launches its own Chromium browser and cleans it up when the
-request finishes or aborts. A video export and a preview can therefore run at
-the same time. Request buffering still shares the bounded extraction gate;
-the preview deadline also covers waiting for that gate.
+semantic checks, it renders immediately when a slot is free or waits in FIFO
+order for up to `RENDER_PREVIEW_WAIT_MS` (default 2000 ms, bounded by
+`RENDER_PREVIEW_TIMEOUT_MS`; set to `0` to reject immediately). If the wait
+expires first it returns `429` with `reason: capacity_busy`; if the overall
+deadline expires first it returns `504`. Each executing preview launches its
+own Chromium browser and cleans it up when the request finishes or aborts. A
+video export and a preview can therefore run at the same time. Request
+buffering still shares the bounded extraction gate; the preview deadline also
+covers waiting for that gate and for an execution slot.
 
 Slide media in `/preview` must use `data:` URLs. Interactive scenes must carry
 embedded HTML, with resources provided inline, as `data:` URLs, or as pinned
@@ -199,16 +204,17 @@ includes pages with reported runtime errors. The other codes are `busy_timeout`,
 | `PORT`                                   | `9000`                                         | Listen port.                                                                                                                                                                                                                                      |
 | `RENDER_RESOURCE_PROFILE`                | `standard`                                     | `standard` prefers BeginFrame, permits producer compatibility fallback to screenshot, and requires 8 GiB; `low-memory` forces screenshot capture and requires 4 GiB. Both fix one producer worker, one render, and one extraction.                |
 | `RENDER_MAX_CONCURRENCY`                 | profile: `1`                                   | Must match the selected profile. Renders beyond the single execution slot queue FIFO.                                                                                                                                                             |
-| `RENDER_MAX_CONCURRENT_EXTRACTIONS`      | profile: `1`                                   | Must match the selected profile; bounds archive expansion to one 512 MiB expanded archive at a time.                                                                                                                                              |
+| `RENDER_MAX_CONCURRENT_EXTRACTIONS`      | profile: `1`                                   | Must match the selected profile; bounds archive expansion to one 2 GiB expanded archive at a time.                                                                                                                                              |
 | `RENDER_MAX_JOBS_PER_USER`               | `1`                                            | Active jobs allowed per client identity (0 disables the guard — see note below).                                                                                                                                                                  |
 | `RENDER_MAX_QUEUE`                       | `20`                                           | Max jobs in the system (reserved+queued+running) before new submits get `429`.                                                                                                                                                                    |
 | `RENDER_JOB_TTL_MS`                      | `1800000`                                      | How long finished jobs + artifacts live before cleanup.                                                                                                                                                                                           |
 | `RENDER_JOB_DEADLINE_MS`                 | `2700000`                                      | Hard per-job wall-clock deadline; overruns are aborted and marked **failed**.                                                                                                                                                                     |
-| `RENDER_PREVIEW_TIMEOUT_MS`              | `20000`                                        | Deadline for preview work, including body parsing; launch settlement and bounded browser cleanup complete before the slot is reused.                                                                                                                                                  |
+| `RENDER_PREVIEW_TIMEOUT_MS`              | `20000`                                        | Deadline for preview work, including body parsing and execution-slot waiting; launch settlement and bounded browser cleanup complete before the slot is reused.                                                                                                   |
+| `RENDER_PREVIEW_WAIT_MS`                 | `2000`                                         | Maximum `POST /preview` FIFO wait for a preview execution slot, in milliseconds (`0` disables waiting). The overall preview deadline can end the wait sooner.                                                                                                      |
 | `RENDER_INTERACTIVE_RUNTIME_WAIT_MS`     | `2000`                                         | Maximum runtime-check wait for a preview execution slot, in milliseconds. The overall deadline can end the wait sooner. |
 | `RENDER_INTERACTIVE_LIBRARY_DIR`        | Repository `public/vendor/interactive` (`/app/public/vendor/interactive` in the image) | Directory containing the pinned interactive library files. If missing, the service logs a startup warning and checks report failed library loads. |
 | `INTERACTIVE_ASSET_BASE_URL`            | `/vendor/interactive`                          | URL base for the app's hosted interactive libraries. Match the app's build-time value when using a mirror. |
-| `RENDER_PREVIEW_MAX_CONCURRENCY`         | `1`                                            | Maximum executing previews, independent of video exports. At most 2 in `standard`, 1 in `low-memory`; exceeding the profile limit fails startup. Each slot can launch one Chromium browser.                                                                         |
+| `RENDER_PREVIEW_MAX_CONCURRENCY`         | `1`                                            | Maximum executing previews, independent of video exports. At most 2 in `standard` and `low-memory`; exceeding the profile limit fails startup. Each slot can launch one Chromium browser.                                                                         |
 | `RENDER_PREVIEW_MAX_IN_FLIGHT`           | `8`                                            | Maximum admitted previews across buffering and execution.                                                                                                                                                                                         |
 | `RENDER_PREVIEW_MAX_PER_USER`            | `2`                                            | Concurrent previews per owner identity; 0 disables the guard for deployments whose preview callers do not supply an owner identity (see note below).                                                                                              |
 | `RENDER_PREVIEW_MAX_JSON_BYTES`          | `33554432`                                     | Maximum preview JSON body size (32 MiB), enforced on declared length and streamed bytes independently of the ZIP upload cap.                                                                                                                      |
@@ -218,10 +224,10 @@ includes pages with reported runtime errors. The other codes are `busy_timeout`,
 | `RENDER_MAX_PARALLEL_CHUNKS`             | `1`                                            | Maximum chunks executed concurrently in the local process. Chunks beyond the bound wait locally.                                                                                                                                                  |
 | `RENDER_CHUNK_SIZE_FRAMES`               | unset                                          | Optional fixed frame count per planned chunk.                                                                                                                                                                                                     |
 | `RENDER_TARGET_CHUNK_FRAMES`             | unset                                          | Optional target frame count used by the producer planner when deriving chunk boundaries.                                                                                                                                                          |
-| `RENDER_MAX_UPLOAD_BYTES`                | `335544320`                                    | Max compressed archive size accepted (320 MiB); enforced while streaming to disk.                                                                                                                                                          |
+| `RENDER_MAX_UPLOAD_BYTES`                | `1073741824`                                   | Max compressed archive size accepted (1 GiB); enforced while streaming to disk.                                                                                                                                                           |
 | `RENDER_MAX_ENTRIES`                     | `5000`                                         | Max entries allowed in the archive.                                                                                                                                                                                                               |
 | `RENDER_MAX_ENTRY_BYTES`                 | `209715200`                                    | Max expanded size of any single entry (200 MB).                                                                                                                                                                                                   |
-| `RENDER_MAX_EXPANDED_BYTES`              | `536870912`                                    | Max total expanded size across all entries (512 MB).                                                                                                                                                                                              |
+| `RENDER_MAX_EXPANDED_BYTES`              | `2147483648`                                   | Max total expanded size across all entries (2 GiB).                                                                                                                                                                                               |
 | `RENDER_MAX_COMPRESSION_RATIO`           | `200`                                          | Max expanded:compressed ratio per entry (ZIP-bomb guard).                                                                                                                                                                                         |
 | `RENDER_EGRESS_LOCKDOWN`                 | `true`                                         | Install the iptables egress lockdown at startup (needs root + `CAP_NET_ADMIN`); **fails closed** — the container exits if the rules can't be applied. Set `false` to run unisolated.                                                              |
 | `PRODUCER_TMP_PROJECT_DIR`               | `/tmp/openmaic-renders`                        | Scratch dir for unzipped projects + outputs.                                                                                                                                                                                                      |
@@ -289,8 +295,8 @@ that untrusted page contained:
   `scripts/egress-smoke.sh <image>` asserts the boundary end-to-end (lockdown
   active, loopback works, a new outbound connection is blocked).
 - **No internet.** In Compose the `render` network is `internal: true` (no host
-  or internet gateway). The export ZIP bundles every asset (and GSAP) at build
-  time, so the render needs no outbound at all.
+  or internet gateway). The export ZIP bundles every asset and runtime script at
+  build time, so the render needs no outbound at all.
 
 **When running standalone, place the service on an isolated network yourself**
 (and keep the egress lockdown on, or accept the risk with the toggle) — it needs
@@ -374,8 +380,9 @@ the video export and extraction. The existing startup minima remain 8 GiB for
 `standard` and 4 GiB for `low-memory`; these are shared by both workloads, not
 separate allowances for each. Preview pixels remain limited to 3840 × 2160 in
 `standard` and 1920 × 1080 in `low-memory` (including device scale factor).
-`RENDER_PREVIEW_MAX_CONCURRENCY` may be raised to 2 in `standard`; `low-memory`
-is capped at 1. A value above the selected profile limit fails startup, just
+`RENDER_PREVIEW_MAX_CONCURRENCY` defaults to 1 and may be raised to 2 in both
+`standard` and `low-memory`. A value above the selected profile limit fails
+startup, just
 like an oversized chunk-concurrency setting. Raising concurrency adds browsers
 without increasing the container memory limit. Measure combined peak memory
 with representative scenes and provision additional RAM before raising it,

@@ -93,7 +93,14 @@ async function editCourse(page: Page, path: string) {
   } else if ((await legacyEdit.getAttribute('aria-checked')) !== 'true') {
     await legacyEdit.click();
   }
-  await expect(page.getByTestId('edit-course-issues')).toBeVisible();
+  // The editing tools: undo in the command bar, or in the workspace pane's header.
+  await expect(page.getByTestId('edit-undo').or(page.getByTestId('workbench-undo'))).toBeVisible();
+}
+
+/** The list from the More menu, where it is with or without issues. */
+async function openIssuesFromMenu(page: Page) {
+  await page.getByTestId('classroom-more').click();
+  await page.getByTestId('course-issues-menu-item').click();
 }
 
 test('the owner sees every issue in one list, goes to its page, and the list clears once fixed', async ({
@@ -126,8 +133,10 @@ test('the owner sees every issue in one list, goes to its page, and the list cle
   await seedServerDocument(page, course(stageId, { fixed: true }));
   await editCourse(page, `/classroom/${stageId}`);
   await expect(count).toHaveCount(0);
-  await page.getByTestId('edit-course-issues').click();
-  await expect(page.getByTestId('course-issues-popover')).toContainText(/no issues/i);
+  // Without issues there is no count beside undo/redo: the list is in the More menu.
+  await expect(page.getByTestId('edit-course-issues')).toHaveCount(0);
+  await openIssuesFromMenu(page);
+  await expect(page.getByTestId('course-issues-popover')).toContainText(/nothing to polish/i);
 });
 
 /** Where the editor shows the list: the course's own page, and the workspace pane. */
@@ -174,7 +183,7 @@ for (const editor of EDITORS) {
     await seedServerDocument(page, course(stageId, { fixed: true }));
     // Long enough for the sync's fallback clock, should its stream not answer.
     await expect(count).toHaveCount(0, { timeout: 45_000 });
-    await page.getByTestId('edit-course-issues').click();
-    await expect(page.getByTestId('course-issues-popover')).toContainText(/no issues/i);
+    await openIssuesFromMenu(page);
+    await expect(page.getByTestId('course-issues-popover')).toContainText(/nothing to polish/i);
   });
 }

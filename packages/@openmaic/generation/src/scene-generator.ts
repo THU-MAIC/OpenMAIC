@@ -115,7 +115,6 @@ export interface SceneContentOptions {
   targetLanguage?: string;
   /** Original course request/profile, used by PBL v2 for explicit learner-level signals. */
   userRequirements?: UserRequirements;
-  allowProceduralSkill?: boolean;
   /**
    * Natural-language edit instruction for whole-slide regeneration (MAIC Editor
    * agent `regenerate_scene`). When set, the slide content prompt switches to
@@ -263,7 +262,6 @@ export async function generateSceneContent(
     languageDirective,
     targetLanguage,
     userRequirements,
-    allowProceduralSkill = false,
     editDirective,
     baselineContent,
   } = options;
@@ -290,7 +288,6 @@ export async function generateSceneContent(
 
     // Route to widget generation (handles all 5 types)
     return generateWidgetContent(outline, aiCall, languageDirective, {
-      allowProceduralSkill,
       logger: log,
       onFailure: options.onFailure,
       design: options.design,
@@ -1512,7 +1509,6 @@ function extractHtml(
 // ==================== Ultra Mode Widget Generation ====================
 
 export interface GenerateWidgetContentOptions {
-  allowProceduralSkill?: boolean;
   logger?: GenerationLogger;
   onFailure?: (failure: SceneContentFailure) => void;
   design?: string;
@@ -1618,25 +1614,8 @@ export async function generateWidgetContent(
       break;
 
     case 'procedural-skill':
-      if (!options.allowProceduralSkill) {
-        log.warn(`Procedural-skill widget "${outline.title}" is not enabled`);
-        return null;
-      }
-      promptId = PROMPT_IDS.PROCEDURAL_SKILL_CONTENT;
-      variables = {
-        title: outline.title,
-        procedureType: widgetOutline.procedureType || 'custom',
-        task: widgetOutline.task || widgetOutline.concept || outline.title,
-        description: outline.description,
-        keyPoints: (outline.keyPoints || []).join('\n'),
-        tools: widgetOutline.tools || [],
-        steps: widgetOutline.steps || [],
-        successCriteria: widgetOutline.successCriteria || [],
-        errorConsequences: widgetOutline.errorConsequences || [],
-        languageDirective: languageDirective || '',
-        ...designVars,
-      };
-      break;
+      log.warn(`Procedural-skill widget "${outline.title}" is not supported for generation`);
+      return null;
 
     default:
       log.warn(`Unknown widget type: ${widgetType}`);

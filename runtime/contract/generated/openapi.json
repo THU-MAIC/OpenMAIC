@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.40.0",
+    "version": "0.41.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -11186,292 +11186,6 @@
         }
       }
     },
-    "/v1/providers/{id}/shop": {
-      "get": {
-        "operationId": "getPlanShop",
-        "tags": ["plans"],
-        "summary": "What can be bought for the plan behind a provider, and the open orders",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The shop",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/PlanShop" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "502": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/providers/{id}/orders": {
-      "post": {
-        "operationId": "orderFromPlan",
-        "tags": ["plans"],
-        "summary": "Create an order for a purchasable item",
-        "description": "Creates an order for an item offered through the provider and returns 409 when the item cannot be ordered.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
-          }
-        ],
-        "requestBody": {
-          "description": "At most 65536 bytes.",
-          "required": true,
-          "content": {
-            "application/json": { "schema": { "$ref": "#/components/schemas/OrderFromPlanBody" } }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The order, to be paid",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/PlanOrder" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "413": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "502": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/providers/{id}/orders/{orderId}/check": {
-      "post": {
-        "operationId": "checkPlanOrder",
-        "tags": ["plans"],
-        "summary": "Ask the vendor whether an order was paid",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
-          },
-          {
-            "name": "orderId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The order",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/PlanOrder" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "502": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/providers/{id}/orders/{orderId}/cancel": {
-      "post": {
-        "operationId": "cancelPlanOrder",
-        "tags": ["plans"],
-        "summary": "Give an order up that was not paid",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
-          },
-          {
-            "name": "orderId",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The order; it may have been paid meanwhile",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/PlanOrder" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "502": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
     "/v1/speech": {
       "post": {
         "operationId": "synthesizeSpeech",
@@ -12360,11 +12074,25 @@
             "required": false,
             "description": "Months as `YYYY-MM`, separated by commas. Left out: all of them.",
             "schema": { "type": "string", "pattern": "^\\d{4}-\\d{2}(,\\d{4}-\\d{2}){0,119}$" }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Only the last days up to today; `byDay` then lists each one, also without use.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 366 }
+          },
+          {
+            "name": "timeZone",
+            "in": "query",
+            "required": false,
+            "description": "IANA time zone the days and hours are counted in. Left out: UTC.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_+/-]{1,64}$" }
           }
         ],
         "responses": {
           "200": {
-            "description": "Counted by model, day (UTC) and kind; without prices",
+            "description": "Counted by model, day, hour and kind; without prices",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/Usage" } }
             }
@@ -13457,7 +13185,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
+                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COOKIES_NOT_KEPT, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED. A host may answer codes of its own."
               },
               "reason": {
                 "type": "string",
@@ -15893,6 +15621,7 @@
             }
           },
           "started": { "type": "boolean" },
+          "signInRequired": { "type": "boolean" },
           "studyId": {
             "anyOf": [{ "type": "string", "pattern": "^[0-9a-f-]{36}$" }, { "type": "null" }]
           },
@@ -17769,124 +17498,6 @@
           }
         }
       },
-      "PlanOrder": {
-        "type": "object",
-        "required": ["id", "product", "offerId", "method", "amount", "state"],
-        "properties": {
-          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
-          "product": {
-            "anyOf": [
-              { "type": "string", "const": "subscription" },
-              { "type": "string", "const": "credits" }
-            ]
-          },
-          "offerId": { "type": "string" },
-          "method": {
-            "anyOf": [
-              { "type": "string", "const": "wechat" },
-              { "type": "string", "const": "alipay" }
-            ]
-          },
-          "amount": { "type": "number", "description": "In fen (1/100 CNY)." },
-          "state": {
-            "anyOf": [
-              { "type": "string", "const": "pending" },
-              { "type": "string", "const": "paid" },
-              { "type": "string", "const": "credited" },
-              { "type": "string", "const": "closed" }
-            ],
-            "description": "`paid`: the money arrived and what was bought is about to. `closed`: it can no longer be paid."
-          },
-          "paymentUrl": {
-            "type": "string",
-            "description": "While pending: what the payment code encodes."
-          }
-        }
-      },
-      "PlanShop": {
-        "type": "object",
-        "required": ["offers", "methods", "agreements", "orders"],
-        "properties": {
-          "offers": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["product", "id", "credits", "price"],
-              "properties": {
-                "product": {
-                  "anyOf": [
-                    { "type": "string", "const": "subscription" },
-                    { "type": "string", "const": "credits" }
-                  ]
-                },
-                "id": { "type": "string" },
-                "credits": { "type": "number" },
-                "price": { "type": "number", "description": "In fen (1/100 CNY)." },
-                "laterPrice": {
-                  "type": "number",
-                  "description": "`price` is for the first month; the later ones cost this."
-                }
-              }
-            }
-          },
-          "methods": {
-            "type": "array",
-            "items": {
-              "anyOf": [
-                { "type": "string", "const": "wechat" },
-                { "type": "string", "const": "alipay" }
-              ]
-            }
-          },
-          "agreements": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["type", "version", "title", "url"],
-              "properties": {
-                "type": { "type": "string" },
-                "version": { "type": "string" },
-                "title": { "type": "string" },
-                "url": { "type": "string" }
-              }
-            }
-          },
-          "orders": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/PlanOrder" },
-            "description": "The ones not finished yet."
-          }
-        }
-      },
-      "OrderFromPlanBody": {
-        "type": "object",
-        "required": ["product", "offerId", "method", "agreements"],
-        "properties": {
-          "product": {
-            "anyOf": [
-              { "type": "string", "const": "subscription" },
-              { "type": "string", "const": "credits" }
-            ]
-          },
-          "offerId": { "type": "string", "minLength": 1 },
-          "method": {
-            "anyOf": [
-              { "type": "string", "const": "wechat" },
-              { "type": "string", "const": "alipay" }
-            ]
-          },
-          "agreements": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["type", "version"],
-              "properties": { "type": { "type": "string" }, "version": { "type": "string" } }
-            },
-            "description": "The agreements the user accepted, in the version the shop answered."
-          }
-        },
-        "additionalProperties": false
-      },
       "SynthesizeSpeechBody": {
         "type": "object",
         "required": ["text"],
@@ -18359,7 +17970,7 @@
       },
       "Usage": {
         "type": "object",
-        "required": ["totals", "byModel", "byDay", "byKind"],
+        "required": ["totals", "byModel", "byDay", "byHour", "byKind"],
         "properties": {
           "totals": {
             "type": "object",
@@ -18368,6 +17979,11 @@
           },
           "byModel": { "type": "array", "items": { "$ref": "#/components/schemas/UsageBucket" } },
           "byDay": { "type": "array", "items": { "$ref": "#/components/schemas/UsageBucket" } },
+          "byHour": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/UsageBucket" },
+            "description": "Today up to now, each hour keyed as `YYYY-MM-DDTHH`."
+          },
           "byKind": { "type": "array", "items": { "$ref": "#/components/schemas/UsageBucket" } }
         }
       },

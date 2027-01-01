@@ -3,6 +3,7 @@ import 'server-only';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { withOwnerTransaction } from '@/lib/persistence/owner-transaction';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { projectModelAccess } from '@/lib/server/project-model';
 import {
   getOwnerScopedDocumentStore,
   withOwnerDocuments,
@@ -47,7 +48,11 @@ export async function projectOverview(principal: OwnerPrincipal, stageId: string
   const entry = await requireStudyScene(principal, stageId, sceneId);
   const existing = await entry.findStudy();
   const project = existing ? projectFor(existing) : await entry.loadProject();
+  const signInRequired =
+    project.coursePackage?.descriptor.runtime.model === true &&
+    projectModelAccess(principal.ownerId) === 'sign-in-required';
   return {
+    ...(signInRequired && { signInRequired }),
     hero: projectHeroDetails(project.definition),
     projectChecksum: project.ref.checksum,
     previewChecksum: existing?.previewChecksum,

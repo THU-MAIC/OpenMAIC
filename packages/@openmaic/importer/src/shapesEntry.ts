@@ -1,0 +1,16 @@
+export {
+  ECMA376_PRESETS,
+  SHAPE_LIST,
+  SHAPE_PATH_FORMULAS,
+  canRecomputeShapeFormula,
+  evaluateOoxmlPreset,
+  isValidGeneratedShapePath,
+  normalizeOoxmlShapeKeypoints,
+  type Ecma376PresetName,
+  type GeneratedShapeGeometry,
+  type OoxmlPathCommand,
+  type OoxmlPresetDefinition,
+  type ShapeListItem,
+  type ShapePathFormula,
+  type ShapePoolItem,
+} from './openmaic/configs/shapes';

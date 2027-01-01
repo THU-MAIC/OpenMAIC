@@ -1489,8 +1489,8 @@ export function renderTextBody(
         }
       }
 
-      // Merge consecutive runs with identical style strings into a single <span>,
-      // matching pptxtojson's compact HTML output for better pptist compatibility.
+      // Merge consecutive runs with identical style strings into a single <span>
+      // to keep serialized HTML compact for downstream slide renderers.
       let prevStyleStr: string | null = null;
       let prevIsLink = false;
       let accumulatedText = '';
@@ -1567,7 +1567,7 @@ export function renderTextBody(
             mathColorNode && mathColorNode.exists()
               ? resolveColorToCss(mathColorNode, ctx)
               : (mStyle.color ?? options?.fontRefColor ?? '#000000');
-          const latex = ommlToLatexJs(run.ommlXml);
+          const latex = ommlToLatexJs(run.ommlXml, { defaultColor: mColor });
           let mathHtml = '';
           if (latex) {
             try {

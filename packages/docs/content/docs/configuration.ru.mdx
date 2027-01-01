@@ -202,9 +202,9 @@ IMAGE_COMFYUI_ENABLED=false
 | --- | --- |
 | TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
-| Изображения | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
-| Видео | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| Веб-поиск | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (те же id в нижнем регистре), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| Изображения | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Видео | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Веб-поиск | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `SEARXNG_ENABLED` (те же id в нижнем регистре), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### Значения по умолчанию, закрепления и настройки моделей
 
@@ -493,12 +493,6 @@ NEXT_PUBLIC_MAIC_EDITOR_ENABLED=true
 # Ссылки на материалы PPT и интерактивных сцен в режиме Pi (флаг времени сборки; режим редактирования не затрагивается)
 NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED=true
 
-# Профессиональное образование (серверный флаг)
-OPENMAIC_ENABLE_VOCATIONAL=true
-
-# Отображение UI для тестов профессионального образования
-NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
-
 # Включение видеоэкспорта
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
@@ -679,7 +673,7 @@ slots:
 
 Провайдеры изображений используют `IMAGE_<PROVIDER>_API_KEY` и опциональный `IMAGE_<PROVIDER>_BASE_URL`. Поддерживаемые префиксы:
 
-`IMAGE_OPENAI_`, `IMAGE_SEEDREAM_`, `IMAGE_QWEN_IMAGE_`, `IMAGE_NANO_BANANA_`, `IMAGE_MINIMAX_`, `IMAGE_GROK_`, `IMAGE_GLM_` и `IMAGE_LEMONADE_`.
+`IMAGE_OPENAI_`, `IMAGE_SEEDREAM_`, `IMAGE_QWEN_IMAGE_`, `IMAGE_NANO_BANANA_`, `IMAGE_MINIMAX_`, `IMAGE_GLM_` и `IMAGE_LEMONADE_`.
 
 GLM Image (Zhipu CogView) генерирует изображения моделями CogView (`cogview-3-flash`, `cogview-4`):
 
@@ -727,7 +721,7 @@ slots:
 
 Видео провайдеры используют `VIDEO_<PROVIDER>_API_KEY` и опциональный `VIDEO_<PROVIDER>_BASE_URL`. Поддерживаемые префиксы:
 
-`VIDEO_SEEDANCE_`, `VIDEO_KLING_`, `VIDEO_SORA_`, `VIDEO_MINIMAX_`, `VIDEO_GROK_` и `VIDEO_HAPPYHORSE_`.
+`VIDEO_SEEDANCE_`, `VIDEO_KLING_`, `VIDEO_SORA_` и `VIDEO_MINIMAX_`.
 
 ### Разбор документов и медиа
 
@@ -769,7 +763,7 @@ AliDocMind поддерживает PDF, DOCX, PPTX, XLSX, а также PNG, JP
 
 ### Поисковые провайдеры
 
-Настройте Tavily, Exa, Firecrawl, Jina AI, Bocha, Brave, Baidu, SearXNG или MiniMax:
+Настройте Tavily, Exa, Firecrawl, Jina AI, Bocha, SearXNG или MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -787,9 +781,6 @@ JINA_BASE_URL=https://s.jina.ai  # опциональное переопреде
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # опциональное переопределение
 
-BAIDU_API_KEY=
-BAIDU_BASE_URL=https://qianfan.baidubce.com  # опциональное переопределение
-
 # Self-hosted SearXNG, API key не нужен
 SEARXNG_BASE_URL=
 
@@ -797,12 +788,11 @@ WEB_SEARCH_MINIMAX_API_KEY=
 WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # опциональное переопределение
 ```
 
-Brave и SearXNG не требуют API key. У веб-поиска нет переключателя для отдельной генерации: он выполняется, когда слот `webSearch` рабочего пространства разрешается, а его выключение (`webSearch: null` в `openmaic.yml` или переключателем поиска в **Настройки → Настройка моделей курса**) влияет на последующие генерации этого рабочего пространства. Grok использует поиск через инструменты Grok LLM, это не отдельный поисковый провайдер.
+SearXNG не требует API key. У веб-поиска нет переключателя для отдельной генерации: он выполняется, когда слот `webSearch` рабочего пространства разрешается, а его выключение (`webSearch: null` в `openmaic.yml` или переключателем поиска в **Настройки → Настройка моделей курса**) влияет на последующие генерации этого рабочего пространства. Grok использует поиск через инструменты Grok LLM, это не отдельный поисковый провайдер.
 
 ### server-providers.yml
 
 Устарело. Провайдеры перешли в `openmaic.yml` в 1.6.0, а в 1.7.0 устарели и записи `enabled: false`: замените каждую из них переменной из раздела [Как выключить провайдера](#как-выключить-провайдера), затем удалите файл. До этого записи продолжают действовать, и при запуске каждая записывается в журнал с уровнем error. Ниже показан старый формат для миграции.
-
 
 ```yaml title="server-providers.yml"
 providers:
@@ -849,7 +839,6 @@ web-search:
   searxng:
     baseUrl: http://localhost:8080
 ```
-
 
 ## Авторизация моделей для провайдеров с серверными ключами
 
@@ -905,7 +894,6 @@ slots:
 ```
 
 Для ключа Coding Plan укажите `preset: kimi-coding-plan` и `llm: kimi:kimi-for-coding`; базовый URL по умолчанию — `https://api.kimi.com/coding/v1`. В `openmaic.yml` объявите провайдера и назначьте его слотам `llm` / `webSearch`. `WEB_SEARCH_KIMI_ENABLED=false` по-прежнему отключает поиск.
-
 
 Конечная точка выбирается по базовому пути: после удаления завершающих косых черт путь, оканчивающийся на `/coding/v1`, использует `/search`, а остальные — `/tools/search_pro`. Пользовательские прокси, настроенные в развертывании, должны сохранять эту структуру путей. Мастер рекомендует поиск только для официальных базовых URL учётных записей, поэтому пользовательский прокси чата рабочего пространства не получает назначение поиска автоматически.
 

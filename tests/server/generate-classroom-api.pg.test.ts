@@ -462,7 +462,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
         },
       ],
     );
-    const warning = `1 of 1 images and videos could not be generated (see GET /api/v1/generations/${job.runId}/snapshot; POST /api/v1/generations/${job.runId}/retry retries a retryable one)`;
+    const warning = `1 of 1 images and videos could not be generated (see GET /api/v1/generations/${job.runId}/snapshot; POST /api/v1/generations/${job.runId}/retry retries a retryable one); 2 speech clips were left without narration`;
     expect((await poll(OWNER_COOKIE, job.jobId)).body.result.warning).toBe(warning);
 
     await pool.query(

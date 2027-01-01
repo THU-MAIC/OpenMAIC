@@ -1,9 +1,9 @@
 /**
  * The `plans` resource over the Runtime's HTTP entry on PostgreSQL, against a
- * scripted plan (sign-in and orders) on this machine and a scripted ChatGPT:
- * who may sign in to what, how each sign-in and order can end, the pages a
- * provider sends the browser back to, and that nothing secret is left in a
- * log line, an answer, a command record or a notification.
+ * scripted plan (sign-in) on this machine and a scripted ChatGPT: who may sign
+ * in to what, how each sign-in can end, the pages a provider sends the browser
+ * back to, and that nothing secret is left in a log line, an answer, a command
+ * record or a notification.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -25,10 +25,7 @@ import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
 import { claimOwner } from '@/lib/persistence/owner-claims';
-import {
-  readWorkspaceModelConfig,
-  saveWorkspaceModelConfig,
-} from '@/lib/persistence/workspace-model-config';
+import { readWorkspaceModelConfig } from '@/lib/persistence/workspace-model-config';
 import { resetDiscoveryForTests } from '@/lib/server/chatgpt-plan/oauth';
 import { resolveSingleUserOwnerId } from '@/lib/server/identity/single-user';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
@@ -60,23 +57,6 @@ const secret = (value: string) => {
   return value;
 };
 
-type Order = Record<string, unknown> & { id: string };
-const CONFIG = {
-  sales_enabled: true,
-  intro_eligible: true,
-  weekly_credits: 3,
-  prices: { month_fen: 2, intro_fen: 1, year_fen: 5 },
-  addon: {
-    sales_enabled: true,
-    skus: [{ sku_id: 'pack_small', name: 'Small', credits: 4, price_fen: 6 }],
-  },
-  providers: ['wechat', 'alipay'],
-  agreements: [
-    { type: 'terms', version: 'v3', title: 'Terms', url: 'https://plan.example.com/terms' },
-    { type: 'bad', version: 'v1', title: 'Bad', url: 'javascript:alert(1)' },
-  ],
-};
-
 /** The plan's provider: what it was asked, and what it answers next. */
 const freshVendor = () => ({
   challenges: new Map<string, string>(),
@@ -85,30 +65,10 @@ const freshVendor = () => ({
   device: { status: 400, body: { error: 'authorization_pending' } as Record<string, unknown> },
   onToken: undefined as undefined | (() => Promise<void>),
   issued: [] as string[],
-  config: CONFIG as Record<string, unknown>,
-  orders: [] as Order[],
-  asked: [] as { line: string; auth?: string; body?: Record<string, unknown> }[],
-  refuse: undefined as undefined | { path: string; status: number; body: unknown },
 });
 let vendor = freshVendor();
 let serial = 0;
 const unique = (name: string) => `${name}-${(serial += 1)}-${crypto.randomUUID()}`;
-
-function order(id: string, over: Record<string, unknown> = {}): Order {
-  return {
-    id,
-    product: 'subscription',
-    sku_id: '',
-    cycle: 'month',
-    provider: 'wechat',
-    amount_fen: 1,
-    payment_status: 'pending',
-    credited_at: 0,
-    payment_url: secret(`weixin://pay/${unique(id)}`),
-    expires_at: Math.floor(Date.now() / 1000) + 1800,
-    ...over,
-  };
-}
 
 function startVendor(): Promise<Server> {
   const server = createServer(async (req, res) => {
@@ -119,7 +79,7 @@ function startVendor(): Promise<Server> {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (!url.pathname.startsWith('/oauth/')) return shop(req, url, raw, answer);
+    if (!url.pathname.startsWith('/oauth/')) return answer(404, { error: 'not_found' });
     const form = new URLSearchParams(raw);
     if (form.get('client_id') !== olive.clientId) {
       return answer(401, { error: 'unauthorized_client' });
@@ -154,44 +114,6 @@ function startVendor(): Promise<Server> {
     answer(200, { access_token: token, token_type: 'Bearer' });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
-}
-
-function shop(
-  req: { method?: string; headers: { authorization?: string } },
-  url: URL,
-  raw: string,
-  answer: (status: number, value: unknown) => void,
-) {
-  const body = raw ? JSON.parse(raw) : undefined;
-  const at = url.pathname.replace('/api/app/subscription', '');
-  vendor.asked.push({ line: `${req.method} ${at}`, auth: req.headers.authorization, body });
-  if (vendor.refuse?.path === at) return answer(vendor.refuse.status, vendor.refuse.body);
-  if (at === '/config') return answer(200, vendor.config);
-  const isOpen = (entry: Order) =>
-    entry.payment_status === 'paid' || (entry.payment_status === 'pending' && entry.payment_url);
-  if (at === '/orders' && req.method === 'GET') {
-    const product = url.searchParams.get('product');
-    return answer(200, {
-      orders: vendor.orders.filter((entry) => entry.product === product && isOpen(entry)),
-    });
-  }
-  if (at === '/orders') {
-    const open = vendor.orders.find((entry) => entry.product === body.product && isOpen(entry));
-    if (open) return answer(409, { error: { code: 'order_pending', order_id: open.id } });
-    const made = order(`new_${vendor.orders.length}`, {
-      product: body.product,
-      cycle: body.cycle ?? '',
-      sku_id: body.sku_id ?? '',
-      provider: body.provider,
-    });
-    vendor.orders.push(made);
-    return answer(200, made);
-  }
-  const [, , id, action] = at.split('/');
-  const found = vendor.orders.find((entry) => entry.id === id);
-  if (!found) return answer(404, { error: { code: 'order_not_found' } });
-  if (action === 'cancel' && found.payment_status === 'pending') found.payment_url = null;
-  answer(200, found);
 }
 
 /** ChatGPT's auth server and model list. */
@@ -439,6 +361,33 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
       expect(await savedKey(guest)).toBe(vendor.issued[0]);
     });
 
+    it('starts no code sign-in for a browser that does not keep its owner cookie', async () => {
+      const guest = visitor();
+      const unkept = createRuntimeClient({
+        baseUrl: kernel.connection.url,
+        token: SERVICE_KEY,
+        principal: { ...servicePrincipal(guest), assurance: 'minted' },
+      });
+      // Every request would be another owner, for whom the attempt has "expired".
+      for (const origin of ['http://app.example.test:3000', undefined]) {
+        await expect(
+          unkept.startPlanSignIn({ plan: 'olive', body: { origin } }),
+        ).rejects.toMatchObject({ status: 409, code: 'COOKIES_NOT_KEPT' });
+      }
+      expect(await attempts(guest)).toEqual([]);
+
+      // The same address with the cookie kept: a code, and it stays pending.
+      const kept = kernel.as(guest);
+      const signIn = await kept.startPlanSignIn({
+        plan: 'olive',
+        body: { origin: 'http://app.example.test:3000' },
+      });
+      expect(signIn.flow).toBe('code');
+      expect(await outcomeOf(kept, signIn)).toBe('pending');
+      await due();
+      expect(await outcomeOf(kept, signIn)).toBe('pending');
+    });
+
     it('accepts a callback once, and only for the plan and sign-in it belongs to', async () => {
       const client = kernel.as(owner());
       const signIn = await start(client);
@@ -613,7 +562,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
       const address = returned(signIn, good());
       expect(await refusal(start(retired))).toEqual(RETIRED);
       expect(await refusal(cancel(retired, signIn))).toEqual(RETIRED);
-      expect(await refusal(retired.getPlanShop({ id: 'mine' }))).toEqual(RETIRED);
       expect(
         await refusal(
           retired.completePlanSignIn({
@@ -757,221 +705,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('plans over the Runtime entry', ()
         status: 403,
         code: 'PROVIDERS_NOT_ALLOWED',
       });
-    });
-  });
-
-  describe('buying from a connected plan', () => {
-    let alice: string;
-    let client: RuntimeClient;
-    const provider = (id: string, over = {}) => ({
-      preset: tokenPlanPresetId(id),
-      apiKey: secret(`${id}-credential`),
-      ...over,
-    });
-    beforeEach(async () => {
-      alice = owner();
-      client = kernel.as(alice);
-      await connectShop(alice);
-    });
-    const connectShop = (ownerId: string) =>
-      saveWorkspaceModelConfig(
-        kernel.pool,
-        ownerId,
-        {
-          providers: {
-            mine: provider('olive'),
-            elsewhere: provider('olive', { baseUrl: 'https://proxy.example.com/v1' }),
-            keyed: provider('kimi'),
-          },
-        } as never,
-        null,
-      );
-
-    const MONTH = {
-      product: 'subscription' as const,
-      offerId: 'month',
-      method: 'wechat' as const,
-      agreements: [{ type: 'terms', version: 'v3' }],
-    };
-    const buy = (body: object = {}, by = client, id = 'mine') =>
-      by.orderFromPlan({ id, body: { ...MONTH, ...body } });
-    const lines = () => vendor.asked.map(({ line }) => line);
-
-    it('lists what the provider sells, at its prices, and the open orders', async () => {
-      const pack = { product: 'subscription_addon', cycle: '', sku_id: 'pack_small' };
-      vendor.orders = [
-        order('gone', { expires_at: 1 }),
-        order('open', { ...pack, amount_fen: 6, payment_url: 'weixin://pay/open' }),
-      ];
-      expect(await client.getPlanShop({ id: 'mine' })).toEqual({
-        offers: [
-          { product: 'subscription', id: 'month', credits: 3, price: 1, laterPrice: 2 },
-          { product: 'subscription', id: 'year', credits: 3, price: 5 },
-          { product: 'credits', id: 'pack_small', credits: 4, price: 6 },
-        ],
-        methods: ['wechat', 'alipay'],
-        agreements: [
-          { type: 'terms', version: 'v3', title: 'Terms', url: 'https://plan.example.com/terms' },
-        ],
-        orders: [
-          {
-            id: 'open',
-            product: 'credits',
-            offerId: 'pack_small',
-            method: 'wechat',
-            amount: 6,
-            state: 'pending',
-            paymentUrl: 'weixin://pay/open',
-          },
-        ],
+      deployment({ allowUserKeys: true, allowAccountPlans: false });
+      expect(await refusal(start(client))).toEqual({
+        status: 403,
+        code: 'PROVIDERS_NOT_ALLOWED',
       });
-      expect(new Set(vendor.asked.map(({ auth }) => auth))).toEqual(
-        new Set(['Bearer olive-credential']),
-      );
-    });
-
-    it('offers nothing that is not on sale, and the full price without the first-month one', async () => {
-      vendor.config = {
-        ...CONFIG,
-        intro_eligible: false,
-        addon: { sales_enabled: false, skus: null },
-      };
-      expect((await client.getPlanShop({ id: 'mine' })).offers).toEqual([
-        { product: 'subscription', id: 'month', credits: 3, price: 2 },
-        { product: 'subscription', id: 'year', credits: 3, price: 5 },
-      ]);
-      vendor.config = { ...CONFIG, sales_enabled: false };
-      expect((await client.getPlanShop({ id: 'mine' })).offers).toHaveLength(1);
-    });
-
-    it('sends no credential for a provider that is not this plan of this owner', async () => {
-      const cases: [RuntimeClient, string][] = [
-        [kernel.as(owner()), 'mine'],
-        [client, 'elsewhere'],
-        [client, 'keyed'],
-        [client, 'nothing'],
-      ];
-      for (const [by, id] of cases) {
-        expect(await refusal(by.getPlanShop({ id }))).toEqual(NOT_FOUND);
-        expect(await refusal(buy({}, by, id))).toEqual(NOT_FOUND);
-        expect(await refusal(by.checkPlanOrder({ id, orderId: 'x' }))).toEqual(NOT_FOUND);
-        expect(await refusal(by.cancelPlanOrder({ id, orderId: 'x' }))).toEqual(NOT_FOUND);
-      }
-      expect(vendor.asked).toEqual([]);
-    });
-
-    it('refuses what is neither a purchase nor an order', async () => {
-      const invalid = { status: 400, code: 'INVALID_REQUEST' };
-      for (const over of [{ method: 'cash' }, { product: 'x' }, { offerId: '' }]) {
-        expect(await refusal(buy(over))).toEqual(invalid);
-      }
-      expect(await refusal(client.checkPlanOrder({ id: 'mine', orderId: '../x' }))).toEqual(
-        NOT_FOUND,
-      );
-      expect(vendor.asked).toEqual([]);
-    });
-
-    it('orders with the agreements accepted, looks for the payment, and gives an order up', async () => {
-      const made = await buy();
-      expect(made).toMatchObject({ offerId: 'month', state: 'pending', amount: 1 });
-      expect(vendor.asked[0].body).toEqual({
-        product: 'subscription',
-        cycle: 'month',
-        provider: 'wechat',
-        agreements: [{ type: 'terms', version: 'v3' }],
-        idempotency_key: expect.stringMatching(/^[\w-]{8,64}$/),
-      });
-      const which = { id: 'mine', orderId: made.id };
-      expect((await client.checkPlanOrder(which)).state).toBe('pending');
-      expect(lines().at(-1)).toBe(`POST /orders/${made.id}/reconcile`);
-      vendor.orders[0].payment_status = 'paid';
-      expect((await client.checkPlanOrder(which)).state).toBe('paid');
-
-      const second = await buy({ product: 'credits', offerId: 'pack_small' });
-      expect(vendor.asked.at(-1)!.body).toMatchObject({
-        product: 'subscription_addon',
-        sku_id: 'pack_small',
-      });
-      const dropped = await client.cancelPlanOrder({ id: 'mine', orderId: second.id });
-      expect(dropped).toMatchObject({ state: 'closed' });
-      expect(dropped.paymentUrl).toBeUndefined();
-    });
-
-    it('says an order was paid when it was paid while being cancelled', async () => {
-      const { id: orderId } = await buy();
-      vendor.orders[0].payment_status = 'paid';
-      expect(await client.cancelPlanOrder({ id: 'mine', orderId })).toMatchObject({
-        id: orderId,
-        state: 'paid',
-      });
-      vendor.orders[0].credited_at = 1;
-      expect((await client.cancelPlanOrder({ id: 'mine', orderId })).state).toBe('credited');
-    });
-
-    it('goes on with the open order for the same choice, and replaces one for another', async () => {
-      const first = await buy();
-      expect(await buy()).toEqual(first);
-      const second = await buy({ offerId: 'year' });
-      expect(second).toMatchObject({ offerId: 'year', state: 'pending' });
-      expect(second.id).not.toBe(first.id);
-      expect(lines()).toContain(`POST /orders/${first.id}/cancel`);
-    });
-
-    it('returns the open order instead of replacing it once it is paid', async () => {
-      vendor.orders = [order('paid', { payment_status: 'paid' })];
-      expect(await buy({ offerId: 'year' })).toMatchObject({ id: 'paid', state: 'paid' });
-      expect(lines()).not.toContain('POST /orders/paid/cancel');
-    });
-
-    it('gives no Alipay address that is not a web page', async () => {
-      vendor.orders = [order('odd', { provider: 'alipay', payment_url: 'javascript:alert(1)' })];
-      expect(await client.checkPlanOrder({ id: 'mine', orderId: 'odd' })).toMatchObject({
-        state: 'closed',
-      });
-    });
-
-    it('finds an order again after the Runtime was started again', async () => {
-      const first = await anotherRuntime(alice);
-      const made = await buy({}, first.client);
-      await first.stop();
-      expect((await client.getPlanShop({ id: 'mine' })).orders).toEqual([made]);
-      vendor.orders[0].credited_at = 1;
-      expect((await client.checkPlanOrder({ id: 'mine', orderId: made.id })).state).toBe(
-        'credited',
-      );
-    });
-
-    it('moves with the owner that is claimed', async () => {
-      const [guest, account] = [visitor(), owner()];
-      await connectShop(guest);
-      const made = await buy({}, kernel.as(guest));
-      await claim(guest, account);
-      expect(await refusal(buy({}, kernel.as(guest)))).toEqual(RETIRED);
-      expect(
-        (await kernel.as(account).checkPlanOrder({ id: 'mine', orderId: made.id })).state,
-      ).toBe('pending');
-    });
-
-    it.each([
-      [403, 'insufficient_scope', 409, 'RECONNECT'],
-      [401, 'invalid_token', 409, 'RECONNECT'],
-      [403, 'phone_required', 409, 'PHONE_REQUIRED'],
-      [409, 'agreement_version_mismatch', 409, 'AGREEMENTS_CHANGED'],
-      [403, 'sales_disabled', 409, 'NOT_ON_SALE'],
-      [409, 'addon_sku_unavailable', 409, 'NOT_ON_SALE'],
-      [429, 'rate_limited', 502, 'UNAVAILABLE'],
-      [503, 'temporarily_unavailable', 502, 'UNAVAILABLE'],
-      [400, `call ${PHONE}`, 502, 'UNAVAILABLE'],
-    ])('answers HTTP %i %s with %i %s', async (from, code, status, reason) => {
-      vendor.refuse = { path: '/orders', status: from, body: { error: { code, message: PHONE } } };
-      expect(await refusal(buy())).toEqual({ status, code: reason });
-    });
-
-    it('answers 502 while the provider is away', async () => {
-      olive.origin = 'http://127.0.0.1:1';
-      const away = { status: 502, code: 'UNAVAILABLE' };
-      expect(await refusal(client.getPlanShop({ id: 'mine' }))).toEqual(away);
-      expect(await refusal(buy())).toEqual(away);
     });
   });
 

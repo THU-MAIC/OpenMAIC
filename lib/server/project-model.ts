@@ -11,8 +11,12 @@ export interface ProjectModelContext {
   readonly stageId: string;
 }
 
+type ProjectModelAccess = 'available' | 'sign-in-required' | 'unavailable';
+
 export interface ProjectModelProvider {
   baseUrl(): string;
+  /** Synchronous preflight only. issue and verify still enforce access at launch. */
+  access?(ownerId: string): ProjectModelAccess;
   /** Return a nonblank OPENAI_API_KEY and any additional sandbox variables. */
   issue(context: ProjectModelContext): Promise<Record<string, string>>;
   verify(context: ProjectModelContext): Promise<void>;
@@ -26,11 +30,12 @@ export function configureProjectModelProvider(provider: ProjectModelProvider): v
   assertServer('configureProjectModelProvider');
   if (state[key] !== undefined)
     throw new Error('Project model provider already configured or in use.');
-  const methods = ['baseUrl', 'issue', 'verify'];
+  const methods = ['baseUrl', 'access', 'issue', 'verify'];
   const unknown = unknownKey(provider, methods);
   if (unknown !== undefined) throw new Error(unknownKeyMessage(unknown, methods, 'hook'));
   state[key] = Object.freeze({
     baseUrl: provider.baseUrl.bind(provider),
+    access: provider.access?.bind(provider),
     issue: provider.issue.bind(provider),
     verify: provider.verify.bind(provider),
   });
@@ -38,6 +43,19 @@ export function configureProjectModelProvider(provider: ProjectModelProvider): v
 
 export function getProjectModelProvider() {
   return (state[key] ??= null);
+}
+
+export function projectModelAccess(ownerId: string): ProjectModelAccess {
+  const provider = getProjectModelProvider();
+  if (!provider)
+    return process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim() ? 'available' : 'unavailable';
+  if (!provider.access) return 'available';
+  try {
+    return provider.access(ownerId);
+  } catch {
+    // A failed preflight must not expose host errors or suggest signing in.
+    return 'unavailable';
+  }
 }
 
 export function resetProjectModelProviderForTests() {

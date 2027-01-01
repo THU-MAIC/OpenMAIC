@@ -1,14 +1,13 @@
 /**
- * The `plans` resource: signing in to the account of a plan, and buying from
- * it. The ChatGPT plan is one connection of the whole installation, for the
- * owner of a personal one only; every other plan with an account is connected
- * per owner, as a provider in their model settings, where it is also read and
- * disconnected.
+ * The `plans` resource: signing in to the account of a plan. The ChatGPT plan
+ * is one connection of the whole installation, for the owner of a personal one
+ * only; every other plan with an account is connected per owner, as a provider
+ * in their model settings, where it is also read and disconnected.
  *
- * None of these is a command: an answer may hold an address to sign in or to
- * pay at, and nothing of it may be kept.
+ * None of these is a command: an answer may hold an address to sign in at, and
+ * nothing of it may be kept.
  */
-import { hostErrorCode, type ErrorCode, type HostErrorCode } from '@/runtime/contract';
+import type { ErrorCode, HostErrorCode } from '@/runtime/contract';
 import type { AuthenticatedCaller } from '@/runtime/server/auth';
 import {
   json,
@@ -26,7 +25,6 @@ import {
 import { supportedLocaleOf } from '@/lib/i18n/types';
 import { createLogger } from '@/lib/logger';
 import { isRetiredStoredOwner } from '@/lib/persistence/owner-merges';
-import type { PlanOrder } from '@/lib/plan-accounts/purchase';
 import { ChatGPTPlanError, connectionErrorStatus } from '@/lib/server/chatgpt-plan/errors';
 import { listChatGPTPlanModels } from '@/lib/server/chatgpt-plan/model';
 import {
@@ -41,17 +39,12 @@ import {
 import { isPersonalInstallationOwner } from '@/lib/server/identity';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { PlanAccountProviderError } from '@/lib/server/plan-accounts/oauth';
-import {
-  withPlanCheckout,
-  type PlanCheckout,
-  type PlanConnection,
-} from '@/lib/server/plan-accounts/purchase';
-import { PurchaseError } from '@/lib/server/plan-accounts/purchase-error';
 import { accountPlan, planOffered } from '@/lib/server/plan-accounts/save';
 import {
   cancelPlanSignIn as cancelAccountSignIn,
   completePlanSignIn as completeAccountSignIn,
   planSignInOutcome,
+  returnsToThisMachine,
   startPlanSignIn as startAccountSignIn,
 } from '@/lib/server/plan-accounts/sign-in';
 
@@ -142,10 +135,6 @@ async function forOwner<T>(
       log.warn('A plan sign-in could not start:', error);
       return refuse(502, 'PROVIDER_UNREACHABLE', 'The plan provider could not be reached');
     }
-    if (error instanceof PurchaseError) {
-      const status = error.reason === 'UNAVAILABLE' ? 502 : 409;
-      return refuse(status, hostErrorCode(error.reason), 'The plan provider refused');
-    }
     const refusal = commonRefusal(error);
     if (!refusal) throw error;
     return refusal;
@@ -185,6 +174,16 @@ export const startPlanSignIn: OperationHandler<'startPlanSignIn'> = async ({
       'PROVIDERS_NOT_ALLOWED',
       'This deployment does not let workspaces add providers',
     );
+  }
+  // Only the owner who started a code sign-in can ask how it stands. The page's earlier
+  // answers set the owner cookie, so a caller still without one has a browser that drops
+  // it (a `Secure` cookie over plain HTTP) and is somebody else on every request.
+  if (caller.principal.assurance === 'minted' && !returnsToThisMachine(body.origin)) {
+    log.warn(
+      'A plan sign-in was refused: the browser did not send the owner cookie. ' +
+        'Over plain HTTP other than localhost, set COOKIE_SECURE=0 and restart, or serve HTTPS.',
+    );
+    return refuse(409, 'COOKIES_NOT_KEPT', 'The browser does not keep the cookies of this site');
   }
   return forOwner(caller, async (ownerId) =>
     json(
@@ -291,35 +290,3 @@ export const forgetPlanRegistration: OperationHandler<'forgetPlanRegistration'> 
 
 export const disconnectPlan: OperationHandler<'disconnectPlan'> = (context) =>
   onlyChatGPT(context, async () => json(200, await disconnectChatGPT()));
-
-/** Ask the shop of the plan behind a provider of the caller. */
-const checkout = <T extends object>(
-  caller: AuthenticatedCaller,
-  providerId: string,
-  run: (checkout: PlanCheckout, connection: PlanConnection) => Promise<T>,
-) =>
-  forOwner(caller, async (ownerId) => {
-    const answer = await withPlanCheckout(ownerId, providerId, run);
-    return answer ? { kind: 'json' as const, status: 200, body: answer } : notFound();
-  });
-
-export const getPlanShop: OperationHandler<'getPlanShop'> = ({ caller, params }) =>
-  checkout(caller, params.id!, (shop, connection) => shop.shop(connection));
-
-export const orderFromPlan: OperationHandler<'orderFromPlan'> = ({ caller, params, body }) =>
-  checkout<PlanOrder>(caller, params.id!, (shop, connection) =>
-    shop.create(connection, {
-      ...body,
-      agreements: body.agreements.map(({ type, version }) => ({ type, version })),
-    }),
-  );
-
-export const checkPlanOrder: OperationHandler<'checkPlanOrder'> = ({ caller, params }) =>
-  checkout<PlanOrder>(caller, params.id!, (shop, connection) =>
-    shop.check(connection, params.orderId!),
-  );
-
-export const cancelPlanOrder: OperationHandler<'cancelPlanOrder'> = ({ caller, params }) =>
-  checkout<PlanOrder>(caller, params.id!, (shop, connection) =>
-    shop.cancel(connection, params.orderId!),
-  );

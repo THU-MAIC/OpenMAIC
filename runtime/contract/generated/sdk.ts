@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.40.0';
+export const CONTRACT_VERSION = '0.41.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -361,7 +361,7 @@ export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | Resy
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COOKIES_NOT_KEPT, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
@@ -1519,6 +1519,7 @@ export type PblProject = {
     };
   };
   started: boolean;
+  signInRequired?: boolean;
   studyId: string | null;
   reportAvailable: boolean;
   companions: boolean;
@@ -2357,51 +2358,6 @@ export type PlanDisconnected = {
   revoked: boolean;
 };
 
-export type PlanOrder = {
-  id: string;
-  product: 'subscription' | 'credits';
-  offerId: string;
-  method: 'wechat' | 'alipay';
-  /** In fen (1/100 CNY). */
-  amount: number;
-  /** `paid`: the money arrived and what was bought is about to. `closed`: it can no longer be paid. */
-  state: 'pending' | 'paid' | 'credited' | 'closed';
-  /** While pending: what the payment code encodes. */
-  paymentUrl?: string;
-};
-
-export type PlanShop = {
-  offers: Array<{
-    product: 'subscription' | 'credits';
-    id: string;
-    credits: number;
-    /** In fen (1/100 CNY). */
-    price: number;
-    /** `price` is for the first month; the later ones cost this. */
-    laterPrice?: number;
-  }>;
-  methods: Array<'wechat' | 'alipay'>;
-  agreements: Array<{
-    type: string;
-    version: string;
-    title: string;
-    url: string;
-  }>;
-  /** The ones not finished yet. */
-  orders: PlanOrder[];
-};
-
-export type OrderFromPlanBody = {
-  product: 'subscription' | 'credits';
-  offerId: string;
-  method: 'wechat' | 'alipay';
-  /** The agreements the user accepted, in the version the shop answered. */
-  agreements: Array<{
-    type: string;
-    version: string;
-  }>;
-};
-
 export type SynthesizeSpeechBody = {
   text: string;
   voice?: string;
@@ -2625,6 +2581,8 @@ export type Usage = {
   };
   byModel: UsageBucket[];
   byDay: UsageBucket[];
+  /** Today up to now, each hour keyed as `YYYY-MM-DDTHH`. */
+  byHour: UsageBucket[];
   byKind: UsageBucket[];
 };
 
@@ -3697,34 +3655,6 @@ export const OPERATIONS = {
     command: false,
     answer: 'json',
   },
-  getPlanShop: {
-    method: 'GET',
-    path: '/v1/providers/{id}/shop',
-    query: [],
-    command: false,
-    answer: 'json',
-  },
-  orderFromPlan: {
-    method: 'POST',
-    path: '/v1/providers/{id}/orders',
-    query: [],
-    command: false,
-    answer: 'json',
-  },
-  checkPlanOrder: {
-    method: 'POST',
-    path: '/v1/providers/{id}/orders/{orderId}/check',
-    query: [],
-    command: false,
-    answer: 'json',
-  },
-  cancelPlanOrder: {
-    method: 'POST',
-    path: '/v1/providers/{id}/orders/{orderId}/cancel',
-    query: [],
-    command: false,
-    answer: 'json',
-  },
   synthesizeSpeech: {
     method: 'POST',
     path: '/v1/speech',
@@ -3787,7 +3717,13 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
-  getUsage: { method: 'GET', path: '/v1/usage', query: ['months'], command: false, answer: 'json' },
+  getUsage: {
+    method: 'GET',
+    path: '/v1/usage',
+    query: ['months', 'days', 'timeZone'],
+    command: false,
+    answer: 'json',
+  },
   getGenerationOptions: {
     method: 'GET',
     path: '/v1/generation-options',
@@ -4866,25 +4802,6 @@ export type DisconnectPlanInput = {
   plan: string;
 };
 
-export type GetPlanShopInput = {
-  id: string;
-};
-
-export type OrderFromPlanInput = {
-  id: string;
-  body: OrderFromPlanBody;
-};
-
-export type CheckPlanOrderInput = {
-  id: string;
-  orderId: string;
-};
-
-export type CancelPlanOrderInput = {
-  id: string;
-  orderId: string;
-};
-
 export type SynthesizeSpeechInput = {
   body: SynthesizeSpeechBody;
 };
@@ -4956,6 +4873,10 @@ export type DeleteAgentInput = {
 export type GetUsageInput = {
   /** Months as `YYYY-MM`, separated by commas. Left out: all of them. */
   months?: string;
+  /** Only the last days up to today; `byDay` then lists each one, also without use. */
+  days?: number;
+  /** IANA time zone the days and hours are counted in. Left out: UTC. */
+  timeZone?: string;
 };
 
 export type GetGenerationOptionsInput = Record<string, never>;
@@ -5629,14 +5550,6 @@ export interface RuntimeClient {
   ): Promise<PlanConnection>;
   /** POST /v1/plans/{plan}/disconnect: Revoke the connection and forget the account. */
   disconnectPlan(input: DisconnectPlanInput, options?: RequestOptions): Promise<PlanDisconnected>;
-  /** GET /v1/providers/{id}/shop: What can be bought for the plan behind a provider, and the open orders. */
-  getPlanShop(input: GetPlanShopInput, options?: RequestOptions): Promise<PlanShop>;
-  /** POST /v1/providers/{id}/orders: Create an order for a purchasable item. */
-  orderFromPlan(input: OrderFromPlanInput, options?: RequestOptions): Promise<PlanOrder>;
-  /** POST /v1/providers/{id}/orders/{orderId}/check: Ask the vendor whether an order was paid. */
-  checkPlanOrder(input: CheckPlanOrderInput, options?: RequestOptions): Promise<PlanOrder>;
-  /** POST /v1/providers/{id}/orders/{orderId}/cancel: Give an order up that was not paid. */
-  cancelPlanOrder(input: CancelPlanOrderInput, options?: RequestOptions): Promise<PlanOrder>;
   /** POST /v1/speech: Speak a text. */
   synthesizeSpeech(
     input: SynthesizeSpeechInput,

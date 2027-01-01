@@ -5,12 +5,13 @@ import type { PPTShapeElement } from '@openmaic/dsl';
 
 import type { EditIntent } from './types';
 import type { ShapeKeypointRelative, ShapePathFormulaMap } from './shape/types';
+import { canRecomputeShapeFormula, isValidGeneratedShapePath } from './shape/ooxmlPresets';
 
 const DRAG_THRESHOLD_PX = 2;
 
 export interface ShapeKeypointDrag {
   id: string;
-  props: { keypoints: number[]; path: string };
+  props: { keypoints: number[]; path: string; viewBox: [number, number] };
 }
 
 export interface UseShapeKeypointGestureArgs {
@@ -91,6 +92,9 @@ export function useShapeKeypointGesture({
   ) => {
     if (element.lock || pointerIdRef.current !== null || !element.pathFormula) return;
     const formula = shapePathFormulas?.[element.pathFormula];
+    if (!canRecomputeShapeFormula(element, formula, element.width, element.height)) {
+      return;
+    }
     const originKeypoints = element.keypoints;
     const baseSize = formula?.getBaseSize?.[index]?.(element.width, element.height);
     const range = formula?.range?.[index];
@@ -120,7 +124,7 @@ export function useShapeKeypointGesture({
       // Pointer capture is best effort in jsdom and older browsers.
     }
 
-    const calculate = (clientX: number, clientY: number): ShapeKeypointDrag => {
+    const calculate = (clientX: number, clientY: number): ShapeKeypointDrag | null => {
       const moveX = (clientX - startX) / effectiveScale;
       const moveY = (clientY - startY) / effectiveScale;
       const [min, max] = range;
@@ -133,11 +137,19 @@ export function useShapeKeypointGesture({
       );
       const keypoints = [...originKeypoints];
       keypoints[index] = nextValue;
+      let nextPath: string;
+      try {
+        nextPath = formula.formula(element.width, element.height, keypoints);
+      } catch {
+        return null;
+      }
+      if (!isValidGeneratedShapePath(nextPath)) return null;
       return {
         id: element.id,
         props: {
           keypoints,
-          path: formula.formula(element.width, element.height, keypoints),
+          path: nextPath,
+          viewBox: [element.width, element.height],
         },
       };
     };
@@ -150,7 +162,8 @@ export function useShapeKeypointGesture({
 
     const handleMove = (nextEvent: PointerEvent) => {
       if (nextEvent.pointerId !== pointerIdRef.current) return;
-      setShapeKeypointDrag(calculate(nextEvent.clientX, nextEvent.clientY));
+      const next = calculate(nextEvent.clientX, nextEvent.clientY);
+      if (next) setShapeKeypointDrag(next);
     };
 
     const finish = () => {
@@ -165,9 +178,9 @@ export function useShapeKeypointGesture({
       if (nextEvent.pointerId !== pointerIdRef.current) return;
       const moved = Math.hypot(nextEvent.clientX - startX, nextEvent.clientY - startY);
       if (moved > DRAG_THRESHOLD_PX && onElementsChange) {
-        const { props } = calculate(nextEvent.clientX, nextEvent.clientY);
-        if (props.keypoints[index] !== originKeypoint) {
-          onElementsChange([{ type: 'element.update', id: element.id, props }]);
+        const next = calculate(nextEvent.clientX, nextEvent.clientY);
+        if (next && next.props.keypoints[index] !== originKeypoint) {
+          onElementsChange([{ type: 'element.update', id: element.id, props: next.props }]);
         }
       }
       finish();

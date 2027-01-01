@@ -515,7 +515,7 @@ export const DEFAULT_TEXT_TOOLBAR_FONTS: readonly TextToolbarFont[] = Object.fre
   { label: '思源黑体', value: 'Noto Sans SC' },
   { label: '思源宋体', value: 'Noto Serif SC' },
   { label: '霞鹜文楷', value: 'LXGW WenKai' },
-  { label: '站酷快乐体', value: 'ZCOOL KuaiLe' },
+  { label: '龙藏体', value: 'Long Cang' },
   { label: 'Arial', value: 'Arial' },
   { label: 'Inter', value: 'Inter' },
   { label: 'Roboto', value: 'Roboto' },

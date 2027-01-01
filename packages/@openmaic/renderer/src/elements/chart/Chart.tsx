@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useMemo, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import tinycolor from 'tinycolor2';
+import type { ECharts } from 'echarts/core';
 import type { ChartData, ChartOptions, ChartType, ImportedChartStyle } from '@openmaic/dsl';
 import { getChartOption } from './chartOption';
 import { loadChartRuntime } from './chartRuntime';
 import { isWebKitEngine, repaintClipPaths } from './clipRepaint';
+
+const MIN_PALETTE_SIZE = 10;
 
 interface ChartProps {
   width: number;
@@ -19,6 +22,31 @@ interface ChartProps {
   importedStyle?: ImportedChartStyle;
 }
 
+type ChartStatus = 'loading' | 'ready' | 'error';
+
+/**
+ * Expand a short theme palette to at least 10 colors using analogous hues
+ * derived from the last authored swatch.
+ */
+function expandThemePalette(rawColors: string[]): string[] {
+  if (rawColors.length >= MIN_PALETTE_SIZE) {
+    return rawColors;
+  }
+  if (rawColors.length === 0) {
+    return [];
+  }
+  if (rawColors.length === 1) {
+    return tinycolor(rawColors[0])
+      .analogous(MIN_PALETTE_SIZE)
+      .map((swatch) => swatch.toRgbString());
+  }
+  const baseCount = rawColors.length;
+  const generated = tinycolor(rawColors[baseCount - 1])
+    .analogous(MIN_PALETTE_SIZE + 1 - baseCount)
+    .map((swatch) => swatch.toRgbString());
+  return [...rawColors.slice(0, baseCount - 1), ...generated];
+}
+
 export function Chart({
   width: _width,
   height: _height,
@@ -30,105 +58,88 @@ export function Chart({
   options,
   importedStyle,
 }: ChartProps) {
-  const chartRef = useRef<HTMLDivElement>(null);
-  const chartInstance = useRef<import('echarts/core').ECharts | null>(null);
-  const resizeObserverRef = useRef<ResizeObserver | null>(null);
-  const updateOptionRef = useRef<() => void>(() => undefined);
-  const [chartState, setChartState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const instanceRef = useRef<ECharts | null>(null);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const applyOptionRef = useRef<() => void>(() => undefined);
+  const [status, setStatus] = useState<ChartStatus>('loading');
 
-  const themeColors = useMemo(() => {
-    let colors: string[] = [];
-    if (rawThemeColors.length >= 10) {
-      colors = rawThemeColors;
-    } else if (rawThemeColors.length === 1) {
-      colors = tinycolor(rawThemeColors[0])
-        .analogous(10)
-        .map((color) => color.toRgbString());
-    } else {
-      const len = rawThemeColors.length;
-      const supplement = tinycolor(rawThemeColors[len - 1])
-        .analogous(10 + 1 - len)
-        .map((color) => color.toRgbString());
-      colors = [...rawThemeColors.slice(0, len - 1), ...supplement];
-    }
-    return colors;
-  }, [rawThemeColors]);
+  const palette = useMemo(() => expandThemePalette(rawThemeColors), [rawThemeColors]);
 
-  const updateOption = useCallback(() => {
-    if (!chartInstance.current) return;
+  const applyOption = useCallback(() => {
+    const instance = instanceRef.current;
+    if (!instance) return;
 
     const option = getChartOption({
       type,
-      importedStyle,
       data,
-      themeColors,
+      themeColors: palette,
       textColor,
       lineColor,
-      lineSmooth: options?.lineSmooth || false,
-      stack: options?.stack || false,
-      percentStack: options?.percentStack || false,
+      lineSmooth: Boolean(options?.lineSmooth),
+      stack: Boolean(options?.stack),
+      percentStack: Boolean(options?.percentStack),
+      importedStyle,
     });
 
     if (option) {
-      chartInstance.current.setOption(option, true);
+      instance.setOption(option, true);
     }
-  }, [type, data, themeColors, textColor, lineColor, options, importedStyle]);
+  }, [type, data, palette, textColor, lineColor, options, importedStyle]);
 
   useEffect(() => {
-    updateOptionRef.current = updateOption;
-  }, [updateOption]);
+    applyOptionRef.current = applyOption;
+  }, [applyOption]);
 
   useEffect(() => {
-    let mounted = true;
+    let active = true;
 
     void loadChartRuntime()
       .then((echarts) => {
-        if (!mounted || !chartRef.current) return;
+        const host = containerRef.current;
+        if (!active || !host) return;
 
-        const chartElement = chartRef.current;
-        const chart = echarts.init(chartElement, null, { renderer: 'svg' });
-        chartInstance.current = chart;
+        const instance = echarts.init(host, null, { renderer: 'svg' });
+        instanceRef.current = instance;
+
         if (isWebKitEngine(globalThis.navigator?.userAgent)) {
-          // WebKit does not repaint a series clipped by an animated clip path
-          // (see clipRepaint.ts). `rendered` fires after every painted frame,
-          // so the clipped series shows as it would elsewhere, on first
-          // render, re-render and resize alike.
-          chart.on('rendered', () => repaintClipPaths(chartElement));
+          // WebKit requires a clip-path attribute refresh after each rendered
+          // frame so animated SVG clips reveal line and area series reliably.
+          instance.on('rendered', () => repaintClipPaths(host));
         }
-        setChartState('ready');
-        updateOptionRef.current();
 
-        const resizeObserver = new ResizeObserver(() => {
-          chartInstance.current?.resize();
+        setStatus('ready');
+        applyOptionRef.current();
+
+        const observer = new ResizeObserver(() => {
+          instanceRef.current?.resize();
         });
-        resizeObserver.observe(chartRef.current);
-        resizeObserverRef.current = resizeObserver;
+        observer.observe(host);
+        observerRef.current = observer;
       })
       .catch(() => {
-        if (mounted) setChartState('error');
+        if (active) setStatus('error');
       });
 
     return () => {
-      mounted = false;
-      resizeObserverRef.current?.disconnect();
-      resizeObserverRef.current = null;
-      chartInstance.current?.dispose();
-      chartInstance.current = null;
+      active = false;
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      instanceRef.current?.dispose();
+      instanceRef.current = null;
     };
-    // The runtime and ECharts instance are initialized once per mounted chart.
-    // Option changes are applied by the effect below without re-initializing.
   }, []);
 
   useEffect(() => {
-    updateOption();
-  }, [updateOption]);
+    applyOption();
+  }, [applyOption]);
 
   return (
     <div
-      ref={chartRef}
+      ref={containerRef}
       className="chart"
-      data-chart-state={chartState}
-      aria-busy={chartState === 'loading'}
+      data-chart-state={status}
+      aria-busy={status === 'loading'}
       style={{ width: '100%', height: '100%' }}
     />
   );

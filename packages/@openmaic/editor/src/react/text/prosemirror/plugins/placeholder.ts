@@ -1,23 +1,23 @@
+import type { Node } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
-import type { Node } from 'prosemirror-model';
 
-const isEmptyParagraph = (node: Node) => {
+function isEmptyParagraphNode(node: Node): boolean {
   return node.type.name === 'paragraph' && node.nodeSize === 2;
-};
+}
 
-export const placeholderPlugin = (placeholder: string) => {
+export function placeholderPlugin(placeholder: string): Plugin {
   return new Plugin({
     props: {
       decorations(state) {
         const { $from } = state.selection;
-        if (isEmptyParagraph($from.parent)) {
-          const decoration = Decoration.node($from.before(), $from.after(), {
-            'data-placeholder': placeholder,
-          });
-          return DecorationSet.create(state.doc, [decoration]);
-        }
+        if (!isEmptyParagraphNode($from.parent)) return undefined;
+
+        const nodeDecoration = Decoration.node($from.before(), $from.after(), {
+          'data-placeholder': placeholder,
+        });
+        return DecorationSet.create(state.doc, [nodeDecoration]);
       },
     },
   });
-};
+}

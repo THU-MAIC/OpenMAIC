@@ -19,6 +19,7 @@ import { skippedVideos } from '@/lib/video-export-app/skipped-videos';
 import { slideFontFiles } from '@/lib/video-export-app/slide-fonts';
 import { slideFillImages } from '@/lib/media/slide-media-slots';
 import { sourceDeps, type VideoSource } from '@/lib/video-export-app/source';
+import { IMPORT_PACKAGE_MAX_BYTES } from '@/runtime/contract/schema/imports';
 import { courseFiles, fileParts, inlineFile, type CourseFile } from './files';
 import { interactivePages } from './interactive';
 import { nothing } from './errors';
@@ -129,6 +130,12 @@ async function prepare(context: ExportContext, course: Awaited<ReturnType<typeof
   return { source, files, missing };
 }
 
+/**
+ * Align with the 1 GiB course package limit, reserving 4 KiB for multipart
+ * framing under the render service upload limit.
+ */
+export const VIDEO_PACKAGE_MAX_BYTES = IMPORT_PACKAGE_MAX_BYTES - 4096;
+
 export async function* videoPackage(context: ExportContext, openFiles = courseFiles): ExportFile {
   const course = await openFiles(context);
   const pages = interactivePages(context.ownerId, context.signal, true);
@@ -145,9 +152,7 @@ export async function* videoPackage(context: ExportContext, openFiles = courseFi
       };
     });
     context.signal.throwIfAborted();
-    // Allow space for the manifest, fonts and ZIP headers alongside two 150 MiB clips.
-    // Reserve 4 KiB for multipart framing under the render service upload limit.
-    const zip = new StoredZipWriter(320 * 1024 * 1024 - 4096);
+    const zip = new StoredZipWriter(VIDEO_PACKAGE_MAX_BYTES);
     yield* zip.file('source.json', Buffer.from(JSON.stringify(source)));
     for (const [path, file] of files) {
       context.signal.throwIfAborted();

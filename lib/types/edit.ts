@@ -1,111 +1,29 @@
 import type { ShapePoolItem } from '@/configs/shapes';
 import type { LinePoolItem } from '@/configs/lines';
-import type {
-  ImageClipDataRange,
-  PPTElementOutline,
-  PPTElementShadow,
-  Gradient,
-} from '@openmaic/dsl';
+import type { Gradient, PPTElementOutline, PPTElementShadow } from '@openmaic/dsl';
 
-export enum ElementOrderCommands {
-  UP = 'up',
-  DOWN = 'down',
-  TOP = 'top',
-  BOTTOM = 'bottom',
-}
-
-export enum ElementAlignCommands {
-  TOP = 'top',
-  BOTTOM = 'bottom',
-  LEFT = 'left',
-  RIGHT = 'right',
-  VERTICAL = 'vertical',
-  HORIZONTAL = 'horizontal',
-  CENTER = 'center',
-}
-
-export const enum OperateBorderLines {
-  T = 'top',
-  B = 'bottom',
-  L = 'left',
-  R = 'right',
-}
-
-export const enum OperateResizeHandlers {
-  LEFT_TOP = 'left-top',
-  TOP = 'top',
-  RIGHT_TOP = 'right-top',
-  LEFT = 'left',
-  RIGHT = 'right',
-  LEFT_BOTTOM = 'left-bottom',
-  BOTTOM = 'bottom',
-  RIGHT_BOTTOM = 'right-bottom',
-}
-
-export const enum OperateLineHandlers {
-  START = 'start',
-  END = 'end',
-  C = 'ctrl',
-  C1 = 'ctrl1',
-  C2 = 'ctrl2',
-}
-
-export interface AlignmentLineAxis {
-  x: number;
-  y: number;
-}
-
-export interface AlignmentLineProps {
-  type: 'vertical' | 'horizontal';
-  axis: AlignmentLineAxis;
-  length: number;
-}
-
-export interface MultiSelectRange {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-}
-
-export interface ImageClipedEmitData {
-  range: ImageClipDataRange;
-  position: {
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  };
-}
-
-export interface CreateElementSelectionData {
-  start: [number, number];
-  end: [number, number];
-}
-
-export interface CreateCustomShapeData {
-  start: [number, number];
-  end: [number, number];
-  path: string;
-  viewBox: [number, number];
-  fill?: string;
-  outline?: PPTElementOutline;
-}
-
+/** Pending text element waiting for draw-to-insert placement on the slide canvas. */
 export interface CreatingTextElement {
   type: 'text';
   vertical?: boolean;
 }
+
+/** Pending shape element waiting for draw-to-insert placement on the slide canvas. */
 export interface CreatingShapeElement {
   type: 'shape';
   data: ShapePoolItem;
 }
+
+/** Pending line/connector element waiting for draw-to-insert placement on the slide canvas. */
 export interface CreatingLineElement {
   type: 'line';
   data: LinePoolItem;
 }
+
+/** Discriminated union for interactive canvas element creation modes. */
 export type CreatingElement = CreatingTextElement | CreatingShapeElement | CreatingLineElement;
 
+/** Style keys copied by the text format painter. */
 export type TextFormatPainterKeys =
   | 'bold'
   | 'em'
@@ -117,6 +35,7 @@ export type TextFormatPainterKeys =
   | 'fontname'
   | 'align';
 
+/** Active text formatting brush state. */
 export interface TextFormatPainter {
   keep: boolean;
   bold?: boolean;
@@ -130,6 +49,7 @@ export interface TextFormatPainter {
   align?: 'left' | 'right' | 'center';
 }
 
+/** Active shape formatting brush state. */
 export interface ShapeFormatPainter {
   keep: boolean;
   fill?: string;

@@ -268,6 +268,8 @@ const fileSchema = z
     lock: lockSchema.optional(),
     /** Whether users may add providers, keys and token plans of their own (default true). */
     allowUserKeys: z.boolean().optional(),
+    /** Whether users may connect built-in account-based plans such as Olive or ChatGPT Plan (default true). */
+    allowAccountPlans: z.boolean().optional(),
     // Never accepted: reported with the key that replaced it.
     policy: z
       .never({

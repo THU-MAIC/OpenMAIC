@@ -1,122 +1,94 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { createSemaphore, lazyBoundedMap, mapWithConcurrency } from '@/lib/utils/concurrency';
 
-import { lazyBoundedMap, mapWithConcurrency } from '@/lib/utils/concurrency';
-
-const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
-
-describe('mapWithConcurrency', () => {
-  it('returns results in input order regardless of completion order', async () => {
-    // Later items resolve first, but results must stay aligned with input.
-    const out = await mapWithConcurrency([30, 10, 20], 3, async (ms, i) => {
-      await tick(ms);
+it.each([
+  [2, 2],
+  [0, 1],
+  [-3, 1],
+  [2.9, 2],
+  [NaN, 1],
+  [-Infinity, 1],
+  [Infinity, 5],
+])('grants FIFO slots for capacity %s', async (limit, peak) => {
+  const semaphore = createSemaphore(limit);
+  const starts: number[] = [];
+  const gates = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+  const tasks = gates.map(({ promise }, i) =>
+    semaphore.run(async () => {
+      starts.push(i);
+      await promise;
       return i;
-    });
-    expect(out).toEqual([0, 1, 2]);
-  });
-
-  it('never runs more than `limit` workers at once', async () => {
-    let active = 0;
-    let peak = 0;
-    await mapWithConcurrency(
-      Array.from({ length: 9 }, (_, i) => i),
-      3,
-      async (n) => {
-        active += 1;
-        peak = Math.max(peak, active);
-        await tick();
-        active -= 1;
-        return n;
-      },
-    );
-    expect(peak).toBeLessThanOrEqual(3); // never exceeds the pool
-  });
-
-  it('clamps the limit to the item count (no over-spawn)', async () => {
-    let active = 0;
-    let peak = 0;
-    const out = await mapWithConcurrency([1, 2], 100, async (n) => {
-      active += 1;
-      peak = Math.max(peak, active);
-      await tick();
-      active -= 1;
-      return n;
-    });
-    expect(peak).toBeLessThanOrEqual(2);
-    expect(out).toEqual([1, 2]);
-  });
-
-  it('stops pulling new items once shouldContinue() turns false', async () => {
-    const processed: number[] = [];
-    let done = 0;
-    await mapWithConcurrency(
-      [1, 2, 3, 4, 5, 6],
-      1,
-      async (n) => {
-        processed.push(n);
-        done += 1;
-        return n;
-      },
-      { shouldContinue: () => done < 3 },
-    );
-    // limit 1 + stop after 3 ⇒ items 4–6 are never started.
-    expect(processed).toEqual([1, 2, 3]);
-  });
-
-  it('handles an empty list without spawning workers', async () => {
-    expect(await mapWithConcurrency([], 4, async (n) => n)).toEqual([]);
-  });
+    }),
+  );
+  for (let i = 0; i < tasks.length; i++) {
+    expect(starts).toEqual([0, 1, 2, 3, 4].slice(0, i + peak));
+    gates[i].resolve();
+    expect(await tasks[i]).toBe(i);
+  }
 });
-
-describe('lazyBoundedMap', () => {
-  it('returns promises immediately and resolves them without a barrier', async () => {
-    const started: number[] = [];
-    const promises = lazyBoundedMap([0, 1, 2], 1, async (n) => {
-      started.push(n);
-      await tick();
-      return n * 10;
-    });
-    expect(promises).toHaveLength(3); // the array of promises exists synchronously
-    expect(await promises[0]).toBe(0); // the first resolves on its own…
-    expect(started.length).toBeLessThan(3); // …without forcing the last item to run (no barrier)
-    expect(await Promise.all(promises)).toEqual([0, 10, 20]); // order + values preserved
+it('releases after both thrown and rejected failures', async () => {
+  const semaphore = createSemaphore(1);
+  const error = new Error('failed');
+  const outcomes = await Promise.allSettled([
+    semaphore.run(() => Promise.reject(error)),
+    semaphore.run(() => {
+      throw error;
+    }),
+    semaphore.run(async () => 42),
+  ]);
+  expect(
+    outcomes.map((result) => (result.status === 'fulfilled' ? result.value : result.reason)),
+  ).toEqual([error, error, 42]);
+});
+it('exposes independent handles before the first worker finishes', async () => {
+  const gate = Promise.withResolvers<void>();
+  const work = vi.fn(async (x: string, i: number) => {
+    if (!i) await gate.promise;
+    return i + x;
   });
-
-  it('caps in-flight work at `limit`', async () => {
-    let active = 0;
-    let peak = 0;
-    await Promise.all(
-      lazyBoundedMap(
-        Array.from({ length: 8 }, (_, i) => i),
-        3,
-        async (n) => {
-          active += 1;
-          peak = Math.max(peak, active);
-          await tick();
-          active -= 1;
-          return n;
-        },
-      ),
-    );
-    expect(peak).toBeLessThanOrEqual(3);
-    expect(peak).toBeGreaterThan(1);
+  expect(lazyBoundedMap([], 2, work)).toEqual([]);
+  expect(work).not.toHaveBeenCalled();
+  const jobs = lazyBoundedMap(['a', 'b', 'c', 'd'], 2, work);
+  expect(jobs).toHaveLength(4);
+  expect(await jobs[3]).toBe('3d');
+  gate.resolve();
+  expect(await Promise.all(jobs)).toEqual(['0a', '1b', '2c', '3d']);
+});
+it('checks cancellation on admission and drains skipped work', async () => {
+  const abort = new AbortController();
+  const work = vi.fn(async (i: number) => {
+    await Promise.resolve();
+    if (!i) abort.abort();
+    return i;
   });
-
-  it('skips items via shouldContinue without running fn', async () => {
-    const ran: number[] = [];
-    let done = 0;
-    const out = await Promise.all(
-      lazyBoundedMap(
-        [1, 2, 3, 4, 5],
-        1,
-        async (n) => {
-          ran.push(n);
-          done += 1;
-          return n;
-        },
-        { shouldContinue: () => done < 2 },
-      ),
-    );
-    expect(ran).toEqual([1, 2]); // fn ran only twice
-    expect(out).toEqual([1, 2, undefined, undefined, undefined]); // skipped → undefined
+  expect(
+    await mapWithConcurrency([0, 1, 2, 3, 4], 2, work, {
+      shouldContinue: () => !abort.signal.aborted,
+    }),
+  ).toEqual([0, 1, undefined, undefined, undefined]);
+  expect(work).toHaveBeenCalledTimes(2);
+});
+it('isolates a failed item and rejects the barrier with its original error', async () => {
+  const error = new Error('item');
+  const work = async (i: number) => {
+    if (i === 1) throw error;
+    return i;
+  };
+  const jobs = lazyBoundedMap([0, 1, 2, 3], 2, work);
+  expect(await Promise.all(jobs.map((job) => job.catch((reason) => reason)))).toEqual([
+    0,
+    error,
+    2,
+    3,
+  ]);
+  await expect(mapWithConcurrency([0, 1, 2, 3], 2, work)).rejects.toBe(error);
+});
+it('keeps the input order even when the limit exceeds the input size', async () => {
+  const gate = Promise.withResolvers<void>();
+  const result = await mapWithConcurrency(['a', 'b', 'c'], 100, async (x, i) => {
+    if (i === 2) gate.resolve();
+    await gate.promise;
+    return i + ':' + x;
   });
+  expect(result).toEqual(['0:a', '1:b', '2:c']);
 });

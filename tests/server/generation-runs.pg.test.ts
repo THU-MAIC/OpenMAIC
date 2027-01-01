@@ -1235,6 +1235,92 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect((await eventTypes(run.id)).slice(-2)).toEqual(['ended', 'state']);
   });
 
+  describe('scene concurrency', () => {
+    function plan(count: number) {
+      return Array.from({ length: count }, (_, index) => ({
+        ...OUTLINES[0],
+        id: 'item' + index,
+        order: index + 1,
+      }));
+    }
+    it.each([
+      [0, 5],
+      [1, 5],
+      [3, 2],
+    ])(
+      'processes content and actions in sequence with limit %i and %i scenes',
+      async (limit, count) => {
+        const outlines = plan(count);
+        const order: string[] = [];
+        const base = fakeServices().services;
+        const { services } = fakeServices({
+          parallelSceneConcurrency: () => limit,
+          outline: async (...args) => ({ ...(await base.outline(...args)), outlines }),
+          sceneContent: async (...args) => {
+            order.push('content ' + args[1].outline.id);
+            return base.sceneContent(...args);
+          },
+          sceneActions: async (...args) => {
+            order.push('actions ' + args[1].outline.id);
+            return base.sceneActions(...args);
+          },
+        });
+        const run = await start(runInput({ outlineReview: 'auto' }));
+        expect(await drive(run.id, services)).toBe('completed');
+        expect(order).toEqual(outlines.flatMap(({ id }) => ['content ' + id, 'actions ' + id]));
+      },
+    );
+
+    it('waits for parallel allocations before releasing clips after a refusal', async () => {
+      const base = fakeServices().services;
+      let started = 0;
+      const allocated: string[] = [];
+      const { services, calls } = fakeServices({
+        parallelSceneConcurrency: () => 3,
+        sceneActions: async (...args) => {
+          const result = await base.sceneActions(...args);
+          result.scene.actions = Array.from({ length: 4 }, (_, i) => ({
+            id: 'line' + i,
+            type: 'speech' as const,
+            text: 'Clip ' + i,
+          }));
+          return result;
+        },
+        narrateClip: async (...args) => {
+          if (++started === 2) throw new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409);
+          const id = await base.narrateClip(...args);
+          if (id) allocated.push(id);
+          return id;
+        },
+      });
+      const run = await start(runInput({ outlineReview: 'auto' }));
+      expect(await drive(run.id, services)).toBe('paused');
+      expect(allocated).toHaveLength(3);
+      expect(calls.releasedClips.sort()).toEqual(allocated.sort());
+    });
+
+    it('drains queued scenes without starting them on abort', async () => {
+      const base = fakeServices().services;
+      const controller = new AbortController();
+      const started: string[] = [];
+      const { services } = fakeServices({
+        parallelSceneConcurrency: () => 3,
+        outline: async (...args) => ({ ...(await base.outline(...args)), outlines: plan(6) }),
+        sceneContent: async (...args) => {
+          started.push(args[1].outline.id);
+          if (started.length === 4) controller.abort();
+          return base.sceneContent(...args);
+        },
+      });
+      const run = await start(runInput({ outlineReview: 'auto' }));
+      const claimed = await claim(run.id);
+      expect(await executeGenerationRun(claimed!, { services, signal: controller.signal })).toBe(
+        'interrupted',
+      );
+      expect(started).toEqual(['item0', 'item1', 'item2', 'item3']);
+    });
+  });
+
   it('generates later scenes ahead with a parallel concurrency, and consumes them in order', async () => {
     const order: string[] = [];
     const base = fakeServices({ research: async () => null });

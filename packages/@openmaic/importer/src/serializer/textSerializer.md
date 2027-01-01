@@ -1,6 +1,6 @@
 # textSerializer.ts 说明
 
-本文说明 `src/serializer/textSerializer.ts` 的职责、与参考实现 `pptx-renderer-main/src/renderer/TextRenderer.ts` 的对应关系，以及输出如何进入 pptxtojson / PPTist 的数据模型。
+本文说明 `src/serializer/textSerializer.ts` 的职责、与参考实现 `pptx-renderer-main/src/renderer/TextRenderer.ts` 的对应关系，以及输出如何进入结构化幻灯片数据模型。
 
 ## 定位
 

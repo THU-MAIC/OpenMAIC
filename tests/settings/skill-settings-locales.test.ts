@@ -30,22 +30,12 @@ const locales = {
 // The copy the settings Skills section renders through `t('settings.skills.*')`.
 const KEYS = [
   'settings.skills.nav',
-  'settings.skills.title',
-  'settings.skills.description',
   'settings.skills.mySkills',
-  'settings.skills.builtinSkills',
-  'settings.skills.emptyMySkills',
-  'settings.skills.emptyBuiltinSkills',
   'settings.skills.listFailed',
   'settings.skills.retry',
-  'settings.skills.badgeBuiltin',
-  'settings.skills.badgeOwner',
-  'settings.skills.badgeConstraints',
-  'settings.skills.details',
   'settings.skills.download',
   'settings.skills.detailFailed',
   'settings.skills.contentLabel',
-  'settings.skills.builtinDetailNote',
   'settings.skills.upload',
   'settings.skills.uploading',
   'settings.skills.uploadFailed',
@@ -54,6 +44,12 @@ const KEYS = [
   'settings.skills.deleteTitle',
   'settings.skills.deleteConfirm',
   'settings.skills.deleteFailed',
+  'settings.skills.command',
+  'settings.skills.groups.teaching',
+  'settings.skills.groups.course',
+  'settings.skills.groups.style',
+  'settings.skills.groups.research',
+  'settings.skills.groups.making',
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- locale JSON traversal

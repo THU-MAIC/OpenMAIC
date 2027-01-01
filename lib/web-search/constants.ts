@@ -65,22 +65,6 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     endpointPath: '/v1/web-search',
     icon: '/logos/bocha.png',
   },
-  brave: {
-    id: 'brave',
-    name: 'Brave Search',
-    requiresApiKey: false,
-    defaultBaseUrl: 'https://search.brave.com',
-    endpointPath: '/search',
-    icon: '/logos/brave.png',
-  },
-  baidu: {
-    id: 'baidu',
-    name: 'Baidu',
-    requiresApiKey: true,
-    defaultBaseUrl: 'https://qianfan.baidubce.com',
-    endpointPath: '/v2/ai_search/web_search',
-    icon: '/logos/baidu.png',
-  },
   claude: {
     id: 'claude',
     name: 'Claude',

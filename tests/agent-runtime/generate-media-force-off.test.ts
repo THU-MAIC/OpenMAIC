@@ -25,7 +25,6 @@ const CAP_ENV_PREFIXES = [
   'IMAGE_QWEN_IMAGE',
   'IMAGE_NANO_BANANA',
   'IMAGE_MINIMAX',
-  'IMAGE_GROK',
   'IMAGE_LEMONADE',
   'IMAGE_COMFYUI',
   'VIDEO_SEEDANCE',
@@ -33,8 +32,6 @@ const CAP_ENV_PREFIXES = [
   'VIDEO_VEO',
   'VIDEO_SORA',
   'VIDEO_MINIMAX',
-  'VIDEO_GROK',
-  'VIDEO_HAPPYHORSE',
 ];
 
 function clearCapabilityEnv() {
@@ -106,20 +103,20 @@ describe('agent media tool force-off defense in depth (#665)', () => {
   });
 
   it('video: rejects a force-disabled provider at the call boundary even when the listing omits the flag', async () => {
-    vi.stubEnv('VIDEO_GROK_API_KEY', 'xai-video');
-    vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
+    vi.stubEnv('VIDEO_KLING_API_KEY', 'kling-video');
+    vi.stubEnv('VIDEO_KLING_ENABLED', 'false');
     const { buildGenerateVideoTool } = await import('@/lib/server/agent-runtime/generate-video');
 
     const tool = buildGenerateVideoTool({
       sessionId: 'session-owner',
       // The injected listing does NOT mark the provider disabled — the real
       // server force-off set must still stop the call.
-      getConfiguredVideoProviders: () => ({ 'grok-video': { models: ['grok-imagine-video'] } }),
+      getConfiguredVideoProviders: () => ({ kling: { models: ['kling-v2-6'] } }),
       resolveVideoProviderConfig: () => ({
-        providerId: 'grok-video',
-        apiKey: 'xai-video',
-        baseUrl: 'https://api.x.ai/v1',
-        model: 'grok-imagine-video',
+        providerId: 'kling',
+        apiKey: 'kling-video',
+        baseUrl: 'https://api-beijing.klingai.com',
+        model: 'kling-v2-6',
       }),
       startVideo: mocks.startVideo,
     });
@@ -137,8 +134,8 @@ describe('agent media tool force-off defense in depth (#665)', () => {
   });
 
   it('video: the capability gate excludes a force-disabled provider from registration', async () => {
-    vi.stubEnv('VIDEO_GROK_API_KEY', 'xai-video');
-    vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
+    vi.stubEnv('VIDEO_KLING_API_KEY', 'kling-video');
+    vi.stubEnv('VIDEO_KLING_ENABLED', 'false');
     const { hasConfiguredVideoGeneration } =
       await import('@/lib/server/agent-runtime/generate-video');
 

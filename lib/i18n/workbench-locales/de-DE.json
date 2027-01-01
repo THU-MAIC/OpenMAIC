@@ -155,7 +155,6 @@
       "stage-design": "Klassendesign",
       "style-clone": "Deck-Stil klonen",
       "teacher-style-clone": "Lehrstil",
-      "vocational": "Berufliche Ausbildung",
       "workshop-style": "Interaktiver Workshop"
     },
     "description": {
@@ -185,7 +184,6 @@
       "style-clone": "Übernimm die Layouts einer Beispielpräsentation.",
       "teacher-style-clone": "Nutze Aufnahmen oder Notizen als Vorlage für den Lehrstil.",
       "understanding-by-design": "Lege zuerst Lernziele fest, dann Prüfungen und Aktivitäten.",
-      "vocational": "Übe Arbeitsabläufe Schritt für Schritt und prüfe die Sicherheit.",
       "workshop-style": "Leite Lernende bei kurzen praktischen Übungen an."
     }
   },

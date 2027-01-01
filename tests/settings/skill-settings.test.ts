@@ -11,8 +11,8 @@
  *     registry's `source`, and the owner group shows its empty state when the
  *     owner has no skills;
  *  4. the detail view loads a user skill's body from the owner-scoped detail
- *     operation (`GET /api/v1/skills/:id`) and never fires that request for a
- *     built-in skill (it only serves user skills).
+ *     operation (`GET /api/v1/skills/:id`), which only serves user skills; a
+ *     built-in skill's text is the SKILL.md of its zip.
  *
  * The registry and the i18n hook are mocked; the dialog primitives render for
  * real so the detail view's fetch behavior is exercised through the actual
@@ -20,6 +20,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import JSZip from 'jszip';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -116,31 +117,33 @@ async function flush() {
 }
 
 describe('the skills list renders from the API shape', () => {
-  it('renders a row per skill with the display name, the English id, and the description', () => {
+  it('renders a row per skill with the display name and description, and shows the command on detail', () => {
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
 
-    const myRow = host.querySelector('[data-testid="skill-settings-row-my-demo"]');
+    const myRow = host.querySelector<HTMLButtonElement>(
+      '[data-testid="skill-settings-row-my-demo"]',
+    );
     expect(myRow).not.toBeNull();
     expect(myRow!.textContent).toContain('My demo skill');
-    expect(myRow!.textContent).toContain('/my-demo');
     expect(myRow!.textContent).toContain('A skill the owner created from chat history.');
 
-    const builtinRow = host.querySelector('[data-testid="skill-settings-row-stage-design"]');
+    const builtinRow = host.querySelector<HTMLButtonElement>(
+      '[data-testid="skill-settings-row-stage-design"]',
+    );
     expect(builtinRow).not.toBeNull();
     expect(builtinRow!.textContent).toContain('Classroom design');
-    expect(builtinRow!.textContent).toContain('/stage-design');
     expect(builtinRow!.textContent).toContain('Plan the steps of a lesson.');
   });
 
-  it('shows the owner and built-in groups, each under its own heading', () => {
+  it('shows the owner group and categorized built-in groups under their headings', () => {
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
 
     expect(host.querySelector('[data-testid="skill-settings-my-group"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="skill-settings-builtin-group"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="skill-settings-group-making"]')).not.toBeNull();
     expect(host.textContent).toContain('settings.skills.mySkills');
-    expect(host.textContent).toContain('settings.skills.builtinSkills');
+    expect(host.textContent).toContain('settings.skills.groups.making');
   });
 
   it('renders the loading state from the registry snapshot', () => {
@@ -164,10 +167,18 @@ describe('the skills list renders from the API shape', () => {
 });
 
 describe('the download action targets the export route', () => {
-  it('renders each row download as a real anchor to its content', () => {
+  it('renders each skill detail download as a real anchor to its content', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ id: 'usk_1', content: '# Demo' })),
+    );
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
 
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="skill-settings-row-my-demo"]')!.click(),
+    );
+    await flush();
     const userDownload = host.querySelector<HTMLAnchorElement>(
       '[data-testid="skill-settings-download-my-demo"]',
     );
@@ -175,6 +186,16 @@ describe('the download action targets the export route', () => {
     expect(userDownload!.getAttribute('href')).toBe('/api/v1/skills/usk_1/content');
     expect(userDownload!.getAttribute('download')).toBe('my-demo-skill.zip');
 
+    // Return to list and open the built-in skill
+    const back = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="settings.serviceView.back"]',
+    );
+    await act(async () => back!.click());
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>('[data-testid="skill-settings-row-stage-design"]')!
+        .click(),
+    );
     const builtinDownload = host.querySelector<HTMLAnchorElement>(
       '[data-testid="skill-settings-download-stage-design"]',
     );
@@ -184,12 +205,12 @@ describe('the download action targets the export route', () => {
 });
 
 describe('owner-skill rows appear only for the owner', () => {
-  it('keeps owner rows in the owner group and built-in rows in the built-in group', () => {
+  it('keeps owner rows in the owner group and built-in rows in their category group', () => {
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
 
     const myGroup = host.querySelector('[data-testid="skill-settings-my-group"]');
-    const builtinGroup = host.querySelector('[data-testid="skill-settings-builtin-group"]');
+    const builtinGroup = host.querySelector('[data-testid="skill-settings-group-making"]');
     expect(myGroup!.querySelector('[data-testid="skill-settings-row-my-demo"]')).not.toBeNull();
     expect(myGroup!.querySelector('[data-testid="skill-settings-row-stage-design"]')).toBeNull();
     expect(
@@ -198,22 +219,29 @@ describe('owner-skill rows appear only for the owner', () => {
     expect(builtinGroup!.querySelector('[data-testid="skill-settings-row-my-demo"]')).toBeNull();
   });
 
-  it('shows the owner group empty state when the owner has no skills', () => {
+  it('omits the owner group when the owner has no skills', () => {
     mocks.registry.skills = [builtinSkill()];
     const host = mount();
 
-    const myGroup = host.querySelector('[data-testid="skill-settings-my-group"]');
-    expect(myGroup!.textContent).toContain('settings.skills.emptyMySkills');
-    expect(myGroup!.querySelector('[data-testid^="skill-settings-row-"]')).toBeNull();
+    expect(host.querySelector('[data-testid="skill-settings-my-group"]')).toBeNull();
   });
 });
 
 describe('owner skill controls', () => {
-  it('confirms deletion, deletes by id, and reads the list again', async () => {
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => receipt('usk_1'));
+  it('confirms deletion from the detail view, deletes by id, and reads the list again', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.endsWith('/delete')
+        ? receipt('usk_1')
+        : Response.json({ id: 'usk_1', content: '# Demo' }),
+    );
     vi.stubGlobal('fetch', fetchMock);
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
+
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="skill-settings-row-my-demo"]')!.click(),
+    );
+    await flush();
 
     const remove = host.querySelector<HTMLButtonElement>(
       '[data-testid="skill-settings-delete-my-demo"]',
@@ -230,9 +258,9 @@ describe('owner skill controls', () => {
     await act(async () => confirm!.click());
     await flush();
 
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('/api/v1/skills/usk_1/delete');
-    expect(init).toMatchObject({ method: 'POST' });
+    const deleteCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/skills/usk_1/delete');
+    expect(deleteCall).toBeDefined();
+    expect(deleteCall![1]).toMatchObject({ method: 'POST' });
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="skill-settings-row-my-demo"]')).toBeNull();
   });
@@ -302,44 +330,84 @@ describe('the detail view', () => {
     mocks.registry.skills = [userSkill()];
     const host = mount();
 
-    const details = host.querySelector<HTMLButtonElement>(
-      '[data-testid="skill-settings-details-my-demo"]',
-    );
-    expect(details).not.toBeNull();
-    await act(async () => details!.click());
+    const row = host.querySelector<HTMLButtonElement>('[data-testid="skill-settings-row-my-demo"]');
+    expect(row).not.toBeNull();
+    await act(async () => row!.click());
     await flush();
 
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/skills/usk_1');
-    const dialog = document.body.querySelector('[data-testid="skill-settings-detail-dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog!.textContent).toContain(content);
-    expect(dialog!.querySelector('[data-testid="skill-settings-detail-content"]')).not.toBeNull();
-    // Download stays available in the detail view too.
-    const download = dialog!.querySelector<HTMLAnchorElement>(
+    const detail = host.querySelector('[data-testid="skill-settings-detail"]');
+    expect(detail).not.toBeNull();
+    expect(detail!.textContent).toContain('/my-demo');
+    await vi.waitFor(async () => {
+      await flush();
+      expect(
+        detail!.querySelector('[data-testid="skill-settings-detail-content"]')?.textContent,
+      ).toContain('Full SKILL.md body.');
+    });
+    const download = host.querySelector<HTMLAnchorElement>(
       '[data-testid="skill-settings-download-my-demo"]',
     );
     expect(download!.getAttribute('href')).toBe('/api/v1/skills/usk_1/content');
   });
 
-  it('never fetches the detail route for a built-in skill', async () => {
-    const fetchMock = vi.fn();
+  it('reads a built-in skill from its zip, never from the detail route', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'stage-design/SKILL.md',
+      '---\nname: stage-design\ntitle: Classroom design\n---\n\n# Classroom design\n\nPlan first.\n',
+    );
+    const bytes = await zip.generateAsync({ type: 'arraybuffer' });
+    const fetchMock = vi.fn(async (_url: string) => new Response(bytes));
     vi.stubGlobal('fetch', fetchMock);
 
     mocks.registry.skills = [builtinSkill()];
     const host = mount();
-
-    const details = host.querySelector<HTMLButtonElement>(
-      '[data-testid="skill-settings-details-stage-design"]',
+    const row = host.querySelector<HTMLButtonElement>(
+      '[data-testid="skill-settings-row-stage-design"]',
     );
-    await act(async () => details!.click());
-    await flush();
+    expect(row!.textContent).toContain('/stage-design');
+    await act(async () => row!.click());
+    await vi.waitFor(async () => {
+      await flush();
+      expect(
+        host.querySelector('[data-testid="skill-settings-detail-content"]')?.textContent,
+      ).toContain('Plan first.');
+    });
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    const dialog = document.body.querySelector('[data-testid="skill-settings-detail-dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog!.textContent).toContain('Plan the steps of a lesson.');
-    expect(dialog!.querySelector('[data-testid="skill-settings-detail-note"]')).not.toBeNull();
-    expect(dialog!.querySelector('[data-testid="skill-settings-detail-content"]')).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/skills/stage-design/content',
+    ]);
+    const detail = host.querySelector('[data-testid="skill-settings-detail"]');
+    expect(detail!.textContent).toContain('Plan the steps of a lesson.');
+    expect(detail!.textContent).toContain('/stage-design');
+    // Neither the front matter nor a heading that repeats the title.
+    expect(detail!.textContent).not.toContain('name: stage-design');
+    expect(detail!.querySelectorAll('h1')).toHaveLength(0);
+  });
+
+  it('copies the command, also on a page without a clipboard', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ id: 'usk_1', content: '# Demo' })),
+    );
+    let copied = '';
+    document.execCommand = vi.fn(() => {
+      copied = document.querySelector('textarea')?.value ?? '';
+      return true;
+    });
+    mocks.registry.skills = [userSkill()];
+    const host = mount();
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="skill-settings-row-my-demo"]')!.click(),
+    );
+    await flush();
+    const copy = host.querySelector<HTMLButtonElement>('[data-testid="skill-settings-copy"]')!;
+    await act(async () => copy.click());
+    await flush();
+    expect(copied).toBe('/my-demo');
+    expect(copy.textContent).toBe('settings.unimported.keyCopied');
+    expect(document.querySelector('textarea')).toBeNull();
   });
 
   it('shows an error with retry when the detail request fails', async () => {
@@ -349,15 +417,13 @@ describe('the detail view', () => {
     mocks.registry.skills = [userSkill()];
     const host = mount();
 
-    const details = host.querySelector<HTMLButtonElement>(
-      '[data-testid="skill-settings-details-my-demo"]',
-    );
-    await act(async () => details!.click());
+    const row = host.querySelector<HTMLButtonElement>('[data-testid="skill-settings-row-my-demo"]');
+    await act(async () => row!.click());
     await flush();
 
-    const dialog = document.body.querySelector('[data-testid="skill-settings-detail-dialog"]');
-    expect(dialog!.querySelector('[data-testid="skill-settings-detail-error"]')).not.toBeNull();
-    expect(dialog!.querySelector('[data-testid="skill-settings-detail-retry"]')).not.toBeNull();
+    const detail = host.querySelector('[data-testid="skill-settings-detail"]');
+    expect(detail!.querySelector('[data-testid="skill-settings-detail-error"]')).not.toBeNull();
+    expect(detail!.querySelector('[data-testid="skill-settings-detail-retry"]')).not.toBeNull();
   });
 });
 
@@ -372,9 +438,7 @@ describe('the settings surface mounts the section', () => {
   it('renders SkillSettings when the skills section is active', () => {
     const dialog = read('components/settings/index.tsx');
     expect(dialog).toContain("import { SkillSettings } from './skill-settings'");
-    expect(dialog).toContain("{activeSection === 'skills' && <SkillSettings />}");
-    // The nav lists the sections as data.
+    expect(dialog).toContain("{active === 'skills' && <SkillSettings />}");
     expect(dialog).toContain("{ id: 'skills', icon: Sparkles, label: 'settings.skills.nav' }");
-    expect(dialog).toContain("t('settings.skills.title')");
   });
 });

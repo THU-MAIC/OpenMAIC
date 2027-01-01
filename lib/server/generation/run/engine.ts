@@ -217,10 +217,26 @@ const AGENT_AVATARS = [
 /** The preset agents a learner has before choosing any (the browser's settings default). */
 export const DEFAULT_PRESET_AGENT_IDS = ['default-1', 'default-2', 'default-3'];
 
-/** The topic a stage is named after until the outline names the course. */
-function topicFromRequirement(requirement: string): string {
-  const trimmed = requirement.trim();
-  return trimmed.length <= 500 ? trimmed : trimmed.substring(0, 500).trim() + '...';
+const FALLBACK_TOPIC_MAX = 60;
+
+/**
+ * The topic a stage is named after until the outline names the course. A
+ * pasted requirement can be paragraphs of Markdown; the fallback is a name,
+ * so it takes the first line that carries text, without its Markdown
+ * decoration, and caps it.
+ */
+export function topicFromRequirement(requirement: string): string {
+  const line = requirement
+    .split(/\r?\n/)
+    .map((raw) =>
+      raw.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '').replace(/[`*_~|]/g, ' '),
+    )
+    .map((text) => text.replace(/\s+/g, ' ').trim())
+    .find((text) => /[\p{L}\p{N}]/u.test(text));
+  if (!line) return '';
+  return line.length <= FALLBACK_TOPIC_MAX
+    ? line
+    : line.slice(0, FALLBACK_TOPIC_MAX - 3).trimEnd() + '...';
 }
 
 /** The learner profile line the actions step reads. */
@@ -237,7 +253,6 @@ export function runRequirements(input: GenerationRunInput, webSearch: boolean): 
     ...(input.learnerProfile?.bio ? { userBio: input.learnerProfile.bio } : {}),
     ...(webSearch ? { webSearch: true } : {}),
     ...(input.interactive ? { interactiveMode: true } : {}),
-    ...(input.taskEngine ? { taskEngineMode: true } : {}),
   };
 }
 
@@ -533,7 +548,7 @@ async function executeClaimedRun(
     sceneIndex: number,
     contentSignal: AbortSignal,
   ): Promise<SceneContentResult> => {
-    const { outlines, languageDirective, taskEngineMode } = outline();
+    const { outlines, languageDirective } = outline();
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
@@ -546,14 +561,9 @@ async function executeClaimedRun(
               ...materialImages(),
               agents: agents().agents.agents,
               languageDirective,
-              // The first scene is generated with the session's requirements;
-              // the classroom generates the rest with the task-engine flag only.
+              // The first scene is generated with the session's requirements.
               requirements:
-                sceneIndex === 0
-                  ? runRequirements(input, research?.webSearch === true)
-                  : taskEngineMode
-                    ? ({ taskEngineMode: true } as UserRequirements)
-                    : undefined,
+                sceneIndex === 0 ? runRequirements(input, research?.webSearch === true) : undefined,
             },
             { log, signal: callSignal },
           ),
@@ -1006,7 +1016,19 @@ async function executeClaimedRun(
     const scene: Scene = structuredClone(actions.scene) as Scene;
     const target = await services.narrationTarget(owner);
     if (!target) {
-      await appendScene(sceneIndex, stepId, scene);
+      const browserNative = (await services.isBrowserNativeNarration?.(owner)) ?? false;
+      const unvoiced = browserNative
+        ? 0
+        : (scene.actions ?? []).filter(
+            (action): action is SpeechAction =>
+              action.type === 'speech' && !!action.text?.trim() && !action.audioId?.trim(),
+          ).length;
+      if (unvoiced > 0) {
+        log.warn(
+          `run ${run.id}: ${stepId} left ${unvoiced} speech clip(s) unvoiced (no TTS target)`,
+        );
+      }
+      await appendScene(sceneIndex, stepId, scene, unvoiced);
       return;
     }
     scene.actions = splitLongSpeechActions(scene.actions || [], target.providerId);

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { learnerTurn } from '@/lib/runtime/learner-key';
 import { isPBLProjectV2, type PBLProjectV2, type PBLUiPhase } from '@/lib/pbl/v2/types';
 import {
@@ -92,6 +93,10 @@ export function createProjectClient(send: typeof fetch) {
   };
 }
 
+function studyFailure(error: unknown) {
+  return { code: error instanceof RuntimeApiError ? error.code : undefined };
+}
+
 function accessLost(error: unknown) {
   return error instanceof RuntimeApiError && [401, 403, 404, 409].includes(error.status);
 }
@@ -99,7 +104,8 @@ function accessLost(error: unknown) {
 const client = createProjectClient((url, init) => fetch(url, init));
 type Draft = Extract<PblStudyFrame, { type: 'observed' }>['draft'];
 interface ProjectControls {
-  act: (intent: Intent) => Promise<boolean>;
+  /** The submission dialog presents its own refusal while it holds the draft. */
+  act: (intent: Intent, onRefused?: (message: string) => void) => Promise<boolean>;
   busy: boolean;
   stream: StreamDisplayState | null;
   speaker: SimPhase;
@@ -126,8 +132,7 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
   const [study, setStudy] = useState<PblStudy>();
   const [draft, setDraft] = useState<Draft>();
   const [phase, setPhase] = useState<{ attempt: string; value: PBLUiPhase }>();
-  const [conflict, setConflict] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ code?: string }>();
   const [reconnect, setReconnect] = useState(0);
   const [sending, setSending] = useState(false);
   const lifetime = useRef<AbortController | null>(null);
@@ -138,7 +143,7 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
   if (!study && !sending && previewDesign !== design) {
     setPreviewDesign(design);
     setPreview(undefined);
-    setFailed(false);
+    setFailure(undefined);
   }
 
   function accept(next: PblStudy) {
@@ -160,11 +165,9 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
 
   const fail = useCallback(
     (error: unknown) => {
-      // Neither conflicting history can safely become the source of truth.
-      setConflict(error instanceof RuntimeApiError && error.code === 'PBL_HISTORY_CONFLICT');
       if (accessLost(error)) clearStudy();
       setPreview(undefined);
-      setFailed(true);
+      setFailure(studyFailure(error));
     },
     [clearStudy],
   );
@@ -177,7 +180,7 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
       if (signal.aborted) return;
       accept(snapshot);
       setPreview(undefined);
-      setFailed(false);
+      setFailure(undefined);
 
       async function follow() {
         while (!signal.aborted) {
@@ -206,8 +209,7 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
     lifetime.current = controller;
     const switchOwner = () => {
       clearStudy();
-      setFailed(false);
-      setConflict(false);
+      setFailure(undefined);
       setReconnect((x) => x + 1);
     };
     window.addEventListener('auth-change', switchOwner);
@@ -219,18 +221,18 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
         hasQueuedWholeDocumentChange(courseId) || hasUnsavedSceneEdit(courseId, sceneId);
       if (pending()) {
         await flushStageSave().catch(() => {
-          if (!signal.aborted) setFailed(true);
+          if (!signal.aborted) setFailure({});
         });
         if (signal.aborted) return;
         // A whole-course save can still be in flight outside the flush.
         // A failed write also stays queued for the editor's regular retry.
         if (pending()) {
-          if (!isStageWriteInFlight(courseId)) setFailed(true);
+          if (!isStageWriteInFlight(courseId)) setFailure({});
           stopWaiting = useStageStore.subscribe((state, previous) => {
             if (signal.aborted || state.stageSyncRequest === previous.stageSyncRequest) return;
             if (pending()) return;
             stopWaiting?.();
-            setFailed(false);
+            setFailure(undefined);
             setReconnect((x) => x + 1);
           });
           return;
@@ -256,7 +258,7 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
   const guided = study?.view.guided;
   const busy = !!study?.view.busy || sending;
   const turn = learnerTurn();
-  const act = async (intent: Intent) => {
+  const act: ProjectControls['act'] = async (intent, onRefused) => {
     if (turn !== learnerTurn()) return false;
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || busy || sendingRef.current) return false;
@@ -285,12 +287,14 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
       accepted = true;
       if (!signal.aborted) {
         if (intent.action === 'launch' || intent.action === 'reset') setPhase(undefined);
-        setFailed(false);
+        setFailure(undefined);
       }
     } catch (error) {
       if (!signal.aborted) {
-        if (current) setFailed(true);
-        else fail(error);
+        if (!current) fail(error);
+        else if (onRefused)
+          onRefused(errorText(t, studyFailure(error).code, 'sandbox.requestFailed'));
+        else setFailure(studyFailure(error));
       }
     } finally {
       if (current && !signal.aborted) {
@@ -329,12 +333,17 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
       />
     );
   }
+  const message =
+    failure &&
+    (failure.code === 'PBL_HISTORY_CONFLICT'
+      ? t('pbl.v2.guidedHistoryConflict')
+      : errorText(t, failure.code, 'sandbox.requestFailed'));
   if (!study || !guided || !isPBLProjectV2(guided.project))
     return (
       <div role="status" className="flex h-full items-center justify-center gap-3">
-        {failed ? (
+        {failure ? (
           <>
-            <span>{conflict ? t('pbl.v2.guidedHistoryConflict') : t('sandbox.requestFailed')}</span>
+            <span>{message}</span>
             <button type="button" onClick={() => setReconnect((x) => x + 1)}>
               {t('common.retry')}
             </button>
@@ -364,10 +373,10 @@ export function GuidedStudy({ courseId, sceneId, design, children }: Props) {
   const attempt = study.view.id + ':' + (project.runtimeResetEpoch ?? 0);
   const uiPhase =
     project.uiPhase !== 'hero' && phase?.attempt === attempt ? phase.value : project.uiPhase;
-  const error = failed && (
+  const error = failure && (
     <div role="alert" className="flex gap-2 bg-background p-2">
-      {t('sandbox.requestFailed')}
-      <button type="button" onClick={() => setFailed(false)}>
+      {message}
+      <button type="button" onClick={() => setFailure(undefined)}>
         {t('common.close')}
       </button>
     </div>

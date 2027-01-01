@@ -1,31 +1,24 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { X, Settings, Boxes, CreditCard, GraduationCap, Sparkles, BarChart3 } from 'lucide-react';
+import { X, Settings, Boxes, Sparkles } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useAgentRuntimeAvailable } from '@/lib/hooks/use-agent-runtime-available';
-import { settingsSections } from '@/lib/model-settings/shape';
+import { settingsShape } from '@/lib/model-settings/shape';
 import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
 import { cn } from '@/lib/utils';
-import { readSandboxSettings } from '@/components/sandbox/client';
-import { SandboxSettings } from './sandbox-settings';
 import { GeneralSettings } from './general-settings';
 import { SkillSettings } from './skill-settings';
-import { TokenPlanSettings } from './token-plan-settings';
-import { CourseModelMap } from './models';
 import {
   ModelServicesPanel,
+  SERVICE_TAB_LABELS,
   SERVICE_TABS,
-  SERVICE_TAB_DESCRIPTIONS,
-  TAB_CAPABILITY,
   type ServiceTab,
 } from './model-services';
 import { ServerSettingsGate } from './server-settings';
+import { SettingsDialogContext, type SettingsDialogHost } from './settings-dialog-context';
 import type { SettingsSection } from '@/lib/types/settings';
-
-export { SERVICE_TAB_LABELS, type ServiceTab } from './model-services';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -33,91 +26,103 @@ interface SettingsDialogProps {
   initialSection?: SettingsSection;
 }
 
-const NAV: { id: SettingsSection; icon: typeof Settings; label: string }[] = [
-  { id: 'token-plan', icon: CreditCard, label: 'settings.tokenPlan.nav' },
+/** The three pages: the workspace's models first, then the user's own. */
+type PaneId = 'model-services' | 'general' | 'skills';
+
+interface NavItem {
+  id: PaneId;
+  icon: typeof Settings;
+  label: string;
+}
+
+const NAV: NavItem[] = [
   { id: 'model-services', icon: Boxes, label: 'settings.modelServices.nav' },
-  { id: 'course-models', icon: GraduationCap, label: 'settings.courseModels.nav' },
+  { id: 'general', icon: Settings, label: 'settings.general' },
   { id: 'skills', icon: Sparkles, label: 'settings.skills.nav' },
-  { id: 'sandbox', icon: Boxes, label: 'sandbox.settings.title' },
-  { id: 'general', icon: Settings, label: 'settings.systemSettings' },
 ];
 
+/** Where a section an opener asked for lands: its page, and the capability to start on. */
+function paneFor(section: SettingsSection | undefined): {
+  pane: PaneId | undefined;
+  tab?: ServiceTab;
+} {
+  switch (section) {
+    case undefined:
+      return { pane: undefined };
+    case 'general':
+    case 'sandbox':
+      return { pane: 'general' };
+    case 'skills':
+      return { pane: 'skills' };
+    case 'providers':
+    case 'image':
+    case 'video':
+    case 'tts':
+    case 'asr':
+    case 'pdf':
+    case 'web-fetch':
+    case 'web-search':
+      return { pane: 'model-services', tab: section };
+    default:
+      // 'model-services', and the retired 'token-plan' and 'course-models'.
+      return { pane: 'model-services' };
+  }
+}
+
 /**
- * The settings dialog. Token Plan, Model Services and Course Model show the
- * workspace's model configuration: it lives on the server, and every change
- * is written there as it is made. Token Plan and Model Services are listed
- * only where they can change something (see `settingsSections`); Course
- * Model always is. Skills and General are the user's own.
+ * The settings dialog. Models and services shows the workspace's model
+ * configuration (on the server, written as it is made) and opens first;
+ * General holds the user's preferences, the usage and where course code runs;
+ * Skills is the agent runtime's, offered only once the server has it. A
+ * deployment whose model settings a user may not change lands on General.
  */
 export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsDialogProps) {
   const { t } = useI18n();
 
-  // Navigation
-  const [requestedSection, setActiveSection] = useState<SettingsSection>('token-plan');
-  // Skills are served by the agent runtime (without it the server refuses
-  // them), so the section is offered only once the server says the runtime is
+  // Skills are served by the agent runtime (`/api/agent/skills` 404s without
+  // it), so the section is offered only once the server says the runtime is
   // available. Until then — and on a deployment without it — the item is
-  // hidden, and a request to open it lands on the first section instead.
+  // hidden, and a request to open it lands on the landing page instead.
   const skillsAvailable = useAgentRuntimeAvailable();
-  const [sandboxSettingsAvailable, setSandboxSettingsAvailable] = useState(false);
+  const modelView = useModelSettingsView();
+  // Where a workspace that changes nothing lands: Models and services is read-only then.
+  const landing: PaneId =
+    modelView && settingsShape(modelView) === 'admin' ? 'general' : 'model-services';
+
+  const [requested, setRequested] = useState<PaneId | undefined>(undefined);
+  const [requestedTab, setRequestedTab] = useState<ServiceTab | undefined>(undefined);
+
+  const listed = (id: PaneId) => id !== 'skills' || skillsAvailable;
+  const candidates: (PaneId | undefined)[] = [requested, landing, 'general'];
+  const active: PaneId = candidates.find((id): id is PaneId => !!id && listed(id)) ?? 'general';
+
+  // Navigate when the dialog opens: to the section asked for, else to the landing page.
   useEffect(() => {
     if (!open) return;
-    let current = true;
-    // The same server-side deployment/admin gate protects both discovery and writes.
-    readSandboxSettings().then(
-      () => {
-        if (current) setSandboxSettingsAvailable(true);
-      },
-      () => {
-        if (current) setSandboxSettingsAvailable(false);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [open]);
-  // Until the model settings are read, every section is listed; each one
-  // shows its own loading state.
-  const modelView = useModelSettingsView();
-  const sections = modelView ? settingsSections(modelView) : null;
-  const serviceTabs = sections
-    ? SERVICE_TABS.filter((tab) => sections.modelServices.includes(TAB_CAPABILITY[tab]))
-    : SERVICE_TABS;
-  const listed = (id: SettingsSection) =>
-    id === 'sandbox'
-      ? sandboxSettingsAvailable
-      : id === 'skills'
-        ? skillsAvailable
-        : id === 'token-plan'
-          ? !sections || sections.tokenPlan
-          : id === 'model-services'
-            ? serviceTabs.length > 0
-            : true;
-  const nav = NAV.filter(({ id }) => listed(id));
-  // A section that is not listed (asked for, or the default) lands on the first one.
-  const activeSection = listed(requestedSection) ? requestedSection : nav[0].id;
-  // 「模型服务」分区内的服务 tab（沿用旧一级分区值）
-  const [requestedTab, setServiceTab] = useState<ServiceTab>('providers');
-  const serviceTab = serviceTabs.includes(requestedTab) ? requestedTab : serviceTabs[0];
-
-  // Navigate to initialSection when dialog opens
-  useEffect(() => {
-    if (open && initialSection) {
-      if (SERVICE_TABS.includes(initialSection as ServiceTab)) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- Sync service tab from legacy section value
-        setServiceTab(initialSection as ServiceTab);
-        setActiveSection('model-services');
-      } else {
-        setActiveSection(initialSection);
-      }
-    }
+    const target = paneFor(initialSection);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Sync the open section from the opener
+    setRequested(target.pane);
+    setRequestedTab(target.tab);
   }, [open, initialSection]);
 
-  // The Token Plan section puts its region switch in the header.
-  const [regionSlot, setRegionSlot] = useState<HTMLDivElement | null>(null);
+  // Escape goes to the open sub-view or panel first, and closes the settings after that.
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const escapes = useRef<(() => void)[]>([]);
+  const host = useMemo<SettingsDialogHost>(
+    () => ({
+      container,
+      onEscape: (handler) => {
+        escapes.current.push(handler);
+        return () => {
+          escapes.current = escapes.current.filter((entry) => entry !== handler);
+        };
+      },
+    }),
+    [container],
+  );
 
   // Resizable sidebar width
-  const [sidebarWidth, setSidebarWidth] = useState(192);
+  const [sidebarWidth, setSidebarWidth] = useState(176);
   const [isResizing, setIsResizing] = useState(false);
   const resizeRef = useRef<{
     startX: number;
@@ -140,7 +145,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
       if (!resizeRef.current) return;
       const { startX, startWidth } = resizeRef.current;
       const delta = e.clientX - startX;
-      const newWidth = Math.max(120, Math.min(360, startWidth + delta));
+      const newWidth = Math.max(160, Math.min(320, startWidth + delta));
       setSidebarWidth(newWidth);
     };
 
@@ -162,188 +167,95 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
     };
   }, [isResizing]);
 
-  // Get header content based on section
-  const getHeaderContent = () => {
-    switch (activeSection) {
-      case 'model-services':
-        return (
-          <div>
-            <h2 className="text-lg font-semibold">{t('settings.modelServices.nav')}</h2>
-            <p className="text-xs text-muted-foreground">
-              {t(SERVICE_TAB_DESCRIPTIONS[serviceTab])}
-            </p>
-          </div>
-        );
-      case 'course-models':
-        return <h2 className="text-lg font-semibold">{t('settings.courseModels.nav')}</h2>;
-      case 'sandbox':
-        return <h2 className="text-lg font-semibold">{t('sandbox.settings.title')}</h2>;
-      case 'general':
-        return <h2 className="text-lg font-semibold">{t('settings.systemSettings')}</h2>;
-      case 'skills':
-        return (
-          <>
-            <Sparkles className="h-6 w-6 text-muted-foreground" />
-            <h2 className="text-lg font-semibold">{t('settings.skills.title')}</h2>
-          </>
-        );
-      case 'token-plan':
-        return (
-          <div className="flex min-w-0 items-baseline gap-3">
-            <h2 className="shrink-0 text-lg font-semibold">{t('settings.tokenPlan.nav')}</h2>
-            {/* Beside the region switch on a narrow dialog there is no room for it. */}
-            <p className="hidden min-w-0 truncate text-xs text-muted-foreground lg:block">
-              {t('settings.tokenPlan.subtitle')}
-            </p>
-          </div>
-        );
-      default:
-        return null;
-    }
-  };
-
-  const fillsHeight = activeSection === 'model-services' || activeSection === 'course-models';
+  const navButton = ({ id, icon: Icon, label }: NavItem) => (
+    <button
+      key={id}
+      type="button"
+      data-testid={`settings-nav-${id}`}
+      aria-current={active === id ? 'page' : undefined}
+      onClick={() => {
+        setRequested(id);
+        setRequestedTab(undefined);
+      }}
+      className={cn(
+        'settings-focus settings-nav-link flex min-h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-start text-[length:var(--ui-nav-size)] font-medium leading-5 outline-none max-sm:whitespace-nowrap sm:w-full',
+        active === id && 'font-semibold',
+      )}
+    >
+      <Icon className="size-4 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden="true" />
+      <span className="min-w-0 break-words">{t(label)}</span>
+    </button>
+  );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="home-settings-dialog h-[85vh] p-0 gap-0 block max-sm:h-[100dvh] max-sm:max-w-none max-sm:rounded-none"
-        showCloseButton={false}
-      >
-        <DialogTitle className="sr-only">{t('settings.title')}</DialogTitle>
-        <DialogDescription className="sr-only">{t('settings.description')}</DialogDescription>
-        {/* Below `sm` the nav becomes a strip above the panel. */}
-        <div className="flex h-full flex-col overflow-hidden sm:flex-row">
-          {/* Left Sidebar - Navigation */}
-          <div
-            className="flex flex-shrink-0 gap-1 overflow-x-auto border-b bg-muted/30 p-2 sm:block sm:w-[var(--settings-nav-width)] sm:space-y-1 sm:overflow-visible sm:border-b-0 sm:p-3"
-            style={{ '--settings-nav-width': `${sidebarWidth}px` } as React.CSSProperties}
-          >
-            {nav.map(({ id, icon: Icon, label }) => (
-              <button
-                key={id}
-                data-testid={`settings-nav-${id}`}
-                onClick={() => setActiveSection(id)}
-                className={cn(
-                  'flex shrink-0 items-center gap-3 whitespace-nowrap px-3 py-2 text-sm rounded-lg transition-colors text-left min-w-0 sm:w-full sm:whitespace-normal',
-                  activeSection === id
-                    ? 'bg-primary/10 text-primary font-medium'
-                    : 'hover:bg-muted',
-                )}
+    <SettingsDialogContext.Provider value={host}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          ref={setContainer}
+          className="home-settings-dialog settings-skin block outline-none h-[min(584px,calc(100dvh-3rem))] max-w-[min(880px,calc(100vw-3rem))] gap-0 rounded-[14px] p-0 shadow-[0_30px_60px_-18px_rgba(17,17,26,0.28),0_10px_20px_-10px_rgba(17,17,26,0.12)] ring-1 ring-(--settings-line) max-sm:h-[100dvh] max-sm:max-w-none max-sm:rounded-none"
+          overlayClassName="bg-black/25"
+          showCloseButton={false}
+          // Focus the dialog itself: the first page of the list is not the one shown.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
+          onEscapeKeyDown={(event) => {
+            const handler = escapes.current.at(-1);
+            if (!handler) return;
+            event.preventDefault();
+            handler();
+          }}
+        >
+          <DialogTitle className="sr-only">{t('settings.title')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('settings.description')}</DialogDescription>
+          {/* Below `sm` the nav becomes a strip above the panel. */}
+          <div className="flex h-full flex-col overflow-hidden rounded-[inherit] sm:flex-row">
+            {/* The strip leaves the corner to the close button. */}
+            <div className="settings-nav relative shrink-0 max-sm:pr-14 sm:flex">
+              <nav
+                aria-label={t('settings.title')}
+                className="flex gap-1 overflow-x-auto p-2.5 sm:w-[var(--settings-nav-width)] sm:max-w-[30vw] sm:flex-col sm:overflow-y-auto sm:px-2.5 sm:py-4"
+                style={{ '--settings-nav-width': `${sidebarWidth}px` } as React.CSSProperties}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{t(label)}</span>
-              </button>
-            ))}
-          </div>
+                {NAV.filter(({ id }) => listed(id)).map(navButton)}
+              </nav>
+              {/* Drag the edge to resize. */}
+              <div
+                onMouseDown={(e) => handleResizeStart(e)}
+                className="absolute inset-y-0 -right-1 z-20 hidden w-2 cursor-col-resize sm:block"
+              />
+            </div>
 
-          {/* Sidebar resize handle */}
-          <div
-            onMouseDown={(e) => handleResizeStart(e)}
-            className="hidden flex-shrink-0 w-[5px] cursor-col-resize group sm:flex justify-center"
-          >
-            <div className="w-px h-full bg-border group-hover:bg-primary/50 transition-colors" />
-          </div>
-
-          {/* Right - Configuration Panel */}
-          <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-            {/* Header */}
+            {/* The page. A new one starts at its top. */}
             <div
-              className={cn(
-                'flex items-center justify-between gap-3 border-b p-4 sm:p-5',
-                activeSection === 'token-plan' && 'max-sm:flex-wrap',
-              )}
+              key={`${active}:${requestedTab ?? ''}`}
+              data-settings-scroll=""
+              className="min-h-0 min-w-0 flex-1 overflow-y-auto sm:[scrollbar-gutter:stable] sm:[--settings-corner:1.25rem]"
             >
-              <div className="flex items-center gap-3">{getHeaderContent()}</div>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                {activeSection === 'token-plan' && <div ref={setRegionSlot} />}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('common.close')}
-                  onClick={() => onOpenChange(false)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-
-            {/* Content */}
-            <div
-              className={cn(
-                // Token Plan packs two columns: a little less padding.
-                activeSection === 'token-plan' ? 'p-3 sm:p-4' : 'p-3 sm:p-5',
-                fillsHeight ? 'flex min-h-0 flex-1 flex-col pt-3' : 'flex-1 overflow-y-auto',
+              {active === 'general' && <GeneralSettings />}
+              {active === 'skills' && <SkillSettings />}
+              {active === 'model-services' && (
+                <ServerSettingsGate title={t('settings.modelServices.nav')}>
+                  {(view, apply) => (
+                    <ModelServicesPanel view={view} apply={apply} initialTab={requestedTab} />
+                  )}
+                </ServerSettingsGate>
               )}
+            </div>
+            <button
+              type="button"
+              className="settings-focus absolute end-3 top-3 z-20 grid size-8 place-items-center rounded-lg text-(--settings-mute) outline-none transition-colors hover:bg-(--settings-line) hover:text-foreground"
+              aria-label={t('common.close')}
+              onClick={() => onOpenChange(false)}
             >
-              {activeSection === 'general' && <GeneralSettings />}
-              {activeSection === 'sandbox' && <SandboxSettings />}
-
-              {activeSection === 'skills' && <SkillSettings />}
-
-              {activeSection === 'token-plan' && (
-                <ServerSettingsGate>
-                  {(view, apply) => (
-                    <TokenPlanSettings view={view} apply={apply} regionSlot={regionSlot} />
-                  )}
-                </ServerSettingsGate>
-              )}
-
-              {activeSection === 'course-models' && (
-                <ServerSettingsGate>
-                  {(view, apply) => (
-                    <CourseModelMap
-                      view={view}
-                      apply={apply}
-                      onManageProviders={(section) => {
-                        if (section === 'model-services') setServiceTab('providers');
-                        setActiveSection(section);
-                      }}
-                    />
-                  )}
-                </ServerSettingsGate>
-              )}
-
-              {activeSection === 'model-services' && (
-                <ServerSettingsGate>
-                  {(view, apply) => (
-                    <ModelServicesPanel
-                      view={view}
-                      apply={apply}
-                      tabs={serviceTabs}
-                      tab={serviceTab}
-                      onTabChange={setServiceTab}
-                    />
-                  )}
-                </ServerSettingsGate>
-              )}
-            </div>
-
-            {/* Footer: every change is saved as it is made; only close here. The
-                Token Plan section links this deployment's usage (in System). */}
-            <div className="flex items-center justify-end gap-3 px-5 py-3 border-t bg-muted/30">
-              {activeSection === 'token-plan' && listed('general') && (
-                <p className="mr-auto flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                  <BarChart3 className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{t('settings.tokenPlan.deploymentUsage')}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{t('settings.tokenPlan.deploymentUsageNote')}</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('general')}
-                    className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {t('settings.tokenPlan.viewStats')} →
-                  </button>
-                </p>
-              )}
-              <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                {t('settings.close')}
-              </Button>
-            </div>
+              <X className="size-[17px]" aria-hidden="true" />
+            </button>
           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </SettingsDialogContext.Provider>
   );
 }
+
+export { SERVICE_TAB_LABELS, SERVICE_TABS, type ServiceTab };

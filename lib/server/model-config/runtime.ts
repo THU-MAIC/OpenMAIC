@@ -8,8 +8,10 @@
  * nearer.
  */
 import { ModelAuthorizationError } from './model-authorization';
+import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
 import { slotForStage, type SlotCapability, type SlotId } from '@/lib/config/model-slots';
 import { PROVIDER_MIGRATION_NOTICE } from '@/lib/config/provider-migration';
+import { isAccountPlanPreset } from '@/lib/config/token-plan-presets';
 import { createLogger } from '@/lib/logger';
 import type { LlmStage } from '@/lib/server/model-routes';
 import type { OwnerAuthRequest, OwnerPrincipal } from '@/lib/server/identity/types';
@@ -60,6 +62,11 @@ export function setDeploymentConfigForTests(config?: DeploymentLayer): void {
 /** Whether users may add providers, keys and token plans of their own (`allowUserKeys`, default true). */
 export function userKeysAllowed(deployment: ModelConfigLayer | null): boolean {
   return deployment?.config.allowUserKeys !== false;
+}
+
+/** Whether built-in account-based plans (Olive, ChatGPT Plan) are offered (`allowAccountPlans`, default true). */
+export function accountPlansAllowed(deployment: ModelConfigLayer | null): boolean {
+  return deployment?.config.allowAccountPlans !== false;
 }
 
 type WorkspaceLayerLoader = (ownerId: string) => Promise<ModelConfigLayer | null>;
@@ -168,12 +175,34 @@ export function workspaceOnlyProviders(
 }
 
 /**
+ * Workspace-only providers whose preset is a built-in account-based plan
+ * (Olive, ChatGPT Plan), dormant when `allowAccountPlans: false`.
+ */
+export function workspaceOnlyAccountPlanProviders(
+  workspace: ModelConfigLayer,
+  deployment: ModelConfigLayer | null,
+): Set<string> {
+  const declared = deployment?.config.providers ?? {};
+  return new Set(
+    Object.entries(workspace.config.providers ?? {})
+      .filter(
+        ([id, provider]) =>
+          !Object.hasOwn(declared, id) &&
+          (isAccountPlanPreset(provider.preset) || provider.preset === CHATGPT_PLAN_PROVIDER_ID),
+      )
+      .map(([id]) => id),
+  );
+}
+
+/**
  * The workspace layer as the deployment lets it count. Assignments that name
  * a provider whose preset this build retired (the workspace's own or the
  * deployment's) are left out, so those slots follow their parents again. With
  * `allowUserKeys: false`, providers a workspace added earlier are not used:
  * they are left out, with the assignments that name them (an assignment whose
- * fallback alone names one keeps its model).
+ * fallback alone names one keeps its model). With `allowAccountPlans: false`,
+ * built-in account-based plan providers added by a workspace are left out
+ * while keeping BYOK providers intact.
  */
 export function usableWorkspace(
   stored: ModelConfigLayer | null,
@@ -190,12 +219,31 @@ export function usableWorkspace(
         } as ModelConfigFile,
       }
     : stored;
-  if (userKeysAllowed(deployment)) return workspace;
-  const own = workspaceOnlyProviders(workspace, deployment);
-  if (!own.size && !workspace.config.providers) return workspace;
-  const slots = withoutAssignmentsNaming(workspace.config.slots, own);
-  const { providers: _providers, ...rest } = workspace.config;
-  return { ...workspace, config: { ...rest, slots } as ModelConfigFile };
+  if (!userKeysAllowed(deployment)) {
+    const own = workspaceOnlyProviders(workspace, deployment);
+    if (!own.size && !workspace.config.providers) return workspace;
+    const slots = withoutAssignmentsNaming(workspace.config.slots, own);
+    const { providers: _providers, ...rest } = workspace.config;
+    return { ...workspace, config: { ...rest, slots } as ModelConfigFile };
+  }
+  if (!accountPlansAllowed(deployment)) {
+    const disabled = workspaceOnlyAccountPlanProviders(workspace, deployment);
+    if (!disabled.size) return workspace;
+    const slots = withoutAssignmentsNaming(workspace.config.slots, disabled);
+    const keptProviders = Object.fromEntries(
+      Object.entries(workspace.config.providers ?? {}).filter(([id]) => !disabled.has(id)),
+    );
+    const { providers: _providers, ...rest } = workspace.config;
+    return {
+      ...workspace,
+      config: {
+        ...rest,
+        ...(Object.keys(keptProviders).length ? { providers: keptProviders } : {}),
+        slots,
+      } as ModelConfigFile,
+    };
+  }
+  return workspace;
 }
 
 /** The resolution over given layers; {@link lookupSlot} gathers them for a workspace. */

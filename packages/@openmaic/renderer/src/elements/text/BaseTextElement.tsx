@@ -2,19 +2,36 @@
 
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 import type { PPTTextElement } from '@openmaic/dsl';
-import { useElementShadow } from '../shared/useElementShadow';
-import { ElementOutline } from '../shared/ElementOutline';
-import { preservesPlainTextLineBreaks } from '../../utils/richText';
-import { useInlineMath, useInnerHtml } from '../../utils/inlineMath';
 import { useOptionalSlideContext } from '../../context';
+import { useInlineMath, useInnerHtml } from '../../utils/inlineMath';
+import { preservesPlainTextLineBreaks } from '../../utils/richText';
+import { ElementOutline } from '../shared/ElementOutline';
 import { hasTextInsets } from '../shared/hasTextInsets';
+import { useElementShadow } from '../shared/useElementShadow';
 
 export interface BaseTextElementProps {
   elementInfo: PPTTextElement;
   target?: string;
   renderContent?: (element: PPTTextElement, defaultContent: ReactNode) => ReactNode;
-  /** Keep a recovered shape's label container sized for an absolute-positioned editor. */
+  /** Keep a recovered shape label container sized for an absolute-positioned editor. */
   fillHeight?: boolean;
+}
+
+function resolveVerticalJustify(
+  vAlign: PPTTextElement['vAlign'],
+  usesClassroomSizing: boolean,
+): CSSProperties['justifyContent'] {
+  const effectiveAlign = usesClassroomSizing ? 'top' : (vAlign ?? 'top');
+  if (effectiveAlign === 'middle') return 'center';
+  if (effectiveAlign === 'bottom') return 'flex-end';
+  return 'flex-start';
+}
+
+function resolveOuterPadding(content: string, usesClassroomSizing: boolean): string | number {
+  if (!hasTextInsets(content)) {
+    return '10px';
+  }
+  return usesClassroomSizing ? '10px 0' : 0;
 }
 
 export function BaseTextElement({
@@ -23,17 +40,35 @@ export function BaseTextElement({
   renderContent,
   fillHeight = false,
 }: BaseTextElementProps) {
-  const { shadowStyle } = useElementShadow(elementInfo.shadow);
+  const {
+    left,
+    top,
+    width,
+    height,
+    rotate,
+    content,
+    fill,
+    opacity,
+    outline,
+    shadow,
+    vAlign,
+    vertical,
+    lineHeight,
+    wordSpace,
+    paragraphSpace,
+    defaultColor,
+    defaultFontName,
+  } = elementInfo;
+
+  const { shadowStyle } = useElementShadow(shadow);
   const proseRef = useRef<HTMLDivElement>(null);
-  const innerHtml = useInnerHtml(elementInfo.content);
-  useInlineMath(proseRef, elementInfo.content);
-  const contentHasTextInsets = hasTextInsets(elementInfo.content);
-  const usesClassroomSizing = useOptionalSlideContext()?.classroomSizing && !fillHeight;
-  // Imported text already supplies its horizontal insets. Keep the classroom's vertical spacing.
-  const padding = contentHasTextInsets ? (usesClassroomSizing ? '10px 0' : 0) : '10px';
-  const vAlign = usesClassroomSizing ? 'top' : (elementInfo.vAlign ?? 'top');
-  const justifyContent =
-    vAlign === 'middle' ? 'center' : vAlign === 'bottom' ? 'flex-end' : 'flex-start';
+  const innerHtml = useInnerHtml(content);
+  useInlineMath(proseRef, content);
+
+  const usesClassroomSizing = Boolean(useOptionalSlideContext()?.classroomSizing) && !fillHeight;
+  const padding = resolveOuterPadding(content, usesClassroomSizing);
+  const justifyContent = resolveVerticalJustify(vAlign, usesClassroomSizing);
+
   const defaultContent = (
     <div
       ref={proseRef}
@@ -42,21 +77,42 @@ export function BaseTextElement({
       style={{
         position: 'relative',
         pointerEvents: target === 'thumbnail' ? 'none' : undefined,
-        whiteSpace: preservesPlainTextLineBreaks(elementInfo.content) ? 'pre-line' : undefined,
+        whiteSpace: preservesPlainTextLineBreaks(content) ? 'pre-line' : undefined,
       }}
       dangerouslySetInnerHTML={innerHtml}
     />
   );
+
+  const contentStyle: CSSProperties = {
+    position: 'relative',
+    boxSizing: 'border-box',
+    padding,
+    overflowWrap: 'break-word',
+    width: vertical ? 'auto' : '100%',
+    height: vertical || fillHeight ? '100%' : 'auto',
+    display: fillHeight ? 'flex' : undefined,
+    flexDirection: fillHeight ? 'column' : undefined,
+    justifyContent: fillHeight ? justifyContent : undefined,
+    textShadow: shadowStyle,
+    lineHeight,
+    letterSpacing: wordSpace !== undefined ? `${wordSpace}px` : undefined,
+    color: defaultColor,
+    fontFamily: defaultFontName,
+    writingMode: vertical ? 'vertical-rl' : 'horizontal-tb',
+    ...(paragraphSpace !== undefined
+      ? ({ '--paragraphSpace': `${paragraphSpace}px` } as CSSProperties)
+      : null),
+  };
 
   return (
     <div
       className="base-element-text"
       style={{
         position: 'absolute',
-        top: `${elementInfo.top}px`,
-        left: `${elementInfo.left}px`,
-        width: `${elementInfo.width}px`,
-        height: `${elementInfo.height}px`,
+        top: `${top}px`,
+        left: `${left}px`,
+        width: `${width}px`,
+        height: `${height}px`,
       }}
     >
       <div
@@ -64,44 +120,16 @@ export function BaseTextElement({
         style={{
           width: '100%',
           height: '100%',
-          transform: `rotate(${elementInfo.rotate}deg)`,
-          // Fill the full text box and rotate it with the glyphs/outline.
-          backgroundColor: elementInfo.fill,
-          opacity: elementInfo.opacity,
+          transform: `rotate(${rotate}deg)`,
+          backgroundColor: fill,
+          opacity,
           display: 'flex',
           flexDirection: 'column',
           justifyContent,
         }}
       >
-        <div
-          className="element-content slide-renderer-prose"
-          style={{
-            position: 'relative',
-            boxSizing: 'border-box',
-            padding,
-            overflowWrap: 'break-word',
-            width: elementInfo.vertical ? 'auto' : '100%',
-            height: elementInfo.vertical || fillHeight ? '100%' : 'auto',
-            display: fillHeight ? 'flex' : undefined,
-            flexDirection: fillHeight ? 'column' : undefined,
-            justifyContent: fillHeight ? justifyContent : undefined,
-            textShadow: shadowStyle,
-            lineHeight: elementInfo.lineHeight,
-            letterSpacing:
-              elementInfo.wordSpace !== undefined ? `${elementInfo.wordSpace}px` : undefined,
-            color: elementInfo.defaultColor,
-            fontFamily: elementInfo.defaultFontName,
-            writingMode: elementInfo.vertical ? 'vertical-rl' : 'horizontal-tb',
-            ...(elementInfo.paragraphSpace !== undefined
-              ? ({ '--paragraphSpace': `${elementInfo.paragraphSpace}px` } as CSSProperties)
-              : null),
-          }}
-        >
-          <ElementOutline
-            width={elementInfo.width}
-            height={elementInfo.height}
-            outline={elementInfo.outline}
-          />
+        <div className="element-content slide-renderer-prose" style={contentStyle}>
+          <ElementOutline width={width} height={height} outline={outline} />
           {renderContent?.(elementInfo, defaultContent) ?? defaultContent}
         </div>
       </div>

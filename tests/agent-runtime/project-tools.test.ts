@@ -8,6 +8,10 @@ import {
   type CourseToolDeps,
 } from '@/lib/server/agent-runtime/course-tools';
 import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
+import {
+  configureProjectModelProvider,
+  resetProjectModelProviderForTests,
+} from '@/lib/server/project-model';
 import { DraftConflict, type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import type { Scene } from '@/lib/types/stage';
 import { pythonDraft, authorSource, guideRead } from '../pbl/v3/author-fixture';
@@ -70,7 +74,7 @@ const { lesson } = parts;
 function workbench(
   initial?: Scene,
   supportsVision = false,
-  context: Pick<CourseToolDeps, 'directPageAuthoring'> = {},
+  context: Pick<CourseToolDeps, 'directPageAuthoring' | 'currentOwner'> = {},
 ) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
@@ -337,6 +341,48 @@ describe('coding project workbench', () => {
       expect.objectContaining({ tool: 'publish_project', sceneId: existing.id }),
     );
     expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it('follows the author through a claim and rechecks access at publication', async () => {
+    let author = 'owner';
+    const { run, readKey } = workbench(undefined, false, { currentOwner: async () => author });
+    const design = { ...parts.design, model: true as const };
+    let allowed = true;
+    resetProjectModelProviderForTests();
+    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'project-template');
+    configureProjectModelProvider({
+      baseUrl: () => 'https://models.example.org/v1',
+      access: (ownerId) =>
+        allowed && ownerId === 'claimed-account' ? 'available' : 'sign-in-required',
+      issue: vi.fn(),
+      verify: vi.fn(),
+    });
+    try {
+      const projectKey = await readKey();
+      const args = { projectKey, revision: 0, part: 'design', value: design };
+      const refused = { isError: true, details: { error: 'PROJECT_UNAVAILABLE' } };
+      expect(await run('read_project')).toMatchObject({ details: { modelAvailable: false } });
+      expect(await run('write_project', args)).toMatchObject(refused);
+      expect(mocks.save).not.toHaveBeenCalled();
+
+      author = 'claimed-account';
+      const read = await run('read_project');
+      expect(read).toMatchObject({ details: { modelAvailable: true, projectKey } });
+      expect(JSON.stringify(read)).not.toContain(author);
+      expect(await run('write_project', args)).not.toMatchObject({ isError: true });
+      expect(mocks.save.mock.calls[0]![0].ownerId).toBe(author);
+      draft = { source: { ...parts, design }, revision: 5, verified: true };
+      allowed = false;
+      expect(
+        await run('publish_project', { ...publicTitle, projectKey, revision: 5 }),
+      ).toMatchObject(refused);
+      expect(mocks.install).not.toHaveBeenCalled();
+      await run('write_project', { ...args, revision: 5, value: parts.design });
+      expect(draft.source.design).toStrictEqual(parts.design);
+    } finally {
+      resetProjectModelProviderForTests();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('reports host capabilities and keeps the model choice scoped to the authored design', async () => {

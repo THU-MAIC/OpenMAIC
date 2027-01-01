@@ -14,6 +14,7 @@ import type { WebFetchCredentials } from '@/lib/web-fetch/types';
 import {
   FetchUrlError,
   cleanMarkdown,
+  fallbackTitleFromUrl,
   normalizeUntrustedText,
   assertContentSuccess,
   type FetchUrlOptions,
@@ -97,9 +98,7 @@ export async function fetchAndExtractUrl(
     return {
       sourceUrl: source.href,
       finalUrl: final.href,
-      title:
-        title ||
-        decodeURIComponent(final.pathname.split('/').filter(Boolean).at(-1) ?? final.hostname),
+      title: title || fallbackTitleFromUrl(final),
       markdown,
       fetchedAt: (options.now ?? (() => new Date()))().toISOString(),
       contentType: extracted.contentType ?? 'text/markdown',

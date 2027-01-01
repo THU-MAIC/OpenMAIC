@@ -523,7 +523,7 @@ function that returns what to show, or nothing:
 
 | Function | Shown |
 |---|---|
-| `courseActions({ id, name })` | In the header of an open course, on the classroom page and in the workspace |
+| `courseActions({ id, name })` | In the header of an open course, on the classroom page and in the workspace: a button and entries of the More menu (see below) |
 | `sceneActions(courseId, sceneId)` | Beside the page number, for the page on screen |
 | `courseEndSection(courseId)` | In the card at the end of a course, above its buttons |
 | `messageActions(sessionId, { id, text })` | Under each finished reply in a workspace conversation. `id` is the same after a reload |
@@ -531,14 +531,34 @@ function that returns what to show, or nothing:
 
 ```tsx
 const extensions = {
-  courseActions: (course) => <ShareButton courseId={course.id} />,
+  courseActions: (course) => ({
+    primary: {
+      id: 'share',
+      label: 'Share',
+      icon: Share2,
+      panel: (close) => <SharePanel courseId={course.id} onDone={close} />,
+    },
+    menuItems: [{ id: 'save', label: 'Save to my courses', icon: Bookmark, onSelect: () => save(course.id) }],
+  }),
   errorAction: (code) => (code === 'NO_CREDITS' ? <a href="/billing">Top up</a> : null),
 } satisfies WorkbenchShellExtensions;
 ```
 
-On a phone, `sceneActions` and then `courseActions` are at the start of the row that a tap on
-the page brings up, over the page and in white by default. Leave room there for about four icons.
-On a quiz page, which has no such row, they are at the end of the bar above it.
+`courseActions` returns what to add rather than elements, and the header draws it like its own
+controls, so the row keeps one size, colour and spacing:
+
+| Field | What it is |
+|---|---|
+| `primary` | One icon button, just before the More menu: `{ id, label, icon, disabled?, tooltip?, onSelect?, panel? }`. It runs `onSelect`, or opens `panel(close)` in a popover under it. `label` is its accessible name and, without `tooltip`, its tooltip; a disabled one still shows its tooltip, so say why there |
+| `menuItems` | Entries in their own group at the end of the More menu, after export, the course issues and the editing guide. Each is `{ id, label, icon?, href?, external?, onSelect?, trailing? }`, as in `accountMenuItems` |
+
+It is called while the header renders. Read live state, such as whether the course can be
+shared yet, in the component that provides the value, so a change renders the header again.
+
+On a phone, `sceneActions` and then the `courseActions` button are at the start of the row that a
+tap on the page brings up, over the page and in white by default, with `menuItems` behind a ⋯
+button after them. Leave room there for about four icons. On a quiz page, which has no such row,
+they are at the end of the bar above it.
 
 The code is the one your own hook refused with. Its sentence comes from `errorSentences`.
 
@@ -1934,6 +1954,19 @@ Only `OPENAI_API_KEY` is required from `issue`. The Runtime sets `OPENAI_BASE_UR
 from `baseUrl()` (an HTTPS URL ending in `/v1`) and `OPENAI_MODEL` to `project`.
 You can supply additional variables. A missing or blank key or a conflicting
 value for either fixed variable stops preparation before allocation.
+
+If access depends on the owner, add a synchronous `access(ownerId)` to the provider.
+Return `'available'` to enable model projects for that author, `'sign-in-required'`
+when signing in would give access, or `'unavailable'` otherwise. Without this
+hook, a registered provider remains available to all authors. If your endpoint
+caps output tokens, check that it accepts `PROJECT_COMPLETION_TOKENS` from
+`@/lib/server/pbl-v3/generation/model-client` for generated applications.
+
+For a learner, only `'sign-in-required'` adds `signInRequired: true` to the
+project overview, and only when the project they will open uses the model.
+Starting or resuming calls the shell's `identity.signIn.onProjectStart` or,
+by default, `identity.signIn.onSelect`. A saved report remains readable.
+Keep enforcing access in `issue` and `verify` since clients can skip the preview.
 
 Preparing an existing environment only verifies its token. Either hook can throw
 a `SandboxError` with a public refusal. For a custom code, use

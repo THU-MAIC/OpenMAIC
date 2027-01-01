@@ -91,6 +91,38 @@ export interface WorkbenchShellMenuItem {
   readonly trailing?: ReactNode;
 }
 
+/** An open course, as `courseActions` is given it. */
+export interface WorkbenchShellCourse {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * The host's icon button in the header of an open course. The header draws it
+ * like its own icon buttons, just before the More menu. Selecting it runs
+ * `onSelect`, or opens `panel` in a popover under it.
+ */
+export interface WorkbenchShellCourseAction {
+  readonly id: string;
+  /** Its accessible name, and its tooltip when there is no `tooltip`. */
+  readonly label: string;
+  readonly icon: WorkbenchShellIcon;
+  readonly disabled?: boolean;
+  /** The tooltip, such as why it is disabled. */
+  readonly tooltip?: string;
+  readonly onSelect?: () => void;
+  /** What the popover shows. `close` closes it. */
+  readonly panel?: (close: () => void) => ReactNode;
+}
+
+/** What a host adds to the header of an open course. */
+export interface WorkbenchShellCourseActions {
+  /** One icon button, just before the More menu. */
+  readonly primary?: WorkbenchShellCourseAction;
+  /** Entries in their own group at the end of the More menu. */
+  readonly menuItems?: readonly WorkbenchShellMenuItem[];
+}
+
 /** A folder in My courses, as `folderMenuItems` is given it. */
 export interface WorkbenchShellFolder {
   readonly id: string;
@@ -125,6 +157,8 @@ export interface WorkbenchShellIdentity {
   readonly signIn?: {
     readonly label?: string;
     readonly onSelect: () => void;
+    /** Sign in to start or resume a project. Defaults to the account action. */
+    readonly onProjectStart?: () => void;
     /** A short line under the sign-in button. */
     readonly hint?: ReactNode;
   };
@@ -244,11 +278,15 @@ export interface WorkbenchShellExtensions {
   /** Content on the classic home, the home page while the workspace is off. */
   readonly classicHome?: ClassicHomeExtensions;
   /**
-   * Beside the built-in actions in the header of an open course, on the
-   * standalone classroom page and in the workspace. On a phone at the start of the
-   * row a tap on the page brings up, after `sceneActions`.
+   * The host's button and More menu entries in the header of an open course, on
+   * the standalone classroom page and in the workspace. The header draws them,
+   * so they match its own controls. On a phone at the start of the row a tap on
+   * the page brings up, after `sceneActions`. Called while rendering: read live
+   * state in the component that provides the slots, so a change renders again.
    */
-  readonly courseActions?: (course: { readonly id: string; readonly name: string }) => ReactNode;
+  readonly courseActions?: (
+    course: WorkbenchShellCourse,
+  ) => WorkbenchShellCourseActions | null | undefined;
   /**
    * Beside the page number while a course is shown, for the page on screen. On a
    * phone at the start of the row a tap on the page brings up, or in the bar

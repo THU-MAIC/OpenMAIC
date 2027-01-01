@@ -71,6 +71,35 @@ describe('executeTextCommand', () => {
     executeTextCommand(view, { command: 'link', value: '' });
     expect(serializeTextDocument(view.state.doc)).not.toContain('<a');
   });
+
+  it('applies fontsize, fontname, and clear across selections containing hard breaks or inline leaf atoms', () => {
+    const view = editor(
+      '<p style="text-align: center">Line 1<br>Line 2<br>Line 3<br>Line 4<br>Line 5</p>',
+    );
+    executeTextCommand(view, { command: 'bold' });
+    executeTextCommand(view, { command: 'em' });
+    executeTextCommand(view, { command: 'underline' });
+    executeTextCommand(view, { command: 'fontsize', value: '26px' });
+
+    const sizedHtml = serializeTextDocument(view.state.doc);
+    expect(sizedHtml).toContain('font-size: 26px');
+    expect(sizedHtml).toContain('Line 1<br>Line 2<br>Line 3<br>Line 4<br>Line 5');
+
+    executeTextCommand(view, { command: 'fontname', value: 'Inter' });
+    expect(serializeTextDocument(view.state.doc)).toContain('font-family: &quot;Inter&quot;');
+
+    executeTextCommand(view, { command: 'clear' });
+    const clearedHtml = serializeTextDocument(view.state.doc);
+    expect(clearedHtml).not.toContain('font-size: 26px');
+    expect(clearedHtml).not.toContain('font-family');
+    expect(clearedHtml).toContain('Line 1<br>Line 2<br>Line 3<br>Line 4<br>Line 5');
+
+    const withSpacer = editor(
+      '<p><span style="display: inline-block; width: 1.5em"></span>Indented</p>',
+    );
+    executeTextCommand(withSpacer, { command: 'fontsize', value: '24px' });
+    expect(serializeTextDocument(withSpacer.state.doc)).toContain('font-size: 24px');
+  });
 });
 
 describe('lists inside imported tab columns', () => {

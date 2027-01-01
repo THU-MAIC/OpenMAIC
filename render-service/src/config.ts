@@ -85,6 +85,8 @@ export const config = {
   jobDeadlineMs: intEnv('RENDER_JOB_DEADLINE_MS', 45 * 60 * 1000),
   /** Independent wall-clock deadline for synchronous single-page previews. */
   previewDeadlineMs: intEnv('RENDER_PREVIEW_TIMEOUT_MS', 20 * 1000),
+  /** Maximum FIFO wait for a shared preview execution slot on POST /preview; 0 disables waiting. */
+  previewWaitMs: intEnvAllowZero('RENDER_PREVIEW_WAIT_MS', 2_000),
   /** Maximum wait for a shared preview execution slot during a runtime check. */
   interactiveRuntimeWaitMs: intEnv('RENDER_INTERACTIVE_RUNTIME_WAIT_MS', 2_000),
   /** Files produced by scripts/sync-interactive-assets.mjs. Relative overrides use the working directory. */
@@ -108,13 +110,13 @@ export const config = {
 
   // ---- Archive limits (ZIP-bomb / DoS guards, enforced before extraction) ----
   /** Max compressed upload size accepted (bytes). */
-  maxUploadBytes: intEnv('RENDER_MAX_UPLOAD_BYTES', 320 * MB),
+  maxUploadBytes: intEnv('RENDER_MAX_UPLOAD_BYTES', 1024 * MB),
   /** Max number of entries in the archive. */
   maxEntries: intEnv('RENDER_MAX_ENTRIES', 5000),
   /** Max expanded size of any single entry (bytes). */
   maxEntryBytes: intEnv('RENDER_MAX_ENTRY_BYTES', 200 * MB),
   /** Max total expanded size across all entries (bytes). */
-  maxExpandedBytes: intEnv('RENDER_MAX_EXPANDED_BYTES', 512 * MB),
+  maxExpandedBytes: intEnv('RENDER_MAX_EXPANDED_BYTES', 2048 * MB),
   /** Max expanded:compressed ratio for a single entry (catches deep-compression bombs). */
   maxCompressionRatio: intEnv('RENDER_MAX_COMPRESSION_RATIO', 200),
 } as const;

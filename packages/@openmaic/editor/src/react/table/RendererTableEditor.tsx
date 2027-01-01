@@ -81,7 +81,7 @@ export function TableEditMask({
   );
 }
 
-/** A PPTist-style table editor where only one cell is contenteditable. */
+/** A single-active-cell table editor where only the focused cell is contenteditable. */
 export const RendererTableEditor = forwardRef<
   RendererTableEditorController,
   RendererTableEditorProps

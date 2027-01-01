@@ -1,55 +1,52 @@
-import { splitListItem, liftListItem, sinkListItem } from 'prosemirror-schema-list';
-import { selectAllText } from '../utils';
-import { toggleInlineMark } from '../commands/toggleInlineMark';
-import { splitListItemInInlineContainer } from '../commands/splitListItemInInlineContainer';
-import type { Schema } from 'prosemirror-model';
-import { undo, redo } from 'prosemirror-history';
-import { undoInputRule } from 'prosemirror-inputrules';
-import type { Command } from 'prosemirror-state';
 import {
-  selectParentNode,
-  joinUp,
-  joinDown,
   chainCommands,
-  newlineInCode,
   createParagraphNear,
+  joinDown,
+  joinUp,
   liftEmptyBlock,
+  newlineInCode,
+  selectParentNode,
   splitBlockKeepMarks,
 } from 'prosemirror-commands';
+import { redo, undo } from 'prosemirror-history';
+import { undoInputRule } from 'prosemirror-inputrules';
+import type { Schema } from 'prosemirror-model';
+import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
+import type { Command } from 'prosemirror-state';
+import { splitListItemInInlineContainer } from '../commands/splitListItemInInlineContainer';
+import { toggleInlineMark } from '../commands/toggleInlineMark';
+import { selectAllText } from '../utils';
 
-export const buildKeymap = (schema: Schema) => {
-  const keys: Record<string, Command> = {};
-  const bind = (key: string, cmd: Command) => (keys[key] = cmd);
-
-  bind('Alt-ArrowUp', joinUp);
-  bind('Alt-ArrowDown', joinDown);
-  bind('Mod-a', selectAllText);
-  bind('Mod-z', undo);
-  bind('Mod-y', redo);
-  bind('Shift-Mod-z', redo);
-  bind('Backspace', undoInputRule);
-  bind('Escape', selectParentNode);
-  bind('Mod-b', toggleInlineMark(schema.marks.strong));
-  bind('Mod-i', toggleInlineMark(schema.marks.em));
-  bind('Mod-u', toggleInlineMark(schema.marks.underline));
-  bind('Mod-d', toggleInlineMark(schema.marks.strikethrough));
-  bind('Mod-e', toggleInlineMark(schema.marks.code));
-  bind('Mod-;', toggleInlineMark(schema.marks.superscript));
-  bind(`Mod-'`, toggleInlineMark(schema.marks.subscript));
-  bind(
-    'Enter',
-    chainCommands(
-      splitListItem(schema.nodes.list_item),
-      splitListItemInInlineContainer(schema.nodes.list_item),
-      newlineInCode,
-      createParagraphNear,
-      liftEmptyBlock,
-      splitBlockKeepMarks,
-    ),
+export function buildKeymap(schema: Schema): Record<string, Command> {
+  const { marks, nodes } = schema;
+  const enterCommand = chainCommands(
+    splitListItem(nodes.list_item),
+    splitListItemInInlineContainer(nodes.list_item),
+    newlineInCode,
+    createParagraphNear,
+    liftEmptyBlock,
+    splitBlockKeepMarks,
   );
-  bind('Mod-[', liftListItem(schema.nodes.list_item));
-  bind('Mod-]', sinkListItem(schema.nodes.list_item));
-  bind('Tab', sinkListItem(schema.nodes.list_item));
 
-  return keys;
-};
+  return {
+    'Alt-ArrowUp': joinUp,
+    'Alt-ArrowDown': joinDown,
+    'Mod-a': selectAllText,
+    'Mod-z': undo,
+    'Mod-y': redo,
+    'Shift-Mod-z': redo,
+    Backspace: undoInputRule,
+    Escape: selectParentNode,
+    'Mod-b': toggleInlineMark(marks.strong),
+    'Mod-i': toggleInlineMark(marks.em),
+    'Mod-u': toggleInlineMark(marks.underline),
+    'Mod-d': toggleInlineMark(marks.strikethrough),
+    'Mod-e': toggleInlineMark(marks.code),
+    'Mod-;': toggleInlineMark(marks.superscript),
+    "Mod-'": toggleInlineMark(marks.subscript),
+    Enter: enterCommand,
+    'Mod-[': liftListItem(nodes.list_item),
+    'Mod-]': sinkListItem(nodes.list_item),
+    Tab: sinkListItem(nodes.list_item),
+  };
+}

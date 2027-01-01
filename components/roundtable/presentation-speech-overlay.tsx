@@ -1,27 +1,93 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Play,
-  Pause,
-  Repeat,
-  Loader2,
-  Volume2,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Maximize2,
   PanelRight,
+  Pause,
+  Play,
+  Repeat,
+  Volume2,
 } from 'lucide-react';
-import { useI18n } from '@/lib/hooks/use-i18n';
-import { AvatarDisplay } from '@/components/ui/avatar-display';
 import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
+import { DEFAULT_STUDENT_AVATAR, DEFAULT_TEACHER_AVATAR } from '@/components/roundtable/constants';
+import { AvatarDisplay } from '@/components/ui/avatar-display';
+import { useI18n } from '@/lib/hooks/use-i18n';
 import type { PlaybackView } from '@/lib/playback';
 import type { Participant } from '@/lib/types/roundtable';
 import { cn } from '@/lib/utils';
-import { DEFAULT_TEACHER_AVATAR, DEFAULT_STUDENT_AVATAR } from '@/components/roundtable/constants';
 
-const PRESENTATION_BUBBLE_WIDTH = 'w-[min(420px,calc(100cqw-3rem))]';
+type BubbleRole = 'teacher' | 'agent' | 'user';
+type BubbleSide = 'left' | 'right';
+type BubbleButtonState = 'play' | 'bars' | 'restart' | 'none';
+
+const BUBBLE_WIDTH_CLASS = 'w-[min(420px,calc(100cqw-3rem))]';
+
+const VISIBLE_PLAYBACK_PHASES = new Set<PlaybackView['phase']>([
+  'lecturePlaying',
+  'lecturePaused',
+  'discussionActive',
+  'discussionPaused',
+]);
+
+const ROLE_VISUALS: Record<
+  BubbleRole,
+  {
+    pillSurface: string;
+    pillHoverSurface: string;
+    cardSurface: string;
+    avatarBorder: string;
+    roleText: string;
+    loadingDot: string;
+    barsHex: string;
+  }
+> = {
+  teacher: {
+    pillSurface: 'bg-white/80 dark:bg-gray-900/85 border-gray-200/70 dark:border-gray-700/70',
+    pillHoverSurface: 'hover:bg-gray-100 dark:hover:bg-gray-800/70',
+    cardSurface: 'bg-white/62 dark:bg-gray-900/82 border-gray-200/70 dark:border-gray-700/70',
+    avatarBorder: 'border-purple-200 dark:border-purple-700',
+    roleText: 'text-purple-500 dark:text-purple-300',
+    loadingDot: 'bg-purple-400 dark:bg-purple-500',
+    barsHex: '#a855f7',
+  },
+  agent: {
+    pillSurface: 'bg-blue-50/80 dark:bg-blue-950/70 border-blue-200/70 dark:border-blue-800/60',
+    pillHoverSurface: 'hover:bg-blue-100 dark:hover:bg-blue-900/70',
+    cardSurface: 'bg-blue-50/60 dark:bg-blue-950/55 border-blue-200/70 dark:border-blue-800/60',
+    avatarBorder: 'border-blue-300 dark:border-blue-600',
+    roleText: 'text-blue-500 dark:text-blue-300',
+    loadingDot: 'bg-blue-400 dark:bg-blue-500',
+    barsHex: '#3b82f6',
+  },
+  user: {
+    pillSurface:
+      'bg-violet-50/80 dark:bg-violet-950/70 border-violet-200/70 dark:border-violet-800/60',
+    pillHoverSurface: 'hover:bg-violet-100 dark:hover:bg-violet-900/70',
+    cardSurface:
+      'bg-violet-50/60 dark:bg-violet-950/55 border-violet-200/70 dark:border-violet-800/60',
+    avatarBorder: 'border-violet-300 dark:border-violet-600',
+    roleText: 'text-violet-500 dark:text-violet-300',
+    loadingDot: 'bg-violet-400 dark:bg-violet-500',
+    barsHex: '#a855f7',
+  },
+};
+
+const BREATHING_BAR_ANIMATIONS = [
+  'breathing-bar-1 0.6s ease-in-out infinite',
+  'breathing-bar-2 0.4s ease-in-out infinite',
+  'breathing-bar-3 0.5s ease-in-out infinite',
+] as const;
+
+const HEADER_ACTION_BUTTON_CLASS =
+  'absolute top-2 p-1.5 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80 transition-colors duration-200 cursor-pointer z-10';
+
+const FOOTER_ACTION_BUTTON_CLASS =
+  'absolute right-2.5 bottom-2.5 z-20 p-1.5 rounded-full bg-white/40 dark:bg-gray-800/40 backdrop-blur-sm group-hover/bubble:bg-purple-100 dark:group-hover/bubble:bg-purple-900/50 transition-all duration-300 cursor-pointer';
 
 interface PresentationSpeechOverlayProps {
   readonly playbackView: PlaybackView;
@@ -29,27 +95,38 @@ interface PresentationSpeechOverlayProps {
   readonly speakingAgentId: string | null;
   readonly isTopicPending: boolean;
   readonly userAvatar?: string;
-  /** Which side this overlay instance renders — 'left' or 'right' */
-  readonly side?: 'left' | 'right';
+  /** Selects whether this overlay renders the left (teacher) or right (agent/user) stream. */
+  readonly side?: BubbleSide;
   readonly onBubbleClick?: () => void;
   readonly audioIndicatorState?: AudioIndicatorState;
-  readonly buttonState?: 'play' | 'bars' | 'restart' | 'none';
+  readonly buttonState?: BubbleButtonState;
   readonly isPaused?: boolean;
 }
 
 export interface PresentationBubbleModel {
   key: string;
-  role: 'teacher' | 'agent' | 'user';
-  side: 'left' | 'right';
+  role: BubbleRole;
+  side: BubbleSide;
   name: string;
   avatar: string;
   text: string;
   isLoading: boolean;
   isTopicPending: boolean;
-  /** Names the speaker's part where it is neither the classroom's teacher nor a student. */
+  /** Custom role caption used when the speaker is outside the standard teacher/student roles. */
   roleLabel?: string;
-  /** Room for a longer piece of speech, kept scrolled to the words being said. */
+  /** Enables auto-scrolling and edge fade masks for longer streaming utterances. */
   follow?: boolean;
+}
+
+interface BuildBubbleModelInput {
+  playbackView: PlaybackView;
+  participants: Participant[];
+  speakingAgentId: string | null;
+  isTopicPending: boolean;
+  fallbackTeacherName: string;
+  fallbackStudentName: string;
+  fallbackUserName: string;
+  userAvatar?: string;
 }
 
 export function buildPresentationBubbleModel({
@@ -61,45 +138,28 @@ export function buildPresentationBubbleModel({
   fallbackStudentName,
   fallbackUserName,
   userAvatar,
-}: {
-  playbackView: PlaybackView;
-  participants: Participant[];
-  speakingAgentId: string | null;
-  isTopicPending: boolean;
-  fallbackTeacherName: string;
-  fallbackStudentName: string;
-  fallbackUserName: string;
-  userAvatar?: string;
-}): PresentationBubbleModel | null {
+}: BuildBubbleModelInput): PresentationBubbleModel | null {
   const { phase, bubbleRole, sourceText } = playbackView;
-  const showDuringPhase =
-    phase === 'lecturePlaying' ||
-    phase === 'lecturePaused' ||
-    phase === 'discussionActive' ||
-    phase === 'discussionPaused';
-  const isLoading = phase === 'discussionActive' && bubbleRole !== null && sourceText === '';
+  if (!VISIBLE_PLAYBACK_PHASES.has(phase)) {
+    return null;
+  }
+  if (bubbleRole !== 'teacher' && bubbleRole !== 'agent' && bubbleRole !== 'user') {
+    return null;
+  }
 
-  if (!showDuringPhase) return null;
-  if (bubbleRole !== 'teacher' && bubbleRole !== 'agent' && bubbleRole !== 'user') return null;
-  if (!sourceText && !isLoading) return null;
-
-  const teacherParticipant = participants.find((participant) => participant.role === 'teacher');
-  const speakingStudent = speakingAgentId
-    ? participants.find(
-        (participant) =>
-          participant.id === speakingAgentId &&
-          participant.role !== 'teacher' &&
-          participant.role !== 'user',
-      )
-    : null;
+  const isLoading = phase === 'discussionActive' && sourceText === '';
+  if (!sourceText && !isLoading) {
+    return null;
+  }
 
   if (bubbleRole === 'teacher') {
+    const teacher = participants.find((entry) => entry.role === 'teacher');
     return {
       key: 'teacher',
       role: 'teacher',
       side: 'left',
-      name: teacherParticipant?.name || fallbackTeacherName,
-      avatar: teacherParticipant?.avatar || DEFAULT_TEACHER_AVATAR,
+      name: teacher?.name || fallbackTeacherName,
+      avatar: teacher?.avatar || DEFAULT_TEACHER_AVATAR,
       text: sourceText,
       isLoading,
       isTopicPending,
@@ -107,33 +167,62 @@ export function buildPresentationBubbleModel({
   }
 
   if (bubbleRole === 'user') {
-    const userParticipant = participants.find((p) => p.role === 'user');
+    const learner = participants.find((entry) => entry.role === 'user');
     return {
       key: 'user',
       role: 'user',
       side: 'right',
-      name: userParticipant?.name || fallbackUserName,
-      avatar: userAvatar || userParticipant?.avatar || DEFAULT_STUDENT_AVATAR,
+      name: learner?.name || fallbackUserName,
+      avatar: userAvatar || learner?.avatar || DEFAULT_STUDENT_AVATAR,
       text: sourceText,
       isLoading,
       isTopicPending,
     };
   }
 
+  const activeAgent = speakingAgentId
+    ? participants.find(
+        (entry) =>
+          entry.id === speakingAgentId && entry.role !== 'teacher' && entry.role !== 'user',
+      )
+    : undefined;
+
   return {
     key: `agent-${speakingAgentId || 'unknown'}`,
     role: 'agent',
     side: 'right',
-    name: speakingStudent?.name || fallbackStudentName,
-    avatar: speakingStudent?.avatar || DEFAULT_STUDENT_AVATAR,
+    name: activeAgent?.name || fallbackStudentName,
+    avatar: activeAgent?.avatar || DEFAULT_STUDENT_AVATAR,
     text: sourceText,
     isLoading,
     isTopicPending,
   };
 }
 
-/** Collapsed pill — shows avatar + name, click to expand */
-function CollapsedBubblePill({
+function resolveScrollFadeMask(above: boolean, below: boolean): string | undefined {
+  if (above && below) {
+    return '[mask-image:linear-gradient(to_bottom,transparent,#000_28px,#000_calc(100%-28px),transparent)]';
+  }
+  if (above) {
+    return '[mask-image:linear-gradient(to_bottom,transparent,#000_28px)]';
+  }
+  if (below) {
+    return '[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]';
+  }
+  return undefined;
+}
+
+function resolveDockOffsetClass(hasExpand: boolean, hasCollapse: boolean): string {
+  if (hasExpand && hasCollapse) {
+    return 'right-[4.75rem]';
+  }
+  if (hasExpand || hasCollapse) {
+    return 'right-9';
+  }
+  return 'right-2';
+}
+
+function CollapsedSpeakerPill({
   bubble,
   onExpand,
   onPlayPause,
@@ -144,27 +233,21 @@ function CollapsedBubblePill({
   readonly onPlayPause?: () => void;
   readonly isPaused?: boolean;
 }) {
+  const visuals = ROLE_VISUALS[bubble.role];
+
   return (
     <div className="flex items-center gap-2" onClick={onExpand}>
       <div
         className={cn(
           'flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-xl shadow-md cursor-pointer transition-all duration-200',
           'hover:shadow-lg hover:scale-[1.02] active:scale-[0.98]',
-          bubble.role === 'user'
-            ? 'bg-violet-50/80 dark:bg-violet-950/70 border-violet-200/70 dark:border-violet-800/60'
-            : bubble.role === 'agent'
-              ? 'bg-blue-50/80 dark:bg-blue-950/70 border-blue-200/70 dark:border-blue-800/60'
-              : 'bg-white/80 dark:bg-gray-900/85 border-gray-200/70 dark:border-gray-700/70',
+          visuals.pillSurface,
         )}
       >
         <div
           className={cn(
             'w-6 h-6 rounded-full overflow-hidden border shrink-0',
-            bubble.role === 'user'
-              ? 'border-violet-300 dark:border-violet-600'
-              : bubble.role === 'agent'
-                ? 'border-blue-300 dark:border-blue-600'
-                : 'border-purple-200 dark:border-purple-700',
+            visuals.avatarBorder,
           )}
         >
           <AvatarDisplay src={bubble.avatar} alt={bubble.name} />
@@ -176,18 +259,15 @@ function CollapsedBubblePill({
       </div>
       {onPlayPause && (
         <div
-          onClick={(e) => {
-            e.stopPropagation();
+          onClick={(event) => {
+            event.stopPropagation();
             onPlayPause();
           }}
           className={cn(
             'p-2 rounded-full border backdrop-blur-xl shadow-md cursor-pointer transition-all duration-200',
             'hover:shadow-lg hover:scale-[1.02] active:scale-[0.98]',
-            bubble.role === 'user'
-              ? 'bg-violet-50/80 dark:bg-violet-950/70 border-violet-200/70 dark:border-violet-800/60 hover:bg-violet-100 dark:hover:bg-violet-900/70'
-              : bubble.role === 'agent'
-                ? 'bg-blue-50/80 dark:bg-blue-950/70 border-blue-200/70 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/70'
-                : 'bg-white/80 dark:bg-gray-900/85 border-gray-200/70 dark:border-gray-700/70 hover:bg-gray-100 dark:hover:bg-gray-800/70',
+            visuals.pillSurface,
+            visuals.pillHoverSurface,
           )}
         >
           {isPaused ? (
@@ -201,7 +281,63 @@ function CollapsedBubblePill({
   );
 }
 
-/** Reusable bubble card — renders the speech bubble content (avatar, name, text) */
+function BubblePlaybackControl({
+  role,
+  buttonState,
+  isPaused,
+  onClick,
+}: {
+  readonly role: BubbleRole;
+  readonly buttonState: Exclude<BubbleButtonState, 'none'>;
+  readonly isPaused?: boolean;
+  readonly onClick?: () => void;
+}) {
+  const barsColor = ROLE_VISUALS[role].barsHex;
+
+  const handleControlClick = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    onClick?.();
+  };
+
+  if (buttonState === 'play') {
+    return (
+      <div onClick={handleControlClick} className={FOOTER_ACTION_BUTTON_CLASS}>
+        <Play className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 group-hover/bubble:text-purple-600 dark:group-hover/bubble:text-purple-400 ml-0.5" />
+      </div>
+    );
+  }
+
+  if (buttonState === 'restart') {
+    return (
+      <div onClick={handleControlClick} className={FOOTER_ACTION_BUTTON_CLASS}>
+        <Repeat className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 group-hover/bubble:text-purple-600 dark:group-hover/bubble:text-purple-400" />
+      </div>
+    );
+  }
+
+  return (
+    <div onClick={handleControlClick} className={FOOTER_ACTION_BUTTON_CLASS}>
+      {isPaused ? (
+        <Play className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 group-hover/bubble:text-purple-600 dark:group-hover/bubble:text-purple-400 ml-0.5" />
+      ) : (
+        <>
+          <div className="flex gap-0.5 items-end justify-center h-3.5 w-3.5 group-hover/bubble:hidden">
+            {BREATHING_BAR_ANIMATIONS.map((animation) => (
+              <div
+                key={animation}
+                className="w-1 rounded-full"
+                style={{ backgroundColor: barsColor, animation }}
+              />
+            ))}
+          </div>
+          <Pause className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 hidden group-hover/bubble:block" />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Shared speech bubble surface used by classroom playback and PBL narration overlays. */
 export function PresentationBubbleCard({
   bubble,
   onClick,
@@ -217,41 +353,61 @@ export function PresentationBubbleCard({
   readonly bubble: PresentationBubbleModel;
   readonly onClick?: () => void;
   readonly onCollapse?: () => void;
-  /** Open the whole conversation this bubble is one moment of. */
+  /** Opens the full conversation thread associated with this bubble. */
   readonly onExpand?: () => void;
-  /** Put the conversation into the workbench, beside the work, instead of over it. */
+  /** Docks the conversation beside the workspace instead of floating over it. */
   readonly onDock?: () => void;
-  /** What follows the words in the same breath: on other surfaces, the tool calls made. */
-  readonly footer?: React.ReactNode;
-  /** Rich, interactive transcript when the hosting workbench has delivered a complete reply. */
-  readonly content?: React.ReactNode;
+  /** Optional footer slot rendered beneath the utterance body (e.g., tool activity). */
+  readonly footer?: ReactNode;
+  /** Optional rich transcript slot replacing the plain text paragraph. */
+  readonly content?: ReactNode;
   readonly audioIndicatorState?: AudioIndicatorState;
-  readonly buttonState?: 'play' | 'bars' | 'restart' | 'none';
+  readonly buttonState?: BubbleButtonState;
   readonly isPaused?: boolean;
 }) {
   const { t } = useI18n();
-  // More is above the fold of a long piece of speech, or below it once the reader scrolls
-  // back: an edge fades wherever text continues past it, so the bubble never reads as cut off.
-  const [more, setMore] = useState({ above: false, below: false });
-  const edges = (node: HTMLDivElement) => {
-    const above = node.scrollTop > 2,
-      below = node.scrollHeight - node.scrollTop - node.clientHeight > 2;
-    setMore((seen) => (seen.above === above && seen.below === below ? seen : { above, below }));
+  const visuals = ROLE_VISUALS[bubble.role];
+  const [scrollEdges, setScrollEdges] = useState({ above: false, below: false });
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const autoScrollRef = useRef({ pinnedToBottom: true, lastTextLength: 0 });
+
+  const follow = Boolean(bubble.follow);
+  const textLength = bubble.text.length;
+
+  const syncScrollEdges = (node: HTMLDivElement) => {
+    const above = node.scrollTop > 2;
+    const below = node.scrollHeight - node.scrollTop - node.clientHeight > 2;
+    setScrollEdges((prev) =>
+      prev.above === above && prev.below === below ? prev : { above, below },
+    );
   };
-  // The newest words stay in view while the reader is at the bottom. A reader who has scrolled
-  // back is left where they are, until the next piece of speech begins.
-  const body = useRef<HTMLDivElement>(null);
-  const reading = useRef({ pinned: true, length: 0 });
-  const follow = !!bubble.follow;
-  const length = bubble.text.length;
+
   useLayoutEffect(() => {
-    const node = body.current;
-    if (!node || !follow) return;
-    if (length < reading.current.length) reading.current.pinned = true;
-    reading.current.length = length;
-    if (reading.current.pinned) node.scrollTop = node.scrollHeight;
-    edges(node);
-  }, [follow, length]);
+    const node = bodyRef.current;
+    if (!node || !follow) {
+      return;
+    }
+    if (textLength < autoScrollRef.current.lastTextLength) {
+      autoScrollRef.current.pinnedToBottom = true;
+    }
+    autoScrollRef.current.lastTextLength = textLength;
+    if (autoScrollRef.current.pinnedToBottom) {
+      node.scrollTop = node.scrollHeight;
+    }
+    syncScrollEdges(node);
+  }, [follow, textLength]);
+
+  const roleCaption =
+    bubble.roleLabel ??
+    (bubble.role === 'user'
+      ? t('roundtable.you')
+      : bubble.role === 'agent'
+        ? t('settings.agentRoles.student')
+        : t('settings.agentRoles.teacher'));
+
+  const showPlaybackControl =
+    bubble.role !== 'user' && !bubble.isLoading && buttonState && buttonState !== 'none';
+
   return (
     <div
       aria-live="polite"
@@ -259,22 +415,14 @@ export function PresentationBubbleCard({
       className={cn(
         'relative w-full min-w-0 rounded-3xl border backdrop-blur-xl shadow-[0_18px_50px_-20px_rgba(0,0,0,0.45)] overflow-hidden group/bubble',
         onClick && 'cursor-pointer',
-        bubble.role === 'user'
-          ? 'bg-violet-50/60 dark:bg-violet-950/55 border-violet-200/70 dark:border-violet-800/60'
-          : bubble.role === 'agent'
-            ? 'bg-blue-50/60 dark:bg-blue-950/55 border-blue-200/70 dark:border-blue-800/60'
-            : 'bg-white/62 dark:bg-gray-900/82 border-gray-200/70 dark:border-gray-700/70',
+        visuals.cardSurface,
       )}
     >
       <div className="flex items-center gap-3 px-4 pt-3 pb-2">
         <div
           className={cn(
             'w-10 h-10 rounded-full overflow-hidden border-2 shadow-sm shrink-0',
-            bubble.role === 'user'
-              ? 'border-violet-300 dark:border-violet-600'
-              : bubble.role === 'agent'
-                ? 'border-blue-300 dark:border-blue-600'
-                : 'border-purple-200 dark:border-purple-700',
+            visuals.avatarBorder,
           )}
         >
           <AvatarDisplay src={bubble.avatar} alt={bubble.name} />
@@ -283,20 +431,10 @@ export function PresentationBubbleCard({
           <div
             className={cn(
               'text-[11px] font-semibold uppercase tracking-[0.16em]',
-              bubble.role === 'user'
-                ? 'text-violet-500 dark:text-violet-300'
-                : bubble.role === 'agent'
-                  ? 'text-blue-500 dark:text-blue-300'
-                  : 'text-purple-500 dark:text-purple-300',
+              visuals.roleText,
             )}
           >
-            {bubble.roleLabel
-              ? bubble.roleLabel
-              : bubble.role === 'user'
-                ? t('roundtable.you')
-                : bubble.role === 'agent'
-                  ? t('settings.agentRoles.student')
-                  : t('settings.agentRoles.teacher')}
+            {roleCaption}
           </div>
           <div className="flex items-center gap-1.5">
             <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
@@ -310,25 +448,20 @@ export function PresentationBubbleCard({
             )}
           </div>
         </div>
+
         {onDock && (
           <div
             role="button"
             data-testid="bubble-dock"
             title={t('pblV3.board.dock')}
             aria-label={t('pblV3.board.dock')}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               onDock();
             }}
             className={cn(
-              'absolute top-2 p-1.5 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80 transition-colors duration-200 cursor-pointer z-10',
-              onCollapse
-                ? onExpand
-                  ? 'right-[4.75rem]'
-                  : 'right-9'
-                : onExpand
-                  ? 'right-9'
-                  : 'right-2',
+              HEADER_ACTION_BUTTON_CLASS,
+              resolveDockOffsetClass(Boolean(onExpand), Boolean(onCollapse)),
             )}
           >
             <PanelRight className="w-3.5 h-3.5" />
@@ -338,14 +471,11 @@ export function PresentationBubbleCard({
           <div
             role="button"
             data-testid="bubble-expand"
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               onExpand();
             }}
-            className={cn(
-              'absolute top-2 p-1.5 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80 transition-colors duration-200 cursor-pointer z-10',
-              onCollapse ? 'right-9' : 'right-2',
-            )}
+            className={cn(HEADER_ACTION_BUTTON_CLASS, onCollapse ? 'right-9' : 'right-2')}
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </div>
@@ -354,11 +484,11 @@ export function PresentationBubbleCard({
           <div
             role="button"
             data-testid="bubble-collapse"
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               onCollapse();
             }}
-            className="absolute top-2 right-2 p-1.5 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80 transition-colors duration-200 cursor-pointer z-10"
+            className={cn(HEADER_ACTION_BUTTON_CLASS, 'right-2')}
           >
             <ChevronDown className="w-4 h-4" />
           </div>
@@ -366,32 +496,21 @@ export function PresentationBubbleCard({
       </div>
 
       <div
-        ref={body}
+        ref={bodyRef}
         onScroll={
-          bubble.follow
+          follow
             ? (event) => {
                 const node = event.currentTarget;
-                reading.current.pinned = node.scrollHeight - node.scrollTop - node.clientHeight < 8;
-                edges(node);
+                autoScrollRef.current.pinnedToBottom =
+                  node.scrollHeight - node.scrollTop - node.clientHeight < 8;
+                syncScrollEdges(node);
               }
             : undefined
         }
         className={cn(
           'ml-4 mr-10 mb-4 overflow-y-auto scrollbar-hide',
-          // Whoever places the bubble may leave it less room, as when something sits under it.
-          bubble.follow ? 'max-h-[var(--bubble-room,min(26rem,55vh))]' : 'max-h-[140px]',
-          bubble.follow &&
-            more.above &&
-            more.below &&
-            '[mask-image:linear-gradient(to_bottom,transparent,#000_28px,#000_calc(100%-28px),transparent)]',
-          bubble.follow &&
-            more.above &&
-            !more.below &&
-            '[mask-image:linear-gradient(to_bottom,transparent,#000_28px)]',
-          bubble.follow &&
-            !more.above &&
-            more.below &&
-            '[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]',
+          follow ? 'max-h-[var(--bubble-room,min(26rem,55vh))]' : 'max-h-[140px]',
+          follow && resolveScrollFadeMask(scrollEdges.above, scrollEdges.below),
         )}
       >
         {bubble.isLoading ? (
@@ -401,14 +520,7 @@ export function PresentationBubbleCard({
                 key={delay}
                 animate={{ opacity: [0.3, 1, 0.3] }}
                 transition={{ repeat: Infinity, duration: 1, delay }}
-                className={cn(
-                  'w-1.5 h-1.5 rounded-full',
-                  bubble.role === 'user'
-                    ? 'bg-violet-400 dark:bg-violet-500'
-                    : bubble.role === 'agent'
-                      ? 'bg-blue-400 dark:bg-blue-500'
-                      : 'bg-purple-400 dark:bg-purple-500',
-                )}
+                className={cn('w-1.5 h-1.5 rounded-full', visuals.loadingDot)}
               />
             ))}
           </div>
@@ -426,85 +538,14 @@ export function PresentationBubbleCard({
 
       {footer && <div className="mx-4 mb-4 -mt-1">{footer}</div>}
 
-      {bubble.role !== 'user' &&
-        !bubble.isLoading &&
-        buttonState &&
-        buttonState !== 'none' &&
-        (() => {
-          const barsColor = bubble.role === 'agent' ? '#3b82f6' : '#a855f7';
-
-          if (buttonState === 'play') {
-            return (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClick?.();
-                }}
-                className="absolute right-2.5 bottom-2.5 z-20 p-1.5 rounded-full bg-white/40 dark:bg-gray-800/40 backdrop-blur-sm group-hover/bubble:bg-purple-100 dark:group-hover/bubble:bg-purple-900/50 transition-all duration-300 cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 group-hover/bubble:text-purple-600 dark:group-hover/bubble:text-purple-400 ml-0.5" />
-              </div>
-            );
-          }
-
-          if (buttonState === 'restart') {
-            return (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClick?.();
-                }}
-                className="absolute right-2.5 bottom-2.5 z-20 p-1.5 rounded-full bg-white/40 dark:bg-gray-800/40 backdrop-blur-sm group-hover/bubble:bg-purple-100 dark:group-hover/bubble:bg-purple-900/50 transition-all duration-300 cursor-pointer"
-              >
-                <Repeat className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 group-hover/bubble:text-purple-600 dark:group-hover/bubble:text-purple-400" />
-              </div>
-            );
-          }
-
-          // buttonState === 'bars'
-          return (
-            <div
-              onClick={(e) => {
-                e.stopPropagation();
-                onClick?.();
-              }}
-              className="absolute right-2.5 bottom-2.5 z-20 p-1.5 rounded-full bg-white/40 dark:bg-gray-800/40 backdrop-blur-sm group-hover/bubble:bg-purple-100 dark:group-hover/bubble:bg-purple-900/50 transition-all duration-300 cursor-pointer"
-            >
-              {isPaused ? (
-                <Play className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 group-hover/bubble:text-purple-600 dark:group-hover/bubble:text-purple-400 ml-0.5" />
-              ) : (
-                <>
-                  {/* Breathing bars — visible by default, hidden on hover */}
-                  <div className="flex gap-0.5 items-end justify-center h-3.5 w-3.5 group-hover/bubble:hidden">
-                    <div
-                      className="w-1 rounded-full"
-                      style={{
-                        backgroundColor: barsColor,
-                        animation: 'breathing-bar-1 0.6s ease-in-out infinite',
-                      }}
-                    />
-                    <div
-                      className="w-1 rounded-full"
-                      style={{
-                        backgroundColor: barsColor,
-                        animation: 'breathing-bar-2 0.4s ease-in-out infinite',
-                      }}
-                    />
-                    <div
-                      className="w-1 rounded-full"
-                      style={{
-                        backgroundColor: barsColor,
-                        animation: 'breathing-bar-3 0.5s ease-in-out infinite',
-                      }}
-                    />
-                  </div>
-                  {/* Pause icon on hover */}
-                  <Pause className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 hidden group-hover/bubble:block" />
-                </>
-              )}
-            </div>
-          );
-        })()}
+      {showPlaybackControl && (
+        <BubblePlaybackControl
+          role={bubble.role}
+          buttonState={buttonState}
+          isPaused={isPaused}
+          onClick={onClick}
+        />
+      )}
     </div>
   );
 }
@@ -522,6 +563,7 @@ export function PresentationSpeechOverlay({
   isPaused,
 }: PresentationSpeechOverlayProps) {
   const { t } = useI18n();
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
   const bubble = buildPresentationBubbleModel({
     playbackView,
@@ -534,14 +576,9 @@ export function PresentationSpeechOverlay({
     userAvatar,
   });
 
-  // Persistent collapse: once collapsed, stay collapsed until user explicitly expands.
-  // Left/right sides are separate component instances so they track independently.
-  // Right-side agents share a single instance, so all agents share the same collapse state.
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const activeBubble = bubble && bubble.side === side ? bubble : null;
 
-  const matchesSide = !!(bubble && bubble.side === side);
-
-  const renderContent = (b: PresentationBubbleModel) => (
+  const renderCardOrPill = (model: PresentationBubbleModel) => (
     <AnimatePresence mode="wait" initial={false}>
       {isCollapsed ? (
         <motion.div
@@ -551,8 +588,8 @@ export function PresentationSpeechOverlay({
           exit={{ opacity: 0, scale: 0.9 }}
           transition={{ duration: 0.18 }}
         >
-          <CollapsedBubblePill
-            bubble={b}
+          <CollapsedSpeakerPill
+            bubble={model}
             onExpand={() => setIsCollapsed(false)}
             onPlayPause={onBubbleClick}
             isPaused={isPaused}
@@ -565,10 +602,10 @@ export function PresentationSpeechOverlay({
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
           transition={{ duration: 0.18 }}
-          className={PRESENTATION_BUBBLE_WIDTH}
+          className={BUBBLE_WIDTH_CLASS}
         >
           <PresentationBubbleCard
-            bubble={b}
+            bubble={model}
             onClick={onBubbleClick}
             onCollapse={() => setIsCollapsed(true)}
             audioIndicatorState={audioIndicatorState}
@@ -580,22 +617,20 @@ export function PresentationSpeechOverlay({
     </AnimatePresence>
   );
 
-  /* ── Left-side overlay: absolute covers stage, renders left bubble + cue ── */
   if (side === 'left') {
     return (
       <div className="absolute inset-0 pointer-events-none">
         <AnimatePresence mode="wait">
-          {matchesSide && bubble && (
+          {activeBubble && (
             <motion.div
-              key={bubble.key}
+              key={activeBubble.key}
               initial={{ opacity: 0, x: -20, y: 12 }}
               animate={{ opacity: 1, x: 0, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.22, ease: [0.21, 1, 0.36, 1] }}
-              // On a stage too narrow for it beside the right-hand stack, it sits above that.
               className="absolute bottom-6 left-6 z-30 pointer-events-auto @max-[36rem]:bottom-[4.75rem] @max-[36rem]:left-3"
             >
-              {renderContent(bubble)}
+              {renderCardOrPill(activeBubble)}
             </motion.div>
           )}
         </AnimatePresence>
@@ -603,19 +638,18 @@ export function PresentationSpeechOverlay({
     );
   }
 
-  /* ── Right-side: inline flow, rendered inside the dock's flex column ── */
   return (
     <AnimatePresence mode="wait">
-      {matchesSide && bubble && (
+      {activeBubble && (
         <motion.div
-          key={bubble.key}
+          key={activeBubble.key}
           initial={{ opacity: 0, x: 20, y: 12 }}
           animate={{ opacity: 1, x: 0, y: 0 }}
           exit={{ opacity: 0, y: 8 }}
           transition={{ duration: 0.22, ease: [0.21, 1, 0.36, 1] }}
           className="pointer-events-auto"
         >
-          {renderContent(bubble)}
+          {renderCardOrPill(activeBubble)}
         </motion.div>
       )}
     </AnimatePresence>

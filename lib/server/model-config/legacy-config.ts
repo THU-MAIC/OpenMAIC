@@ -97,16 +97,7 @@ const MEDIA_DEFAULTS: ReadonlyArray<[Section, SlotId]> = [
 ];
 
 /** The order the server preferred web search providers in (with a key). */
-const WEB_SEARCH_PRIORITY = [
-  'tavily',
-  'exa',
-  'bocha',
-  'baidu',
-  'minimax',
-  'claude',
-  'firecrawl',
-  'jina',
-];
+const WEB_SEARCH_PRIORITY = ['tavily', 'exa', 'bocha', 'minimax', 'claude', 'firecrawl', 'jina'];
 
 /**
  * The document services the browser switched to when the server configured
@@ -209,7 +200,7 @@ export function translateLegacyConfig(
     // served a chat stage.
     if (!Object.hasOwn(server.providers, providerId) || !chatProviders.has(id)) {
       notices.push(
-        `${what} uses ${named} without server configuration; each workspace chooses its model in Settings → Course Model Config, or configure that provider and set DEFAULT_MODEL`,
+        `${what} uses ${named} without server configuration; each workspace chooses its model in Settings → Models and services, or configure that provider and set DEFAULT_MODEL`,
       );
       return undefined;
     }

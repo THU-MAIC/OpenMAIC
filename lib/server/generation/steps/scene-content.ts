@@ -20,7 +20,6 @@ import type {
   ImageMapping,
   UserRequirements,
 } from '@/lib/types/generation';
-import { resolveVocationalActive } from '@/lib/config/feature-flags';
 import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 import { generatePBLV2Project } from '@/lib/pbl/v2/agents/planner';
@@ -96,10 +95,7 @@ export async function generateSceneContent(
   });
 
   // ── Apply fallbacks ──
-  const vocationalActive = resolveVocationalActive(requirements);
-  const effectiveOutline = applyOutlineFallbacks(outline, !!languageModel, {
-    allowProceduralSkill: vocationalActive,
-  });
+  const effectiveOutline = applyOutlineFallbacks(outline, !!languageModel);
 
   // ── Filter images assigned to this outline ──
   let assignedImages: PdfImage[] | undefined;
@@ -258,7 +254,6 @@ export async function generateSceneContent(
     languageDirective,
     targetLanguage: input.targetLanguage || undefined,
     userRequirements: requirements,
-    allowProceduralSkill: vocationalActive,
     ...(effectiveOutline.type === 'pbl'
       ? {
           pblLoopFallback: (plannerInput) =>

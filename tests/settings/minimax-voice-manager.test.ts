@@ -210,8 +210,8 @@ async function createVoice() {
   await waitForUI(() => {
     expect(host.querySelector<HTMLInputElement>('input[type=file]')?.disabled).toBe(false);
   });
-  const file = host.querySelector<HTMLInputElement>('input[type=file]')!;
-  const name = host.querySelector<HTMLInputElement>('section input:not([type=file])')!;
+  const file = host.querySelector<HTMLInputElement>('#account-voice-reference')!;
+  const name = host.querySelector<HTMLInputElement>('#account-voice-name')!;
   await act(async () => {
     Object.defineProperty(file, 'files', {
       configurable: true,
@@ -273,7 +273,7 @@ it.each([
     });
     expect.soft(host.querySelector('output')?.textContent).toBe(expected);
     if (!listFailsFirst) await act(async () => failList());
-    await click('settings.testTTS');
+    await click('settings.voxcpmPreviewVoice');
     const request = fetchRequest.mock.calls.find(([input]) => input === '/api/v1/speech');
     expect(JSON.parse(String(request?.[1]?.body)).voice).toBe(expected);
   },

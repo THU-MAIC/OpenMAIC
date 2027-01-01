@@ -5,6 +5,7 @@ import {
 import en from '@/lib/i18n/locales/en-US.json';
 import { createLogger } from '@/lib/logger';
 import { isPersonalInstallation } from '@/lib/server/identity';
+import { accountPlansAllowed, deploymentConfig } from '@/lib/server/model-config/runtime';
 import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 
 const log = createLogger('ChatGPT Plan');
@@ -26,7 +27,8 @@ function isEnabled(): boolean {
  * is that installation's owner.
  */
 export function chatGPTPlanAvailability(): ChatGPTPlanAvailability {
-  if (!isEnabled()) return { available: false, reason: 'disabled' };
+  if (!isEnabled() || !accountPlansAllowed(deploymentConfig().layer))
+    return { available: false, reason: 'disabled' };
   // Background model calls spend the same account as interactive requests.
   if (!isPersonalInstallation({ soleMethod: true }))
     return { available: false, reason: 'not-personal-installation' };

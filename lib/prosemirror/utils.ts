@@ -1,260 +1,247 @@
-import type { Node, NodeType, ResolvedPos, Mark, MarkType, Schema } from 'prosemirror-model';
+import type { Mark, MarkType, Node, NodeType, ResolvedPos, Schema } from 'prosemirror-model';
 import { TextSelection, type Command, type EditorState, type Selection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { selectAll } from 'prosemirror-commands';
 
-export const isList = (node: Node, schema: Schema) => {
-  return node.type === schema.nodes.bullet_list || node.type === schema.nodes.ordered_list;
-};
+export type TextAlignment = 'left' | 'right' | 'center';
 
-export const selectAllText: Command = (state, dispatch) => {
-  const { doc, schema } = state;
-  if (doc.childCount !== 1 || doc.firstChild?.type !== schema.nodes.text_container) {
-    return selectAll(state, dispatch);
-  }
-  // Select the label's text without replacing its imported inset container.
-  dispatch?.(
-    state.tr.setSelection(TextSelection.between(doc.resolve(1), doc.resolve(doc.content.size - 1))),
-  );
-  return true;
-};
-
-export const autoSelectAll = (view: EditorView) => {
-  const { empty } = view.state.selection;
-  if (empty) selectAllText(view.state, view.dispatch);
-};
-
-export const addMark = (
-  editorView: EditorView,
-  mark: Mark,
-  selection?: { from: number; to: number },
-) => {
-  if (selection) {
-    editorView.dispatch(editorView.state.tr.addMark(selection.from, selection.to, mark));
-  } else {
-    const { $from, $to } = editorView.state.selection;
-    editorView.dispatch(editorView.state.tr.addMark($from.pos, $to.pos, mark));
-  }
-};
-
-export const findNodesWithSameMark = (doc: Node, from: number, to: number, markType: MarkType) => {
-  let ii = from;
-  const finder = (mark: Mark) => mark.type === markType;
-  let firstMark = null;
-  let fromNode = null;
-  let toNode = null;
-
-  while (ii <= to) {
-    const node = doc.nodeAt(ii);
-    if (!node || !node.marks) return null;
-
-    const mark = node.marks.find(finder);
-    if (!mark) return null;
-
-    if (firstMark && mark !== firstMark) return null;
-
-    fromNode = fromNode || node;
-    firstMark = firstMark || mark;
-    toNode = node;
-    ii++;
-  }
-
-  let fromPos = from;
-  let toPos = to;
-
-  let jj = 0;
-  ii = from - 1;
-  while (ii > jj) {
-    const node = doc.nodeAt(ii);
-    const mark = node && node.marks.find(finder);
-    if (!mark || mark !== firstMark) break;
-    fromPos = ii;
-    fromNode = node;
-    ii--;
-  }
-
-  ii = to + 1;
-  jj = doc.nodeSize - 2;
-  while (ii < jj) {
-    const node = doc.nodeAt(ii);
-    const mark = node && node.marks.find(finder);
-    if (!mark || mark !== firstMark) break;
-    toPos = ii;
-    toNode = node;
-    ii++;
-  }
-
-  return {
-    mark: firstMark,
-    from: {
-      node: fromNode,
-      pos: fromPos,
-    },
-    to: {
-      node: toNode,
-      pos: toPos,
-    },
-  };
-};
-
-const equalNodeType = (nodeType: NodeType, node: Node) => {
-  return (Array.isArray(nodeType) && nodeType.indexOf(node.type) > -1) || node.type === nodeType;
-};
-
-const findParentNodeClosestToPos = ($pos: ResolvedPos, predicate: (node: Node) => boolean) => {
-  for (let i = $pos.depth; i > 0; i--) {
-    const node = $pos.node(i);
-    if (predicate(node)) {
-      return {
-        pos: i > 0 ? $pos.before(i) : 0,
-        start: $pos.start(i),
-        depth: i,
-        node,
-      };
-    }
-  }
-};
-
-export const findParentNode = (predicate: (node: Node) => boolean) => {
-  return (_ref: Selection) => findParentNodeClosestToPos(_ref.$from, predicate);
-};
-
-export const findParentNodeOfType = (nodeType: NodeType) => {
-  return (selection: Selection) => {
-    return findParentNode((node: Node) => {
-      return equalNodeType(nodeType, node);
-    })(selection);
-  };
-};
-
-export const isActiveOfParentNodeType = (nodeType: string, state: EditorState) => {
-  const node = state.schema.nodes[nodeType];
-  return !!findParentNodeOfType(node)(state.selection);
-};
-
-export const getLastTextNode = (node: Node | null): Node | null => {
-  if (!node) return null;
-  if (node.type.name === 'text') return node;
-  if (!node.lastChild) return null;
-
-  return getLastTextNode(node.lastChild);
-};
-
-export const getMarkAttrs = (view: EditorView) => {
-  const { selection, doc } = view.state;
-  const { from } = selection;
-
-  let node = doc.nodeAt(from) || doc.nodeAt(from - 1);
-  node = getLastTextNode(node);
-
-  return node?.marks || [];
-};
-
-export const getAttrValue = (
-  marks: readonly Mark[],
-  markType: string,
-  attr: string,
-): string | null => {
-  for (const mark of marks) {
-    if (mark.type.name === markType && mark.attrs[attr]) return mark.attrs[attr];
-  }
-  return null;
-};
-
-export const isActiveMark = (marks: readonly Mark[], markType: string) => {
-  for (const mark of marks) {
-    if (mark.type.name === markType) return true;
-  }
-  return false;
-};
-
-export const markActive = (state: EditorState, type: MarkType) => {
-  const { from, $from, to, empty } = state.selection;
-  if (empty) return type.isInSet(state.storedMarks || $from.marks());
-  return state.doc.rangeHasMark(from, to, type);
-};
-
-export const getAttrValueInSelection = (view: EditorView, attr: string) => {
-  const { selection, doc } = view.state;
-  const { from, to } = selection;
-
-  let keepChecking = true;
-  let value = '';
-  doc.nodesBetween(from, to, (node) => {
-    if (keepChecking && node.attrs[attr]) {
-      keepChecking = false;
-      value = node.attrs[attr];
-    }
-    return keepChecking;
-  });
-  return value;
-};
-
-type Align = 'left' | 'right' | 'center';
-
-interface DefaultAttrs {
+interface BaseTextDefaults {
   color: string;
   backcolor: string;
   fontsize: string;
   fontname: string;
-  align: Align;
+  align: TextAlignment;
 }
-const _defaultAttrs: DefaultAttrs = {
+
+const FALLBACK_TEXT_DEFAULTS: BaseTextDefaults = {
   color: '#000000',
   backcolor: '',
   fontsize: '16px',
   fontname: '',
   align: 'left',
 };
-export const getTextAttrs = (view: EditorView, attrs: Partial<DefaultAttrs> = {}) => {
-  const defaultAttrs: DefaultAttrs = { ..._defaultAttrs, ...attrs };
 
-  const marks = getMarkAttrs(view);
+export interface AncestorMatch {
+  pos: number;
+  start: number;
+  depth: number;
+  node: Node;
+}
 
-  const isBold = isActiveMark(marks, 'strong');
-  const isEm = isActiveMark(marks, 'em');
-  const isUnderline = isActiveMark(marks, 'underline');
-  const isStrikethrough = isActiveMark(marks, 'strikethrough');
-  const isSuperscript = isActiveMark(marks, 'superscript');
-  const isSubscript = isActiveMark(marks, 'subscript');
-  const isCode = isActiveMark(marks, 'code');
-  const color = getAttrValue(marks, 'forecolor', 'color') || defaultAttrs.color;
-  const backcolor = getAttrValue(marks, 'backcolor', 'backcolor') || defaultAttrs.backcolor;
-  const fontsize = getAttrValue(marks, 'fontsize', 'fontsize') || defaultAttrs.fontsize;
-  const fontname = getAttrValue(marks, 'fontname', 'fontname') || defaultAttrs.fontname;
-  const link = getAttrValue(marks, 'link', 'href') || '';
-  const align = (getAttrValueInSelection(view, 'align') || defaultAttrs.align) as Align;
-  const isBulletList = isActiveOfParentNodeType('bullet_list', view.state);
-  const isOrderedList = isActiveOfParentNodeType('ordered_list', view.state);
-  const isBlockquote = isActiveOfParentNodeType('blockquote', view.state);
+export interface MarkSpanMatch {
+  mark: Mark | null;
+  from: { node: Node | null; pos: number };
+  to: { node: Node | null; pos: number };
+}
+
+export function isList(node: Node, schema: Schema): boolean {
+  return node.type === schema.nodes.bullet_list || node.type === schema.nodes.ordered_list;
+}
+
+export const selectAllText: Command = (state, dispatch) => {
+  const { doc, schema } = state;
+  const wrappedByContainer =
+    doc.childCount === 1 && doc.firstChild?.type === schema.nodes.text_container;
+  const startPos = wrappedByContainer ? 1 : 0;
+  const endPos = wrappedByContainer ? doc.content.size - 1 : doc.content.size;
+  dispatch?.(
+    state.tr.setSelection(TextSelection.between(doc.resolve(startPos), doc.resolve(endPos))),
+  );
+  return true;
+};
+
+export function autoSelectAll(view: EditorView): void {
+  if (view.state.selection.empty) {
+    selectAllText(view.state, view.dispatch);
+  }
+}
+
+export function addMark(view: EditorView, mark: Mark, range?: { from: number; to: number }): void {
+  const from = range ? range.from : view.state.selection.$from.pos;
+  const to = range ? range.to : view.state.selection.$to.pos;
+  view.dispatch(view.state.tr.addMark(from, to, mark));
+}
+
+export function findNodesWithSameMark(
+  doc: Node,
+  from: number,
+  to: number,
+  markType: MarkType,
+): MarkSpanMatch | null {
+  const findMark = (node: Node | null | undefined): Mark | undefined =>
+    node?.marks?.find((mark) => mark.type === markType);
+
+  let targetMark: Mark | null = null;
+  let startNode: Node | null = null;
+  let endNode: Node | null = null;
+
+  for (let pos = from; pos <= to; pos++) {
+    const node = doc.nodeAt(pos);
+    const matched = findMark(node);
+    if (!matched) return null;
+    if (targetMark && matched !== targetMark) return null;
+    targetMark ??= matched;
+    startNode ??= node;
+    endNode = node;
+  }
+
+  let startPos = from;
+  for (let pos = from - 1; pos > 0; pos--) {
+    const node = doc.nodeAt(pos);
+    if (findMark(node) !== targetMark) break;
+    startPos = pos;
+    startNode = node;
+  }
+
+  let endPos = to;
+  const upperBound = doc.nodeSize - 2;
+  for (let pos = to + 1; pos < upperBound; pos++) {
+    const node = doc.nodeAt(pos);
+    if (findMark(node) !== targetMark) break;
+    endPos = pos;
+    endNode = node;
+  }
 
   return {
-    bold: isBold,
-    em: isEm,
-    underline: isUnderline,
-    strikethrough: isStrikethrough,
-    superscript: isSuperscript,
-    subscript: isSubscript,
-    code: isCode,
-    color: color,
-    backcolor: backcolor,
-    fontsize: fontsize,
-    fontname: fontname,
-    link: link,
-    align: align,
-    bulletList: isBulletList,
-    orderedList: isOrderedList,
-    blockquote: isBlockquote,
+    mark: targetMark,
+    from: { node: startNode, pos: startPos },
+    to: { node: endNode, pos: endPos },
   };
-};
+}
+
+function locateClosestAncestor(
+  $pos: ResolvedPos,
+  predicate: (node: Node) => boolean,
+): AncestorMatch | undefined {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const node = $pos.node(depth);
+    if (predicate(node)) {
+      return {
+        pos: $pos.before(depth),
+        start: $pos.start(depth),
+        depth,
+        node,
+      };
+    }
+  }
+  return undefined;
+}
+
+export function findParentNode(
+  predicate: (node: Node) => boolean,
+): (selection: Selection) => AncestorMatch | undefined {
+  return (selection) => locateClosestAncestor(selection.$from, predicate);
+}
+
+export function findParentNodeOfType(
+  nodeType: NodeType | readonly NodeType[],
+): (selection: Selection) => AncestorMatch | undefined {
+  const matchesType = (node: Node): boolean =>
+    Array.isArray(nodeType) ? nodeType.includes(node.type) : node.type === nodeType;
+  return findParentNode(matchesType);
+}
+
+export function isActiveOfParentNodeType(nodeTypeName: string, state: EditorState): boolean {
+  const targetType = state.schema.nodes[nodeTypeName];
+  if (!targetType) return false;
+  return Boolean(findParentNodeOfType(targetType)(state.selection));
+}
+
+export function getLastTextNode(node: Node | null): Node | null {
+  let current = node;
+  while (current) {
+    if (current.type.name === 'text') return current;
+    current = current.lastChild;
+  }
+  return null;
+}
+
+export function getMarkAttrs(view: EditorView): readonly Mark[] {
+  const { selection, doc, storedMarks } = view.state;
+  const candidate = doc.nodeAt(selection.from) || doc.nodeAt(selection.from - 1);
+  const textLeaf = getLastTextNode(candidate);
+
+  let effective: readonly Mark[] = [];
+  for (let depth = 1; depth <= selection.$from.depth; depth++) {
+    for (const mark of selection.$from.node(depth).marks) {
+      effective = mark.addToSet(effective);
+    }
+  }
+
+  const leafMarks = selection.empty && storedMarks !== null ? storedMarks : (textLeaf?.marks ?? []);
+  for (const mark of leafMarks) {
+    effective = mark.addToSet(effective);
+  }
+  return effective;
+}
+
+export function getAttrValue(
+  marks: readonly Mark[],
+  markName: string,
+  attrName: string,
+): string | null {
+  for (const mark of marks) {
+    if (mark.type.name === markName && mark.attrs[attrName]) {
+      return mark.attrs[attrName];
+    }
+  }
+  return null;
+}
+
+export function isActiveMark(marks: readonly Mark[], markName: string): boolean {
+  return marks.some((mark) => mark.type.name === markName);
+}
+
+export function markActive(state: EditorState, markType: MarkType) {
+  const { from, $from, to, empty } = state.selection;
+  if (empty) return markType.isInSet(state.storedMarks || $from.marks());
+  return state.doc.rangeHasMark(from, to, markType);
+}
+
+export function getAttrValueInSelection(view: EditorView, attrName: string): string {
+  const { selection, doc } = view.state;
+  let found = '';
+  doc.nodesBetween(selection.from, selection.to, (node) => {
+    if (found) return false;
+    if (node.attrs[attrName]) {
+      found = node.attrs[attrName];
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+export function getTextAttrs(view: EditorView, overrides: Partial<BaseTextDefaults> = {}) {
+  const defaults: BaseTextDefaults = { ...FALLBACK_TEXT_DEFAULTS, ...overrides };
+  const marks = getMarkAttrs(view);
+
+  return {
+    bold: isActiveMark(marks, 'strong'),
+    em: isActiveMark(marks, 'em'),
+    underline: isActiveMark(marks, 'underline'),
+    strikethrough: isActiveMark(marks, 'strikethrough'),
+    superscript: isActiveMark(marks, 'superscript'),
+    subscript: isActiveMark(marks, 'subscript'),
+    code: isActiveMark(marks, 'code'),
+    color: getAttrValue(marks, 'forecolor', 'color') || defaults.color,
+    backcolor: getAttrValue(marks, 'backcolor', 'backcolor') || defaults.backcolor,
+    fontsize: getAttrValue(marks, 'fontsize', 'fontsize') || defaults.fontsize,
+    fontname: getAttrValue(marks, 'fontname', 'fontname') || defaults.fontname,
+    link: getAttrValue(marks, 'link', 'href') || '',
+    align: (getAttrValueInSelection(view, 'align') || defaults.align) as TextAlignment,
+    bulletList: isActiveOfParentNodeType('bullet_list', view.state),
+    orderedList: isActiveOfParentNodeType('ordered_list', view.state),
+    blockquote: isActiveOfParentNodeType('blockquote', view.state),
+  };
+}
 
 export type TextAttrs = ReturnType<typeof getTextAttrs>;
 
-export const getFontsize = (view: EditorView) => {
+export function getFontsize(view: EditorView): number {
   const marks = getMarkAttrs(view);
-  const fontsize = getAttrValue(marks, 'fontsize', 'fontsize') || _defaultAttrs.fontsize;
-  return parseInt(fontsize);
-};
+  const raw = getAttrValue(marks, 'fontsize', 'fontsize') || FALLBACK_TEXT_DEFAULTS.fontsize;
+  return parseInt(raw, 10);
+}
 
 export const defaultRichTextAttrs: TextAttrs = {
   bold: false,

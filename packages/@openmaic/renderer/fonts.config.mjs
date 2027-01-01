@@ -21,8 +21,7 @@ export const FONT_FAMILIES = [
   'SourceHanSerif',
   'LXGWWenKai',
   'ZhuQueFangSong',
-  'WenDingPLKaiTi',
-  'ZcoolHappy',
+  'LongCang',
 ];
 
 /**
@@ -41,7 +40,19 @@ export const FONT_ALIASES = {
   'Noto Sans SC': 'SourceHanSans',
   'Noto Serif SC': 'SourceHanSerif',
   'LXGW WenKai': 'LXGWWenKai',
-  'ZCOOL KuaiLe': 'ZcoolHappy',
+  'Long Cang': 'LongCang',
+};
+
+/**
+ * Legacy compatibility mappings emitted into `fonts.css` so previously stored
+ * slide JSON referencing retired non-OFL family names continues to render
+ * smoothly with SIL OFL-1.1 replacements without rewriting stored courses.
+ */
+export const LEGACY_FONT_ALIASES = {
+  ZcoolHappy: 'LongCang',
+  'ZCOOL KuaiLe': 'LongCang',
+  WenDingPLKaiTi: 'LXGWWenKai',
+  'AR PL KaitiM GB': 'LXGWWenKai',
 };
 
 /**

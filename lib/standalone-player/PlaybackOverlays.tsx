@@ -3,17 +3,19 @@ import type { StandalonePlayerStrings } from '@/lib/export/standalone-html/contr
 import { safeClassroomUrl } from './scenes/PblScene';
 
 /**
- * The current speech line (layout rules: `.caption-bar` in `player.css`). On
- * narrow or short screens it is a strip of fixed height below the scene, shown
- * while playback is active so the scene does not resize with every line.
+ * The current speech caption chunk (layout rules: `.caption-bar` in
+ * `player.css`): a fixed-height strip below the scene on all viewport widths,
+ * shown while playback is active so the scene does not resize with each line.
  */
 export function CaptionBar({ text }: { text: string }) {
   return (
     <div className="caption-bar" data-testid="caption-bar">
       {text && (
-        <p className="caption-text" data-testid="caption" aria-live="polite">
-          {text}
-        </p>
+        <div className="caption-pill">
+          <p className="caption-text" data-testid="caption" aria-live="polite">
+            {text}
+          </p>
+        </div>
       )}
     </div>
   );

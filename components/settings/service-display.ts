@@ -1,7 +1,7 @@
 /**
  * How the settings name and picture a service: each capability's built-in
  * services (names, logos, whether they need a key), and the name and logo of
- * an entry or a provider. Shared by Model Services, the course model map and
+ * an entry or a provider. Shared by Models and services, the course model map and
  * the model pickers, so a provider looks the same everywhere. Data only (no
  * panels), so the home toolbar can use it.
  */
@@ -16,7 +16,7 @@ import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
 import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { entryConfigured, serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';
-import { PDF_PROVIDERS } from '@/lib/pdf/constants';
+import { PDF_PROVIDERS, pdfProviderName } from '@/lib/pdf/constants';
 import { WEB_SEARCH_PROVIDERS, getWebSearchProviderDisplayName } from '@/lib/web-search/constants';
 
 import { IMAGE_PROVIDER_NAMES, VIDEO_PROVIDER_NAMES } from './media-provider-names';
@@ -29,7 +29,6 @@ const IMAGE_PROVIDER_ICONS: Record<string, string> = {
   'qwen-image': '/logos/bailian.svg',
   'nano-banana': '/logos/gemini.svg',
   'minimax-image': '/logos/minimax.svg',
-  'grok-image': '/logos/grok.svg',
   'glm-image': '/logos/glm.svg',
   'comfyui-image': '/logos/comfyui.svg',
   'openrouter-image': '/logos/openrouter.svg',
@@ -40,9 +39,7 @@ const VIDEO_PROVIDER_ICONS: Record<string, string> = {
   seedance: '/logos/doubao.svg',
   kling: '/logos/kling.svg',
   'minimax-video': '/logos/minimax.svg',
-  'grok-video': '/logos/grok.svg',
   'openrouter-video': '/logos/openrouter.svg',
-  happyhorse: '/logos/qwen.svg',
   'olive-video': '/logos/olive.svg',
 };
 
@@ -105,7 +102,7 @@ export const REGISTRY_INFO: Record<SlotCapability, RegistryInfo> = {
   },
   document: {
     ids: Object.keys(PDF_PROVIDERS),
-    name: (id) => entryOf(PDF_PROVIDERS, id)?.name ?? id,
+    name: (id, t) => pdfProviderName(id, t),
     icon: (id) => entryOf(PDF_PROVIDERS, id)?.icon,
     requiresApiKey: (id) => entryOf(PDF_PROVIDERS, id)?.requiresApiKey !== false,
   },
@@ -174,7 +171,7 @@ export function isEntryConfigured(entry: ServiceEntry, capability: SlotCapabilit
 }
 
 /**
- * A provider's logo for a capability, as its Model Services entry shows it:
+ * A provider's logo for a capability, as its Models and services entry shows it:
  * its plan's, its built-in service's (a provider named after one included),
  * else its preset's; none (a generic icon) for a custom endpoint.
  */

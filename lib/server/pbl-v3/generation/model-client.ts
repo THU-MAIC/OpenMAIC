@@ -1,9 +1,7 @@
 import 'server-only';
-import { getProjectModelProvider } from '@/lib/server/project-model';
 
-export function projectModelEnabled(): boolean {
-  return !!getProjectModelProvider() || !!process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim();
-}
+/** Output budget requested by both generated application profiles. */
+export const PROJECT_COMPLETION_TOKENS = 768;
 
 // Protected application files. Only the host supplies the scoped token and endpoint at launch.
 const python = String.raw`import http.client
@@ -37,7 +35,7 @@ def _request(question, result):
         raise ValueError()
     content = json.dumps({"question": question, "result": result}, ensure_ascii=False)
     body = json.dumps({
-        "model": "project", "stream": False, "max_tokens": 768,
+        "model": "project", "stream": False, "max_tokens": ${PROJECT_COMPLETION_TOKENS},
         "messages": [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": content}],
     }, ensure_ascii=False).encode("utf-8")
     try:

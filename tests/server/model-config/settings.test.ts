@@ -1261,3 +1261,57 @@ describe('capabilities the account behind a key does not have', () => {
     expect(rekeyed.providers?.go?.unsupportedCapabilities).toBeUndefined();
   });
 });
+
+describe('allowAccountPlans: false', () => {
+  it('hides built-in account-based plans while keeping BYOK providers and slots usable', async () => {
+    deployment({ allowUserKeys: true, allowAccountPlans: false });
+    const stored = {
+      config: {
+        providers: {
+          olive: { preset: 'olive', apiKey: 'olive-token' },
+          mine: { preset: 'openai', apiKey: 'sk-own-key' },
+        },
+        slots: { llm: 'olive:olive-chat', classroom: 'mine:gpt-5.5' },
+      },
+      revision: 1,
+      unreadableSecrets: [],
+    };
+    const view = modelSettingsView(stored);
+    expect(view.allowUserKeys).toBe(true);
+    expect(view.presets.some((preset) => preset.id === 'olive')).toBe(false);
+    expect(view.presets.some((preset) => preset.id === 'chatgpt-plan')).toBe(false);
+    expect(view.presets.some((preset) => preset.id === 'openai')).toBe(true);
+    // Dormant workspace account plan is excluded while BYOK provider stays active.
+    expect(view.providers.some((provider) => provider.id === 'olive')).toBe(false);
+    expect(view.providers.some((provider) => provider.id === 'mine')).toBe(true);
+    expect(view.slots.find((slot) => slot.slot === 'llm')?.effective.status).toBe('unassigned');
+    expect(view.slots.find((slot) => slot.slot === 'classroom')?.effective).toMatchObject({
+      status: 'assigned',
+      providerId: 'mine',
+      modelId: 'gpt-5.5',
+    });
+    // Refuses adding Olive or assigning a slot to the dormant Olive provider.
+    await expect(
+      applyModelSettingsChange(null, {
+        kind: 'provider',
+        id: 'olive',
+        preset: 'olive',
+        apiKey: 'olive-token',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_PROVIDER' });
+    await expect(
+      applyModelSettingsChange(stored.config, {
+        kind: 'slots',
+        set: { llm: 'olive:olive-chat' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_ASSIGNMENT' });
+    // BYOK provider writes still succeed.
+    const next = await applyModelSettingsChange(null, {
+      kind: 'provider',
+      id: 'ds',
+      preset: 'deepseek',
+      apiKey: 'sk-ds-key',
+    });
+    expect(next.providers?.ds?.preset).toBe('deepseek');
+  });
+});

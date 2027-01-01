@@ -22,7 +22,6 @@ const adapterMocks = vi.hoisted(() => {
     'qwen-image': adapter(),
     'nano-banana': adapter(),
     'minimax-image': adapter(),
-    'grok-image': adapter(),
     'glm-image': adapter(),
     'comfyui-image': adapter(),
     lemonade: adapter(),
@@ -49,10 +48,6 @@ vi.mock('@/lib/media/adapters/nano-banana-adapter', () => ({
 vi.mock('@/lib/media/adapters/minimax-image-adapter', () => ({
   generateWithMiniMaxImage: adapterMocks['minimax-image'].generate,
   testMiniMaxImageConnectivity: adapterMocks['minimax-image'].test,
-}));
-vi.mock('@/lib/media/adapters/grok-image-adapter', () => ({
-  generateWithGrokImage: adapterMocks['grok-image'].generate,
-  testGrokImageConnectivity: adapterMocks['grok-image'].test,
 }));
 vi.mock('@/lib/media/adapters/glm-image-adapter', () => ({
   generateWithGlmImage: adapterMocks['glm-image'].generate,

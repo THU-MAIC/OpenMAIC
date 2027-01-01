@@ -3,6 +3,32 @@ import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 
 import { extendNextConfig } from './host/next';
 
+type ResponseHeader = { key: string; value: string };
+
+/**
+ * Construct anti-framing response headers.
+ * Always emits CSP `frame-ancestors`; includes legacy `X-Frame-Options: SAMEORIGIN`
+ * only when no external ancestor origins are configured (since X-Frame-Options
+ * has no allow-list syntax and would block approved cross-origin embeds).
+ */
+function buildFrameSecurityHeaders(rawAllowedAncestors?: string): ResponseHeader[] {
+  const configuredAncestors = (rawAllowedAncestors ?? '').trim().split(/\s+/).filter(Boolean);
+
+  if (configuredAncestors.length === 0) {
+    return [
+      { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+    ];
+  }
+
+  return [
+    {
+      key: 'Content-Security-Policy',
+      value: `frame-ancestors 'self' ${configuredAncestors.join(' ')}`,
+    },
+  ];
+}
+
 const nextConfig: NextConfig = {
   // Keep Next dev from creating or rewriting repository agent instructions.
   agentRules: false,
@@ -38,7 +64,7 @@ const nextConfig: NextConfig = {
   typescript: {
     tsconfigPath: process.env.NODE_ENV === 'production' ? 'tsconfig.build.json' : 'tsconfig.json',
   },
-  transpilePackages: ['mathml2omml', 'pptxgenjs', '@openmaic/importer'],
+  transpilePackages: ['pptxgenjs', '@openmaic/importer'],
   // These agent packages do a runtime `import(specifier)` with a computed
   // specifier (to lazily load node:fs/os/path without breaking browser/Vite
   // builds). webpack can't statically analyze that and bundling it throws
@@ -84,8 +110,7 @@ const nextConfig: NextConfig = {
     preloadEntriesOnStart: false,
   },
   async headers() {
-    const extraAncestors = process.env.ALLOWED_FRAME_ANCESTORS?.trim();
-    const frameAncestors = extraAncestors ? `'self' ${extraAncestors}` : "'self'";
+    const frameSecurityHeaders = buildFrameSecurityHeaders(process.env.ALLOWED_FRAME_ANCESTORS);
 
     return [
       {
@@ -103,15 +128,7 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/(.*)',
-        headers: [
-          // X-Frame-Options only supports SAMEORIGIN (no allow-list),
-          // so we omit it when custom ancestors are configured.
-          ...(!extraAncestors ? [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }] : []),
-          {
-            key: 'Content-Security-Policy',
-            value: `frame-ancestors ${frameAncestors}`,
-          },
-        ],
+        headers: frameSecurityHeaders,
       },
       {
         // Provider logos are drawn wherever services are listed, and each tab
@@ -144,7 +161,7 @@ export default function config(phase: string): NextConfig {
       `NEXT_PUBLIC_PI_CHAT_ENABLED is set to ${JSON.stringify(piChatFlag)}, but the legacy ` +
         'director-graph classroom chat has been removed and this variable can no longer ' +
         'select it. Remove NEXT_PUBLIC_PI_CHAT_ENABLED, then select a model that supports ' +
-        'tool calling for Classroom (Settings → Course Model Config, or the `classroom` ' +
+        'tool calling for Classroom (Settings → Models and services, or the `classroom` ' +
         'slot in openmaic.yml and the `llm` slot it inherits from). For Gemini, use the ' +
         'native `google` preset. If the model configuration is managed by an administrator, ' +
         'ask them to make this change.',

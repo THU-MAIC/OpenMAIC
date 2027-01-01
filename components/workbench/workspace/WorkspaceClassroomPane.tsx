@@ -23,7 +23,7 @@
  * course, at either size, is a perfectly legitimate thing to do with one.
  */
 
-import { ArrowLeft, CircleHelp, Eye, Maximize, MessagesSquare, Minimize2 } from 'lucide-react';
+import { ArrowLeft, Eye, Maximize, MessagesSquare, Minimize2 } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
@@ -51,7 +51,12 @@ import {
   useOnboardingPending,
   useTourActive,
 } from '@/lib/workbench/onboarding';
-import { CourseIssuesButton } from '@/components/edit/EditDock/CourseIssuesButton';
+import { CourseIssuesProvider } from '@/components/edit/CourseIssues';
+import {
+  COURSE_TOOLBAR_LABELLED,
+  CourseToolbar,
+  CourseToolbarGroup,
+} from '@/components/workbench/CourseToolbar';
 import { WorkspaceCourseTabs, type WorkspaceCourseTabItem } from './WorkspaceCourseTabs';
 import { WorkspaceTour } from './WorkspaceTour';
 import { editTourSteps } from './edit-tour-steps';
@@ -179,9 +184,9 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
     scenes.length > 0;
   // Full screen does not force learning: it is a size, not a mode.
   const learning = !editingAllowed || preferences[courseId] !== 'editing';
-  // The AgentFixAccess for the course-issues header button mirrors what Stage
-  // supplies when hosted. The header is outside Stage's own provider, so we
-  // build it directly from the prop passed in by WorkspaceShell.
+  // The AgentFixAccess for the course issues the header opens mirrors what
+  // Stage supplies when hosted. The header is outside Stage's own provider, so
+  // we build it directly from the prop passed in by WorkspaceShell.
   const agentFixAccess = useMemo(
     () => ({ handOff: editingAllowed && !learning && onAgentFix ? onAgentFix : null }),
     [editingAllowed, learning, onAgentFix],
@@ -239,9 +244,9 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   // replaces the Learn/Edit hint there rather than stacking on it. (Not gated
   // on `tourActive`: that flag is the playing tour's own, this one's included.)
   const editTourPending = useOnboardingPending('edit');
-  // Full screen included: its header carries the same ?, and a ? that cleared the
-  // mark without a tour to show for it did nothing (and the tour then surprised
-  // the viewer on leaving full screen).
+  // Full screen included: its More menu carries the same editing guide, and one
+  // that cleared the mark without a tour to show for it did nothing (and the
+  // tour then surprised the viewer on leaving full screen).
   const showEditTour =
     editTourPending && !learning && editingAllowed && !hidden && loadedCourseId === courseId;
   // Where the conversation is while the tour plays, which decides whether its
@@ -249,20 +254,12 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   // show it first), or folded to a 30px tab by the window's width.
   const chatBeside = !singlePane && !fullscreen;
   // Replaying the Edit tour lives where it applies: in Edit mode, on a course
-  // the viewer can edit. Clearing the mark is enough; `showEditTour` picks it up.
-  const editGuideButton =
-    !learning && editingAllowed && loadedCourseId === courseId && !showEditTour ? (
-      <button
-        type="button"
-        data-testid="workspace-edit-guide"
-        onClick={() => resetOnboarding('edit')}
-        aria-label={t('workspace.editGuide')}
-        title={t('workspace.editGuide')}
-        className="ws-head-icon"
-      >
-        <CircleHelp className="size-4" aria-hidden="true" />
-      </button>
-    ) : null;
+  // the viewer can edit, as an entry of the More menu. Clearing the mark is
+  // enough; `showEditTour` picks it up.
+  const replayEditGuide =
+    !learning && editingAllowed && loadedCourseId === courseId && !showEditTour
+      ? () => resetOnboarding('edit')
+      : undefined;
   // The Learn / Edit hint is for a course the viewer can edit: on a read-only
   // one (someone else's, or not yet known to be theirs) there is no Edit.
   const showHint =
@@ -280,194 +277,204 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   const sceneIndex = scenes.findIndex((scene) => scene.id === currentSceneId);
   const scene = sceneIndex >= 0 ? scenes[sceneIndex] : undefined;
 
-  return (
-    <section
-      data-testid="workspace-classroom-pane"
-      data-fullscreen={fullscreen || undefined}
-      aria-label={t('workspace.classroomPaneAria')}
-      aria-hidden={hidden || undefined}
-      className={cn(
-        'ws-classroom-pane ws-pane ws-pane-last relative h-full min-w-0 flex-1 flex-col',
-        fullscreen && 'ws-classroom-fullscreen',
-        // Opening the pane (a course handed over from the request preview, or
-        // opened from the library) comes in from the right edge as the
-        // conversation narrows beside it, rather than snapping.
-        'ws-pane-enter',
-        hidden ? 'hidden' : 'flex',
-      )}
+  // A browsed course offers a conversation about it: a labelled button, first
+  // of the course actions.
+  const talkAboutCourse = onTalkAboutCourse ? (
+    <button
+      type="button"
+      data-testid="workspace-talk-about-course"
+      onClick={onTalkAboutCourse}
+      title={t('workspace.talkAboutCourseHint')}
+      className={cn('ws-head-chat', COURSE_TOOLBAR_LABELLED)}
     >
-      <a
-        href="/workspace"
-        className="ws-classroom-loading-back"
-        aria-label={t('common.back')}
-        onClick={(event) => {
-          if (onMobileExit) {
-            event.preventDefault();
-            onMobileExit();
-          }
-        }}
-      >
-        <ArrowLeft size={20} aria-hidden="true" />
-      </a>
-      {!fullscreen ? (
-        <header
-          data-testid="workbench-editor-header"
-          className="ws-pane-head ws-classroom-head flex shrink-0 items-center px-2"
+      <MessagesSquare className="size-4" aria-hidden="true" />
+      <span>{t('workspace.talkAboutCourse')}</span>
+    </button>
+  ) : null;
+
+  return (
+    // The course issues, read once for the header and the editor's tools in it
+    // while the course is edited; the hand-off they offer is the header's.
+    <AgentFixContext.Provider value={agentFixAccess}>
+      <CourseIssuesProvider enabled={editingAllowed && !learning && !hidden}>
+        <section
+          data-testid="workspace-classroom-pane"
+          data-fullscreen={fullscreen || undefined}
+          aria-label={t('workspace.classroomPaneAria')}
+          aria-hidden={hidden || undefined}
+          className={cn(
+            'ws-classroom-pane ws-pane ws-pane-last relative h-full min-w-0 flex-1 flex-col',
+            fullscreen && 'ws-classroom-fullscreen',
+            // Opening the pane (a course handed over from the request preview, or
+            // opened from the library) comes in from the right edge as the
+            // conversation narrows beside it, rather than snapping.
+            'ws-pane-enter',
+            hidden ? 'hidden' : 'flex',
+          )}
         >
-          {/* Fold FIRST, at the seam side. The conversation folds from the right
+          <a
+            href="/workspace"
+            className="ws-classroom-loading-back"
+            aria-label={t('common.back')}
+            onClick={(event) => {
+              if (onMobileExit) {
+                event.preventDefault();
+                onMobileExit();
+              }
+            }}
+          >
+            <ArrowLeft size={20} aria-hidden="true" />
+          </a>
+          {!fullscreen ? (
+            <header
+              data-testid="workbench-editor-header"
+              className="ws-pane-head ws-classroom-head flex shrink-0 items-center px-2"
+            >
+              {/* Fold FIRST, at the seam side. The conversation folds from the right
               edge of its own header (◀) and the classroom folds from the left of
               its header (▶): the two buttons flank the shared seam and point
               outward, reading as "push each pane away from the middle". It is
               the one pane-scope control left of the tab strip; every other one
               stays on the right. */}
-          {onCollapse ? (
-            <span className="flex shrink-0 items-center">
-              <PaneFoldButton
-                className="ws-pane-fold"
-                testId="workspace-classroom-fold"
-                label={t('workspace.collapseClassroom')}
-                direction="right"
-                onClick={onCollapse}
-              />
-            </span>
-          ) : null}
-          {/* The name half of the header IS the tab strip — see
+              {onCollapse ? (
+                <span className="flex shrink-0 items-center">
+                  <PaneFoldButton
+                    className="ws-pane-fold"
+                    testId="workspace-classroom-fold"
+                    label={t('workspace.collapseClassroom')}
+                    direction="right"
+                    onClick={onCollapse}
+                  />
+                </span>
+              ) : null}
+              {/* The name half of the header IS the tab strip — see
               `WorkspaceCourseTabs`. A hairline marks where scope changes:
               everything between the fold and it acts on ONE tab, everything right
               of it acts on the whole pane. There is deliberately no pane-level
               CLOSE: the × lives on a tab, closing the last one closes the pane,
               and folding covers "not now". */}
-          <WorkspaceCourseTabs
-            tabs={browser.tabs}
-            activeCourseId={browser.selectedTabId ?? browser.activeCourseId}
-            onActivate={browser.onActivateCourse}
-            onClose={browser.onCloseCourse}
-          />
-          <span className="ws-ctabs-rule" aria-hidden="true" />
-          {readOnly && readOnlyKnown ? <ReadOnlyBadge /> : null}
-          {/* The editor portals its undo/redo here while editing; empty, it
-              takes no space. It sits with the other editing control (the
-              tour's ?) just before Learn | Edit. */}
-          <div
-            ref={setHistorySlot}
-            data-testid="workspace-history-slot"
-            className="flex shrink-0 items-center gap-0.5 empty:hidden"
-          />
-          {editGuideButton}
-          {onTalkAboutCourse ? (
-            <button
-              type="button"
-              data-testid="workspace-talk-about-course"
-              onClick={onTalkAboutCourse}
-              title={t('workspace.talkAboutCourseHint')}
-              className="ws-head-chat"
-            >
-              <MessagesSquare className="size-4" aria-hidden="true" />
-              <span>{t('workspace.talkAboutCourse')}</span>
-            </button>
-          ) : null}
-          {/* Export, as in the full-screen header: the download menu must not
-              hide behind full screen. Only once the tab's course is the loaded
-              one, since it exports the loaded stage. */}
-          {loadedCourseId === courseId ? (
-            <HeaderControls variant="compact" showGlobalControls={false} showCourseActions />
-          ) : null}
-          {/* Course issues button — course-level, Edit mode only, owner only. */}
-          {editingAllowed && !learning ? (
-            <AgentFixContext.Provider value={agentFixAccess}>
-              <CourseIssuesButton />
-            </AgentFixContext.Provider>
-          ) : null}
-          {modeSwitch}
-          <span className="ws-vsep" aria-hidden="true" />
-          <button
-            type="button"
-            data-testid="workbench-start-learning"
-            disabled={scenes.length === 0 || loadedCourseId !== courseId}
-            onClick={() => setFullscreen(true)}
-            aria-label={t('workspace.fullscreen.expand')}
-            title={t('workspace.fullscreen.expand')}
-            className="ws-head-icon"
-          >
-            <Maximize className="size-4" aria-hidden="true" />
-          </button>
-        </header>
-      ) : (
-        <ClassroomFullHeader
-          courseName={courseName}
-          sceneTitle={scene?.title}
-          actions={
-            <>
-              {readOnly && readOnlyKnown ? <ReadOnlyBadge /> : null}
-              {/* Export, as in the split header. */}
-              <HeaderControls variant="compact" showGlobalControls={false} showCourseActions />
-              {/* Course issues button — course-level, Edit mode only, owner only. */}
-              {editingAllowed && !learning ? (
-                <AgentFixContext.Provider value={agentFixAccess}>
-                  <CourseIssuesButton />
-                </AgentFixContext.Provider>
-              ) : null}
-              {/* The editor portals its undo/redo here while editing; empty, it
-              takes no space. It sits with the other editing control (the
-              tour's ?) just before Learn | Edit. */}
-              <div
-                ref={setHistorySlot}
-                data-testid="workspace-history-slot-fullscreen"
-                className="flex shrink-0 items-center gap-0.5 empty:hidden"
+              <WorkspaceCourseTabs
+                tabs={browser.tabs}
+                activeCourseId={browser.selectedTabId ?? browser.activeCourseId}
+                onActivate={browser.onActivateCourse}
+                onClose={browser.onCloseCourse}
               />
-              {editGuideButton}
-              {modeSwitch}
+              <span className="ws-ctabs-rule" aria-hidden="true" />
+              {/* The course's controls, in the groups every classroom header uses:
+              the editing tools, the course actions (Edit with AI, the host's
+              button, More), then Learn | Edit. */}
+              <CourseToolbar>
+                {readOnly && readOnlyKnown ? <ReadOnlyBadge /> : null}
+                {/* The editor portals its undo/redo (and the course issues count)
+                here while editing; empty, it takes no space. */}
+                <div
+                  ref={setHistorySlot}
+                  data-testid="workspace-history-slot"
+                  className="flex shrink-0 items-center gap-1 empty:hidden"
+                />
+                {/* Export and the rest of More only once the tab's course is the
+                loaded one, since they act on the loaded stage. */}
+                {loadedCourseId === courseId ? (
+                  <HeaderControls
+                    variant="compact"
+                    showGlobalControls={false}
+                    showCourseActions
+                    leading={talkAboutCourse}
+                    onEditGuide={replayEditGuide}
+                  />
+                ) : talkAboutCourse ? (
+                  <CourseToolbarGroup>{talkAboutCourse}</CourseToolbarGroup>
+                ) : null}
+                {modeSwitch}
+              </CourseToolbar>
               <span className="ws-vsep" aria-hidden="true" />
               <button
                 type="button"
-                data-testid="workbench-exit-fullscreen"
-                onClick={() => setFullscreen(false)}
-                aria-label={t('workspace.fullscreen.collapse')}
-                title={t('workspace.fullscreen.collapse')}
-                className="ws-head-icon ws-head-icon-on"
+                data-testid="workbench-start-learning"
+                disabled={scenes.length === 0 || loadedCourseId !== courseId}
+                onClick={() => setFullscreen(true)}
+                aria-label={t('workspace.fullscreen.expand')}
+                title={t('workspace.fullscreen.expand')}
+                className="ws-head-icon"
               >
-                <Minimize2 className="size-4" aria-hidden="true" />
+                <Maximize className="size-4" aria-hidden="true" />
               </button>
-            </>
-          }
-        />
-      )}
+            </header>
+          ) : (
+            <ClassroomFullHeader
+              courseName={courseName}
+              sceneTitle={scene?.title}
+              actions={
+                <>
+                  {/* The same groups as the split header. */}
+                  <CourseToolbar>
+                    {readOnly && readOnlyKnown ? <ReadOnlyBadge /> : null}
+                    <div
+                      ref={setHistorySlot}
+                      data-testid="workspace-history-slot-fullscreen"
+                      className="flex shrink-0 items-center gap-1 empty:hidden"
+                    />
+                    <HeaderControls
+                      variant="compact"
+                      showGlobalControls={false}
+                      showCourseActions
+                      onEditGuide={replayEditGuide}
+                    />
+                    {modeSwitch}
+                  </CourseToolbar>
+                  <span className="ws-vsep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    data-testid="workbench-exit-fullscreen"
+                    onClick={() => setFullscreen(false)}
+                    aria-label={t('workspace.fullscreen.collapse')}
+                    title={t('workspace.fullscreen.collapse')}
+                    className="ws-head-icon ws-head-icon-on"
+                  >
+                    <Minimize2 className="size-4" aria-hidden="true" />
+                  </button>
+                </>
+              }
+            />
+          )}
 
-      {showHint ? <PaneHint /> : null}
-      {showEditTour ? (
-        <WorkspaceTour
-          // Full screen and a window too narrow for both columns have a step
-          // fewer: a switch restarts the tour rather than skip a step.
-          key={fullscreen ? 'fullscreen' : 'split'}
-          steps={editTourSteps(chatBeside)}
-          doneLabel="workspace.tour.editDone"
-          onNavigate={noop}
-          onSendExample={noop}
-          onEnterStep={(step) => {
-            if (step.id === 'edit.chat' && chatBeside) onRevealChat?.();
-          }}
-          onEnd={() => {
-            markOnboardingSeen('edit');
-            markOnboardingSeen('pane');
-          }}
-        />
-      ) : null}
+          {showHint ? <PaneHint /> : null}
+          {showEditTour ? (
+            <WorkspaceTour
+              // Full screen and a window too narrow for both columns have a step
+              // fewer: a switch restarts the tour rather than skip a step.
+              key={fullscreen ? 'fullscreen' : 'split'}
+              steps={editTourSteps(chatBeside)}
+              doneLabel="workspace.tour.editDone"
+              onNavigate={noop}
+              onSendExample={noop}
+              onEnterStep={(step) => {
+                if (step.id === 'edit.chat' && chatBeside) onRevealChat?.();
+              }}
+              onEnd={() => {
+                markOnboardingSeen('edit');
+                markOnboardingSeen('pane');
+              }}
+            />
+          ) : null}
 
-      {/* One course surface for both modes and both sizes. Generation and access
+          {/* One course surface for both modes and both sizes. Generation and access
           gates override remembered editing without overwriting the course's
           preference. */}
-      <div className="ws-classroom-body relative flex min-h-0 flex-1">
-        <WorkbenchPanelProvider
-          visible={!hidden}
-          learning={learning}
-          historySlot={historySlot}
-          onMobileExit={onMobileExit}
-          onAgentFix={onAgentFix ?? null}
-        >
-          <ClassroomSurface classroomId={courseId} variant="pane" />
-        </WorkbenchPanelProvider>
-      </div>
-    </section>
+          <div className="ws-classroom-body relative flex min-h-0 flex-1">
+            <WorkbenchPanelProvider
+              visible={!hidden}
+              learning={learning}
+              historySlot={historySlot}
+              onMobileExit={onMobileExit}
+              onAgentFix={onAgentFix ?? null}
+            >
+              <ClassroomSurface classroomId={courseId} variant="pane" />
+            </WorkbenchPanelProvider>
+          </div>
+        </section>
+      </CourseIssuesProvider>
+    </AgentFixContext.Provider>
   );
 });
 

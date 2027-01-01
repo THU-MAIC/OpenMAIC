@@ -449,14 +449,14 @@ describe('what comes back', () => {
 
   it('nothing about a plan to a page of another site', async () => {
     for (const site of ['cross-site', 'same-site', 'none']) {
-      const refused = await browser('/providers/mine/shop', {
+      const refused = await browser('/plans/olive', {
         headers: { 'sec-fetch-site': site },
       });
       expect(refused.status).toBe(403);
     }
     expect(received).toEqual([]);
     const own = { headers: { 'sec-fetch-site': 'same-origin' } };
-    expect((await browser('/providers/mine/shop', own)).status).toBe(200);
+    expect((await browser('/plans/olive', own)).status).toBe(200);
     // Only plans are asked for with a credential of the owner.
     const linked = { headers: { 'sec-fetch-site': 'same-site' } };
     expect((await browser('/generations', linked)).status).toBe(200);
