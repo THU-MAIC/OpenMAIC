@@ -67,7 +67,7 @@ describe('a request waiting in the queue', () => {
     );
     expect(chat).toContain('() => queuedOpeningMessage({ status, chat, prompt: sessionPrompt }),');
     expect(chat).toContain('const opening = openingMessage ?? queuedOpening;');
-    expect(chat).toContain('{queued && !catchingUp ? <QueuedNotice t={t} /> : null}');
+    expect(chat).toContain('{showQueued && !catchingUp ? <QueuedNotice t={t} /> : null}');
     expect(chat).toContain("? 'workbench.chat.queuedPlaceholder'");
     expect(chat).toContain("? 'workbench.chat.cancelQueued'");
   });

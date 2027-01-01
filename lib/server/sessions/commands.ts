@@ -34,6 +34,7 @@ import {
   deleteSessionTurnAttributes,
   putSessionTurnAttributes,
 } from '@/lib/persistence/session-turn-attributes';
+import { wakeAgentRunner } from '@/lib/server/agent-runtime/runner-wakeup';
 import { scheduleConversationTitle } from '@/lib/server/agent-runtime/conversation-title-task';
 import {
   bindOwnerMaterialsIn,
@@ -438,6 +439,7 @@ async function postIn(
     if (admission.running && posted.delivery !== 'steer') throw new RunEndedMeanwhileError();
     await putSessionTurnAttributes(tx.db, sessionId, posted.seq, admission.attributes);
   }
+  if (posted.delivery === 'queued') tx.afterCommit(wakeAgentRunner);
   if (text) tx.afterCommit(() => scheduleConversationTitle(sessionId, tx.actor.ownerId));
   return posted;
 }
