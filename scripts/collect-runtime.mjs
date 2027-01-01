@@ -29,6 +29,11 @@ const READ_AT_RUN_TIME = [
   'package.json',
   'runtime/run.mjs',
   'runtime/bundle.mjs',
+  // The external generation package resolves Markdown relative to its own
+  // modules. The file names depend on the prompt and are invisible to the trace.
+  'packages/@openmaic/generation/templates',
+  'packages/@openmaic/generation/snippets',
+  'packages/@openmaic/generation/prompts-pbl',
   'lib/prompts',
   'lib/pbl/v2/prompts',
   'lib/document/local-parser/dist',

@@ -9,10 +9,36 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+// The script can be mounted outside the image. Resolve from the installation
+// under test so the checkout cannot supply missing prompts or dependencies.
+const generation = await import(
+  pathToFileURL(join(process.cwd(), 'node_modules/@openmaic/generation/dist/index.js')).href
+);
+for (const id of Object.values(generation.PROMPT_IDS)) {
+  // Loading a template also reads the snippets it includes.
+  assert.ok(generation.loadPrompt(id)?.systemPrompt, `Missing system prompt for ${id}`);
+}
+const requirement = 'Explain how a rainbow forms';
+const outline = generation.buildOutlinePrompt({ requirement });
+assert.ok(outline.user.includes(requirement), 'Missing outline user template');
+assert.ok(generation.loadPBLV2Prompt('planner-single-call-system'));
+for (const file of [
+  'lib/prompts/templates/interactive-outlines/system.md',
+  'lib/pbl/v2/prompts/instructor-base-rules.md',
+  'lib/document/local-parser/dist/process.mjs',
+  'skills/openmaic/SKILL.md',
+  'skills/agent-runtime/deep-research/outline-constraints.json',
+  'skills/classroom/classroom-explanation/SKILL.md',
+  'skills/pbl/pbl-plan/SKILL.md',
+]) {
+  await access(file);
+}
 
 const directory = await mkdtemp(join(tmpdir(), 'openmaic-smoke-'));
 const file = join(directory, 'connection.json');
