@@ -54,7 +54,12 @@ export function toVtt(cues: readonly SubtitleCue[]): string {
   const blocks = usableCues(cues).map((cue) => {
     const start = formatTimestamp(cue.startMs, '.');
     const end = formatTimestamp(cue.endMs, '.');
-    return `${start} --> ${end}\n${normalizeText(cue.text)}\n`;
+    // Narration is plain text. WebVTT reads <T> as markup and --> as a timing delimiter.
+    const text = normalizeText(cue.text)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+    return `${start} --> ${end}\n${text}\n`;
   });
   return `WEBVTT\n\n${blocks.join('\n')}`;
 }

@@ -33,6 +33,15 @@ describe('subtitle serialization', () => {
     expect(vtt).not.toContain(','); // no comma separators in VTT timestamps
   });
 
+  it('keeps code and literal character references as plain text in WebVTT', () => {
+    const text = 'List<T> --> write &amp; when x < 5';
+    const track = [cue(0, 0, 1000, text)];
+    expect(toVtt(track)).toBe(
+      'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nList&lt;T&gt; --&gt; write &amp;amp; when x &lt; 5\n',
+    );
+    expect(toSrt(track)).toContain(text);
+  });
+
   it('drops empty and zero/negative-span cues', () => {
     const messy: SubtitleCue[] = [
       cue(0, 0, 1000, 'kept'),
