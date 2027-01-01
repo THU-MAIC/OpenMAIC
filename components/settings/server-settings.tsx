@@ -4,19 +4,16 @@
  * Shared pieces of the settings panels that edit the workspace's model
  * configuration on the server: the loading and
  * unavailable states, the notices for what only the server configures, the
- * write-only API key field, and saving a provider from a service panel.
+ * parts of a key field, and saving a provider from a service panel.
  */
-import { useState, type ReactNode } from 'react';
-import { AlertCircle, Eye, EyeOff, Loader2, LockKeyhole, RefreshCw, Server } from 'lucide-react';
+import { type ReactNode } from 'react';
+import { Eye, EyeOff, Loader2, LockKeyhole, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { TechnicalDetails } from '@/components/technical-details';
 import { errorText, hostErrorText, sentenceOf } from '@/lib/i18n/error-text';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { SlotCapability } from '@/lib/config/model-slots';
-import { isAccountPlanPreset } from '@/lib/config/token-plan-presets';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type {
   ApplyChange,
@@ -24,7 +21,6 @@ import type {
   ModelSettingsChange,
   ModelSettingsClient,
   ModelSettingsView,
-  ProviderView,
   SlotView,
 } from '@/lib/model-settings/client';
 import { findSlot } from '@/lib/model-settings/client';
@@ -35,7 +31,8 @@ import {
   type ServiceEntry,
 } from '@/lib/model-settings/services';
 import { canAddService } from '@/lib/model-settings/shape';
-import { cn } from '@/lib/utils';
+
+import { SettingsNote, SettingsOutcome, SettingsPage, SettingsTooltip } from './settings-layout';
 
 export type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -106,51 +103,61 @@ export function reportApply(
  */
 export function ServerSettingsGate({
   client,
+  title,
+  always,
   children,
 }: {
   client?: ModelSettingsClient;
+  /** The page's title until it can show itself. */
+  title?: string;
+  /** What the page shows with or without the model settings. */
+  always?: ReactNode;
   children: (view: ModelSettingsView, apply: ApplyChange) => ReactNode;
 }) {
   const { t } = useI18n();
   const { state, apply, reload } = useModelSettings(client);
   const view = state.view;
 
+  const page = (content: ReactNode) => {
+    const shown = (
+      <>
+        {content}
+        {always}
+      </>
+    );
+    return title ? <SettingsPage title={title}>{shown}</SettingsPage> : shown;
+  };
+
   if (state.phase === 'unavailable') {
-    return (
-      <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-12 text-center">
-        <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <Server className="size-5" aria-hidden="true" />
-        </span>
-        <h3 className="text-sm font-semibold">{t(`${SC}.unavailableTitle`)}</h3>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {t(`${SC}.unavailableBody`)}
-        </p>
-      </div>
+    return page(
+      <div className="space-y-1.5 py-4">
+        <h3 className="text-lg font-bold">{t(`${SC}.unavailableTitle`)}</h3>
+        <SettingsNote>{t(`${SC}.unavailableBody`)}</SettingsNote>
+      </div>,
     );
   }
   if (!view) {
     if (state.phase === 'error') {
-      return (
-        <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-12 text-center">
-          <AlertCircle className="size-5 text-destructive" aria-hidden="true" />
-          <div className="text-xs text-muted-foreground">
+      return page(
+        <div className="space-y-4 py-4">
+          <SettingsOutcome failed>
             <ProviderFailure
               error={{ code: state.errorCode, message: state.error }}
               fallback="workspace.loadFailed"
             />
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void reload()}>
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+          </SettingsOutcome>
+          <Button variant="outline" onClick={() => void reload()}>
+            <RefreshCw className="size-4" aria-hidden="true" />
             {t(`${SC}.retry`)}
           </Button>
-        </div>
+        </div>,
       );
     }
-    return (
-      <div className="flex items-center justify-center gap-2 py-16 text-xs text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        {t(`${SC}.loading`)}
-      </div>
+    return page(
+      <div className="grid place-items-center py-16" role="status">
+        <Loader2 className="size-6 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span className="sr-only">{t(`${SC}.loading`)}</span>
+      </div>,
     );
   }
   return <>{children(view, apply)}</>;
@@ -170,13 +177,10 @@ export function ServerConfiguredNotice({
 }) {
   const { t } = useI18n();
   return (
-    <div
-      className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
-      data-server-configured-notice=""
-    >
+    <SettingsNote data-server-configured-notice="">
       {t('settings.serverConfiguredNotice')}
       {canAddService(view, capability) && <> {t('settings.serverConfiguredAddOwn')}</>}
-    </div>
+    </SettingsNote>
   );
 }
 
@@ -184,199 +188,45 @@ export function ServerConfiguredNotice({
 export function ServerOnlyNotice({ noUserKeys }: { noUserKeys?: boolean }) {
   const { t } = useI18n();
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-      {t(noUserKeys ? `${SC}.serverOnlyPolicy` : `${SC}.serverOnly`)}
-    </div>
+    <SettingsNote>{t(noUserKeys ? `${SC}.serverOnlyPolicy` : `${SC}.serverOnly`)}</SettingsNote>
   );
 }
 
-/** Why an endpoint field is not offered: only the server may point this service elsewhere. */
-export function EndpointServerOnlyHint() {
-  const { t } = useI18n();
-  return <p className="text-xs text-muted-foreground">{t(`${SC}.endpointServerOnly`)}</p>;
-}
-
+/** Where a key goes, on a lock at the start of its field (an input with `data-secured`). */
 export function CredentialStorageHint() {
   const { t } = useI18n();
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <LockKeyhole className="size-3 shrink-0" aria-hidden="true" />
-          <span className="underline decoration-dotted underline-offset-2">
-            {t('settings.credentialStorageHint')}
-          </span>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" align="start" className="max-w-72 leading-5">
-        {t('settings.credentialStorageHintDetail')}
-      </TooltipContent>
-    </Tooltip>
+    <SettingsTooltip label={t('settings.credentialStorageHintDetail')}>
+      <button
+        type="button"
+        aria-label={t('settings.credentialStorageHintDetail')}
+        className="absolute start-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-(--settings-faint) outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <LockKeyhole className="size-3.5" aria-hidden="true" />
+      </button>
+    </SettingsTooltip>
   );
 }
 
-/**
- * A write-only API key: the stored key is never shown, only its mask. Typing
- * a key and leaving the field (or pressing Enter) saves it; "Remove key"
- * removes the stored one. A plan connected by signing in has no key to type.
- */
-export function ApiKeyField({
-  provider,
-  onSave,
-  onRemove,
-  disabled,
-  placeholder,
-  name,
-  inputClassName,
-  children,
-}: {
-  provider?: ProviderView;
-  /** Saves the key; resolves truthy when it was saved (the field keeps it otherwise). */
-  onSave: (key: string) => Promise<unknown> | unknown;
-  onRemove?: () => void | Promise<unknown>;
-  disabled?: boolean;
-  placeholder?: string;
-  /** The input's name (also its accessible name when no label wraps it). */
-  name: string;
-  inputClassName?: string;
-  /** Shown next to the field (a test button). */
-  children?: ReactNode;
-}) {
+/** Shows what is typed in the key field it sits in. */
+export function RevealKeyButton({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   const { t } = useI18n();
-  const [value, setValue] = useState('');
-  const [show, setShow] = useState(false);
-  const key = provider?.key;
-  const stored = !!key?.set && !key.unreadable;
-
-  const commit = async () => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    // Only a key the server took leaves the field; a refused one stays to fix.
-    if (await onSave(trimmed)) setValue('');
-  };
-
-  if (provider && isAccountPlanPreset(provider.preset)) {
-    return <p className="text-xs text-muted-foreground">{t('settings.planAccount.managed')}</p>;
-  }
-
   return (
-    <div className="space-y-1.5">
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Input
-            name={name}
-            aria-label={name}
-            type={show ? 'text' : 'password'}
-            autoComplete="new-password"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder={
-              stored
-                ? t(`${SC}.keyStoredPlaceholder`, { mask: key?.mask ?? '' })
-                : (placeholder ?? t('settings.enterApiKey'))
-            }
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onBlur={() => void commit()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void commit();
-            }}
-            disabled={disabled}
-            className={cn('h-8 pr-8', inputClassName)}
-          />
-          <button
-            type="button"
-            onClick={() => setShow(!show)}
-            aria-label={t(show ? `${SC}.hideKey` : `${SC}.showKey`)}
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-          >
-            {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-          </button>
-        </div>
-        {children}
-      </div>
-      {key?.unreadable ? (
-        <p className="text-xs text-amber-600 dark:text-amber-400">{t(`${SC}.keyUnreadable`)}</p>
-      ) : stored ? (
-        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          <span>{t(`${SC}.keyStored`, { mask: key?.mask ?? '' })}</span>
-          {onRemove && (
-            <button
-              type="button"
-              onClick={() => void onRemove()}
-              disabled={disabled}
-              className="rounded-sm text-destructive underline-offset-2 hover:underline"
-            >
-              {t(`${SC}.removeKey`)}
-            </button>
-          )}
-        </p>
-      ) : null}
-      <CredentialStorageHint />
-    </div>
-  );
-}
-
-/**
- * The official regional endpoint of a service that has one per region (Azure
- * Speech): the only endpoint a workspace provider of it takes. Leaving the
- * field (or pressing Enter) saves it.
- */
-export function RegionalEndpointField({
-  provider,
-  template,
-  name,
-  disabled,
-  onSave,
-}: {
-  provider?: ProviderView;
-  /** The endpoint with `<region>` for the region. */
-  template: string;
-  name: string;
-  disabled?: boolean;
-  onSave: (baseUrl: string | null) => Promise<unknown> | unknown;
-}) {
-  const { t } = useI18n();
-  const saved = provider?.baseUrl ?? '';
-  const [value, setValue] = useState(saved);
-  const commit = async () => {
-    const trimmed = value.trim();
-    if (trimmed === saved) return;
-    // A refused endpoint stays in the field to fix.
-    if (!(await onSave(trimmed || null))) return;
-    setValue(trimmed);
-  };
-  return (
-    <div className="space-y-1.5">
-      <Input
-        name={name}
-        aria-label={name}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        placeholder={template}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={() => void commit()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') void commit();
-        }}
-        disabled={disabled}
-        className="h-8 font-mono text-sm"
-      />
-      <p className="text-xs text-muted-foreground">
-        {t(`${SC}.regionalEndpointHint`, { template })}
-      </p>
-    </div>
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={t(shown ? `${SC}.hideKey` : `${SC}.showKey`)}
+      className="absolute end-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-(--settings-mute) outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+    </button>
   );
 }
 
 /** What a service panel may change about its provider. */
 export interface ProviderFields {
+  /** The name of an endpoint of the workspace's own. */
+  name?: string;
   apiKey?: string;
   baseUrl?: string | null;
   models?: string[] | null;
@@ -421,7 +271,7 @@ export async function removeServiceProvider(
   return reportApply(await apply({ kind: 'remove-provider', id: providerId }, view), t);
 }
 
-/** The props every Model Services panel takes. */
+/** The props every Models and services panel takes. */
 export interface ServicePanelProps {
   view: ModelSettingsView;
   apply: ApplyChange;
@@ -430,7 +280,7 @@ export interface ServicePanelProps {
 
 /**
  * Whether the capability's root slot resolves to this provider, and the
- * model it uses: what the service is used for (set in Course Model Config).
+ * model it uses: what the service is used for (selected in Models and services).
  */
 export function rootUse(
   view: ModelSettingsView,

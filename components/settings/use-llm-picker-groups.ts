@@ -45,7 +45,7 @@ export function llmPickerGroups(
           id: provider.id,
           name: providerLabel(view, provider.id),
           isTokenPlan: !!plan || accountPlan,
-          // As Model Services shows it; a custom endpoint gets the generic icon.
+          // As Models and services shows it; a custom endpoint gets the generic icon.
           icon: providerLogo(view, provider.id, 'chat') ?? null,
           invertIcon: logoInverts(view, provider.id, 'chat'),
           planRank: plan?.rank ?? (accountPlan ? PLAN_ORDER.size : Number.MAX_SAFE_INTEGER),

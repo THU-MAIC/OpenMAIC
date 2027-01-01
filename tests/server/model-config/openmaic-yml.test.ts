@@ -63,9 +63,14 @@ describe('parseModelConfig', () => {
     expect(config.allowUserKeys).toBe(false);
   });
 
-  it('leaves lock and allowUserKeys out when the file does not set them', () => {
+  it('leaves lock, allowUserKeys and allowAccountPlans out when the file does not set them', () => {
     const config = parseModelConfig('slots:\n  video: null\n', { env });
     expect(config).toEqual({ slots: { video: null } });
+  });
+
+  it('accepts allowAccountPlans: false while keeping allowUserKeys enabled', () => {
+    const config = parseModelConfig('allowUserKeys: true\nallowAccountPlans: false\n', { env });
+    expect(config).toEqual({ allowUserKeys: true, allowAccountPlans: false });
   });
 
   it('accepts lock: all, and a locked slot written as null', () => {

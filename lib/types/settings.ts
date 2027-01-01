@@ -1,13 +1,15 @@
 /**
- * Sections of the settings dialog. Token Plan, Model Services and Course
- * Model show the workspace's model configuration, which lives on the server;
- * Skills and General are the user's own. The Model Services tabs keep their
- * own values (`providers`, `image`, ...) so an opener can go straight to one.
+ * Sections of the settings dialog: Models and services shows the workspace's
+ * model configuration, which lives on the server; Skills and General are the
+ * user's own, and General holds where course code runs. The capability values
+ * (`providers`, `image`, ...) and the retired section names (`token-plan`,
+ * `sandbox`, `course-models`) are still accepted from openers so an old link
+ * lands on the page that holds them now.
  */
 export type SettingsSection =
-  | 'sandbox'
   | 'general'
-  | 'token-plan'
+  | 'skills'
+  | 'model-services'
   | 'providers'
   | 'tts'
   | 'asr'
@@ -16,9 +18,12 @@ export type SettingsSection =
   | 'video'
   | 'web-fetch'
   | 'web-search'
-  | 'skills'
-  | 'course-models'
-  | 'model-services';
+  /** Retired: lands on Models and services. */
+  | 'token-plan'
+  /** Retired: lands on General. */
+  | 'sandbox'
+  /** Retired: lands on Models and services. */
+  | 'course-models';
 
 /** The settings sections where users manage their model providers. */
-export type ProviderSettingsSection = 'model-services' | 'token-plan';
+export type ProviderSettingsSection = 'model-services';

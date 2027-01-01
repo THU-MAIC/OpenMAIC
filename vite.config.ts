@@ -27,7 +27,7 @@ function refuseRemovedPiChatFlag(piChatFlag: string | undefined): void {
     `NEXT_PUBLIC_PI_CHAT_ENABLED is set to ${JSON.stringify(piChatFlag)}, but the legacy ` +
       'director-graph classroom chat has been removed and this variable can no longer ' +
       'select it. Remove NEXT_PUBLIC_PI_CHAT_ENABLED, then select a model that supports ' +
-      'tool calling for Classroom (Settings → Course Model Config, or the `classroom` ' +
+      'tool calling for Classroom (Settings → Models and services, or the `classroom` ' +
       'slot in openmaic.yml and the `llm` slot it inherits from). For Gemini, use the ' +
       'native `google` preset. If the model configuration is managed by an administrator, ' +
       'ask them to make this change.',

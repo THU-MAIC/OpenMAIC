@@ -1,8 +1,9 @@
 'use client';
 
-import { Label } from '@/components/ui/label';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { TTSProviderConfig } from '@/lib/audio/types';
+
+import { SettingsRow } from './settings-layout';
 
 interface TTSSpeedFieldProps {
   provider?: Pick<TTSProviderConfig, 'speedRange' | 'supportsSpeed'>;
@@ -23,13 +24,15 @@ export function TTSSpeedField({
   const disabled = cloneVoiceLocked || speedUnsupported;
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <Label className="text-sm">{t('settings.ttsSpeed')}</Label>
-        <span className="text-xs text-muted-foreground">
-          {disabled ? '1×' : `${speed.toFixed(2)}×`}
-        </span>
-      </div>
+    <SettingsRow
+      label={t('settings.ttsSpeed')}
+      field="wide"
+      note={
+        cloneVoiceLocked
+          ? t('settings.qwenCloneSpeedHint')
+          : speedUnsupported && t('settings.ttsSpeedUnsupported')
+      }
+    >
       <input
         aria-label={t('settings.ttsSpeed')}
         type="range"
@@ -39,14 +42,11 @@ export function TTSSpeedField({
         value={disabled ? 1 : speed}
         disabled={disabled}
         onChange={(event) => onSpeedChange(Number(event.target.value))}
-        className="w-full disabled:cursor-not-allowed disabled:opacity-50"
+        className="min-w-0 flex-1 accent-primary dark:[color-scheme:dark] disabled:cursor-not-allowed disabled:opacity-50"
       />
-      {cloneVoiceLocked && (
-        <p className="text-xs text-muted-foreground">{t('settings.qwenCloneSpeedHint')}</p>
-      )}
-      {speedUnsupported && (
-        <p className="text-xs text-muted-foreground">{t('settings.ttsSpeedUnsupported')}</p>
-      )}
-    </div>
+      <span className="w-12 shrink-0 text-right text-sm tabular-nums">
+        {disabled ? '1×' : `${speed.toFixed(2)}×`}
+      </span>
+    </SettingsRow>
   );
 }

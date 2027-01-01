@@ -9,19 +9,8 @@
  * dropped on a guess: it can be copied until the user discards it.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import type { SlotCapability } from '@/lib/config/model-slots';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -34,6 +23,8 @@ import {
   type UnimportedReason,
 } from '@/lib/legacy-browser-import/model-settings-unimported';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
+
+import { ConfirmButton, SettingsGroup, SettingsRow } from './settings-layout';
 
 const CAPABILITY_LABEL: Record<SlotCapability, string> = {
   chat: 'settings.providers',
@@ -89,7 +80,6 @@ export function settledUnimported(
 
 export function UnimportedSettingsNotice({ view }: { view: ModelSettingsView }) {
   const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
   /** Bumped when the user discards the list, to read the storage again. */
   const [discarded, setDiscarded] = useState(0);
 
@@ -117,102 +107,65 @@ export function UnimportedSettingsNotice({ view }: { view: ModelSettingsView }) 
   };
 
   return (
-    <div
-      role="status"
-      className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-    >
-      <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 flex-1 space-y-2">
-          <p className="font-medium">{t('settings.unimported.title')}</p>
-          <p className="text-xs">{t('settings.unimported.description')}</p>
-          <ul className="space-y-1.5">
-            {items.map((item) => {
-              const { apiKey, accessKeyId, accessKeySecret } = item.settings;
-              const keyPair =
-                accessKeyId || accessKeySecret
-                  ? `AccessKey ID: ${accessKeyId ?? ''}\nAccessKey Secret: ${accessKeySecret ?? ''}`
-                  : undefined;
-              const key = apiKey ?? keyPair;
-              return (
-                <li
-                  key={unimportedKey(item)}
-                  className="flex flex-wrap items-start justify-between gap-2 rounded-md bg-background/60 px-2 py-1.5"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-xs font-medium">
-                      {item.kind === 'slot'
-                        ? t('settings.unimported.modelChoice', {
-                            slot: item.id,
-                            assignment: item.settings.assignment ?? '—',
-                          })
-                        : item.capability
-                          ? `${item.name} · ${t(CAPABILITY_LABEL[item.capability])}`
-                          : item.name}
-                    </p>
-                    {item.settings.baseUrl && (
-                      <p className="break-all font-mono text-[11px] opacity-80">
-                        {item.settings.baseUrl}
-                      </p>
-                    )}
-                    <p className="text-[11px] opacity-80">
-                      {t(REASON_KEY[item.reason] ?? REASON_KEY.unconfirmed, {
-                        detail: item.detail ?? '',
-                      })}
-                    </p>
-                  </div>
-                  {key && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 shrink-0 gap-1 text-xs"
-                      onClick={() => void copyKey(key)}
-                    >
-                      <Copy className="size-3" />
-                      {t(
-                        apiKey ? 'settings.unimported.copyKey' : 'settings.unimported.copyKeyPair',
-                      )}
-                    </Button>
+    <div role="status">
+      <SettingsGroup
+        list
+        title={t('settings.unimported.title')}
+        aside={
+          <ConfirmButton
+            label={t('settings.unimported.dismiss')}
+            confirmLabel={t('settings.unimported.dismissTitle')}
+            onConfirm={() => {
+              discardUnimported();
+              setDiscarded((count) => count + 1);
+            }}
+          />
+        }
+        note={t('settings.unimported.description')}
+      >
+        {items.map((item) => {
+          const { apiKey, accessKeyId, accessKeySecret } = item.settings;
+          const keyPair =
+            accessKeyId || accessKeySecret
+              ? `AccessKey ID: ${accessKeyId ?? ''}\nAccessKey Secret: ${accessKeySecret ?? ''}`
+              : undefined;
+          const key = apiKey ?? keyPair;
+          return (
+            <SettingsRow
+              key={unimportedKey(item)}
+              list
+              label={
+                item.kind === 'slot'
+                  ? t('settings.unimported.modelChoice', {
+                      slot: item.id,
+                      assignment: item.settings.assignment ?? '—',
+                    })
+                  : item.capability
+                    ? `${item.name} · ${t(CAPABILITY_LABEL[item.capability])}`
+                    : item.name
+              }
+              note={
+                <>
+                  {item.settings.baseUrl && (
+                    <span className="block break-all">{item.settings.baseUrl}</span>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="flex justify-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={() => setConfirming(true)}
+                  <span className="text-(--settings-warn-ink)">
+                    {t(REASON_KEY[item.reason] ?? REASON_KEY.unconfirmed, {
+                      detail: item.detail ?? '',
+                    })}
+                  </span>
+                </>
+              }
             >
-              {t('settings.unimported.dismiss')}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('settings.unimported.dismissTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('settings.unimported.dismissDescription')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('settings.cancelEdit')}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                discardUnimported();
-                setDiscarded((count) => count + 1);
-                setConfirming(false);
-              }}
-            >
-              {t('settings.unimported.dismiss')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              {key && (
+                <Button variant="outline" onClick={() => void copyKey(key)}>
+                  {t(apiKey ? 'settings.unimported.copyKey' : 'settings.unimported.copyKeyPair')}
+                </Button>
+              )}
+            </SettingsRow>
+          );
+        })}
+      </SettingsGroup>
     </div>
   );
 }

@@ -248,6 +248,14 @@ allowUserKeys: false
 
 `allowUserKeys`（默认 `true`）决定用户能否添加自己的服务商、Key 和 Token Plan。设为 `false` 时，用户只能在 `openmaic.yml` 声明的服务商中，为未锁定的槽位选择模型：不显示 Token Plan 和添加服务入口，工作区之前添加的服务商也不再使用。无论此设置如何，退役的请求头和连接字段均返回 HTTP 400。由部署方承担全部费用的多用户部署通常会设置它，并锁定需要固定的槽位。
 
+### allowAccountPlans
+
+```yaml
+allowAccountPlans: false
+```
+
+`allowAccountPlans`（默认 `true`）决定是否提供内置的账号登录型套餐（如 Olive、ChatGPT 套餐）。设为 `false` 时，会隐藏并禁用这类内置账号套餐，同时保留 `allowUserKeys`，用户依然可以使用自己的 API Key（BYOK）和单 Key 套餐。
+
 ### 密钥与 OPENMAIC_SECRET_KEY
 
 - `openmaic.yml` 中的 key 通过 `${VAR}` 来自环境变量，不会写入数据库，也不会发送到浏览器。

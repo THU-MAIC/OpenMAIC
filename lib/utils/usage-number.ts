@@ -1,12 +1,17 @@
 /**
- * Compact number for the usage dashboard: 999 → "999", 12_300 → "12.3K",
- * 4_560_000 → "4.56M".
- *
- * The unit is picked from the rounded value, so a number that rounds up to the
- * next unit is shown in that unit ("1.00M", not "1000.0K"; "1.0K", not "1000").
+ * A count for the usage page, short and in the reader's own writing: the compact
+ * form uses the reader's locale unit (for example, 2.38M in English), and below
+ * the language's first unit the whole number is shown.
  */
-export function formatUsageNumber(n: number): string {
-  if (n >= 999_950) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 999.5) return `${(n / 1_000).toFixed(1)}K`;
-  return String(Math.round(n));
+export function formatUsageNumber(n: number, locale: string): string {
+  const parts = new Intl.NumberFormat(locale, {
+    notation: 'compact',
+    maximumSignificantDigits: 3,
+  }).formatToParts(n);
+  if (!parts.some((part) => part.type === 'compact')) {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n);
+  }
+  return parts
+    .map(({ type, value }) => (type === 'compact' && locale.startsWith('zh') ? ` ${value}` : value))
+    .join('');
 }

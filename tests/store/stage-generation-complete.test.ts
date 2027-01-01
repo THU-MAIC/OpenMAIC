@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   hydratePBLScenesFromRuntimeMock,
   loadStageDataMock,
+  saveStageDataIncrementalMock,
   saveStageDataMock,
   stageOutlinesGet,
   stageOutlinesPut,
 } = vi.hoisted(() => ({
   hydratePBLScenesFromRuntimeMock: vi.fn(),
   loadStageDataMock: vi.fn(),
+  saveStageDataIncrementalMock: vi.fn().mockResolvedValue(undefined),
   saveStageDataMock: vi.fn().mockResolvedValue(undefined),
   stageOutlinesGet: vi.fn(),
   stageOutlinesPut: vi.fn(),
@@ -26,7 +28,7 @@ vi.mock('@/lib/utils/stage-storage', () => ({
     const data = args[1] as { outline?: unknown };
     if (data.outline) await stageOutlinesPut(data.outline);
   },
-  saveStageDataIncremental: vi.fn().mockResolvedValue(undefined),
+  saveStageDataIncremental: (...args: unknown[]) => saveStageDataIncrementalMock(...args),
   loadStageData: async (...args: unknown[]) => {
     const data = await loadStageDataMock(...args);
     if (!data) return data;
@@ -51,7 +53,7 @@ vi.mock('@/lib/device-storage/database', () => ({
   },
 }));
 
-import { claimStageSceneLoadToken, useStageStore } from '@/lib/store/stage';
+import { claimStageSceneLoadToken, flushStageSave, useStageStore } from '@/lib/store/stage';
 import { isExportReady } from '@/lib/export/export-ready';
 import { markStageDeleted, unmarkStageDeleted } from '@/lib/utils/deleted-stages';
 import type { Scene, Stage } from '@/lib/types/stage';
@@ -115,6 +117,7 @@ beforeEach(() => {
   stageOutlinesGet.mockReset();
   stageOutlinesPut.mockReset();
   loadStageDataMock.mockReset();
+  saveStageDataIncrementalMock.mockReset().mockResolvedValue(undefined);
   saveStageDataMock.mockReset().mockResolvedValue(undefined);
 });
 
@@ -228,7 +231,7 @@ describe('generationComplete', () => {
       vi.useFakeTimers();
     });
 
-    it('marks complete when deleting from a fully-materialized deck whose flag was unset', () => {
+    it('marks complete when deleting from a fully-materialized deck whose flag was unset', async () => {
       useStageStore.setState({
         stage: makeStage(),
         scenes: [makeSlideScene('a', 1), makeSlideScene('b', 2), makeSlideScene('c', 3)],
@@ -240,6 +243,18 @@ describe('generationComplete', () => {
       useStageStore.getState().deleteScene('b');
       expect(useStageStore.getState().generationComplete).toBe(true);
       expect(useStageStore.getState().scenes.map((s) => s.order)).toEqual([1, 3]);
+      expect(saveStageDataMock).not.toHaveBeenCalled();
+
+      await flushStageSave();
+      expect(saveStageDataIncrementalMock).toHaveBeenCalledWith(
+        'stage-1',
+        expect.arrayContaining([{ kind: 'structure' }, { kind: 'outline' }]),
+        expect.objectContaining({
+          outline: expect.objectContaining({ generationComplete: true }),
+        }),
+        expect.any(Number),
+        undefined,
+      );
     });
 
     it('does not mark complete when deleting from a still-incomplete deck', () => {
@@ -255,7 +270,7 @@ describe('generationComplete', () => {
       expect(useStageStore.getState().generationComplete).toBe(false);
     });
 
-    it('keeps generationComplete true when deleting from an already-complete deck', () => {
+    it('keeps generationComplete true when deleting from an already-complete deck', async () => {
       useStageStore.setState({
         stage: makeStage(),
         scenes: [makeSlideScene('a', 1), makeSlideScene('b', 2)],
@@ -266,6 +281,16 @@ describe('generationComplete', () => {
       });
       useStageStore.getState().deleteScene('b');
       expect(useStageStore.getState().generationComplete).toBe(true);
+      await flushStageSave();
+      expect(saveStageDataIncrementalMock).toHaveBeenCalledWith(
+        'stage-1',
+        expect.arrayContaining([{ kind: 'structure' }, { kind: 'outline' }]),
+        expect.objectContaining({
+          outline: expect.objectContaining({ generationComplete: true }),
+        }),
+        expect.any(Number),
+        undefined,
+      );
     });
   });
 
@@ -314,9 +339,9 @@ describe('generationComplete', () => {
 
   // Backward-compat: a deck generated before the flag existed has no
   // generationComplete in its record. If every outline already has a scene it
-  // is fully generated, so it must self-heal to complete (and persist) — else
-  // the first deletion would regenerate the slide.
-  it('infers and persists completion for a legacy fully-generated deck', async () => {
+  // is treated as complete in memory without writing on load (visitors cannot
+  // write), and deleting a slide persists the flag alongside that edit.
+  it('infers completion in memory for a legacy fully-generated deck and persists it on scene deletion', async () => {
     loadStageDataMock.mockResolvedValue({
       stage: makeStage(),
       scenes: [makeSlideScene('a', 1), makeSlideScene('b', 2), makeSlideScene('c', 3)],
@@ -332,10 +357,24 @@ describe('generationComplete', () => {
 
     expect(useStageStore.getState().generationComplete).toBe(true);
     expect(useStageStore.getState().generatingOutlines).toEqual([]);
-    // Healed flag is written back so the next load is authoritative.
-    await vi.waitFor(() => expect(stageOutlinesPut).toHaveBeenCalled());
-    const healed = stageOutlinesPut.mock.calls.at(-1)![0] as { generationComplete?: boolean };
-    expect(healed.generationComplete).toBe(true);
+    // Reading a course must never trigger a write back.
+    expect(saveStageDataMock).not.toHaveBeenCalled();
+    expect(saveStageDataIncrementalMock).not.toHaveBeenCalled();
+    expect(stageOutlinesPut).not.toHaveBeenCalled();
+
+    // Deleting a slide persists generationComplete: true alongside the edit.
+    useStageStore.getState().deleteScene('b');
+    await flushStageSave();
+    expect(saveStageDataMock).not.toHaveBeenCalled();
+    expect(saveStageDataIncrementalMock).toHaveBeenCalledWith(
+      'stage-1',
+      expect.arrayContaining([{ kind: 'structure' }, { kind: 'outline' }]),
+      expect.objectContaining({
+        outline: expect.objectContaining({ generationComplete: true }),
+      }),
+      expect.any(Number),
+      undefined,
+    );
   });
 
   it('does not infer completion for a legacy deck while an outline is failed', async () => {
@@ -380,9 +419,8 @@ describe('generationComplete', () => {
     expect(useStageStore.getState().generationComplete).toBe(true);
     expect(useStageStore.getState().failedOutlines).toEqual([]);
     expect(isExportReady(useStageStore.getState(), {})).toBe(true);
-    await vi.waitFor(() => expect(stageOutlinesPut).toHaveBeenCalled());
-    const healed = stageOutlinesPut.mock.calls.at(-1)![0] as { generationComplete?: boolean };
-    expect(healed.generationComplete).toBe(true);
+    expect(saveStageDataMock).not.toHaveBeenCalled();
+    expect(stageOutlinesPut).not.toHaveBeenCalled();
   });
 
   it('restores export readiness when switching to an explicitly completed classroom', async () => {
@@ -635,8 +673,7 @@ describe('generationComplete', () => {
       stageId: 'stage-a',
     });
     expect(useStageStore.getState().currentSceneId).toBe('disk-a');
-    await vi.waitFor(() => expect(stageOutlinesPut).toHaveBeenCalled());
-    const healed = stageOutlinesPut.mock.calls.at(-1)![0] as { generationComplete?: boolean };
-    expect(healed.generationComplete).toBe(true);
+    expect(saveStageDataMock).not.toHaveBeenCalled();
+    expect(stageOutlinesPut).not.toHaveBeenCalled();
   });
 });

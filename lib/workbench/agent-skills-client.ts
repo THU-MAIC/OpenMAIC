@@ -28,6 +28,21 @@ export async function fetchSkillContent(id: string): Promise<string> {
   return (await runtime.getSkill({ id })).content;
 }
 
+/**
+ * The text of a skill that ships with the product. The API has no such text to
+ * read, but gives the skill as a zip like any other: it is the SKILL.md in it.
+ */
+export async function fetchBuiltinSkillContent(id: string): Promise<string> {
+  const response = await fetch(skillDownloadUrl(id), { cache: 'no-store' });
+  if (!response.ok) throw new Error(`The skill answered HTTP ${response.status}`);
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(await response.arrayBuffer());
+  const file = zip.file(`${id}/SKILL.md`) ?? zip.file(/(^|\/)SKILL\.md$/)[0];
+  if (!file) throw new Error('The skill has no SKILL.md');
+  const text = (await file.async('string')).replace(/\r\n?/g, '\n');
+  return text.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+}
+
 /** Where any skill is downloaded as a zip. */
 export function skillDownloadUrl(id: string): string {
   return operationUrl(RUNTIME_BASE_URL, 'downloadSkill', { id });

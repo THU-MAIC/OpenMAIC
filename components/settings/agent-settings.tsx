@@ -112,7 +112,7 @@ export function AgentSettings({
                     <div className="font-medium text-sm flex items-center gap-1.5">
                       {getAgentName(agent)}
                       {agent.role === 'teacher' && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 leading-none">
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 leading-none">
                           {t('settings.required')}
                         </span>
                       )}

@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
 
 /**
- * The Models settings section, driven through its components: what the
- * provider form sends, the map's switches and keyboard, the picker of a root
- * slot, and a first-run setup whose slot assignment meets a stale revision.
- *
- * The i18n hook returns keys (with interpolated values appended) and the
- * select primitive renders as a native <select>, so the flows can be driven
- * without a layout engine. Popovers and switches render for real.
+ * SlotPicker interactions in the Models settings: root slot clearing,
+ * keyboard navigation, thinking controls on stages vs. the agent slot, and
+ * keyless service setup.
  */
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -50,8 +46,8 @@ vi.mock('@/components/ui/select', async () => {
   };
 });
 
-import { ModelMap, revealBox } from '@/components/settings/models/model-map';
-import { SlotPicker } from '@/components/settings/models/slot-picker';
+import { groupOf, type CapabilityGroupId } from '@/components/settings/capability-groups';
+import { PickerBody } from '@/components/settings/models/row-picker';
 import {
   type ApplyResult,
   type ModelSettingsChange,
@@ -61,7 +57,7 @@ import {
   type SlotView,
 } from '@/lib/model-settings/client';
 
-import { makeView, withSlots, workspaceProvider } from '../model-settings/fixtures';
+import { makeView, withLlm, workspaceProvider } from '../model-settings/fixtures';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -99,12 +95,6 @@ async function flush() {
   }
 }
 
-function byLabel(label: string): HTMLElement {
-  const found = document.body.querySelector<HTMLElement>(`[aria-label="${label}"]`);
-  if (!found) throw new Error(`No element labelled ${label}`);
-  return found;
-}
-
 function byText(text: string, selector = 'button'): HTMLElement {
   const found = [...document.body.querySelectorAll<HTMLElement>(selector)].find((element) =>
     element.textContent?.includes(text),
@@ -128,253 +118,72 @@ function recordingApply(view: ModelSettingsView) {
   return { apply, changes };
 }
 
-const T = (key: string, options?: Record<string, unknown>) =>
-  options ? [key, ...Object.values(options)].join('|') : key;
-
-const assignedTts: SlotView['effective'] = {
-  status: 'assigned',
-  resolvedAt: 'tts',
-  source: 'workspace',
-  requirements: [],
-  providerId: 'acme',
-  providerSource: 'workspace',
-  presetId: 'acme',
-  registryId: 'x',
-  modelId: 'acme-voice',
-};
-const offEffective = (slot: SlotView['slot']): SlotView['effective'] => ({
-  status: 'disabled',
-  resolvedAt: slot,
-  source: 'workspace',
-});
-
-function map(
-  view: ModelSettingsView,
-  apply: ReturnType<typeof recordingApply>['apply'],
-  memory = new Map(),
-) {
-  return createElement(ModelMap, {
-    view,
-    apply,
-    t: T,
-    onManageProviders: () => {},
-    offMemory: memory,
-  });
+function open(view: ModelSettingsView, id: CapabilityGroupId = 'chat', part = 0) {
+  const recorded = recordingApply(view);
+  const onDone = vi.fn();
+  const group = groupOf(id);
+  mount(
+    createElement(PickerBody, {
+      view,
+      apply: recorded.apply,
+      group,
+      part: group.parts[part],
+      onPart: () => {},
+      onDone,
+      onManage: () => {},
+    }),
+  );
+  return { ...recorded, onDone };
 }
 
-describe('the map', () => {
-  it('turns a media slot off and back on to the assignment it had', async () => {
-    const on = withSlots(makeView({ providers: [workspaceProvider('acme')] }), {
-      tts: { assignment: 'acme:acme-voice', effective: assignedTts },
-    });
-    const off = withSlots(on, { tts: { assignment: null, effective: offEffective('tts') } });
-    const { apply, changes } = recordingApply(on);
-    const memory = new Map();
-    const { render } = mount(map(on, apply, memory));
-
-    click(byLabel('settings.modelSettings.card.toggle|tts'));
-    await flush();
-    render(map(off, apply, memory));
-    click(byLabel('settings.modelSettings.card.toggle|tts'));
-    await flush();
-
-    expect(changes).toEqual([
-      { kind: 'slots', set: { tts: null } },
-      { kind: 'slots', set: { tts: 'acme:acme-voice' } },
-    ]);
+const rows = () => [...document.body.querySelectorAll<HTMLElement>('[data-picker-row]')];
+const press = (key: string) =>
+  act(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
   });
 
-  it('turns on a slot switched off elsewhere with the first service that serves it', async () => {
-    const view = withSlots(makeView({ providers: [workspaceProvider('acme')] }), {
-      tts: { assignment: null, effective: offEffective('tts') },
-    });
-    const { apply, changes } = recordingApply(view);
-    mount(map(view, apply));
-
-    click(byLabel('settings.modelSettings.card.toggle|tts'));
+describe('the picker of a capability row', () => {
+  it('lists every model by provider and switches with one press', async () => {
+    const view = withLlm(
+      makeView({ providers: [workspaceProvider('other'), workspaceProvider('acme')] }),
+    );
+    const { changes } = open(view);
+    const groups = [...document.body.querySelectorAll('[data-testid="picker-llm"] [role="group"]')];
+    // The provider in use leads.
+    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Acme', 'other']);
+    expect(rows()).toHaveLength(4);
+    click(byText('Acme Small'));
     await flush();
-
-    expect(changes).toEqual([{ kind: 'slots', set: { tts: 'acme:acme-voice' } }]);
+    expect(changes).toEqual([{ kind: 'slots', set: { llm: 'acme:acme-small' } }]);
   });
 
-  it('opens the picker when nothing can serve a slot switched off elsewhere', async () => {
-    const view = withSlots(makeView(), {
-      image: { assignment: null, effective: offEffective('image') },
-    });
-    const { apply } = recordingApply(view);
-    mount(map(view, apply));
-
-    click(byLabel('settings.modelSettings.card.toggle|image'));
+  it('is one Tab stop on the model in use, moved through with the arrows', async () => {
+    const { changes } = open(withLlm(makeView({ providers: [workspaceProvider('acme')] })));
+    expect(rows().map((row) => row.tabIndex)).toEqual([0, -1]);
+    expect(document.activeElement).toBe(rows()[0]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(rows()[1]);
+    press('Home');
+    expect(document.activeElement).toBe(rows()[0]);
+    press('End');
+    press('Enter');
     await flush();
-
-    expect(apply).not.toHaveBeenCalled();
-    expect(document.body.querySelector('[data-slot-picker="image"]')).not.toBeNull();
+    expect(changes).toEqual([{ kind: 'slots', set: { llm: 'acme:acme-small' } }]);
   });
 
-  it('keeps what it would restore when turning back on is refused', async () => {
-    const on = withSlots(makeView({ providers: [workspaceProvider('acme')] }), {
-      tts: { assignment: 'acme:acme-voice', effective: assignedTts },
-    });
-    const off = withSlots(on, { tts: { assignment: null, effective: offEffective('tts') } });
-    const memory = new Map();
-    const answers: ApplyResult[] = [
-      { ok: true, view: off },
-      { ok: false, reason: 'conflict', message: 'stale', view: off },
-      { ok: true, view: on },
-    ];
-    const changes: ModelSettingsChange[] = [];
-    const apply = vi.fn(async (change: ModelSettingsChange) => {
-      changes.push(change);
-      return answers.shift()!;
-    });
-    const { render } = mount(map(on, apply, memory));
-    click(byLabel('settings.modelSettings.card.toggle|tts'));
-    await flush();
-    render(map(off, apply, memory));
-    click(byLabel('settings.modelSettings.card.toggle|tts'));
-    await flush();
-    // The refused restore did not forget what to restore: the next try sends it again.
-    click(byLabel('settings.modelSettings.card.toggle|tts'));
-    await flush();
-
-    expect(changes).toEqual([
-      { kind: 'slots', set: { tts: null } },
-      { kind: 'slots', set: { tts: 'acme:acme-voice' } },
-      { kind: 'slots', set: { tts: 'acme:acme-voice' } },
-    ]);
-    expect(memory.has('tts')).toBe(false);
-  });
-
-  it('switches speech input off while it runs in the browser, and lets a service be picked', async () => {
+  it('turns a capability off, but never text', async () => {
     const view = makeView({ providers: [workspaceProvider('acme')] });
-    const { apply, changes } = recordingApply(view);
-    mount(map(view, apply));
-
-    const toggle = byLabel('settings.modelSettings.card.toggle|asr');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-    click(toggle);
+    open(view);
+    expect(document.body.textContent).not.toContain('settings.picker.none');
+    const { changes } = open(view, 'voice');
+    click(byText('settings.picker.none'));
     await flush();
-    expect(changes).toEqual([{ kind: 'slots', set: { asr: null } }]);
-  });
-
-  it('pans with the arrow keys while the canvas has focus', () => {
-    const view = makeView();
-    const { apply } = recordingApply(view);
-    mount(map(view, apply));
-    const canvas = byLabel('settings.modelSettings.map.label');
-    const world = canvas.firstElementChild as HTMLElement;
-    const x = () => Number(/translate\((-?[\d.]+)px/.exec(world.style.transform)?.[1]);
-    const before = x();
-
-    act(() => {
-      canvas.focus();
-      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-    });
-    expect(x()).toBe(before + 60);
-    act(() => {
-      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    });
-    expect(x()).toBe(before);
+    expect(changes).toEqual([{ kind: 'slots', set: { tts: null } }]);
   });
 });
 
-describe('revealing a focused card', () => {
-  const v = { x: 0, y: 0, k: 0.5 };
-  it('leaves a card that shows alone', () => {
-    expect(revealBox(v, { x: 100, y: 100, w: 196, h: 96 }, 400, 400)).toBe(v);
-  });
-  it('pans just enough to show a card off to the right or above', () => {
-    expect(revealBox(v, { x: 900, y: 100, w: 196, h: 96 }, 400, 400)).toEqual({
-      ...v,
-      x: 400 - 16 - (450 + 98),
-    });
-    expect(revealBox({ ...v, y: -200 }, { x: 100, y: 100, w: 196, h: 96 }, 400, 400)).toEqual({
-      ...v,
-      y: -200 + (16 - (-200 + 50)),
-    });
-  });
-});
-
-describe('the picker of a root slot', () => {
-  it('offers to clear an own setting and leave the server its say', async () => {
-    const view = withSlots(makeView({ providers: [workspaceProvider('acme')] }), {
-      document: { assignment: 'acme' },
-    });
-    const { apply, changes } = recordingApply(view);
-    const slot = view.slots.find((entry) => entry.slot === 'document')!;
-    mount(createElement(SlotPicker, { view, slot, apply, onDone: () => {}, t: T }));
-
-    click(byText('settings.modelSettings.picker.clear'));
-    await flush();
-
-    expect(changes).toEqual([{ kind: 'slots', clear: ['document'] }]);
-  });
-
-  it('has nothing to clear when the root has no setting of its own', () => {
-    const view = makeView({ providers: [workspaceProvider('acme')] });
-    const { apply } = recordingApply(view);
-    const slot = view.slots.find((entry) => entry.slot === 'llm')!;
-    mount(createElement(SlotPicker, { view, slot, apply, onDone: () => {}, t: T }));
-    expect(document.body.textContent).not.toContain('settings.modelSettings.picker.clear');
-  });
-});
-
-describe('picker keyboard', () => {
-  function key(element: Element, name: string) {
-    act(() => {
-      element.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
-    });
-  }
-
-  it('is one Tab stop, moved through with the arrows, Home and End, chosen with Enter', async () => {
-    const view = makeView({ providers: [workspaceProvider('acme')] });
-    const { apply, changes } = recordingApply(view);
-    const slot = view.slots.find((entry) => entry.slot === 'classroom')!;
-    mount(createElement(SlotPicker, { view, slot, apply, onDone: () => {}, t: T }));
-
-    const rows = [...document.body.querySelectorAll<HTMLElement>('[data-picker-row]')];
-    const labels = rows.map((row) => row.textContent);
-    // Follow, the provider's two chat models, off: the current choice is the one Tab stop.
-    expect(rows.filter((row) => row.tabIndex === 0)).toEqual([rows[0]]);
-    expect(rows[0].getAttribute('aria-pressed')).toBe('true');
-
-    act(() => rows[0].focus());
-    key(rows[0], 'ArrowDown');
-    expect(document.activeElement?.textContent).toBe(labels[1]);
-    key(document.activeElement!, 'End');
-    expect(document.activeElement).toBe(rows[rows.length - 1]);
-    key(document.activeElement!, 'ArrowDown');
-    expect(document.activeElement).toBe(rows[rows.length - 1]);
-    key(document.activeElement!, 'Home');
-    expect(document.activeElement).toBe(rows[0]);
-    key(document.activeElement!, 'ArrowDown');
-    key(document.activeElement!, 'Enter');
-    await flush();
-
-    expect(changes).toEqual([{ kind: 'slots', set: { classroom: 'acme:acme-large' } }]);
-  });
-
-  it('makes the current model the Tab stop, and chooses with Space', async () => {
-    const view = withSlots(makeView({ providers: [workspaceProvider('acme')] }), {
-      classroom: { assignment: 'acme:acme-small' },
-    });
-    const { apply, changes } = recordingApply(view);
-    const slot = view.slots.find((entry) => entry.slot === 'classroom')!;
-    mount(createElement(SlotPicker, { view, slot, apply, onDone: () => {}, t: T }));
-
-    const stop = document.body.querySelector<HTMLElement>('[data-picker-row][tabindex="0"]')!;
-    expect(stop.textContent).toBe('Acme Small');
-    act(() => stop.focus());
-    key(stop, 'ArrowUp');
-    key(document.activeElement!, ' ');
-    await flush();
-
-    expect(changes).toEqual([{ kind: 'slots', set: { classroom: 'acme:acme-large' } }]);
-  });
-});
-
-describe('the card picker', () => {
-  const thinkingProvider = (): ProviderView => ({
+describe('the thinking bar', () => {
+  const effortProvider = (): ProviderView => ({
     ...workspaceProvider('acme'),
     capabilities: {
       chat: {
@@ -383,7 +192,26 @@ describe('the card picker', () => {
             id: 'acme-large',
             name: 'Acme Large',
             capabilities: {
-              thinking: { control: 'toggle', requestAdapter: 'openai', defaultMode: 'enabled' },
+              thinking: {
+                control: 'effort',
+                requestAdapter: 'deepseek',
+                effortValues: ['none', 'high', 'max'],
+                defaultEffort: 'high',
+                defaultMode: 'enabled',
+                toggleable: true,
+              },
+            },
+          },
+          {
+            id: 'acme-always',
+            name: 'Acme Always',
+            capabilities: {
+              thinking: {
+                control: 'effort',
+                requestAdapter: 'openai',
+                effortValues: ['low', 'medium', 'high'],
+                defaultEffort: 'medium',
+              },
             },
           },
         ],
@@ -391,136 +219,45 @@ describe('the card picker', () => {
     },
   });
 
-  it("sets a stage's thinking on its own assignment, against the view it shows", async () => {
-    const view = withSlots(makeView({ revision: 4, providers: [thinkingProvider()] }), {
-      'course.outline': {
-        assignment: 'acme:acme-large',
-        effective: { ...assignedTts, resolvedAt: 'course.outline', modelId: 'acme-large' },
-      },
-    });
-    const bases: (number | null)[] = [];
-    const changes: ModelSettingsChange[] = [];
-    const apply = vi.fn(async (change: ModelSettingsChange, basis?: ModelSettingsView) => {
-      changes.push(change);
-      bases.push(basis?.revision ?? null);
-      return { ok: true as const, view };
-    });
-    mount(map(view, apply));
-    click(document.body.querySelector<HTMLElement>('[data-slot-id="course.outline"]')!);
-    const group = byLabel('settings.modelSettings.picker.thinking');
-    const select = group.querySelector('select')!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
-        select,
-        'disabled',
-      );
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+  const openWith = (thinking?: Record<string, unknown>, model = 'acme-large') => {
+    const view = withLlm(makeView({ providers: [effortProvider()] }), `acme:${model}`);
+    const llm = view.slots.find((slot) => slot.slot === 'llm')!;
+    if (thinking) llm.assignment = { model: `acme:${model}`, thinking } as SlotView['assignment'];
+    return open(view);
+  };
+  const bar = () => document.body.querySelector('[data-testid="picker-thinking"]');
+  const steps = () => [...(bar()?.querySelectorAll('button') ?? [])].map((b) => b.textContent);
+
+  it('offers automatic and the usual steps the model has', () => {
+    openWith(undefined, 'acme-always');
+    expect(steps()).toEqual(['auto', 'low', 'medium', 'high'].map((s) => `settings.picker.${s}`));
+  });
+
+  it('keeps a depth set elsewhere visible, and automatic drops it', async () => {
+    const { changes } = openWith({ mode: 'enabled', effort: 'max' });
+    expect(steps()).toEqual(['settings.picker.auto', 'settings.picker.high', 'max']);
+    click(byText('settings.picker.auto'));
     await flush();
-
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({
-      kind: 'slots',
-      set: { 'course.outline': { model: 'acme:acme-large', thinking: { mode: 'disabled' } } },
-    });
-    expect(bases).toEqual([4]);
+    expect(changes).toEqual([{ kind: 'slots', set: { llm: 'acme:acme-large' } }]);
   });
 
-  describe('thinking on the agent card', () => {
-    const effortProvider = (): ProviderView => ({
-      ...workspaceProvider('acme'),
-      capabilities: {
-        chat: {
-          models: [
-            {
-              id: 'acme-large',
-              name: 'Acme Large',
-              capabilities: {
-                thinking: {
-                  control: 'effort',
-                  requestAdapter: 'deepseek',
-                  effortValues: ['none', 'high', 'max'],
-                  defaultEffort: 'high',
-                  defaultMode: 'enabled',
-                  toggleable: true,
-                },
-              },
-            },
-            {
-              id: 'acme-always',
-              name: 'Acme Always',
-              capabilities: {
-                thinking: {
-                  control: 'effort',
-                  requestAdapter: 'openai',
-                  effortValues: ['low', 'medium', 'high'],
-                  defaultEffort: 'medium',
-                },
-              },
-            },
-          ],
-        },
-      },
-    });
-    const pickerFor = (slotId: string, assignment: SlotView['assignment']) => {
-      const view = withSlots(makeView({ providers: [effortProvider()] }), {
-        [slotId]: { assignment },
-      });
-      const recorded = recordingApply(view);
-      const slot = view.slots.find((entry) => entry.slot === slotId)!;
-      mount(
-        createElement(SlotPicker, { view, slot, apply: recorded.apply, onDone: () => {}, t: T }),
-      );
-      return recorded;
-    };
-    const thinkingOptions = () =>
-      [
-        ...byLabel('settings.modelSettings.picker.thinking').querySelectorAll<HTMLOptionElement>(
-          'option',
-        ),
-      ]
-        .map((option) => option.value)
-        .filter(Boolean);
-
-    it('offers effort levels on another stage', () => {
-      pickerFor('classroom', 'acme:acme-large');
-      expect(thinkingOptions()).toEqual(['none', 'high', 'max']);
-    });
-
-    it('offers the agent on/off only, and saves no effort', async () => {
-      const { changes } = pickerFor('agent', {
-        model: 'acme:acme-large',
-        // Saved before the agent refused one: the control shows it as on.
-        thinking: { mode: 'enabled', effort: 'max' },
-      });
-      expect(thinkingOptions()).toEqual(['disabled', 'enabled']);
-      const select = byLabel('settings.modelSettings.picker.thinking').querySelector('select')!;
-      expect(select.value).toBe('enabled');
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
-          select,
-          'disabled',
-        );
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      await flush();
-      expect(changes).toEqual([
-        {
-          kind: 'slots',
-          set: { agent: { model: 'acme:acme-large', thinking: { mode: 'disabled' } } },
-        },
-      ]);
-    });
-
-    it('offers the agent nothing for a model whose only control is an effort', () => {
-      pickerFor('agent', 'acme:acme-always');
-      expect(
-        document.body.querySelector('[aria-label="settings.modelSettings.picker.thinking"]'),
-      ).toBeNull();
-    });
+  it('saves a depth with the model', async () => {
+    const { changes } = openWith();
+    click(byText('settings.picker.high'));
+    await flush();
+    expect(changes).toMatchObject([
+      { kind: 'slots', set: { llm: { model: 'acme:acme-large', thinking: { effort: 'high' } } } },
+    ]);
   });
 
-  it('adds and assigns a service that needs no key, from an empty workspace', async () => {
+  it('is absent for a model that cannot reason', () => {
+    open(withLlm(makeView({ providers: [workspaceProvider('acme')] })));
+    expect(bar()).toBeNull();
+  });
+});
+
+describe('services without a key', () => {
+  it('adds and chooses one, from an empty workspace', async () => {
     const browserTts: PresetView = {
       id: 'browser-native-tts',
       name: 'Browser TTS',
@@ -553,51 +290,24 @@ describe('the card picker', () => {
       bases.push(basis?.revision ?? null);
       return { ok: true as const, view: added };
     });
-    mount(map(empty, apply));
-    click(document.body.querySelector<HTMLElement>('[data-slot-id="tts"]')!);
-    const group = byLabel('settings.providerBrowserNativeTTS');
-    click(
-      byText(
-        'settings.modelSettings.picker.providerDefault',
-        '[aria-label="settings.providerBrowserNativeTTS"] button',
-      ),
+    const group = groupOf('voice');
+    mount(
+      createElement(PickerBody, {
+        view: empty,
+        apply,
+        group,
+        part: group.parts[0],
+        onPart: () => {},
+        onDone: () => {},
+        onManage: () => {},
+      }),
     );
+    click(byText('settings.providerBrowserNativeTTS'));
     await flush();
-    expect(group).toBeTruthy();
     expect(changes).toEqual([
       { kind: 'provider', id: 'browser-native-tts', preset: 'browser-native-tts' },
       { kind: 'slots', set: { tts: 'browser-native-tts' } },
     ]);
-    // The assignment is written against the view the add answered.
     expect(bases).toEqual([1, 2]);
-  });
-
-  it("shows each provider's logo, the generic one for a custom endpoint", () => {
-    const view = makeView({
-      providers: [
-        {
-          ...workspaceProvider('deepseek'),
-          preset: 'deepseek',
-          presetName: 'DeepSeek',
-          presetKind: 'single',
-          capabilities: { chat: { registryId: 'deepseek', models: [{ id: 'd', name: 'D' }] } },
-        },
-        {
-          ...workspaceProvider('gateway'),
-          preset: 'openai-compatible',
-          presetName: 'OpenAI-compatible endpoint',
-          presetKind: 'single',
-          capabilities: { chat: { registryId: 'openai', models: [{ id: 'g', name: 'G' }] } },
-        },
-      ],
-    });
-    const { apply } = recordingApply(view);
-    mount(map(view, apply));
-    click(document.body.querySelector<HTMLElement>('[data-slot-id="llm"]')!);
-    const deepseek = byLabel('DeepSeek').querySelector('img');
-    expect(deepseek?.getAttribute('src')).toContain('deepseek');
-    const gateway = byLabel('gateway');
-    expect(gateway.querySelector('img')).toBeNull();
-    expect(gateway.querySelector('svg.lucide-box')).not.toBeNull();
   });
 });

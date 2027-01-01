@@ -313,6 +313,14 @@ allowUserKeys: false
 
 `allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Deprecated provider headers and request fields return HTTP 400 regardless of this setting. A multi-user deployment that pays for all usage typically sets it and locks the slots it wants fixed.
 
+### allowAccountPlans
+
+```yaml
+allowAccountPlans: false
+```
+
+`allowAccountPlans` (default `true`) decides whether built-in account-based plans (such as Olive or ChatGPT Plan) are offered. Setting it to `false` hides and disables those account-based plans while keeping `allowUserKeys` enabled so workspaces can still bring their own API keys (BYOK) and key-based token plans.
+
 ### Secrets and OPENMAIC_SECRET_KEY
 
 - Keys in `openmaic.yml` come from the environment through `${VAR}`. They are never stored in the database and never sent to the browser.

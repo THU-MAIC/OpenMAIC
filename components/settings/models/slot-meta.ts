@@ -1,70 +1,8 @@
 import { errorText } from '@/lib/i18n/error-text';
-import { createElement } from 'react';
-import {
-  Bot,
-  Clapperboard,
-  FileText,
-  Film,
-  FolderKanban,
-  GraduationCap,
-  Image as ImageIcon,
-  ListChecks,
-  ListTree,
-  MessageSquareText,
-  Mic,
-  MousePointerClick,
-  Presentation,
-  Search,
-  Sparkles,
-  Users,
-  Volume2,
-  type LucideIcon,
-} from 'lucide-react';
-
-import type { SlotCapability } from '@/lib/config/model-slots';
-import { slotKey } from '@/lib/model-settings/edit';
+import type { ModelSettingsView, SlotView } from '@/lib/model-settings/client';
+import { modelName, providerLabel, slotKey } from '@/lib/model-settings/edit';
 
 export const MS = 'settings.modelSettings';
-
-const SLOT_ICONS: Record<string, LucideIcon> = {
-  llm: Sparkles,
-  'material.chapters': ListTree,
-  'course.research': Search,
-  'course.outline': ListTree,
-  'course.agents': Users,
-  'course.content': Presentation,
-  'course.content.slide': Presentation,
-  'course.content.quiz': ListChecks,
-  'course.content.interactive': MousePointerClick,
-  'course.content.pbl': FolderKanban,
-  'course.actions': Clapperboard,
-  classroom: GraduationCap,
-  agent: Bot,
-};
-
-export const CAPABILITY_ICONS: Record<SlotCapability, LucideIcon> = {
-  chat: MessageSquareText,
-  tts: Volume2,
-  asr: Mic,
-  image: ImageIcon,
-  video: Film,
-  webFetch: FileText,
-  webSearch: Search,
-  document: FileText,
-};
-
-export function SlotIcon({
-  slot,
-  capability,
-  className,
-}: {
-  slot: string;
-  capability: SlotCapability;
-  className?: string;
-}) {
-  const Icon = SLOT_ICONS[slot] ?? CAPABILITY_ICONS[capability];
-  return createElement(Icon, { className, 'aria-hidden': true });
-}
 
 /** Why a change did not go through, in the user's language where it is ours to say. */
 export function applyErrorText(
@@ -84,8 +22,18 @@ export function slotName(t: (key: string) => string, slot: string): string {
   return name === key ? slot : name;
 }
 
-export function slotDescription(t: (key: string) => string, slot: string): string | undefined {
-  const key = `${MS}.slots.${slotKey(slot)}.desc`;
-  const text = t(key);
-  return text === key ? undefined : text;
+export function slotValue(
+  view: ModelSettingsView,
+  slot: SlotView,
+  t: (key: string) => string,
+): string {
+  const effective = slot.effective;
+  if (effective.status === 'assigned') {
+    return effective.modelId
+      ? modelName(view, slot.capability, effective.providerId, effective.modelId)
+      : providerLabel(view, effective.providerId, t);
+  }
+  if (effective.status === 'disabled') return t(`${MS}.card.off`);
+  if (effective.status === 'invalid') return t(`${MS}.card.invalid`);
+  return t(`${MS}.card.unassigned`);
 }

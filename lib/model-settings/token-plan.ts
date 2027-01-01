@@ -1,5 +1,5 @@
 /**
- * Connecting a token plan from the Token Plan settings: the plan's recommended
+ * Connecting a token plan from the Subscriptions page: the plan's recommended
  * configuration and the slot change that applies it.
  *
  * A plan is a workspace provider of a token-plan preset. Connecting it (or
@@ -20,6 +20,7 @@
  *
  * Pure functions over the server's view, so they can be tested without a DOM.
  */
+import type { SlotCapability } from '@/lib/config/model-slots';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
 
@@ -39,6 +40,7 @@ import {
   newProviderId,
   providerChange,
   slotChange,
+  splitRef,
   type FirstRunResult,
 } from './edit';
 
@@ -100,16 +102,24 @@ export function slotsHeldByHigherPlans(view: ModelSettingsView, presetId: string
  * and at least `llm` on the provider's first chat model. Leaves out slots the
  * deployment locks, slots not shown in the settings, and slots a
  * higher-priority connected plan holds.
+ *
+ * With `capabilities` the user named what the plan is for: only those are
+ * recommended, and no other plan's priority stands in the way.
  */
 export function tokenPlanRecommendation(
   view: ModelSettingsView,
   preset: PresetView,
   provider: PlanProvider,
+  capabilities?: ReadonlySet<SlotCapability>,
 ): Record<string, string> {
   const slots = new Map<string, SlotView>(view.slots.map((slot) => [slot.slot, slot]));
-  const held = slotsHeldByHigherPlans(view, preset.id);
+  const held = capabilities ? new Set<string>() : slotsHeldByHigherPlans(view, preset.id);
   const open = (slot: SlotView | undefined): slot is SlotView =>
-    !!slot && !slot.locked && !slot.configOnly && !held.has(slot.slot);
+    !!slot &&
+    !slot.locked &&
+    !slot.configOnly &&
+    !held.has(slot.slot) &&
+    (!capabilities || capabilities.has(slot.capability));
   const recommendation: Record<string, string> = {};
   for (const [slotId, model] of Object.entries(preset.recommended)) {
     const slot = slots.get(slotId);
@@ -258,12 +268,13 @@ async function assignRecommendation(
   providerId: string,
   mode: PlanApplyMode,
   agreed: ReadonlySet<string>,
+  capabilities?: ReadonlySet<SlotCapability>,
 ): Promise<Exclude<FirstRunResult, { status: 'failed' }>> {
   const provider = view.providers.find((entry) => entry.id === providerId);
   if (!provider) return { status: 'partial', providerId, reason: 'not-added' };
   const set = tokenPlanAssignments(
     view,
-    tokenPlanRecommendation(view, preset, provider),
+    tokenPlanRecommendation(view, preset, provider, capabilities),
     mode,
     agreed,
   );
@@ -303,6 +314,8 @@ export async function connectTokenPlan(
   preset: PresetView,
   apiKey: string,
   mode: PlanApplyMode,
+  /** What the user connects it for; all it recommends when left out. */
+  capabilities?: ReadonlySet<SlotCapability>,
 ): Promise<FirstRunResult> {
   const existing = workspacePlanProvider(view, preset.id);
   const providerId = existing?.id ?? newProviderId(view, preset.id);
@@ -310,13 +323,17 @@ export async function connectTokenPlan(
   // key turns out to have that the old one lacked must not overwrite a choice
   // nobody agreed to replace.
   const agreed = new Set(
-    Object.keys(tokenPlanRecommendation(view, preset, prospectivePlanProvider(view, preset))),
+    Object.keys(
+      tokenPlanRecommendation(view, preset, prospectivePlanProvider(view, preset), capabilities),
+    ),
   );
   const change: ModelSettingsChange = existing
     ? { kind: 'provider', id: existing.id, preset: existing.preset, apiKey }
     : providerChange(providerId, { ...emptyDraft(preset.id), apiKey }, preset);
   const added = await apply(change, view);
-  if (added.ok) return assignRecommendation(apply, added.view, preset, providerId, mode, agreed);
+  const assign = (current: ModelSettingsView) =>
+    assignRecommendation(apply, current, preset, providerId, mode, agreed, capabilities);
+  if (added.ok) return assign(added.view);
   if (added.reason === 'unconfirmed') {
     if (!added.view) {
       return {
@@ -328,8 +345,58 @@ export async function connectTokenPlan(
       };
     }
     if (added.view.providers.some((provider) => provider.id === providerId)) {
-      return assignRecommendation(apply, added.view, preset, providerId, mode, agreed);
+      return assign(added.view);
     }
   }
   return { status: 'failed', reason: added.reason, code: added.code, message: added.message };
+}
+
+/**
+ * Change what a connected plan is used for, and its key when one was typed.
+ * A capability just turned on takes the plan's recommendation; one turned off
+ * drops every assignment that names the plan, so those slots follow their
+ * parents again. Capabilities whose state did not change keep their models.
+ */
+export async function updateTokenPlan(
+  apply: Apply,
+  view: ModelSettingsView,
+  preset: PresetView,
+  provider: ProviderView,
+  edit: {
+    apiKey?: string;
+    added: ReadonlySet<SlotCapability>;
+    removed: ReadonlySet<SlotCapability>;
+  },
+): Promise<ApplyResult> {
+  let current = view;
+  if (edit.apiKey) {
+    const saved = await apply(
+      { kind: 'provider', id: provider.id, preset: provider.preset, apiKey: edit.apiKey },
+      view,
+    );
+    if (!saved.ok) return saved;
+    current = saved.view;
+  }
+  const fresh = current.providers.find((entry) => entry.id === provider.id) ?? provider;
+  const set = tokenPlanAssignments(
+    current,
+    tokenPlanRecommendation(current, preset, fresh, edit.added),
+    'overwrite',
+  );
+  const clear = current.slots
+    .filter((slot) => {
+      if (slot.locked || slot.configOnly || !edit.removed.has(slot.capability)) return false;
+      const { model } = assignmentRefs(slot.assignment);
+      return !!model && splitRef(model).providerId === provider.id;
+    })
+    .map((slot) => slot.slot);
+  if (!Object.keys(set).length && !clear.length) return { ok: true, view: current };
+  return apply(
+    {
+      kind: 'slots',
+      ...(Object.keys(set).length ? { set } : {}),
+      ...(clear.length ? { clear } : {}),
+    },
+    current,
+  );
 }

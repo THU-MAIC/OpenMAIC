@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import type { ECharts } from 'echarts/core';
-import { Loader2, RefreshCw, BarChart3 } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ChartColumn, RefreshCw } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { useTheme } from '@/lib/hooks/use-theme';
+import { cn } from '@/lib/utils';
 import { formatUsageNumber } from '@/lib/utils/usage-number';
 import {
   createRuntimeClient,
@@ -13,58 +12,206 @@ import {
   type UsageBucket,
 } from '@/runtime/contract/generated/sdk';
 
-/** The trend chart's library, loaded when the dashboard first draws it. */
-async function loadUsageChartRuntime() {
-  const [echarts, { LineChart }, { GridComponent, TooltipComponent }, { SVGRenderer }] =
-    await Promise.all([
-      import('echarts/core'),
-      import('echarts/charts'),
-      import('echarts/components'),
-      import('echarts/renderers'),
-    ]);
-  echarts.use([LineChart, GridComponent, TooltipComponent, SVGRenderer]);
-  return echarts;
-}
+import { SettingsGlyph, SettingsSegments } from './settings-layout';
 
 type UsageKind = UsageBucket['kind'];
-type UsageUnit = UsageBucket['unit'];
 
 const runtime = createRuntimeClient({
   baseUrl: '/api',
   fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
 });
 
-const KIND_LABEL_KEY: Record<UsageKind, string> = {
-  llm: 'settings.usage.kindLlm',
-  image: 'settings.usage.kindImage',
-  video: 'settings.usage.kindVideo',
-  tts: 'settings.usage.kindTts',
-  asr: 'settings.usage.kindAsr',
-};
+/** The kinds in their order, each with its name and what it is counted in. */
+const KINDS: readonly { kind: UsageKind; nameKey: string; unitKey: string }[] = [
+  { kind: 'llm', nameKey: 'settings.capability.chat', unitKey: 'settings.usage.countLlm' },
+  { kind: 'video', nameKey: 'settings.capability.video', unitKey: 'settings.usage.countVideo' },
+  { kind: 'image', nameKey: 'settings.capability.image', unitKey: 'settings.usage.countImage' },
+  { kind: 'tts', nameKey: 'settings.tokenPlan.capTts', unitKey: 'settings.usage.countTts' },
+  { kind: 'asr', nameKey: 'settings.tokenPlan.capAsr', unitKey: 'settings.usage.countAsr' },
+];
 
-const UNIT_LABEL_KEY: Record<UsageUnit, string> = {
-  token: 'settings.usage.unitToken',
-  image: 'settings.usage.unitImage',
-  second: 'settings.usage.unitSecond',
-  character: 'settings.usage.unitCharacter',
-};
+/** The windows to choose from, in days. */
+const RANGES = [
+  { value: '1', labelKey: 'settings.usage.rangeToday' },
+  { value: '7', labelKey: 'settings.usage.range7' },
+  { value: '30', labelKey: 'settings.usage.range30' },
+] as const;
+type Range = (typeof RANGES)[number]['value'];
+const LONGEST: Range = '30';
 
-/** Display order of modality sections. */
-const KIND_ORDER: UsageKind[] = ['llm', 'image', 'video', 'tts', 'asr'];
+/** The chart's own units; it is stretched to the width it is given. */
+const WIDTH = 100;
+const HEIGHT = 40;
+
+/**
+ * A smooth line through evenly spaced heights that never leaves the range of the two
+ * points it runs between: a quiet day stays on the baseline beside a busy one.
+ */
+export function smoothPath(ys: readonly number[], width: number): string {
+  if (!ys.length) return '';
+  if (ys.length === 1) return `M0,${ys[0]}H${width}`;
+  const step = width / (ys.length - 1);
+  const slope = (i: number) => (ys[i + 1] - ys[i]) / step;
+  const tangents = ys.map((_, i) => {
+    if (i === 0) return slope(0);
+    if (i === ys.length - 1) return slope(i - 1);
+    const [before, after] = [slope(i - 1), slope(i)];
+    return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+  });
+  const at = (n: number) => Number(n.toFixed(3));
+  return ys.slice(1).reduce(
+    (path, y, i) => {
+      const [x0, x1] = [i * step, (i + 1) * step];
+      const c0 = ys[i] + (tangents[i] * step) / 3;
+      const c1 = y - (tangents[i + 1] * step) / 3;
+      return `${path}C${at(x0 + step / 3)},${at(c0)} ${at(x1 - step / 3)},${at(c1)} ${at(x1)},${at(y)}`;
+    },
+    `M0,${at(ys[0])}`,
+  );
+}
+
+/** Requests over the window: by day, or by hour for today alone. */
+function Trend({ points, hourly }: { points: readonly UsageBucket[]; hourly: boolean }) {
+  const { t, locale } = useI18n();
+  const gradient = useId();
+  const [chosen, setChosen] = useState<number | null>(null);
+  const last = points.length - 1;
+  const marked = chosen === null ? null : Math.min(chosen, last);
+  const most = Math.max(1, ...points.map((point) => point.requests));
+  const top = (requests: number) => HEIGHT - 1 - (requests / most) * (HEIGHT - 5);
+  const line = smoothPath(
+    points.map((point) => top(point.requests)),
+    WIDTH,
+  );
+  const share = (index: number) => (last ? index / last : 1);
+  const short = (index: number) =>
+    hourly
+      ? `${points[index].key.slice(11)}:00`
+      : new Date(points[index].key).toLocaleDateString(locale, {
+          month: 'numeric',
+          day: 'numeric',
+          timeZone: 'UTC',
+        });
+  const label = (index: number) =>
+    t('settings.usage.dayRequests', {
+      date: short(index),
+      n: formatUsageNumber(points[index].requests, locale),
+    });
+  const point = (event: React.PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const across = (event.clientX - box.left) / Math.max(1, box.width);
+    setChosen(Math.min(last, Math.max(0, Math.round(across * last))));
+  };
+  const step = (event: React.KeyboardEvent) => {
+    const from = marked ?? last;
+    const next = {
+      ArrowLeft: marked === null ? last : from - 1,
+      ArrowDown: marked === null ? last : from - 1,
+      ArrowRight: from + 1,
+      ArrowUp: from + 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setChosen(Math.min(last, Math.max(0, next)));
+  };
+
+  return (
+    // Time runs from left to right in every language.
+    <div dir="ltr">
+      <div
+        role="slider"
+        tabIndex={0}
+        data-testid="usage-trend"
+        aria-label={t(hourly ? 'settings.usage.hourlyRequests' : 'settings.usage.dailyRequests')}
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={marked ?? last}
+        aria-valuetext={label(marked ?? last)}
+        onKeyDown={step}
+        onBlur={() => setChosen(null)}
+        onPointerMove={point}
+        onPointerDown={point}
+        onPointerLeave={() => setChosen(null)}
+        className="settings-focus relative h-[84px] touch-pan-y rounded-sm outline-none"
+      >
+        <svg
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          preserveAspectRatio="none"
+          className="absolute inset-0 size-full overflow-visible text-(--usage-llm)"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor="currentColor" stopOpacity="0.28" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+          <path d={`${line}V${HEIGHT}H0Z`} fill={`url(#${gradient})`} />
+          <path
+            d={line}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <span className="absolute inset-x-0 bottom-0 h-px bg-(--settings-line)" />
+        {marked !== null && (
+          <>
+            <span
+              className="absolute inset-y-0 w-px bg-(--settings-line-strong)"
+              style={{ left: `${share(marked) * 100}%` }}
+            />
+            <span
+              className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-(--settings-card) bg-(--usage-llm)"
+              style={{
+                left: `${share(marked) * 100}%`,
+                top: `${(top(points[marked].requests) / HEIGHT) * 100}%`,
+              }}
+            />
+            {/* It slides along with the day, so it stays inside the card at either end. */}
+            <span
+              role="presentation"
+              className="settings-tip pointer-events-none absolute bottom-full mb-1 whitespace-nowrap"
+              style={{
+                left: `${share(marked) * 100}%`,
+                transform: `translateX(-${share(marked) * 100}%)`,
+              }}
+            >
+              <span className="font-semibold tabular-nums text-(--settings-text)">
+                {formatUsageNumber(points[marked].requests, locale)} {t('settings.usage.requests')}
+              </span>
+              <span className="tabular-nums">{short(marked)}</span>
+            </span>
+          </>
+        )}
+      </div>
+      <div className="mt-1.5 flex justify-between text-xs tabular-nums text-(--settings-mute)">
+        <span>{short(0)}</span>
+        {last > 0 && <span>{short(last)}</span>}
+      </div>
+    </div>
+  );
+}
 
 export function UsageDashboard() {
-  const { t } = useI18n();
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === 'dark';
-  const [data, setData] = useState<Usage | null>(null);
-  const [loading, setLoading] = useState(false);
-  const chartRef = useRef<HTMLDivElement>(null);
-  const chartInstance = useRef<ECharts | null>(null);
+  const { t, locale } = useI18n();
+  const [data, setData] = useState<Record<Range, Usage> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [range, setRange] = useState<Range>('7');
+  const titleId = useId();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await runtime.getUsage());
+      const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+      const read = (days: number) => runtime.getUsage({ days, ...(timeZone ? { timeZone } : {}) });
+      const [today, week, month] = await Promise.all([read(1), read(7), read(30)]);
+      setData({ '1': today, '7': week, '30': month });
     } catch {
       // best-effort
     } finally {
@@ -76,194 +223,129 @@ export function UsageDashboard() {
     void load();
   }, [load]);
 
-  const byDay = useMemo(() => data?.byDay ?? [], [data]);
-
-  /** A single usage figure with its unit, for a model/kind bucket. */
-  const usageValue = (b: UsageBucket): number => (b.kind === 'llm' ? b.totalTokens : b.quantity);
-  const usageDisplay = (b: UsageBucket): string =>
-    `${formatUsageNumber(usageValue(b))} ${t(UNIT_LABEL_KEY[b.kind === 'llm' ? 'token' : b.unit])}`;
-
-  // Group models by modality, in display order, dropping empty modalities.
-  const sections = useMemo(() => {
-    const byKind = new Map<UsageKind, { kindBucket?: UsageBucket; models: UsageBucket[] }>();
-    for (const m of data?.byModel ?? []) {
-      if (!byKind.has(m.kind)) byKind.set(m.kind, { models: [] });
-      byKind.get(m.kind)!.models.push(m);
-    }
-    for (const k of data?.byKind ?? []) {
-      if (byKind.has(k.kind)) byKind.get(k.kind)!.kindBucket = k;
-    }
-    return KIND_ORDER.filter((k) => byKind.has(k)).map((k) => ({
-      kind: k,
-      summary: byKind.get(k)!.kindBucket,
-      models: byKind.get(k)!.models.sort((a, b) => b.requests - a.requests),
-    }));
-  }, [data]);
-
-  // Daily REQUESTS trend — unit-agnostic so it works across all modalities.
-  // Area-only with a soft gradient + faint line, theme-aware, to avoid the
-  // harsh solid stroke in dark mode.
-  useEffect(() => {
-    const container = chartRef.current;
-    if (!container) return;
-    let cancelled = false;
-    const draw = (echarts: Awaited<ReturnType<typeof loadUsageChartRuntime>>) => {
-      if (cancelled) return;
-      if (!chartInstance.current) {
-        chartInstance.current = echarts.init(container, undefined, { renderer: 'svg' });
-      }
-      const chart = chartInstance.current;
-      const axis = isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)';
-      const split = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-      const accent = isDark ? '#a78bfa' : '#7c3aed'; // violet, matches primary
-
-      chart.setOption({
-        tooltip: { trigger: 'axis' },
-        grid: { left: 44, right: 16, top: 16, bottom: 28 },
-        xAxis: {
-          type: 'category',
-          data: byDay.map((b) => b.key),
-          axisLabel: { color: axis, fontSize: 11 },
-          axisLine: { lineStyle: { color: split } },
-          axisTick: { show: false },
-        },
-        yAxis: {
-          type: 'value',
-          minInterval: 1,
-          axisLabel: { color: axis, fontSize: 11 },
-          splitLine: { lineStyle: { color: split } },
-        },
-        series: [
-          {
-            name: t('settings.usage.totalRequests'),
-            type: 'line',
-            smooth: true,
-            symbol: 'circle',
-            symbolSize: 5,
-            itemStyle: { color: accent },
-            // Faint, thin connecting line instead of a hard solid stroke.
-            lineStyle: { color: accent, width: 1, opacity: isDark ? 0.5 : 0.7 },
-            areaStyle: {
-              color: {
-                type: 'linear',
-                x: 0,
-                y: 0,
-                x2: 0,
-                y2: 1,
-                colorStops: [
-                  { offset: 0, color: isDark ? 'rgba(167,139,250,0.35)' : 'rgba(124,58,237,0.25)' },
-                  { offset: 1, color: isDark ? 'rgba(167,139,250,0.02)' : 'rgba(124,58,237,0.02)' },
-                ],
-              },
-            },
-            data: byDay.map((b) => b.requests),
-          },
-        ],
-      });
-      chart.resize();
-    };
-    loadUsageChartRuntime().then(draw, () => {
-      // best-effort: the figures below the chart do not depend on it
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [byDay, t, isDark]);
-
-  useEffect(() => {
-    const onResize = () => chartInstance.current?.resize();
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      chartInstance.current?.dispose();
-      chartInstance.current = null;
-    };
-  }, []);
-
-  const totals = data?.totals;
+  const usage = data?.[range];
+  const requests = usage?.totals.requests ?? 0;
+  const any = !!data?.[LONGEST].totals.requests;
+  const rows = useMemo(
+    () =>
+      KINDS.flatMap((entry) => {
+        const bucket = usage?.byKind.find((item) => item.kind === entry.kind);
+        if (!bucket?.requests) return [];
+        const amount = entry.kind === 'llm' ? bucket.totalTokens : bucket.quantity;
+        return [{ ...entry, requests: bucket.requests, amount }];
+      }),
+    [usage],
+  );
+  const number = (n: number) => formatUsageNumber(n, locale);
+  const percent = (part: number) => {
+    const format = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+    const value = part / Math.max(1, requests);
+    return value < 0.01 ? `<${format.format(0.01)}` : format.format(value);
+  };
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">{t('settings.usage.title')}</h3>
-        </div>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-1.5">
-          {loading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5" />
-          )}
-          {t('settings.usage.refresh')}
+    <section aria-labelledby={titleId} data-testid="usage-dashboard">
+      <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 py-2">
+        <SettingsGlyph icon={ChartColumn} hue="green" />
+        <h3
+          id={titleId}
+          title={t('settings.usage.disclaimer')}
+          className="min-w-0 flex-1 break-words text-[13.5px] leading-6"
+        >
+          {t('settings.grouped.recent')}
+        </h3>
+        {any ? (
+          <SettingsSegments
+            label={t('settings.usage.range')}
+            value={range}
+            options={RANGES.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
+            onChange={setRange}
+          />
+        ) : (
+          data && (
+            <p className="shrink-0 text-[13px] text-(--settings-mute)">
+              {t('settings.usage.empty')}
+            </p>
+          )
+        )}
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label={t('settings.usage.refresh')}
+          title={t('settings.usage.refresh')}
+        >
+          <RefreshCw
+            className={cn(
+              'size-3.5 text-(--settings-mute)',
+              loading && 'animate-spin motion-reduce:animate-none',
+            )}
+            aria-hidden="true"
+          />
         </Button>
       </div>
-
-      <p className="text-xs text-muted-foreground -mt-3">{t('settings.usage.disclaimer')}</p>
-
-      {/* Per-modality summary chips — each with its own unit. */}
-      {sections.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          <div className="rounded-lg border px-3 py-2 text-sm">
-            <span className="text-muted-foreground">{t('settings.usage.totalRequests')}</span>
-            <span className="ml-2 font-medium">{totals?.requests ?? 0}</span>
-          </div>
-          {sections.map(
-            (s) =>
-              s.summary && (
-                <div key={s.kind} className="rounded-lg border px-3 py-2 text-sm">
-                  <span className="text-muted-foreground">{t(KIND_LABEL_KEY[s.kind])}</span>
-                  <span className="ml-2 font-medium">{usageDisplay(s.summary)}</span>
-                  <span className="ml-1 text-xs text-muted-foreground">({s.summary.requests})</span>
-                </div>
-              ),
+      {any && usage && (
+        <div className="pb-3 pt-1">
+          <p className="mb-3 flex items-baseline gap-1.5" title={t('settings.usage.disclaimer')}>
+            <span
+              className="text-[28px] font-semibold leading-8 tracking-tight tabular-nums"
+              data-testid="usage-total"
+            >
+              {number(requests)}
+            </span>
+            <span className="text-[13px] text-(--settings-mute)">
+              {t('settings.usage.requests')}
+            </span>
+          </p>
+          <Trend
+            key={range}
+            points={range === '1' ? usage.byHour : usage.byDay}
+            hourly={range === '1'}
+          />
+          {rows.length > 0 && (
+            <>
+              <div className="mt-4 flex h-2 gap-0.5" aria-hidden="true">
+                {rows.map((row) => (
+                  <span
+                    key={row.kind}
+                    className="h-full min-w-1.5 basis-0 rounded-full"
+                    style={{ flexGrow: row.requests, backgroundColor: `var(--usage-${row.kind})` }}
+                  />
+                ))}
+              </div>
+              <ul className="mt-1.5 divide-y text-[13px]">
+                {rows.map((row) => (
+                  <li key={row.kind} className="flex min-h-9 items-center gap-2.5 py-1.5">
+                    <span
+                      className="size-2.5 shrink-0 rounded-[3px]"
+                      style={{ backgroundColor: `var(--usage-${row.kind})` }}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 break-words">{t(row.nameKey)}</span>
+                    {/* The kinds have no unit in common, so the shares are of the requests. */}
+                    <span
+                      className="shrink-0 text-xs tabular-nums text-(--settings-mute)"
+                      title={t('settings.usage.modelRequests', { n: number(row.requests) })}
+                    >
+                      {percent(row.requests)}
+                      <span className="sr-only">
+                        {' '}
+                        {t('settings.usage.modelRequests', { n: number(row.requests) })}
+                      </span>
+                    </span>
+                    <span className="min-w-28 shrink-0 text-end">
+                      <span className="font-semibold tabular-nums">{number(row.amount)}</span>{' '}
+                      <span className="text-xs text-(--settings-mute)">{t(row.unitKey)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
-      ) : null}
-
-      {/* Daily request trend — unit-agnostic across modalities. */}
-      <div className="rounded-lg border p-3">
-        <div className="text-xs text-muted-foreground mb-2">{t('settings.usage.dailyTrend')}</div>
-        {byDay.length > 0 ? (
-          <div ref={chartRef} style={{ width: '100%', height: 200 }} />
-        ) : (
-          <div className="h-[120px] flex items-center justify-center text-sm text-muted-foreground">
-            {t('settings.usage.empty')}
-          </div>
-        )}
-      </div>
-
-      {/* Per-modality tables — each section's usage column shares one unit. */}
-      {sections.map((s) => (
-        <div key={s.kind} className="rounded-lg border overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
-            <span className="text-xs font-medium">{t(KIND_LABEL_KEY[s.kind])}</span>
-            {s.summary && (
-              <span className="text-xs text-muted-foreground">
-                {usageDisplay(s.summary)} · {s.summary.requests} {t('settings.usage.reqs')}
-              </span>
-            )}
-          </div>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-xs text-muted-foreground">
-                <th className="text-left font-medium px-3 py-2">{t('settings.usage.model')}</th>
-                <th className="text-right font-medium px-3 py-2">{t('settings.usage.reqs')}</th>
-                <th className="text-right font-medium px-3 py-2">{t('settings.usage.usage')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.models.map((m) => (
-                <tr key={m.key} className="border-t">
-                  <td className="px-3 py-2 font-mono text-xs">{m.key}</td>
-                  <td className="px-3 py-2 text-right">{m.requests}</td>
-                  <td className="px-3 py-2 text-right">{usageDisplay(m)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-    </div>
+      )}
+    </section>
   );
 }

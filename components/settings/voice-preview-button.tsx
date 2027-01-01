@@ -20,17 +20,12 @@ export function VoicePreviewButton({
       type="button"
       variant="ghost"
       size="icon"
-      className="size-8 text-muted-foreground opacity-70 hover:text-foreground group-hover:opacity-100"
       aria-label={label}
       title={label}
       disabled={disabled}
       onClick={onClick}
     >
-      {previewing ? (
-        <Loader2 className="size-3.5 animate-spin" />
-      ) : (
-        <Volume2 className="size-3.5" />
-      )}
+      {previewing ? <Loader2 className="animate-spin" /> : <Volume2 />}
     </Button>
   );
 }

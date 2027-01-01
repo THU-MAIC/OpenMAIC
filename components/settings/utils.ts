@@ -7,7 +7,7 @@ export function formatContextWindow(size?: number): string {
     if (size % 1000000 === 0) {
       return `${size / 1000000}M`;
     }
-    return `${(size / 1000000).toFixed(1)}M`;
+    return `${(size / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
   }
 
   // For K: prefer decimal if divisible by 1000, otherwise use binary

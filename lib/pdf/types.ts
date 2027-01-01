@@ -20,6 +20,8 @@ export type PDFProviderId =
 export interface PDFProviderConfig {
   id: PDFProviderId;
   name: string;
+  /** The translation key of its name, when the name is not a brand. */
+  nameKey?: string;
   requiresApiKey: boolean;
   /** Authenticates with a key pair (`credentials`) rather than one API key. */
   requiresCredentials?: boolean;

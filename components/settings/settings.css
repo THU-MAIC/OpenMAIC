@@ -1,0 +1,706 @@
+/* Settings can render outside the workspace and in portals, so everything it is
+   drawn with is declared here. Three layers: the navigation, a tinted canvas, and
+   white cards raised off it by a hairline and a soft shadow. Light and dark differ
+   in tokens only. */
+/* Chinese inside monospace text. Geist Mono's variable ends in the generic
+   `monospace`, a serif for Chinese on Windows, so this face has to come first. */
+@font-face {
+  font-family: 'Settings Mono CJK';
+  src: local('PingFang SC'), local('Microsoft YaHei'), local('Noto Sans CJK SC');
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+.settings-skin {
+  --settings-ink: var(--om-accent-solid);
+  --settings-ink-hover: var(--om-accent-solid-hover);
+  --settings-on-ink: #ffffff;
+  --settings-canvas: #f6f7fa;
+  --settings-nav: #edeff6;
+  --settings-nav-active: #ffffff;
+  --settings-card: #ffffff;
+  --settings-tint: #f2f3f7;
+  --settings-hover: #f3f4f8;
+  --settings-line: rgba(15, 23, 42, 0.085);
+  --settings-line-strong: rgba(15, 23, 42, 0.16);
+  --settings-control: #ffffff;
+  --settings-control-hover: #f8f9fb;
+  --settings-chip: #ffffff;
+  --settings-text: #14161f;
+  --settings-soft: #454957;
+  --settings-mute: #656a7a;
+  --settings-faint: #969bab;
+  --settings-label-ink: #525767;
+  --settings-accent: var(--om-accent);
+  --settings-accent-soft: var(--om-accent-soft);
+  --settings-accent-ink: var(--om-accent-ink);
+  --settings-ok: #2a9a49;
+  --settings-ok-ink: #1f7a38;
+  --settings-danger: #c93434;
+  --settings-danger-soft: #fdf1f1;
+  --settings-warn: #fff8eb;
+  --settings-warn-line: #f3d9a4;
+  --settings-warn-ink: #8a5300;
+  --settings-ink-card: var(--ui-ink-on-light);
+  --settings-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --settings-switch-off: #cdd1dc;
+  /* What a segmented control slides in, on the canvas and on a card alike. */
+  --settings-track: #e9ebf2;
+  /* The edge every control shares: buttons, selects, fields, segments, pickers. */
+  --settings-control-line: rgba(15, 23, 42, 0.13);
+  --settings-mono: 'Settings Mono CJK', var(--font-geist-mono);
+  --settings-lift: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02);
+  --settings-lift-hover:
+    0 10px 22px -12px rgba(15, 23, 42, 0.18), 0 2px 5px -2px rgba(15, 23, 42, 0.05);
+  --glyph-violet: #7c3aed;
+  --glyph-blue: #2f6fec;
+  --glyph-rose: #d6336c;
+  --glyph-amber: #c2670c;
+  --glyph-teal: #0b8a80;
+  --glyph-green: #2c8f4b;
+  /* What the kinds of use are drawn in, in the usage summary. */
+  --usage-llm: #8b5cf6;
+  --usage-video: #e59a00;
+  --usage-image: #0ea5e9;
+  --usage-tts: #10b981;
+  --usage-asr: #64748b;
+  --settings-pop: 0 16px 36px -10px rgba(17, 17, 26, 0.2), 0 4px 10px -4px rgba(17, 17, 26, 0.08);
+  /* The app's own tokens, for the shared controls inside. */
+  --foreground: var(--settings-text);
+  --muted-foreground: var(--settings-mute);
+  --border: var(--settings-line);
+  --input: var(--settings-line);
+  --muted: var(--settings-tint);
+  --secondary: var(--settings-accent-soft);
+  --secondary-foreground: var(--settings-accent-ink);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.dark .settings-skin,
+.settings-skin.dark {
+  --settings-canvas: #14161c;
+  --settings-nav: #0f1116;
+  --settings-nav-active: #262a35;
+  --settings-card: #1c1f28;
+  --settings-tint: #272b37;
+  --settings-hover: #242833;
+  --settings-line: rgba(226, 232, 255, 0.085);
+  --settings-line-strong: rgba(226, 232, 255, 0.18);
+  --settings-control: #20232d;
+  --settings-control-hover: #292d39;
+  --settings-chip: #3a3f4e;
+  --settings-text: #f1f3f8;
+  --settings-soft: #c3c8d4;
+  --settings-mute: #9da3b3;
+  --settings-faint: #787e90;
+  --settings-label-ink: #b1b7c5;
+  --settings-ok: #45b866;
+  --settings-ok-ink: #7bd294;
+  --settings-danger: #f08080;
+  --settings-danger-soft: #3a2024;
+  --settings-warn: #2f2614;
+  --settings-warn-line: #57451f;
+  --settings-warn-ink: #f0c674;
+  --settings-switch-off: #4a5060;
+  --settings-track: #262a35;
+  --settings-control-line: rgba(226, 232, 255, 0.15);
+  --settings-lift: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --settings-lift-hover: 0 10px 22px -10px rgba(0, 0, 0, 0.6);
+  --glyph-violet: #b39bfb;
+  --glyph-blue: #82aefc;
+  --glyph-rose: #f58bb0;
+  --glyph-amber: #f0ab63;
+  --glyph-teal: #57cbbf;
+  --glyph-green: #74cf8f;
+  --usage-video: #c98500;
+  --usage-image: #2b9fe0;
+  --usage-tts: #1fae80;
+  --usage-asr: #8492a8;
+  --settings-pop: 0 18px 40px -10px rgba(0, 0, 0, 0.65), 0 4px 10px -4px rgba(0, 0, 0, 0.4);
+}
+
+.home-settings-dialog,
+.settings-skin[data-desktop] {
+  background-color: var(--settings-canvas);
+}
+
+.settings-nav {
+  background-color: var(--settings-nav);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--settings-accent) 5%, transparent),
+    transparent 42%
+  );
+  box-shadow: inset 0 -1px 0 0 var(--settings-line);
+}
+@media (min-width: 640px) {
+  .settings-nav {
+    box-shadow: inset -1px 0 0 0 var(--settings-line);
+  }
+  .settings-nav:dir(rtl) {
+    box-shadow: inset 1px 0 0 0 var(--settings-line);
+  }
+}
+
+/* The dialog scrolls inside itself: a slim thumb, and no track over the canvas. */
+[data-settings-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--settings-line-strong) transparent;
+}
+
+.settings-header {
+  background: color-mix(in srgb, var(--settings-canvas) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+/* The line under a view's bar fades out before the edges of the canvas. */
+.settings-bar::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--settings-line-strong) 9%,
+    var(--settings-line-strong) 91%,
+    transparent
+  );
+}
+.settings-nav-link {
+  color: var(--settings-soft);
+  transition:
+    background-color 160ms var(--settings-ease),
+    box-shadow 160ms var(--settings-ease),
+    color 160ms var(--settings-ease);
+}
+.settings-nav-link:hover {
+  color: var(--settings-text);
+  background-color: color-mix(in srgb, var(--settings-nav-active) 55%, transparent);
+}
+.settings-nav-link[aria-current='page'] {
+  color: var(--settings-text);
+  background-color: var(--settings-nav-active);
+  box-shadow:
+    0 0 0 1px var(--settings-line),
+    0 1px 3px rgba(15, 23, 42, 0.07);
+}
+.settings-nav-link[aria-current='page'] > svg {
+  color: var(--settings-accent);
+  opacity: 1;
+}
+.settings-nav-item {
+  font-size: var(--ui-nav-size);
+  border-radius: 0.5rem;
+}
+.settings-page-title {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--settings-text);
+}
+
+.settings-skin [data-slot='input'][data-reveal] {
+  padding-inline-end: 2.5rem;
+}
+/* The lock that says how a key is kept sits at the start of the key's field. */
+.settings-skin [data-slot='input'][data-secured] {
+  padding-inline-start: 2.25rem;
+}
+.settings-skin [role='switch'][data-state='checked'] {
+  background: var(--settings-accent);
+}
+.settings-skin [role='switch'][data-state='unchecked'] {
+  background: var(--settings-switch-off);
+}
+.settings-skin [role='switch'] {
+  box-shadow: none;
+}
+.settings-skin [role='switch'] > span {
+  background: #ffffff;
+}
+.settings-skin [role='switch']:dir(rtl) > span[data-state='checked'] {
+  translate: -1rem 0;
+}
+
+@media (pointer: coarse) {
+  .settings-skin :is([data-slot='input'], [data-slot='textarea']) {
+    font-size: var(--text-base);
+  }
+}
+
+@layer components {
+  .settings-plan {
+    --plan-meter: var(--plan-color);
+    border-radius: 0.75rem;
+    box-shadow: inset 0 0 0 1px var(--settings-line);
+    background: color-mix(in srgb, var(--plan-color) 5%, var(--settings-card));
+  }
+  .dark .settings-plan {
+    --plan-meter: color-mix(in srgb, var(--plan-color) 65%, white);
+  }
+
+  .settings-card {
+    overflow: hidden;
+    border-radius: 0.75rem;
+    border: 1px solid var(--settings-line);
+    background-color: var(--settings-card);
+    box-shadow: var(--settings-lift);
+  }
+  /* A card with content of its own instead of rows: a form, a summary. */
+  .settings-panel {
+    --panel-pad: 0.875rem;
+    padding: var(--panel-pad);
+    border-radius: 0.75rem;
+    border: 1px solid var(--settings-line);
+    background-color: var(--settings-card);
+    box-shadow: var(--settings-lift);
+  }
+  /* Its last line, where the buttons are. */
+  .settings-panel-foot {
+    margin: var(--panel-pad) calc(-1 * var(--panel-pad)) calc(-1 * var(--panel-pad));
+    padding: 0.625rem var(--panel-pad);
+    border-top: 1px solid var(--settings-line);
+    border-radius: 0 0 0.6875rem 0.6875rem;
+    background-color: color-mix(in srgb, var(--settings-canvas) 62%, var(--settings-card));
+  }
+
+  /* An icon on a soft tile of its own colour. */
+  .settings-glyph {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5625rem;
+    color: var(--glyph, var(--settings-accent));
+    background-color: color-mix(
+      in srgb,
+      var(--glyph, var(--settings-accent)) 11%,
+      var(--settings-card)
+    );
+  }
+  .settings-glyph[data-hue='violet'] {
+    --glyph: var(--glyph-violet);
+  }
+  .settings-glyph[data-hue='blue'] {
+    --glyph: var(--glyph-blue);
+  }
+  .settings-glyph[data-hue='rose'] {
+    --glyph: var(--glyph-rose);
+  }
+  .settings-glyph[data-hue='amber'] {
+    --glyph: var(--glyph-amber);
+  }
+  .settings-glyph[data-hue='teal'] {
+    --glyph: var(--glyph-teal);
+  }
+  .settings-glyph[data-hue='green'] {
+    --glyph: var(--glyph-green);
+  }
+
+  .settings-command {
+    border-radius: 0.375rem;
+    background-color: var(--settings-tint);
+    color: var(--settings-soft);
+  }
+  .settings-label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--settings-label-ink);
+  }
+
+  /* The one control of a capability's row once it is set: whose model it is. */
+  .settings-pill {
+    display: inline-flex;
+    height: 2rem;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.4375rem;
+    border-radius: 0.5rem;
+    padding-inline: 0.4375rem 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    color: var(--settings-text);
+    background-color: var(--settings-control);
+    box-shadow: inset 0 0 0 1px var(--settings-control-line);
+    outline: none;
+    transition:
+      background-color 140ms var(--settings-ease),
+      box-shadow 140ms var(--settings-ease);
+  }
+  button.settings-pill:is(:hover, [data-state='open']) {
+    background-color: var(--settings-control-hover);
+    box-shadow: inset 0 0 0 1px var(--settings-line-strong);
+  }
+}
+
+/* A choice between a few sides of one thing, as tall as the other controls. */
+.settings-segments {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 0.5rem;
+  background-color: var(--settings-track);
+  box-shadow: inset 0 0 0 1px var(--settings-line);
+}
+.settings-segments > button {
+  min-width: 0;
+  min-height: 1.625rem;
+  padding-inline: 0.625rem;
+  border-radius: 0.3125rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  overflow-wrap: break-word;
+  color: var(--settings-mute);
+  outline: none;
+  transition:
+    color 140ms var(--settings-ease),
+    background-color 140ms var(--settings-ease);
+}
+.settings-segments > button:hover,
+.settings-segments > button[aria-pressed='true'] {
+  color: var(--settings-text);
+}
+.settings-segments > button[aria-pressed='true'] {
+  background-color: var(--settings-chip);
+  box-shadow: 0 1px 2px rgba(17, 17, 26, 0.1);
+}
+.settings-segments[data-size='sm'] {
+  padding: 2px;
+}
+.settings-segments[data-size='sm'] > button {
+  min-height: 1.375rem;
+  padding-inline: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+/* What a plan is used for: tinted when on, quiet when off, never outlined. */
+.settings-toggle {
+  display: inline-flex;
+  height: 1.75rem;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.5rem 0.625rem;
+  border-radius: 0.4375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  color: var(--settings-mute);
+  background-color: var(--settings-tint);
+  outline: none;
+  transition:
+    color 140ms var(--settings-ease),
+    background-color 140ms var(--settings-ease);
+}
+.settings-toggle > svg {
+  color: var(--settings-faint);
+}
+.settings-toggle:hover {
+  color: var(--settings-text);
+}
+.settings-toggle:is([aria-pressed='true'], [aria-selected='true']) {
+  color: var(--settings-text);
+  background-color: color-mix(in srgb, var(--settings-accent) 11%, var(--settings-card));
+}
+.settings-toggle:is([aria-pressed='true'], [aria-selected='true']) > svg {
+  color: var(--settings-accent);
+}
+
+/* A card that answers the pointer: the quick access and provider cards, and the skills. */
+.settings-tile {
+  box-shadow: var(--settings-lift);
+  transition:
+    transform 160ms var(--settings-ease),
+    box-shadow 160ms var(--settings-ease),
+    border-color 160ms var(--settings-ease),
+    background-color 160ms var(--settings-ease);
+}
+/* The one that leads its grid: a breath of the accent, no more. */
+.settings-tile-lead {
+  border-color: color-mix(in srgb, var(--settings-accent) 20%, var(--settings-line));
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--settings-accent) 8%, var(--settings-card)),
+    color-mix(in srgb, var(--settings-accent) 3%, var(--settings-card))
+  );
+}
+.settings-tile:hover {
+  border-color: color-mix(in srgb, var(--settings-accent) 38%, var(--settings-line));
+  box-shadow: var(--settings-lift-hover);
+  transform: translateY(-1px);
+}
+.settings-tile:active {
+  transform: none;
+}
+
+/* Buttons. The shared button keeps a transparent one-pixel border and clips its
+   fill to the padding box, which leaves a light ring between a dark fill and its
+   edge. Inside settings a button has no border at all: its fill reaches the edge,
+   and an outline is an inset line on that same edge. */
+.settings-skin [data-slot='button'] {
+  border: 0;
+  border-radius: 0.5rem;
+  background-clip: border-box;
+  background-image: none;
+  box-shadow: none;
+}
+.settings-skin [data-slot='button'][data-size='icon-xs'] {
+  border-radius: 0.375rem;
+}
+/* One size for every control: 32px high, 13px medium, 8px corners. */
+.settings-skin [data-slot='button']:is([data-size='default'], [data-size='sm']) {
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+}
+.settings-skin
+  :is(
+    [data-slot='button'][data-size='default'],
+    [data-slot='select-trigger'],
+    [data-slot='input']
+  ) {
+  height: 2rem;
+}
+.settings-skin [data-slot='button'][data-variant='default'] {
+  background-color: var(--settings-ink);
+  color: var(--settings-on-ink);
+}
+.settings-skin [data-slot='button'][data-variant='default']:hover {
+  background-color: var(--settings-ink-hover);
+}
+.settings-skin [data-slot='button'][data-variant='outline'] {
+  background-color: var(--settings-control);
+  box-shadow: inset 0 0 0 1px var(--settings-control-line);
+}
+.settings-skin [data-slot='button'][data-variant='outline']:hover {
+  background-color: var(--settings-control-hover);
+}
+.settings-skin [data-slot='button'][data-variant='ghost']:hover {
+  background-color: var(--settings-hover);
+}
+.settings-skin [data-slot='button'][data-variant='destructive'] {
+  background-color: transparent;
+  color: var(--settings-danger);
+}
+.settings-skin [data-slot='button'][data-variant='destructive']:is(:hover, [data-armed]) {
+  background-color: var(--settings-danger-soft);
+}
+.settings-skin :is([data-slot='button'], .settings-pill, .settings-focus):focus-visible {
+  outline: 2px solid var(--settings-accent);
+  outline-offset: 2px;
+}
+
+.settings-skin :is([data-slot='select-trigger'], [data-slot='input']) {
+  border-radius: 0.5rem;
+  border-color: var(--settings-control-line);
+  background-color: var(--settings-control);
+  box-shadow: none;
+  font-size: 0.8125rem;
+}
+.settings-skin [data-slot='select-trigger'] {
+  padding-inline: 0.75rem 0.5rem;
+  font-weight: 500;
+}
+.settings-skin :is([data-slot='select-trigger'], [data-slot='input']):hover {
+  border-color: var(--settings-faint);
+}
+.settings-skin :is([data-slot='select-trigger'], [data-slot='input']):focus-visible {
+  border-color: var(--settings-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--settings-accent) 18%, transparent);
+}
+.settings-skin [data-slot='input'][aria-invalid='true'] {
+  border-color: var(--settings-danger);
+}
+
+/* What a point of a chart stands for, beside the pointer. */
+.settings-tip {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--settings-mute);
+  background-color: var(--settings-card);
+  box-shadow:
+    0 0 0 1px var(--settings-line),
+    var(--settings-pop);
+}
+
+/* A value a form shows but does not take: the shape of a field, without its edge. */
+.settings-readonly {
+  display: flex;
+  min-height: 2rem;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+  color: var(--settings-soft);
+  background-color: var(--settings-tint);
+}
+
+/* Popovers of the settings: the model picker and the plan menus. */
+.settings-popover {
+  z-index: 50;
+  border-radius: 0.75rem;
+  background-color: var(--settings-card);
+  box-shadow:
+    0 0 0 1px var(--settings-line),
+    var(--settings-pop);
+  outline: none;
+  animation: settings-pop-in 130ms var(--settings-ease);
+}
+/* More of the list lies below: its last rows fade out. */
+.settings-fade-end {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+@keyframes settings-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+}
+@keyframes settings-forward {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes settings-back {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+@keyframes settings-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.settings-forward {
+  animation: settings-forward 200ms var(--settings-ease);
+}
+.settings-backward {
+  animation: settings-back 200ms var(--settings-ease);
+}
+.settings-unfold {
+  animation: settings-unfold 180ms var(--settings-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-forward,
+  .settings-backward,
+  .settings-unfold,
+  .settings-popover {
+    animation: none;
+  }
+  .settings-tile {
+    transition: none;
+  }
+  .settings-tile:hover {
+    transform: none;
+  }
+}
+
+/* A skill's text. It is written for the agent, so it is set as a document: smaller
+   than the page around it, with headings that only structure it. */
+.settings-prose {
+  font-size: 0.8125rem;
+  line-height: 1.75;
+  color: var(--settings-soft);
+  overflow-wrap: anywhere;
+}
+.settings-prose > * > :first-child {
+  margin-top: 0;
+}
+.settings-prose :is(h1, h2, h3, h4) {
+  margin: 1.5em 0 0.5em;
+  font-weight: 650;
+  line-height: 1.45;
+  color: var(--settings-text);
+}
+.settings-prose :is(h1, h2) {
+  font-size: 0.9375rem;
+}
+.settings-prose :is(h3, h4) {
+  font-size: 0.8125rem;
+}
+.settings-prose :is(p, ul, ol, blockquote) {
+  margin: 0.6em 0;
+}
+.settings-prose :is(ul, ol) {
+  padding-inline-start: 1.375rem;
+}
+.settings-prose ul {
+  list-style: disc;
+}
+.settings-prose ol {
+  list-style: decimal;
+}
+.settings-prose li {
+  margin: 0.25em 0;
+  padding: 0;
+}
+.settings-prose li::marker {
+  color: var(--settings-faint);
+}
+.settings-prose li > p {
+  margin: 0;
+}
+.settings-prose strong,
+.settings-prose [data-streamdown='strong'] {
+  font-weight: 600;
+  color: var(--settings-text);
+}
+.settings-prose blockquote {
+  padding-inline-start: 0.875rem;
+  border-inline-start: 2px solid var(--settings-line-strong);
+}
+.settings-prose code {
+  font-family: var(--settings-mono);
+}
+.settings-prose :not(pre) > code {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.3125rem;
+  font-size: 0.75rem;
+  color: var(--settings-text);
+  background-color: var(--settings-tint);
+}
+.settings-prose pre {
+  overflow-x: auto;
+  margin: 0.75em 0;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--settings-text);
+  background-color: var(--settings-tint);
+}
+.settings-prose table {
+  display: block;
+  overflow-x: auto;
+  width: 100%;
+  margin: 0.75em 0;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+.settings-prose :is(th, td) {
+  padding: 0.375rem 0.625rem;
+  text-align: start;
+  vertical-align: top;
+  border: 1px solid var(--settings-line);
+}
+.settings-prose th {
+  font-weight: 600;
+  color: var(--settings-text);
+  background-color: var(--settings-tint);
+}
