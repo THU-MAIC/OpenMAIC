@@ -147,8 +147,8 @@ export function plainOfSlice(slice: Slice): string {
 export const composerClipboardSerializer = new DOMSerializer(
   {
     paragraph: () => ['p', 0],
-    text: (node) => node.text!,
-    chip: (node) => node.attrs.text as string,
+    // prosemirror-model 1.25.5+ no longer accepts a bare string as DOMOutputSpec
+    chip: (node) => ['span', node.attrs.text as string],
   },
   {},
 );
