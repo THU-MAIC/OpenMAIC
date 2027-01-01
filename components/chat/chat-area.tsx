@@ -31,7 +31,7 @@ import { LectureNotesView } from './lecture-notes-view';
 
 interface ChatAreaProps {
   mobile?: boolean;
-  notesVisible: boolean;
+  notesVisible?: boolean;
   mobileQuickReply?: {
     fromAgentId?: string;
     host: HTMLDivElement | null;
@@ -103,13 +103,13 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
   (
     {
       mobile = false,
-      notesVisible,
       mobileQuickReply,
       onTabChange,
       className,
       width = DEFAULT_WIDTH,
       onWidthChange,
       collapsed = false,
+      notesVisible = !collapsed,
       onCollapseChange,
       activeBubbleId,
       onActiveBubble,
