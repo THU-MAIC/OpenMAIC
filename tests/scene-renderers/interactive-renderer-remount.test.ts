@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
+import { PresenceContext } from 'motion/react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { InteractiveRenderer } from '@/components/scene-renderers/interactive-renderer';
@@ -66,4 +67,32 @@ it('rebuilds the document and mints a new identity when the content changes', as
   expect(second.srcDoc).not.toBe(first.srcDoc);
   expect(second.observationIdentity?.documentId).not.toBe(first.observationIdentity?.documentId);
   await act(async () => root.unmount());
+});
+
+it('reclaims the iframe when a mode exit is reversed before its placeholder unmounts', async () => {
+  const root = createRoot(host);
+  const placeholder = (id: string, isPresent: boolean) =>
+    createElement(
+      PresenceContext.Provider,
+      { key: id, value: { id, isPresent, register: () => () => {} } },
+      createElement(InteractiveRenderer, { sceneId: 's1', content }),
+    );
+  const playback = (isPresent: boolean) => placeholder('playback', isPresent);
+  const edit = (isPresent: boolean) => placeholder('edit', isPresent);
+
+  try {
+    await act(async () => root.render([playback(true)]));
+    const original = pool().entries.s1;
+    expect(original.owner).not.toBeNull();
+
+    await act(async () => root.render([playback(false), edit(true)]));
+    expect(pool().entries.s1.owner).not.toBe(original.owner);
+
+    await act(async () => root.render([playback(true), edit(false)]));
+    await act(async () => root.render([playback(true)]));
+    expect(pool().entries.s1.owner).toBe(original.owner);
+    expect(pool().entries.s1.srcDoc).toBe(original.srcDoc);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

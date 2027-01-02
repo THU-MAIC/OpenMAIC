@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { memo, useState, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   PieChart,
   Cpu,
@@ -31,7 +32,7 @@ interface SceneSidebarProps {
   readonly failureMessage?: string;
 }
 
-export function SceneSidebar({
+export const SceneSidebar = memo(function SceneSidebar({
   collapsed,
   onCollapseChange,
   onSceneSelect,
@@ -40,7 +41,17 @@ export function SceneSidebar({
 }: SceneSidebarProps) {
   const { t } = useI18n();
   const { scenes, currentSceneId, setCurrentSceneId, generatingOutlines, generationStatus } =
-    useStageStore();
+    useStageStore(
+      useShallow(
+        ({ scenes, currentSceneId, setCurrentSceneId, generatingOutlines, generationStatus }) => ({
+          scenes,
+          currentSceneId,
+          setCurrentSceneId,
+          generatingOutlines,
+          generationStatus,
+        }),
+      ),
+    );
   const failedOutlines = useStageStore.use.failedOutlines();
   const generationInterrupted = useStageStore.use.generationInterrupted();
   const viewportSize = useCanvasStore.use.viewportSize();
@@ -134,7 +145,7 @@ export function SceneSidebar({
               {/* Thumbnail */}
               <div className="relative aspect-video w-full rounded overflow-hidden bg-gray-100 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/5">
                 <div className="absolute inset-0 flex items-center justify-center">
-                  {isSlide && slideContent ? (
+                  {collapsed ? null : isSlide && slideContent ? (
                     <LazySlideThumbnail
                       slide={slideContent.canvas}
                       sceneId={scene.id}
@@ -395,7 +406,7 @@ export function SceneSidebar({
       </div>
     </PageRail>
   );
-}
+});
 
 /**
  * Viewport-gated slide thumbnail for the playback sidebar. Scenes far outside

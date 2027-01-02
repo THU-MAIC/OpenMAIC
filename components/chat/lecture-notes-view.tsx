@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import {
   BookOpen,
   MessageSquare,
@@ -65,7 +65,7 @@ interface LectureNotesViewProps {
   onJumpToAction?: (sceneId: string, actionIndex: number) => void;
 }
 
-export function LectureNotesView({
+export const LectureNotesView = memo(function LectureNotesView({
   mobile = false,
   notes,
   target,
@@ -121,182 +121,206 @@ export function LectureNotesView({
     >
       {notes.map((note, index) => {
         const isCurrent = note.sceneId === currentSceneId;
-        const pageNum = index + 1;
-        const pageLabel = t('chat.lectureNotes.pageLabel', { n: pageNum });
-
         return (
-          <div
+          <LectureNotePage
             key={note.sceneId}
-            data-scene-id={note.sceneId}
-            className={cn(
-              'relative mb-3 last:mb-0 rounded-lg px-3 py-2.5 transition-colors duration-200',
-              isCurrent
-                ? 'bg-purple-50/80 dark:bg-purple-950/25 ring-1 ring-purple-200/60 dark:ring-purple-700/30'
-                : 'bg-gray-50/50 dark:bg-gray-800/30',
-            )}
-          >
-            {/* Page label row */}
-            <div className="flex items-center gap-2 mb-1.5">
-              {/* Timeline dot */}
-              <div
-                className={cn(
-                  'w-2 h-2 rounded-full shrink-0',
-                  isCurrent
-                    ? 'bg-purple-500 dark:bg-purple-400 shadow-sm shadow-purple-400/40'
-                    : 'bg-gray-300 dark:bg-gray-600',
-                )}
-              />
-              <span
-                className={cn(
-                  'text-[10px] font-semibold tracking-wide',
-                  isCurrent
-                    ? 'text-purple-600 dark:text-purple-400'
-                    : 'text-gray-400 dark:text-gray-500',
-                )}
-              >
-                {pageLabel}
-              </span>
-              {isCurrent && (
-                <span className="text-[9px] font-bold px-1.5 py-px rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-300">
-                  {t('chat.lectureNotes.currentPage')}
-                </span>
-              )}
-            </div>
-
-            {/* Scene title */}
-            <h4 className="text-[13px] font-bold text-gray-800 dark:text-gray-100 mb-1.5 leading-snug pl-4">
-              {note.sceneTitle}
-            </h4>
-
-            {/* Ordered items: spotlight/laser inline at sentence start, discussion as card */}
-            <div className="pl-4 space-y-1">
-              {(() => {
-                // Build render rows: group inline actions (spotlight/laser) with next speech,
-                // but render discussion as its own block
-                type Row =
-                  | {
-                      kind: 'speech';
-                      inlineActions: string[];
-                      text: string;
-                      actionIndex: number;
-                      actionId: string;
-                    }
-                  | { kind: 'discussion'; label?: string; actionIndex: number; actionId: string }
-                  | { kind: 'trailing'; inlineActions: string[] };
-                const rows: Row[] = [];
-                let pendingInline: string[] = [];
-                for (const item of note.items) {
-                  if (item.kind === 'action' && item.type === 'discussion') {
-                    // Flush pending inline actions as trailing if any
-                    if (pendingInline.length > 0) {
-                      rows.push({
-                        kind: 'trailing',
-                        inlineActions: pendingInline,
-                      });
-                      pendingInline = [];
-                    }
-                    rows.push({
-                      kind: 'discussion',
-                      label: item.label,
-                      actionIndex: item.actionIndex,
-                      actionId: item.actionId,
-                    });
-                  } else if (item.kind === 'action') {
-                    pendingInline.push(item.type);
-                  } else {
-                    rows.push({
-                      kind: 'speech',
-                      inlineActions: pendingInline,
-                      text: item.text,
-                      actionIndex: item.actionIndex,
-                      actionId: item.actionId,
-                    });
-                    pendingInline = [];
-                  }
-                }
-                if (pendingInline.length > 0) {
-                  rows.push({ kind: 'trailing', inlineActions: pendingInline });
-                }
-                return rows.map((row, i) => {
-                  if (row.kind === 'discussion') {
-                    return (
-                      <div
-                        key={i}
-                        className="my-1.5 flex items-start gap-1.5 rounded-md border border-amber-200/60 dark:border-amber-700/30 bg-amber-50/60 dark:bg-amber-900/10 px-2 py-1.5"
-                      >
-                        <MessageSquare className="w-3 h-3 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
-                        <span className="text-[11px] leading-snug text-amber-800 dark:text-amber-300">
-                          {row.label}
-                        </span>
-                      </div>
-                    );
-                  }
-                  const actions = row.kind === 'trailing' ? row.inlineActions : row.inlineActions;
-                  const isSpeech = row.kind === 'speech';
-                  const isActiveSpeech =
-                    isCurrent &&
-                    isSpeech &&
-                    row.actionIndex ===
-                      (target?.sceneId === note.sceneId ? target.actionIndex : currentActionIndex);
-                  const canJump =
-                    isCurrent &&
-                    isSpeech &&
-                    !!onJumpToAction &&
-                    (canJumpToAction?.(note.sceneId, row.actionIndex) ?? false);
-                  const jumpTitle = canJump
-                    ? t('chat.lectureNotes.jumpToLine')
-                    : t('chat.lectureNotes.jumpUnavailable');
-                  const content = (
-                    <>
-                      {actions.map((a, j) => {
-                        const cfg = ACTION_ICON_ONLY[a];
-                        if (!cfg) return null;
-                        return <InlineActionIcon key={j} icon={cfg.Icon} style={cfg.style} />;
-                      })}
-                      {isSpeech ? row.text : null}
-                    </>
-                  );
-                  if (isSpeech) {
-                    return (
-                      <button
-                        key={row.actionId}
-                        type="button"
-                        data-speech-target={
-                          (isActiveSpeech && target?.sceneId === note.sceneId) || undefined
-                        }
-                        data-active={isActiveSpeech || undefined}
-                        disabled={!canJump}
-                        title={jumpTitle}
-                        onClick={() => onJumpToAction?.(note.sceneId, row.actionIndex)}
-                        className={cn(
-                          'block w-full text-left rounded-md px-1 py-0.5 text-[12px] leading-[1.8] transition-colors',
-                          isActiveSpeech
-                            ? 'bg-purple-100/80 text-purple-800 dark:bg-purple-900/35 dark:text-purple-200'
-                            : 'text-gray-700 dark:text-gray-300',
-                          canJump
-                            ? 'cursor-pointer hover:bg-purple-50 dark:hover:bg-purple-950/25'
-                            : 'cursor-default',
-                        )}
-                        aria-label={jumpTitle}
-                      >
-                        {content}
-                      </button>
-                    );
-                  }
-                  return (
-                    <p
-                      key={i}
-                      className="text-[12px] leading-[1.8] text-gray-700 dark:text-gray-300"
-                    >
-                      {content}
-                    </p>
-                  );
-                });
-              })()}
-            </div>
-          </div>
+            note={note}
+            pageNum={index + 1}
+            isCurrent={isCurrent}
+            currentActionIndex={isCurrent ? currentActionIndex : undefined}
+            targetActionIndex={
+              isCurrent && target?.sceneId === note.sceneId ? target.actionIndex : undefined
+            }
+            canJumpToAction={isCurrent ? canJumpToAction : undefined}
+            onJumpToAction={isCurrent ? onJumpToAction : undefined}
+          />
         );
       })}
     </div>
   );
+});
+
+interface LectureNotePageProps extends Pick<
+  LectureNotesViewProps,
+  'currentActionIndex' | 'canJumpToAction' | 'onJumpToAction'
+> {
+  note: LectureNoteEntry;
+  pageNum: number;
+  isCurrent: boolean;
+  targetActionIndex?: number;
 }
+
+// Playback advances within one page. Other pages keep their existing transcript.
+const LectureNotePage = memo(function LectureNotePage({
+  note,
+  pageNum,
+  isCurrent,
+  currentActionIndex,
+  targetActionIndex,
+  canJumpToAction,
+  onJumpToAction,
+}: LectureNotePageProps) {
+  const { t } = useI18n();
+  const pageLabel = t('chat.lectureNotes.pageLabel', { n: pageNum });
+  const jumpToLine = t('chat.lectureNotes.jumpToLine');
+  const jumpUnavailable = t('chat.lectureNotes.jumpUnavailable');
+  return (
+    <div
+      data-scene-id={note.sceneId}
+      className={cn(
+        'relative mb-3 last:mb-0 rounded-lg px-3 py-2.5 transition-colors duration-200',
+        isCurrent
+          ? 'bg-purple-50/80 dark:bg-purple-950/25 ring-1 ring-purple-200/60 dark:ring-purple-700/30'
+          : 'bg-gray-50/50 dark:bg-gray-800/30',
+      )}
+    >
+      {/* Page label row */}
+      <div className="flex items-center gap-2 mb-1.5">
+        {/* Timeline dot */}
+        <div
+          className={cn(
+            'w-2 h-2 rounded-full shrink-0',
+            isCurrent
+              ? 'bg-purple-500 dark:bg-purple-400 shadow-sm shadow-purple-400/40'
+              : 'bg-gray-300 dark:bg-gray-600',
+          )}
+        />
+        <span
+          className={cn(
+            'text-[10px] font-semibold tracking-wide',
+            isCurrent ? 'text-purple-600 dark:text-purple-400' : 'text-gray-400 dark:text-gray-500',
+          )}
+        >
+          {pageLabel}
+        </span>
+        {isCurrent && (
+          <span className="text-[9px] font-bold px-1.5 py-px rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-300">
+            {t('chat.lectureNotes.currentPage')}
+          </span>
+        )}
+      </div>
+
+      {/* Scene title */}
+      <h4 className="text-[13px] font-bold text-gray-800 dark:text-gray-100 mb-1.5 leading-snug pl-4">
+        {note.sceneTitle}
+      </h4>
+
+      {/* Ordered items: spotlight/laser inline at sentence start, discussion as card */}
+      <div className="pl-4 space-y-1">
+        {(() => {
+          // Build render rows: group inline actions (spotlight/laser) with next speech,
+          // but render discussion as its own block
+          type Row =
+            | {
+                kind: 'speech';
+                inlineActions: string[];
+                text: string;
+                actionIndex: number;
+                actionId: string;
+              }
+            | { kind: 'discussion'; label?: string; actionIndex: number; actionId: string }
+            | { kind: 'trailing'; inlineActions: string[] };
+          const rows: Row[] = [];
+          let pendingInline: string[] = [];
+          for (const item of note.items) {
+            if (item.kind === 'action' && item.type === 'discussion') {
+              // Flush pending inline actions as trailing if any
+              if (pendingInline.length > 0) {
+                rows.push({
+                  kind: 'trailing',
+                  inlineActions: pendingInline,
+                });
+                pendingInline = [];
+              }
+              rows.push({
+                kind: 'discussion',
+                label: item.label,
+                actionIndex: item.actionIndex,
+                actionId: item.actionId,
+              });
+            } else if (item.kind === 'action') {
+              pendingInline.push(item.type);
+            } else {
+              rows.push({
+                kind: 'speech',
+                inlineActions: pendingInline,
+                text: item.text,
+                actionIndex: item.actionIndex,
+                actionId: item.actionId,
+              });
+              pendingInline = [];
+            }
+          }
+          if (pendingInline.length > 0) {
+            rows.push({ kind: 'trailing', inlineActions: pendingInline });
+          }
+          return rows.map((row, i) => {
+            if (row.kind === 'discussion') {
+              return (
+                <div
+                  key={i}
+                  className="my-1.5 flex items-start gap-1.5 rounded-md border border-amber-200/60 dark:border-amber-700/30 bg-amber-50/60 dark:bg-amber-900/10 px-2 py-1.5"
+                >
+                  <MessageSquare className="w-3 h-3 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <span className="text-[11px] leading-snug text-amber-800 dark:text-amber-300">
+                    {row.label}
+                  </span>
+                </div>
+              );
+            }
+            const actions = row.inlineActions;
+            const isSpeech = row.kind === 'speech';
+            const isActiveSpeech =
+              isSpeech && row.actionIndex === (targetActionIndex ?? currentActionIndex);
+            const canJump =
+              isCurrent &&
+              isSpeech &&
+              !!onJumpToAction &&
+              (canJumpToAction?.(note.sceneId, row.actionIndex) ?? false);
+            const jumpTitle = canJump ? jumpToLine : jumpUnavailable;
+            const content = (
+              <>
+                {actions.map((a, j) => {
+                  const cfg = ACTION_ICON_ONLY[a];
+                  if (!cfg) return null;
+                  return <InlineActionIcon key={j} icon={cfg.Icon} style={cfg.style} />;
+                })}
+                {isSpeech ? row.text : null}
+              </>
+            );
+            if (isSpeech) {
+              return (
+                <button
+                  key={row.actionId}
+                  type="button"
+                  data-speech-target={(isActiveSpeech && targetActionIndex != null) || undefined}
+                  data-active={isActiveSpeech || undefined}
+                  disabled={!canJump}
+                  title={jumpTitle}
+                  onClick={() => onJumpToAction?.(note.sceneId, row.actionIndex)}
+                  className={cn(
+                    'block w-full text-left rounded-md px-1 py-0.5 text-[12px] leading-[1.8] transition-colors',
+                    isActiveSpeech
+                      ? 'bg-purple-100/80 text-purple-800 dark:bg-purple-900/35 dark:text-purple-200'
+                      : 'text-gray-700 dark:text-gray-300',
+                    canJump
+                      ? 'cursor-pointer hover:bg-purple-50 dark:hover:bg-purple-950/25'
+                      : 'cursor-default',
+                  )}
+                  aria-label={jumpTitle}
+                >
+                  {content}
+                </button>
+              );
+            }
+            return (
+              <p key={i} className="text-[12px] leading-[1.8] text-gray-700 dark:text-gray-300">
+                {content}
+              </p>
+            );
+          });
+        })()}
+      </div>
+    </div>
+  );
+});

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useEffect } from 'react';
+import { useIsPresent } from 'motion/react';
 import type { InteractiveContent } from '@/lib/types/stage';
 import { useInteractiveIframePool } from '@/lib/store/interactive-iframe-pool';
 import { visibleClientRect } from '@/lib/edit/visible-client-rect';
@@ -46,6 +47,7 @@ interface InteractiveRendererProps {
  */
 export function InteractiveRenderer({ content, sceneId }: InteractiveRendererProps) {
   const slotRef = useRef<HTMLDivElement>(null);
+  const isPresent = useIsPresent();
   // Unique per mounted placeholder instance — its visibility ownership token, so
   // a stale unmount during the mode cross-fade can't hide a newer instance.
   const owner = useId();
@@ -55,10 +57,10 @@ export function InteractiveRenderer({ content, sceneId }: InteractiveRendererPro
   const release = useInteractiveIframePool((s) => s.release);
   const setActive = useInteractiveIframePool((s) => s.setActive);
 
-  // Register / activate / claim visibility while mounted; release (keep-alive) on
-  // unmount. A content change re-runs this and rebuilds the iframe — the only
-  // intended reload path.
+  // An exiting chrome can return before AnimatePresence unmounts it.
+  // Claim on entry so a reused slot takes ownership back from the exiting one.
   useEffect(() => {
+    if (!isPresent) return;
     mount(sceneId, {
       sourceHtml: content.html,
       src: content.html ? undefined : content.url,
@@ -66,12 +68,13 @@ export function InteractiveRenderer({ content, sceneId }: InteractiveRendererPro
     setActive(sceneId);
     claim(sceneId, owner);
     return () => release(sceneId, owner);
-  }, [sceneId, owner, content.html, content.url, mount, setActive, claim, release]);
+  }, [isPresent, sceneId, owner, content.html, content.url, mount, setActive, claim, release]);
 
   // Track this slot's screen rect for the host. rAF loop mirrors useTrackedRect:
   // one getBoundingClientRect read resolves canvas scale, viewport offset and
   // scroll, following the box through every resize / layout change.
   useEffect(() => {
+    if (!isPresent) return;
     let raf = 0;
     const measure = () => {
       const node = slotRef.current;
@@ -92,7 +95,7 @@ export function InteractiveRenderer({ content, sceneId }: InteractiveRendererPro
     };
     raf = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(raf);
-  }, [sceneId, setRect]);
+  }, [isPresent, sceneId, setRect]);
 
   return <div ref={slotRef} className="w-full h-full" aria-hidden />;
 }

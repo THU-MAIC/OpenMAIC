@@ -256,7 +256,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const [lectureSpeech, setLectureSpeech] = useState<string | null>(null); // From PlaybackEngine (lecture)
     const [currentPlaybackActionIndex, setCurrentPlaybackActionIndex] = useState<number | null>(0);
     const [liveSpeech, setLiveSpeech] = useState<string | null>(null); // From buffer (discussion/QA)
-    const [speechProgress, setSpeechProgress] = useState<number | null>(null); // StreamBuffer reveal progress (0–1)
     const [discussionTrigger, setDiscussionTrigger] = useState<TriggerEvent | null>(null);
 
     // Speaking agent tracking (Issue 2)
@@ -494,7 +493,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const resetLiveState = useCallback(() => {
       setLiveSpeech(null);
       setSpeakingAgentId(null);
-      setSpeechProgress(null);
       setThinkingState(null);
       setIsCueUser(false);
       setCueUserReplies(undefined);
@@ -512,7 +510,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         setPlaybackCompleted(false);
         setLectureSpeech(initial?.lectureSpeech ?? null);
         updateCurrentPlaybackActionIndex(initial?.actionIndex ?? 0);
-        setSpeechProgress(null);
         setShowEndFlash(false);
         setActiveBubbleId(null);
         setDiscussionTrigger(null);
@@ -1947,6 +1944,14 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       setMobilePanel(panel);
       if (panel === 'lecture' || panel === 'chat') chatAreaRef.current?.switchToTab(panel);
     };
+    const selectSidebarScene = useCallback(
+      (sceneId: string) => {
+        void gatedSceneSwitch(sceneId);
+        if (mobile) setMobilePanel(null);
+      },
+      [gatedSceneSwitch, mobile],
+    );
+    const closeMobilePanel = useCallback(() => setMobilePanel(null), []);
     const mobileNav = mobile ? (
       <MobileClassroomNav
         active={mobilePanel}
@@ -2040,11 +2045,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           )}
           <SceneSidebar
             collapsed={mobile ? mobilePanel !== 'directory' : sidebarCollapsed}
-            onCollapseChange={mobile ? () => setMobilePanel(null) : setSidebarCollapsed}
-            onSceneSelect={(sceneId) => {
-              gatedSceneSwitch(sceneId);
-              if (mobile) setMobilePanel(null);
-            }}
+            onCollapseChange={mobile ? closeMobilePanel : setSidebarCollapsed}
+            onSceneSelect={selectSidebarScene}
             onRetryOutline={onRetryOutline}
             failureMessage={
               isSignedOut(generationFailureDetail?.errorCode) ? generationFailureMessage : undefined
@@ -2226,7 +2228,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                       : undefined
                 }
                 speakingAgentId={speakingAgentId}
-                speechProgress={speechProgress}
                 showEndFlash={showEndFlash}
                 endFlashSessionType={endFlashSessionType}
                 thinkingState={thinkingState}
@@ -2436,9 +2437,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             currentSceneId={currentSceneId}
             currentActionIndex={currentPlaybackActionIndex}
             canJumpToAction={canJumpToAction}
-            onJumpToAction={(sceneId, actionIndex) => {
-              void handleJumpToAction(sceneId, actionIndex);
-            }}
+            onJumpToAction={handleJumpToAction}
+            notesVisible={mobile ? mobilePanel === 'lecture' : !chatAreaCollapsed}
             onLiveSpeech={(text, agentId) => {
               // Capture epoch at call time — discard if scene has changed since
               const epoch = sceneEpochRef.current;
@@ -2461,13 +2461,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 }
               });
             }}
-            onSpeechProgress={(ratio) => {
-              const epoch = sceneEpochRef.current;
-              queueMicrotask(() => {
-                if (sceneEpochRef.current !== epoch) return;
-                setSpeechProgress(ratio);
-              });
-            }}
             onThinking={(state) => {
               const epoch = sceneEpochRef.current;
               queueMicrotask(() => {
@@ -2484,7 +2477,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             onLiveSessionStopping={discussionTTS.cleanup}
             onSoftCloseSession={() => {
               setThinkingState(null);
-              setSpeechProgress(null);
               setIsCueUser(false);
               setCueUserReplies(undefined);
               setActiveBubbleId(null);
