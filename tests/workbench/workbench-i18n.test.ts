@@ -16,7 +16,7 @@ const en = createWorkbenchTranslator('en-US');
 
 // Upstream adaptation: the reference's `workbench locale presentation` block
 // drove `presentTool` from `components/workbench/chat/tool-presentation` (the
-// workbench UI slice, not ported here) — dropped. The twelve-locale contract,
+// workbench UI slice, not ported here) — dropped. The thirteen-locale contract,
 // the built-in skill names and the hardcoded-copy sweep below are all kept,
 // and the two pure translator checks from that block survive in their own
 // describe below.
@@ -38,7 +38,10 @@ const interpolations = (value: string): string[] =>
   [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort();
 
 describe('workbench translator locales', () => {
-  it('translates the other ten locales rather than falling back to English', () => {
+  it('translates the other eleven locales rather than falling back to English', () => {
+    expect(createWorkbenchTranslator('it-IT')('workbench.tool.label.webSearch')).toBe(
+      'Cerca sul web',
+    );
     expect(createWorkbenchTranslator('fr-FR')('workbench.tool.label.webSearch')).toBe(
       'Rechercher sur le web',
     );
@@ -56,7 +59,7 @@ describe('workbench translator locales', () => {
 });
 
 /**
- * The twelve-locale contract. `workbenchEn` is the shape; every locale must
+ * The thirteen-locale contract. `workbenchEn` is the shape; every locale must
  * resolve every one of its keys to a real sentence with the same interpolation
  * variables — a missing key would render as `workbench.tool.label.x` on a card,
  * and a dropped `{{order}}` would render a page number that is not there.
@@ -64,8 +67,8 @@ describe('workbench translator locales', () => {
 describe('workbench copy covers every supported locale', () => {
   const source = flatten(workbenchEn);
 
-  it('has twelve locales to check', () => {
-    expect(supportedLocales.length).toBe(12);
+  it('has thirteen locales to check', () => {
+    expect(supportedLocales.length).toBe(13);
     expect(source.size).toBeGreaterThanOrEqual(200);
   });
 
@@ -97,7 +100,7 @@ describe('workbench copy covers every supported locale', () => {
       .readdirSync(overlaysDir)
       .filter((file) => file.endsWith('.json'))
       .sort();
-    expect(files.length).toBeGreaterThanOrEqual(10);
+    expect(files.length).toBeGreaterThanOrEqual(11);
     for (const file of files) {
       const overlay = JSON.parse(fs.readFileSync(path.join(overlaysDir, file), 'utf8')) as Record<
         string,
@@ -141,7 +144,7 @@ describe('workbench copy covers every supported locale', () => {
     const overlayLocales = supportedLocales
       .map((locale) => locale.code)
       .filter((code) => code !== 'zh-CN' && code !== 'en-US');
-    expect(overlayLocales).toHaveLength(10);
+    expect(overlayLocales).toHaveLength(11);
     for (const code of overlayLocales) {
       const overlay = JSON.parse(
         fs.readFileSync(
@@ -190,7 +193,7 @@ describe('workbench copy covers every supported locale', () => {
     const overlayLocales = supportedLocales
       .map((locale) => locale.code)
       .filter((code) => code !== 'zh-CN' && code !== 'en-US');
-    expect(overlayLocales).toHaveLength(10);
+    expect(overlayLocales).toHaveLength(11);
     for (const code of overlayLocales) {
       const overlay = JSON.parse(
         fs.readFileSync(
@@ -232,6 +235,24 @@ describe('built-in skill names and descriptions', () => {
 
   it('found the installed skills', () => {
     expect(handles.length).toBeGreaterThanOrEqual(14);
+  });
+
+  it('keeps the Italian titles on their own skill handles', () => {
+    const t = createWorkbenchTranslator('it-IT');
+    const titles = {
+      'stage-dsl': 'Struttura del documento dell’aula',
+      'deep-interactive': 'Interattivo approfondito',
+      'deep-research': 'Ricerca approfondita',
+      'fact-check': 'Verifica dei fatti',
+      'feynman-learning': 'Apprendimento con il metodo Feynman',
+      'journal-style': 'Stile rivista',
+      'k12-core-literacy-planning': 'Progettazione delle competenze fondamentali K-12',
+      'learning-to-learn': 'Imparare a imparare',
+    };
+    for (const [name, title] of Object.entries(titles)) {
+      expect(handles).toContain(name);
+      expect(skillTitle({ name, source: 'builtin' }, t)).toBe(title);
+    }
   });
 
   it.each(handles)('%s has a display name in every locale', (handle) => {
@@ -349,7 +370,7 @@ describe('workbench hardcoded-copy contract', () => {
   });
 });
 
-it('defines every public knowledge-base failure explanation in all twelve locale files', () => {
+it('defines every public knowledge-base failure explanation in all thirteen locale files', () => {
   const codes = MATERIAL_EXTRACTION_REASON_CODES;
   // A page refusal states only the counts the service gave: one wording per case.
   const descriptions: Record<string, string[]> = {
@@ -372,7 +393,7 @@ it('defines every public knowledge-base failure explanation in all twelve locale
   }
 });
 
-it('R6 defines parse and parse-again actions explicitly in all twelve locales', () => {
+it('R6 defines parse and parse-again actions explicitly in all thirteen locales', () => {
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),
@@ -384,7 +405,7 @@ it('R6 defines parse and parse-again actions explicitly in all twelve locales', 
   }
 });
 
-it('R8.5 states the media duration limit by interpolation in all twelve locales', () => {
+it('R8.5 states the media duration limit by interpolation in all thirteen locales', () => {
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),
@@ -399,7 +420,7 @@ it('R8.5 states the media duration limit by interpolation in all twelve locales'
   }
 });
 
-it('states the page counts of a too-many-pages refusal by interpolation in all twelve locales', () => {
+it('states page counts in too-many-pages refusals for every locale', () => {
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),

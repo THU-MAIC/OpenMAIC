@@ -184,6 +184,11 @@ describe('getVideoExportCoverLabels', () => {
       pblCtaPrompt: 'Envie d’explorer l’apprentissage par projet ?',
       ctaVisit: 'Découvrir',
     },
+    'it-IT': {
+      quizCtaPrompt: 'Vuoi provare un quiz interattivo?',
+      pblCtaPrompt: "Vuoi esplorare l'apprendimento basato su progetti?",
+      ctaVisit: 'Visita',
+    },
     'vi-VN': {
       quizCtaPrompt: 'Muốn thử một bài trắc nghiệm tương tác?',
       pblCtaPrompt: 'Muốn khám phá học tập theo dự án?',

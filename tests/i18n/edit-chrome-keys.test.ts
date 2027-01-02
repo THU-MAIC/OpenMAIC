@@ -7,6 +7,7 @@ import deDE from '@/lib/i18n/locales/de-DE.json';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import esMX from '@/lib/i18n/locales/es-MX.json';
 import frFR from '@/lib/i18n/locales/fr-FR.json';
+import itIT from '@/lib/i18n/locales/it-IT.json';
 import jaJP from '@/lib/i18n/locales/ja-JP.json';
 import koKR from '@/lib/i18n/locales/ko-KR.json';
 import ptBR from '@/lib/i18n/locales/pt-BR.json';
@@ -28,7 +29,7 @@ import zhTW from '@/lib/i18n/locales/zh-TW.json';
  * resolves each against the SAME merged resource the runtime uses — the locale
  * JSON deep-merged with the hook-free `workbench.*` map from
  * `lib/i18n/workbench.ts` (mirroring `lib/i18n/config.ts`) — and asserts the
- * key resolves to a non-empty string in every one of the 12 locales.
+ * key resolves to a non-empty string in every one of the 13 locales.
  *
  * Dynamic keys are NOT guessed. The two bounded dynamic prefixes are expanded
  * from explicit static tables below (the `SceneType` union and the FONTS
@@ -58,6 +59,7 @@ const LOCALE_RESOURCES: Record<string, unknown> = {
   'en-US': enUS,
   'es-MX': esMX,
   'fr-FR': frFR,
+  'it-IT': itIT,
   'ja-JP': jaJP,
   'ko-KR': koKR,
   'pt-BR': ptBR,

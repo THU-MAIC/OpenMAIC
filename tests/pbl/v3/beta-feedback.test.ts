@@ -37,6 +37,11 @@ describe('beta feedback boundaries', () => {
   it('uses real UI labels independently of conversational language', () => {
     expect(visibleProductLabels('en-US').task).toBe('Current task');
     expect(visibleProductLabels('en-US').submitQuiz).toBe('Submit answers');
+    expect(visibleProductLabels('it-IT')).toMatchObject({
+      runTests: 'Esegui i test',
+      submitQuiz: 'Invia le risposte',
+    });
+    expect(isTeachingLocale('it-IT')).toBe(true);
     expect(visibleProductLabels('zh-CN').task).toBe('当前任务');
     expect(visibleProductLabels('en-US').application).toBe('Open application');
     expect(visibleProductLabels('zh-CN')).toMatchObject({
