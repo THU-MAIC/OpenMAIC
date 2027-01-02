@@ -2,8 +2,7 @@ import 'fake-indexeddb/auto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Slide } from '@openmaic/dsl';
-import type { CourseThumbnail } from '@/lib/utils/course-cover';
-import type { Scene } from '@/lib/types/stage';
+import type { CourseCoverScene, CourseThumbnail } from '@/lib/utils/course-cover';
 
 const mocks = vi.hoisted(() => ({
   learnerKey: vi.fn<() => Promise<string>>(),
@@ -80,16 +79,20 @@ async function bytesAt(url: string): Promise<string> {
   return (await fetch(url)).text();
 }
 
-/** A minimal interactive scene: the live cover renders its HTML. */
-function interactiveScene(): Scene {
-  return {
-    id: 'scene-interactive',
-    stageId: 'stage-interactive',
-    type: 'interactive',
+/**
+ * A course's cover as a scene of the given type: its thumbnail slot draws it
+ * from the scene itself (an interactive page even renders its HTML live).
+ */
+function sceneCover(type: 'quiz' | 'interactive' | 'pbl'): CourseThumbnail {
+  const scene = {
+    id: `scene-${type}`,
+    stageId: `stage-${type}`,
+    type,
     title: 'Orbit simulator',
     order: 1,
-    content: { type: 'interactive', html: '<!doctype html><p>Orbit</p>' },
-  } as unknown as Scene;
+    content: { type, ...(type === 'interactive' ? { html: '<!doctype html><p>Orbit</p>' } : {}) },
+  };
+  return { kind: 'scene', scene: scene as unknown as CourseCoverScene };
 }
 
 /**
@@ -166,9 +169,9 @@ describe('course thumbnail cache', () => {
     await cached('stage-empty', 1);
   });
 
-  it('a pre-live-cover null record does not suppress the cover', async () => {
-    // A slide-less course opened before live covers cached null at this
-    // version; that record must not hide the interactive cover now.
+  it('a null record from before scene covers does not suppress the cover', async () => {
+    // A course without a slide opened before covers of other scene types
+    // cached null at this version; that record must not hide its cover now.
     await db.courseThumbnails.put({
       ownerKey: 'anon:owner-a',
       stageId: 'stage-interactive',
@@ -179,30 +182,43 @@ describe('course thumbnail cache', () => {
       bytes: 0,
       usedAt: 1,
     });
-    const interactive: CourseThumbnail = {
-      kind: 'interactive',
-      scene: interactiveScene(),
-    };
+    const interactive = sceneCover('interactive');
     mocks.loadCourseCover.mockImplementation(async () => ({ cover: interactive, complete: true }));
 
     expect(await loadCourseThumbnail('stage-interactive', 3, signal())).toStrictEqual(interactive);
     expect(mocks.loadCourseCover).toHaveBeenCalledTimes(1);
   });
 
-  it('does not cache a course whose cover is interactive', async () => {
-    const interactive: CourseThumbnail = {
-      kind: 'interactive',
-      scene: interactiveScene(),
-    };
-    mocks.loadCourseCover.mockImplementation(async () => ({ cover: interactive, complete: true }));
+  it.each(['quiz', 'interactive', 'pbl'] as const)(
+    'does not cache a course whose cover is a %s scene',
+    async (type) => {
+      const cover = sceneCover(type);
+      mocks.loadCourseCover.mockImplementation(async () => ({ cover, complete: true }));
 
-    expect(await loadCourseThumbnail('stage-interactive', 3, signal())).toStrictEqual(interactive);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await loadCourseThumbnail(`stage-${type}`, 3, signal())).toStrictEqual(cover);
+      await new Promise((resolve) => setTimeout(resolve, 20));
 
-    // No entry is written, so every visit reads the course again — the live
-    // cover renders from the current scene and has no cache to go stale.
-    expect(await db.courseThumbnails.toArray()).toEqual([]);
-    expect(await loadCourseThumbnail('stage-interactive', 3, signal())).toStrictEqual(interactive);
+      // No entry is written, so every visit reads the course again — the cover
+      // is drawn from the current scene and has no cache to go stale.
+      expect(await db.courseThumbnails.toArray()).toEqual([]);
+      expect(await loadCourseThumbnail(`stage-${type}`, 3, signal())).toStrictEqual(cover);
+      expect(mocks.loadCourseCover).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('does not show, as the cover, a slide cached by the slide-first rule', async () => {
+    // Before a course's cover was its first scene, an entry held the first
+    // slide anywhere in the course: for a course that opens on a quiz, a slide
+    // its cover is not.
+    await loadCourseThumbnail('stage-1', 10, signal());
+    await cached('stage-1', 10);
+    const [record] = await db.courseThumbnails.toArray();
+    await db.courseThumbnails.put({ ...record, format: 2 });
+
+    const quiz = sceneCover('quiz');
+    mocks.loadCourseCover.mockResolvedValueOnce({ cover: quiz, complete: true });
+
+    expect(await loadCourseThumbnail('stage-1', 10, signal())).toStrictEqual(quiz);
     expect(mocks.loadCourseCover).toHaveBeenCalledTimes(2);
   });
 

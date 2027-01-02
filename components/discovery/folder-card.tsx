@@ -22,10 +22,8 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from '@/components/ui/alert-dialog';
-import { InteractiveCover } from '@/components/discovery/interactive-cover';
-import { LiveInteractiveCover } from '@/components/discovery/live-interactive-cover';
-import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
-import { firstInteractiveCover, type CourseThumbnail } from '@/lib/utils/course-cover';
+import { CourseCover } from '@/components/discovery/course-cover';
+import type { CourseThumbnail } from '@/lib/utils/course-cover';
 import type { FolderRecord } from '@/lib/types/folder';
 import type { DeleteFolderMode, StageListItem } from '@/lib/utils/stage-storage';
 
@@ -638,22 +636,14 @@ function CoverStack({
           >
             {thumbWidth > 0 && (
               <div className="aspect-[16/9] w-full rounded-xl overflow-hidden shadow-md ring-1 ring-black/5 bg-slate-200 dark:bg-slate-700">
-                {cover.kind === 'slide' ? (
-                  <SlideThumbnail
-                    slide={cover.slide}
-                    size={Math.round((thumbWidth * widthPct) / 100)}
-                    viewportSize={cover.slide.viewportSize ?? 1000}
-                    viewportRatio={cover.slide.viewportRatio ?? 0.5625}
-                  />
-                ) : isFront ? (
-                  <LiveInteractiveCover
-                    scene={cover.scene}
-                    size={Math.round((thumbWidth * widthPct) / 100)}
-                    visible={live && thumbWidth > 0}
-                  />
-                ) : (
-                  <InteractiveCover cover={firstInteractiveCover([cover.scene])!} />
-                )}
+                {/* Only the front cover is ever drawn live; each rear one is a still that runs nothing. */}
+                <CourseCover
+                  cover={cover}
+                  size={Math.round((thumbWidth * widthPct) / 100)}
+                  // A slide cover has never waited for the viewport here; an interactive page does.
+                  visible={cover.kind === 'slide' || live}
+                  live={isFront}
+                />
               </div>
             )}
           </div>
