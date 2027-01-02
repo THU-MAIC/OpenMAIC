@@ -187,20 +187,59 @@ export interface CallLlmStreamFnOptions {
   abortSignal?: AbortSignal;
 }
 
-function incomingToolArguments(name: string, input: unknown, invalid: boolean) {
+// Only scan an already parsed JSON object. JSON.parse loses duplicate keys,
+// including escaped spellings, before the writer can check its destination.
+function ambiguousCourseWrite(json: string): boolean {
+  const objects: Set<string>[] = [];
+  let arrayDepth = 0;
+  let previous = '';
+  for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/gu)) {
+    if (token === '{') objects.push(new Set());
+    if (token === '}') objects.pop();
+    if (token === '[') arrayDepth++;
+    if (token === ']') arrayDepth--;
+    if (token === ':') {
+      const key = JSON.parse(previous) as string;
+      const keys = objects[objects.length - 1];
+      if (keys.has(key)) return true;
+      keys.add(key);
+    }
+    // Outside arrays, an earlier closing brace could have lifted the
+    // following field. Within an array that would leave an unmatched ']'.
+    if (arrayDepth === 0 && previous === '}' && token === ',') return true;
+    previous = token;
+  }
+  return false;
+}
+
+function incomingToolArguments(
+  name: string,
+  input: unknown,
+  invalid: boolean,
+  tools: readonly PiTool[],
+) {
   const args = toolCallArguments(input);
+  const courseEdit = name === 'edit_deck' || name === 'patch_stage';
+  if (!courseEdit && name !== 'ask_user') return args;
   // Require the SDK's invalid flag because a decoded string can look like
   // malformed JSON. Keep replay strict and leave schema validation to pi.
-  if (name !== 'ask_user' || !invalid || typeof input !== 'string' || !toolArgumentsError(args)) {
-    return args;
-  }
+  if (!invalid || typeof input !== 'string' || !toolArgumentsError(args)) return args;
 
   // Remove exactly one final brace and JSON whitespace. Require an object
   // prefix since the normalizer also accepts empty input as default arguments.
   const suffix = /\}[ \t\r\n]*$/u.exec(input);
   if (!suffix || !input.trimStart().startsWith('{')) return args;
-  const recovered = toolCallArguments(input.slice(0, suffix.index));
-  return toolArgumentsError(recovered) === undefined ? recovered : args;
+  const prefix = input.slice(0, suffix.index);
+  const recovered = toolCallArguments(prefix);
+  if (toolArgumentsError(recovered) !== undefined) return args;
+  if (!courseEdit) return recovered;
+
+  if (ambiguousCourseWrite(prefix)) return args;
+  const schema = tools.find((tool) => tool.name === name)?.parameters;
+  if (!schema || typeof schema !== 'object' || !('properties' in schema)) return args;
+  const fields = schema.properties;
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return args;
+  return Object.keys(recovered).every((key) => Object.hasOwn(fields, key)) ? recovered : args;
 }
 
 /**
@@ -222,7 +261,10 @@ export function createPartMapper(
    * Keep each reasoning item's provider metadata on its block, for a model
    * whose next request carries the reasoning back (`preservesReasoning`).
    */
-  { keepReasoningMetadata = false }: { keepReasoningMetadata?: boolean } = {},
+  {
+    keepReasoningMetadata = false,
+    tools = [],
+  }: { keepReasoningMetadata?: boolean; tools?: readonly PiTool[] } = {},
 ) {
   // A single "active" content block (text or thinking). Switching delta type, a
   // tool call, an explicit reasoning-end, or finalize closes it — so interleaved
@@ -292,6 +334,7 @@ export function createPartMapper(
           mapped.toolName,
           mapped.input ?? part.args,
           part.invalid === true,
+          tools,
         ),
       };
       // Capture provider-specific metadata (e.g. Gemini thought_signature) via
@@ -350,6 +393,7 @@ async function pump(
   const replaysReasoning = preservesReasoningForModel(opts.languageModel);
   const mapper = createPartMapper(partial, (event) => stream.push(event), {
     keepReasoningMetadata: replaysReasoning,
+    tools: context.tools,
   });
   let settled = false;
   let cleanupAbortListeners = () => {};
