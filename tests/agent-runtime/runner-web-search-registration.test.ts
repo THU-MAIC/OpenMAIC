@@ -153,7 +153,10 @@ vi.mock('@/lib/server/agent-runtime/user-skills', async (importActual) => {
 });
 
 import * as renderServiceModule from '@/lib/server/render-service';
-import { renderScenePreviewPromptBlock } from '@/lib/server/agent-runtime/scene-preview';
+import {
+  renderScenePreviewPromptBlock,
+  renderScenePreviewUnavailablePromptBlock,
+} from '@/lib/server/agent-runtime/scene-preview';
 import { handOffRunningSessions, runSession } from '@/lib/server/agent-runtime/runner';
 
 const SESSION_ID = 'session-1';
@@ -355,6 +358,47 @@ describe('web_search runner registration', () => {
           expect(names).not.toContain('render_scene_preview');
           expect(options.allowedToolNames?.has('render_scene_preview')).toBe(false);
           expect(options.systemPrompt).not.toContain('render_scene_preview');
+        }
+      } finally {
+        healthSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.each([
+    { vision: true, expectedHint: true },
+    { vision: false, expectedHint: false },
+    { vision: undefined, expectedHint: false },
+  ])(
+    'includes render-service startup hint only for vision models when render service is unavailable (vision=$vision)',
+    async ({ vision, expectedHint }) => {
+      vi.stubEnv('RENDER_SERVICE_URL', 'http://render-service:9000');
+      const healthSpy = vi
+        .spyOn(renderServiceModule, 'getRenderServiceCapability')
+        .mockResolvedValue({ enabled: false });
+      try {
+        mocks.resolveWebSearchCapability.mockReturnValue(null);
+        mocks.resolveAgentDriverModel.mockResolvedValue({
+          connection: {
+            model: {},
+            resolution: { registryId: 'openai' },
+            modelInfo: vision === undefined ? null : { capabilities: { vision } },
+          },
+          piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
+          wireMaxOutputTokens: undefined,
+          reservedOutputTokens: 8192,
+        });
+
+        const options = await runToBuildAgent();
+        const names = options.tools.map((tool) => tool.name);
+        expect(names).not.toContain('render_scene_preview');
+        expect(options.allowedToolNames?.has('render_scene_preview')).toBe(false);
+        expect(options.systemPrompt).not.toContain('render_scene_preview');
+        if (expectedHint) {
+          expect(options.systemPrompt).toContain(renderScenePreviewUnavailablePromptBlock());
+        } else {
+          expect(options.systemPrompt).not.toContain(renderScenePreviewUnavailablePromptBlock());
         }
       } finally {
         healthSpy.mockRestore();

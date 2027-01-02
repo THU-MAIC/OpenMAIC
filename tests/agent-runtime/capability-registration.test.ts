@@ -37,7 +37,9 @@ import { searchPromptBlock } from '@/lib/server/agent-runtime/web-search';
 import { generateTtsPromptBlock } from '@/lib/server/agent-runtime/course-edit/tools';
 import {
   buildScenePreviewTools,
+  NO_RENDER_SERVICE_PROMPT_BLOCK,
   renderScenePreviewPromptBlock,
+  renderScenePreviewUnavailablePromptBlock,
 } from '@/lib/server/agent-runtime/scene-preview';
 import type { CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import * as renderServiceModule from '@/lib/server/render-service';
@@ -633,6 +635,16 @@ describe('capability-dependent tool registration (#2102)', () => {
       const capabilities = await resolveRunnerCapabilities({ workspaceId: null });
       expect(capabilities.isAvailable('render_service')).toBe(false);
       expect(capabilities.isAvailable('interactive_runtime_check')).toBe(false);
+    });
+
+    it('renderScenePreviewUnavailablePromptBlock gives an actionable render-service hint', () => {
+      const hint = renderScenePreviewUnavailablePromptBlock();
+      expect(hint).toBe(NO_RENDER_SERVICE_PROMPT_BLOCK);
+      expect(hint).toContain('render service is not running');
+      expect(hint).toContain('video-export');
+      expect(hint).toContain('docker compose --profile video-export up -d --build render-service');
+      expect(hint).not.toContain('render_scene_preview');
+      expect(hint).not.toMatch(/multimodal|vision/i);
     });
 
     it('drops render_scene_preview when the URL is set but the health probe fails', async () => {
