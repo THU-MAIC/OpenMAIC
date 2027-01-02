@@ -142,8 +142,15 @@ function pageList(scenes: readonly Scene[]): string {
     .join(', ');
 }
 
+export const NO_RENDER_SERVICE_PROMPT_BLOCK =
+  'Visual page preview is unavailable because the render service is not running. Enable it via the `video-export` Compose profile with `docker compose --profile video-export up -d --build render-service`, then retry.';
+
 export function renderScenePreviewPromptBlock(): string {
   return 'Use render_scene_preview selectively to inspect a persisted page.';
+}
+
+export function renderScenePreviewUnavailablePromptBlock(): string {
+  return NO_RENDER_SERVICE_PROMPT_BLOCK;
 }
 
 export function buildScenePreviewTools(deps: ScenePreviewDeps): AgentTool<never, never>[] {

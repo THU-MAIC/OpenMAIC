@@ -95,7 +95,11 @@ import {
   type LoadedSkill,
 } from './skills';
 import { registerSessionUrls } from './session-urls';
-import { buildScenePreviewTools, renderScenePreviewPromptBlock } from './scene-preview';
+import {
+  buildScenePreviewTools,
+  renderScenePreviewPromptBlock,
+  renderScenePreviewUnavailablePromptBlock,
+} from './scene-preview';
 import { createInteractiveRuntimeClient } from './interactive-runtime';
 import {
   AgentSessionEntryStorage,
@@ -2251,7 +2255,11 @@ async function executeSession(
             basePromptBlocks: () => ({
               availableSkills: availableSkillsPromptBlock(currentSkills()),
               curriculum: CURRICULUM_TOOLS_PROMPT,
-              ...(hasScenePreview ? { scenePreview: renderScenePreviewPromptBlock() } : {}),
+              ...(hasScenePreview
+                ? { scenePreview: renderScenePreviewPromptBlock() }
+                : !capabilities.isAvailable('render_service') && supportsVision
+                  ? { scenePreview: renderScenePreviewUnavailablePromptBlock() }
+                  : {}),
               // Always: a conversation with nothing attached can still use the
               // knowledge base.
               materials: materialsPromptBlock(materials),
