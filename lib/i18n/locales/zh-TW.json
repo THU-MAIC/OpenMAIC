@@ -8,7 +8,10 @@
     "loading": "載入中...",
     "loadingClassroom": "正在載入課堂...",
     "retry": "重試",
-    "close": "關閉"
+    "close": "關閉",
+    "pageNotFound": "找不到這個頁面",
+    "pageFailed": "這個頁面無法顯示。",
+    "reload": "重新載入"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "圖片服務拒絕了目前 API 金鑰，請前往設定檢查。",

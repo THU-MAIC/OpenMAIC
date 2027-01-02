@@ -8,7 +8,10 @@
     "loading": "Cargando...",
     "loadingClassroom": "Cargando el aula...",
     "retry": "Reintentar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "pageNotFound": "Página no encontrada",
+    "pageFailed": "No se pudo mostrar esta página.",
+    "reload": "Volver a cargar"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "El servicio de imágenes rechazó la clave de API actual. Revísala en Configuración.",

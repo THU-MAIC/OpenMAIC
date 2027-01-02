@@ -1,8 +1,5 @@
 /**
- * Edge-safe access-token constants and timestamp validation.
- *
- * The Node and Web Crypto verifiers share one lifetime policy. Keep this
- * module dependency-free so both can import it.
+ * Access-token constants, and the checks of a token's format and lifetime.
  */
 
 /** How long an access token stays valid after it is minted: 7 days. */
@@ -21,11 +18,9 @@ export const ACCESS_TOKEN_CLOCK_SKEW_SECONDS = 5 * 60;
 /**
  * Canonical HMAC-SHA256 signature: exactly 64 lowercase hex characters.
  *
- * Shared by both verifiers so they agree on non-canonical signatures. Node's
- * `Buffer.from(sig, 'hex')` silently accepts uppercase hex and stops at the
- * first non-hex character, whereas the constant-time string compare in the Edge
- * verifier rejects both; without this check the Node and Edge verifiers would
- * disagree about the same token.
+ * Node's `Buffer.from(sig, 'hex')` silently accepts uppercase hex and stops at
+ * the first non-hex character, so without this check one token would have many
+ * accepted spellings.
  */
 const ACCESS_TOKEN_SIGNATURE_PATTERN = /^[0-9a-f]{64}$/;
 

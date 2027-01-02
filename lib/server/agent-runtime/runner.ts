@@ -28,6 +28,7 @@ import {
 } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
+import { onAgentRunnerWake } from './runner-wakeup';
 import { abortable } from './abortable';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import type { ToolActor, ToolObserverConfig } from '@/lib/agent/runtime/tool-observer';
@@ -3142,6 +3143,7 @@ export function startAgentRunner(
   const capacityTimer = setInterval(() => speakCapacity(), config.heartbeatIntervalMs);
   capacityTimer.unref?.();
   let scanTimer: ReturnType<typeof setInterval> | null = null;
+  let scanRequested = false;
   let scanning = false;
   let nextSchemaCheckAt = 0;
   let stopPromise: Promise<void> | undefined;
@@ -3191,9 +3193,18 @@ export function startAgentRunner(
       }
     } finally {
       scanning = false;
+      if (scanRequested) {
+        scanRequested = false;
+        void scan();
+      }
     }
   };
 
+  const unsubscribe = onAgentRunnerWake(() => {
+    // An in-flight claim may have read the queue before this commit.
+    if (scanning) scanRequested = true;
+    else void scan();
+  });
   scanTimer = setInterval(() => void scan(), config.scanIntervalMs);
   scanTimer.unref?.();
   void scan();
@@ -3213,6 +3224,7 @@ export function startAgentRunner(
   return {
     workerId: PROCESS_WORKER_ID,
     handOff(): void {
+      unsubscribe();
       handOffRunningSessions(ctx, { includeSettling: true });
       // The runner has handed everything off and will not claim again, so its
       // slots are nobody's pickup: say so rather than let the next capacity
@@ -3225,6 +3237,7 @@ export function startAgentRunner(
       // the drain the first call is still running. A refusal that must cut it
       // short hands the sessions off first (handOff()).
       stopPromise ??= (async () => {
+        unsubscribe();
         const outcomesBefore = new Map(outcomes);
         const runningAtStop = ctx.running.size;
         ctx.shuttingDown = true;

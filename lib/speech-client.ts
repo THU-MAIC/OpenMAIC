@@ -1,6 +1,6 @@
 /**
  * Speech as the browser calls it: the `speech` operations of the Runtime
- * contract, which the web server forwards under `/api/v1`. The model settings
+ * contract, served to browsers under `/api/v1`. The model settings
  * name the service, model and key on the server.
  */
 import {
@@ -17,7 +17,7 @@ import { courseHeader } from '@/lib/service-course';
 
 const log = createLogger('Speech');
 
-/** No token: the web server resolves the owner from the page's own identity. */
+/** No token: the server resolves the owner from the page's own identity. */
 const runtimeFor = (courseId?: string) =>
   createRuntimeClient({
     baseUrl: '/api',

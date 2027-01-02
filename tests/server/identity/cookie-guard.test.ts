@@ -16,11 +16,11 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(__dirname, '..', '..', '..');
 /** App code, plus the server-side sources of every workspace package. */
 const SCANNED = [
-  'app',
+  'web',
   'lib',
   'components',
-  'proxy.ts',
-  'instrumentation.ts',
+  join('runtime', 'routes'),
+  'host',
   ...packageSourceDirs(),
 ];
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
@@ -155,7 +155,7 @@ describe('owner identity boundary', () => {
   it('scans a non-trivial source tree', () => {
     // An empty scan would pass every assertion below.
     expect(files.length).toBeGreaterThan(100);
-    expect(files).toContain(join('app', 'api', 'stages', '[id]', 'copy', 'route.ts'));
+    expect(files).toContain(join('runtime', 'routes', 'stage-copy.ts'));
     expect(files).toContain(join('packages', '@openmaic', 'storage', 'src', 'index.ts'));
     // And the patterns match what they are meant to catch.
     const cookieModule = readFileSync(join(ROOT, IDENTITY_MODULE, 'anonymous-cookie.ts'), 'utf8');

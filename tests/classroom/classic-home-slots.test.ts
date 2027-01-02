@@ -4,7 +4,7 @@ import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ClassicHomePage } from '@/app/classic-home';
+import { ClassicHomePage } from '@/web/pages/classic-home';
 import { BrandProvider } from '@/lib/brand/brand-context';
 import { DEFAULT_BRAND, type BrandConfig } from '@/lib/brand/brand-config';
 import { I18nProvider } from '@/lib/hooks/use-i18n';
@@ -15,11 +15,13 @@ import {
 } from '@/lib/workbench/shell-extensions';
 
 const layout = vi.hoisted(() => ({ mobile: false }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+  };
+});
 vi.mock('@/lib/adaptive/adaptive-provider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/adaptive/adaptive-provider')>()),
   useMobileLayout: () => layout.mobile,
@@ -52,7 +54,6 @@ function Host(props: {
   children?: ReactNode;
 }) {
   // `children` is a required prop of the provider.
-  // eslint-disable-next-line react/no-children-prop
   return createElement(BrandProvider, {
     brand: props.brand,
     children: createElement(

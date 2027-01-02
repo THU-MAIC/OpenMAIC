@@ -27,10 +27,14 @@ const probe = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+    useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  };
+});
 vi.mock('@/components/edit/SlideNavRail', () => ({ SlideNavRail: () => null }));
 vi.mock('@/components/edit/EditDock/EditDock', () => ({ EditDock: () => null }));
 // The More menu stands in as its editing guide entry, which the pane hands it.

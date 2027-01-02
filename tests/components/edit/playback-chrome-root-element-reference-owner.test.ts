@@ -42,8 +42,9 @@ const mocks = vi.hoisted(() => ({
   chatAreaProps: undefined as Record<string, unknown> | undefined,
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.routerPush }),
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => mocks.routerPush,
 }));
 
 const textElement = {

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
 
@@ -134,13 +133,13 @@ describe('Director shared Pi transport consumer', () => {
         resolution: { registryId: 'openai' },
       });
 
-      const { POST } = await import('@/app/api/chat/pi/route');
+      const { POST } = await import('@/runtime/routes/chat-pi');
       const response = await POST(
         new Request('http://localhost/api/chat/pi', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(makeBody()),
-        }) as NextRequest,
+        }) as Request,
       );
       const events = (await response.text())
         .split('\n\n')

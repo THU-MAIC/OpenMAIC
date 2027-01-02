@@ -1,4 +1,6 @@
 import 'server-only';
+import { isStudyWorker } from '@/lib/server/runtime/study-work';
+import { subscribeAgentEventWakeup } from '@/lib/server/agent-runtime/event-notify-bus';
 import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { createLearningLifecyclePass } from './lifecycle';
 import { recoverLearningReport } from './report';
@@ -69,6 +71,9 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
       pending.delete(work);
     }
   };
+  const unsubscribe = isStudyWorker()
+    ? subscribeAgentEventWakeup({ kind: 'learning-execution' }, wake)
+    : undefined;
   const timer = setInterval(() => void runNow(), PBL_LIFECYCLE_INTERVAL_MS);
   timer.unref();
   const schedule: Schedule = {
@@ -76,6 +81,7 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
     wake,
     async stop() {
       shutdown.abort();
+      unsubscribe?.();
       clearInterval(timer);
       clearTimeout(wakeup);
       await Promise.all(pending);

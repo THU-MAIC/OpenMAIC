@@ -10,8 +10,7 @@
  * (`downloadSkill`) and, for the owner's own, deleting it. Exported zips or
  * bare SKILL.md files can be uploaded.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Download, FileText, Loader2, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,7 +50,7 @@ import { SettingsOutcome, SettingsPage } from './settings-layout';
 import { CATEGORIES, skillCategory, skillMark } from './skill-marks';
 import { SettingsTag, SubView } from './sub-view';
 
-const SkillText = dynamic(() => import('./skill-text'), { ssr: false });
+const SkillText = lazy(() => import('./skill-text'));
 
 const rowId = (skill: AgentSkillInfo) => `settings-skill-${skill.id}`;
 
@@ -315,7 +314,9 @@ function SkillDetail({
               </div>
             ) : (
               <div data-testid="skill-settings-detail-content">
-                <SkillText>{withoutTitle(content, title)}</SkillText>
+                <Suspense fallback={<Loader2 className="size-4 animate-spin" />}>
+                  <SkillText>{withoutTitle(content, title)}</SkillText>
+                </Suspense>
               </div>
             )}
           </section>

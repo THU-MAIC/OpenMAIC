@@ -1,23 +1,22 @@
 import { expect, vi } from 'vitest';
-import { POST } from '@/app/api/v1/[...path]/route';
 import { run } from '@/cli/run';
+import { sendAsBrowser } from '../../helpers/browser';
 
-// Drop only the last hop. The web route, Runtime listener and database really
+// Drop only the last hop. The Runtime's listener and database really
 // handle the request; the CLI has no access to the browser's state.
 export async function loseStudyResponse(
-  endpoint: { url: string; serviceKey: string },
+  endpoint: { url: string },
   path: string,
   key: string,
   send: () => Promise<unknown>,
 ) {
-  const { OPENMAIC_RUNTIME_URL, OPENMAIC_RUNTIME_SERVICE_KEY } = process.env;
-  vi.stubEnv('OPENMAIC_RUNTIME_URL', endpoint.url);
-  vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', endpoint.serviceKey);
+  const { TEST_RUNTIME_URL } = process.env;
+  vi.stubEnv('TEST_RUNTIME_URL', endpoint.url);
   const original = globalThis.fetch;
   let seq: number | undefined;
   const browser = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     if (url !== '/api/v1/pbl-studies' + path) return original(url, init);
-    const response = await POST(new Request('http://localhost' + url, init));
+    const response = await sendAsBrowser(new Request('http://localhost' + url, init));
     expect(response.status).toBe(202);
     const receipt = await response.json();
     expect(receipt).toMatchObject({ idempotencyKey: key, duplicate: false });
@@ -31,8 +30,7 @@ export async function loseStudyResponse(
     return seq;
   } finally {
     browser.mockRestore();
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', OPENMAIC_RUNTIME_URL);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', OPENMAIC_RUNTIME_SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', TEST_RUNTIME_URL);
   }
 }
 

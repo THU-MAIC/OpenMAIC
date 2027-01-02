@@ -8,7 +8,8 @@ import { AgentSessionQuestionClosedError } from '@openmaic/storage';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ titled: vi.fn() }));
+const mocks = vi.hoisted(() => ({ titled: vi.fn(), wake: vi.fn() }));
+vi.mock('@/lib/server/agent-runtime/runner-wakeup', () => ({ wakeAgentRunner: mocks.wake }));
 vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
   scheduleConversationTitle: mocks.titled,
   recoverConversationTitle: () => {},
@@ -86,7 +87,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
     await kernel?.close();
   }, 60_000);
 
-  beforeEach(() => mocks.titled.mockClear());
+  beforeEach(() => {
+    mocks.titled.mockClear();
+    mocks.wake.mockClear();
+  });
 
   async function material(ownerId: string, deleted = false) {
     const id = `mat-${randomUUID()}`;
@@ -152,6 +156,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
     const { id } = await createSessionOnce(owner, 'first', message, headers);
     await sendMessageOnce(owner, 'second', id, message, headers);
     await sendMessageOnce(owner, 'second', id, message, headers);
+    expect(mocks.wake).toHaveBeenCalledTimes(2);
     expect((await said(id)).map((data) => data.clientRequestId)).toEqual(['first', 'second']);
   });
 
@@ -202,6 +207,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
       if (statements.length < failing) break;
       expect(outcome, statements.at(-1)).toBe('refused');
       expect(await traces(owner.ownerId), statements.at(-1)).toEqual(before);
+      expect(mocks.wake).not.toHaveBeenCalled();
       expect(mocks.titled).not.toHaveBeenCalled();
     }
 

@@ -10,6 +10,7 @@ const owner = vi.hoisted(() => ({
   outcome: { drained: true, running: 0 },
 }));
 // The PBL and sandbox schedules belong to other boot tests and must not start here.
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: () => ({ stop: async () => undefined }),
 }));
@@ -90,7 +91,6 @@ beforeEach(() => {
   owner.start.mockReset();
   owner.outcome = { drained: true, running: 0 };
   vi.spyOn(console, 'info').mockImplementation(() => {});
-  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
   vi.stubEnv('DATABASE_URL', 'postgres://boot/openmaic');
   vi.stubEnv('MATERIALS_POOL_BACKFILL', '');
@@ -113,7 +113,7 @@ async function boot(): Promise<() => Promise<void>> {
   await registerNode('standalone');
   return async () => {
     onTerm!();
-    // Next.js asks to exit after closing its server; the hold defers that
+    // Another listener asks to exit; the hold defers that
     // until the shutdown is done, then restores process.exit.
     (process.exit as (code: number) => void)(143);
     for (let attempt = 0; attempt < 100 && process.exit !== exit; attempt += 1) {

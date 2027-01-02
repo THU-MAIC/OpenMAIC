@@ -1,7 +1,6 @@
 import { providerActionRequired } from './llm-error-response';
 import { ModelAuthorizationError } from './model-config/model-authorization';
 import type { ErrorCode, HostErrorCode } from '@/runtime/contract/schema/error-codes';
-import { NextResponse } from 'next/server';
 
 export const API_ERROR_CODES = {
   MISSING_REQUIRED_FIELD: 'MISSING_REQUIRED_FIELD',
@@ -77,26 +76,26 @@ export function apiError(
   details?: string,
   reason?: string,
   messageKey?: string,
-): NextResponse<ApiErrorBody> {
+): Response {
   const body: ApiErrorBody = { success: false, errorCode: code, error };
   if (details) body.details = details;
   if (reason) body.reason = reason;
   if (messageKey) body.messageKey = messageKey;
-  return NextResponse.json(body, { status });
+  return Response.json(body, { status });
 }
 
-export function apiSuccess<T extends Record<string, unknown>>(data: T, status = 200): NextResponse {
+export function apiSuccess<T extends Record<string, unknown>>(data: T, status = 200): Response {
   const body = { success: true, ...data };
-  return NextResponse.json(body, { status });
+  return Response.json(body, { status });
 }
 
-export function modelAuthorizationResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
+export function modelAuthorizationResponse(error: unknown): Response | undefined {
   return error instanceof ModelAuthorizationError
     ? apiError(error.code, error.httpStatus, error.message)
     : undefined;
 }
 
-export function providerActionResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
+export function providerActionResponse(error: unknown): Response | undefined {
   const action = providerActionRequired(error);
   if (action) {
     const { statusCode, message, reason, messageKey } = action;

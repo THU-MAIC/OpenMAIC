@@ -1,6 +1,6 @@
 # Runtime
 
-The OpenMAIC Runtime kernel: one Node process that serves every client (the
+The OpenMAIC Runtime: one Node process that serves the web app and every client (the
 web app, the `openmaic` CLI, later desktop and embedded clients) through one
 public contract. See [#2605](https://github.com/THU-MAIC/OpenMAIC/issues/2605)
 for the plan.
@@ -11,9 +11,16 @@ runtime/
 ├── run.mjs          `pnpm runtime`: starts the build of it
 ├── bundle.mjs       Which build that is; builds again when the sources changed
 ├── start.ts         startRuntime({ identity }): workers + HTTP + connection file
-├── extensions.ts    The type of a host's identity
+├── web-app.ts       What it serves browsers: the build of the web app and the host's part of it
+├── extensions.ts    The types of a host's identity, gate and routes
 ├── server/          Transport and authentication
-│   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
+│   ├── http.ts      Node HTTP listener: authenticate, call the operation
+│   ├── operation.ts Checks a request against its operation and runs the handler
+│   ├── gateway.ts   The listener that serves browsers itself
+│   ├── gate.ts      The checks each browser request passes first
+│   ├── in-process.ts   The contract's operations answered as a `Response`
+│   ├── static-site.ts  The built web app's files and its page
+│   ├── node-web.ts  Between Node's messages and `Request` / `Response`
 │   ├── request.ts   Reads and checks the body, the query, the Idempotency-Key and the cursor
 │   ├── sse.ts       Writes a handler's frames as server-sent events
 │   ├── router.ts    Method + path → operation, from the contract's table
@@ -23,6 +30,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
+├── routes/          The web app's `/api/*` routes and OAuth callbacks; index.ts is their table
 ├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, imports, exports, model settings, sandbox settings, skills, agents, usage, plans, notifications, profile and preferences)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
@@ -41,24 +49,29 @@ it imports the generated SDK and nothing else from here.
 ## The web app
 
 The web app is a client too. Its pages use the generated SDK against
-`/api/v1/*`, and the web server forwards those requests to a Runtime over HTTP
-(`lib/server/runtime-forward/`, `app/api/v1/[...path]/route.ts`). The web server
-does not start without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`:
+`/api/v1/*`. The Runtime answers every `/api/*` route and the two pages an account
+provider sends the browser back to, `/auth/callback` and `/oauth/{plan}/callback`
+(`routes/`). It also serves the pages: `web-app.ts` gives it what `vite build` wrote to
+`dist/web/`, when that is there. Every request of a browser passes the checks of
+`server/gate.ts` first.
 
-- **By default the launcher sets them.** `pnpm dev`, `pnpm start` and the Docker
-  image start the Runtime, then the web server with its address and a key that
-  exists in memory only ([`launcher/`](../launcher/README.md)).
-- **With `OPENMAIC_RUNTIME_URL` in the configuration** they start the web server
-  alone, and the operator runs `pnpm runtime`.
+- `index.html` answers every page address. It has the page's `<head>` and its bootstrap
+  put in: the language, the features that are on and the host's own values. `GET
+  /api/bootstrap` answers with the same values. Neither needs the access code, so nothing private may be in it.
+- `pnpm start` and the Docker image run this process alone. In development Vite serves the
+  sources and passes everything else on, pages included ([`launcher/`](../launcher/README.md)). Hot reloads
+  do not reach the Runtime: restart it after a change to what it runs.
+- `OPENMAIC_RUNTIME_ROLE` splits it: `api` serves pages and API without the workers,
+  `worker` runs the workers alone.
+- Where other machines reach it, `OPENMAIC_RUNTIME_PUBLIC` says for whom: `true` for
+  browsers, which is what `pnpm start` and the image set, and otherwise for services with
+  `OPENMAIC_RUNTIME_SERVICE_KEY`, without the web app.
 
-Hot reloads of `next dev` do not reach the Runtime: restart it after a change to
-what it runs.
-
-What the forwarder does:
+What `/api/v1/*` does before it runs an operation
+(`lib/server/runtime-forward/browser-request.ts`):
 
 - It resolves the owner with the web app's own identity methods, as every other
-  route does, and sends that owner as principal with the service key. A session
-  cookie the resolution mints or renews is on every answer.
+  route does. A session cookie the resolution mints or renews is on every answer.
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
   operation's limit. A `POST` from another site's page is refused (`403`),
@@ -70,8 +83,6 @@ What the forwarder does:
   `cookie`, `x-openmaic-principal`, hop-by-hop headers and what describes the
   browser's own connection (`host`, `content-length`, `content-encoding`,
   `accept-encoding`, `expect`).
-- It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
-  cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
   at the Runtime. A stream also ends within about 30 seconds after the browser is
   signed out or signed in as another owner.
@@ -135,8 +146,8 @@ writes it with esbuild.
   `node_modules`, and what is read from the project directory (`skills/`,
   `lib/prompts/`, the document parser, `openmaic.yml`).
 - **Worker threads** are built beside it. Start one as
-  `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, which this build and Next's
-  both recognize; any other form fails the build.
+  `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, the form this build recognizes;
+  any other one fails it.
 - **A host's hooks** are in it: `host/server.ts` is part of the start
   ([Hosting](../packages/docs/content/docs/hosting.mdx#the-host-directory)). A host
   that passes options to `startRuntime()` starts it from an entry of its own:
@@ -155,6 +166,8 @@ directory, instance secret, model configuration).
 | `OPENMAIC_RUNTIME_PORT` | `0` | Listen port; `0` picks a free one |
 | `OPENMAIC_RUNTIME_CONNECTION_FILE` | `data/runtime/connection.json` | Where the connection file is written |
 | `OPENMAIC_RUNTIME_SERVICE_KEY` | unset | The service key (at least 32 characters) |
+| `OPENMAIC_RUNTIME_ROLE` | `all` | `api`: no background workers. `worker`: only the workers, with `/api/health` and `/api/health/ready` for probes |
+| `OPENMAIC_RUNTIME_PUBLIC` | `false` | Browsers reach this process directly: see [Serving browsers](#serving-browsers) |
 
 Every request is authenticated before it is routed. A missing or wrong
 credential answers `401 UNAUTHENTICATED` with no details.
@@ -219,6 +232,52 @@ answers an ordered sequence of frames, and the context carries an abort signal;
 only `server/sse.ts` knows how a frame is written. Operations the contract
 defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 `GET /v1/capabilities` lists only the features that are served.
+
+## Roles
+
+By default one process runs the HTTP listener and the background workers. To scale
+them apart, run `OPENMAIC_RUNTIME_ROLE=api` and `OPENMAIC_RUNTIME_ROLE=worker`
+processes on one database, with the same configuration. An `api` process starts no
+worker: what it accepts waits until a worker's next scan. Its event streams still
+follow work done elsewhere, over PostgreSQL's `LISTEN`. A `worker` process answers
+nothing but its health, needs no credential for that, and writes no connection file.
+
+## Serving browsers
+
+With `OPENMAIC_RUNTIME_PUBLIC=true`, or when a host passes one of the web extensions
+below, the listener serves browsers without a web server in front of it: the routes of
+the web app (`routes/index.ts`), `/v1/*`, `/api/bootstrap` and what a host adds.
+
+- Every request passes the checks of `server/gate.ts` first: writes from
+  another site, unknown host names of a personal installation, the workbench switch,
+  `ACCESS_CODE` and deprecated headers. Only the sandbox gateway's two machine routes,
+  which verify signed requests, skip them.
+- `/api/v1/*` resolves the owner and runs the operation in this process, with the
+  checks described [above](#the-web-app).
+- Behind a reverse proxy, set `TRUST_PROXY_HEADERS=true` so that `x-forwarded-proto`
+  and `x-forwarded-host` count. The proxy must then overwrite both. Cookies are
+  `Secure`: set `COOKIE_SECURE=0` to serve plain HTTP.
+
+It is **public** with that setting, and always when it serves browsers on an address
+other than loopback. A public listener has no local token and no connection file, so
+`openmaic` cannot connect through one and `openmaic serve` does not see it start. It
+refuses the service key, and removes `x-openmaic-principal` from every request. Only
+a host's own `identity` accepts credentials on `/v1/*` there.
+
+A host passes these to `startRuntime()` from an entry of its own ([The build](#the-build));
+the types are in `extensions.ts`:
+
+| Extension | What it does |
+| --- | --- |
+| `requestGate(request)` | Runs first. Answers a `Response` to end the request, or changes to go on with, as `host/proxy.ts` does. It gets the request without its body |
+| `httpRoutes` | `{ method, pattern, handler, rawHandler }`, with patterns such as `/api/lists/{id}` and `/files/*`. They come before core's routes, and `next()` goes on to what a route shadows. A `rawHandler` gets Node's own request and response and comes before every `handler` |
+| `staticDir` | The built web app. `index.html` answers every page address |
+| `pageTemplate` | The `index.html` alone, where another server has the files: `pnpm dev` |
+| `renderBootstrap(request)` | JSON for `window.__OPENMAIC_BOOTSTRAP__`, escaped and put in place of `<!--OPENMAIC_BOOTSTRAP-->`. Also `GET /api/bootstrap` |
+| `renderHtmlHead(request)` | HTML in place of `<!--OPENMAIC_HEAD-->`, put in as it is |
+
+`ACCESS_CODE` protects paths under `/api/` only, as in the web app: put a route that
+needs it there.
 
 ## The contract
 

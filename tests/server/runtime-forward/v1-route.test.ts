@@ -1,73 +1,67 @@
 /**
- * `/api/v1/*` in front of a Runtime that records what it is sent: what a
- * browser can make the web server say to the Runtime, and what comes back.
+ * `/api/v1/*` in front of the operations: what a browser can make an operation
+ * see, and what comes back.
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createRuntimeClient,
   RuntimeApiError,
-  type Principal,
+  operationUrl,
+  OPERATIONS,
 } from '@/runtime/contract/generated/sdk';
-import { GET, POST, PUT } from '@/app/api/v1/[...path]/route';
-import { MATERIAL_PART_BYTES } from '@/runtime/contract';
+import { MATERIAL_PART_BYTES, operations, type OperationDefinition } from '@/runtime/contract';
 import { configureOwnerAuthentication } from '@/lib/server/identity';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { answerBrowserRequest } from '@/lib/server/runtime-forward/browser-request';
+import { operationHeaders, type CallRuntime } from '@/lib/server/runtime-forward/forward';
 
-const SERVICE_KEY = 'web-server-key-'.padEnd(40, 'k');
 const BROWSER_ID = '4a1f2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const RUN = 'run-AAAAAAAAAAAAAAAA';
 
 interface Recorded {
   method: string;
   url: string;
-  headers: IncomingMessage['headers'];
-  body: string;
+  headers: Record<string, string>;
+  principal: OwnerPrincipal;
   bytes: Buffer;
 }
 
-let server: Server;
-let port: number;
 const received: Recorded[] = [];
-let respond: (req: IncomingMessage, res: ServerResponse) => void;
+let respond: () => Response;
 
-const json = (res: ServerResponse, status: number, body: unknown, headers = {}) => {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...headers });
-  res.end(JSON.stringify(body));
+const json = (status: number, body: unknown, headers: Record<string, string | string[]> = {}) => {
+  const all = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    for (const one of [value].flat()) all.append(name, one);
+  }
+  return Response.json(body, { status, headers: all });
 };
 
-function listen(onPort = 0): Promise<void> {
-  server = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    const bytes = Buffer.concat(chunks);
-    const { headers } = req;
-    received.push({ method: req.method!, url: req.url!, headers, body: String(bytes), bytes });
-    respond(req, res);
+/** Records what an operation is given, its body read up to the operation's own limit. */
+const call: CallRuntime = async (asked) => {
+  const { operationId, principal, input } = asked;
+  const operation: OperationDefinition = operations[operationId];
+  let bytes = Buffer.alloc(0);
+  if (asked.readBytes) {
+    const body = await asked.readBytes(operation.maxBodyBytes ?? 64 * 1024);
+    if (!body) return json(413, { error: { code: 'INVALID_REQUEST', message: 'Too large' } });
+    bytes = Buffer.from(body);
+  }
+  const url = operationUrl('http://runtime.invalid', operationId, input);
+  received.push({
+    method: OPERATIONS[operationId].method,
+    url: url.slice('http://runtime.invalid'.length),
+    headers: Object.fromEntries(operationHeaders(asked)),
+    principal,
+    bytes,
   });
-  return new Promise((resolve) =>
-    server.listen(onPort, '127.0.0.1', () => {
-      port = (server.address() as AddressInfo).port;
-      resolve();
-    }),
-  );
-}
-
-function stop(): Promise<void> {
-  server.closeAllConnections();
-  return new Promise((resolve) => server.close(() => resolve()));
-}
-
-beforeAll(() => listen());
-afterAll(stop);
+  return respond();
+};
 beforeEach(() => {
   received.length = 0;
-  respond = (_req, res) => json(res, 200, { generations: [] });
-  vi.stubEnv('OPENMAIC_RUNTIME_URL', `http://127.0.0.1:${port}`);
-  vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+  respond = () => json(200, { generations: [] });
   vi.stubEnv('DATABASE_URL', undefined);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -81,7 +75,7 @@ const browser = (path: string, init: RequestInit = {}) => {
     headers,
     ...(init.body instanceof ReadableStream ? { duplex: 'half' } : {}),
   } as RequestInit);
-  return { GET, POST, PUT }[init.method ?? 'GET']!(request);
+  return answerBrowserRequest(request, call);
 };
 const command = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
   browser(path, {
@@ -90,10 +84,7 @@ const command = (path: string, body: unknown = {}, headers: Record<string, strin
     body: JSON.stringify(body),
   });
 
-const principalOf = (request: Recorded): Principal =>
-  JSON.parse(
-    Buffer.from(String(request.headers['x-openmaic-principal']), 'base64url').toString('utf8'),
-  ) as Principal;
+const principalOf = (request: Recorded) => request.principal;
 
 const forgedPrincipal = Buffer.from(
   JSON.stringify({ ownerId: 'admin', kind: 'user', roles: ['admin'], assurance: 'verified' }),
@@ -118,9 +109,8 @@ describe('an identity that was claimed', () => {
   const guest = 'anon:7b0c2d4e-6f80-4a1b-9c3d-5e7f90a1b2c3';
   const guestCookie = 'guest=; Path=/; Max-Age=0';
   beforeEach(() => {
-    respond = (_req, res) =>
+    respond = () =>
       json(
-        res,
         403,
         { error: { code: 'OWNER_RETIRED', message: 'merged' } },
         { 'set-cookie': ['anonymous_id=; Path=/; Max-Age=0', guestCookie] },
@@ -174,11 +164,11 @@ describe('what a browser can send to the Runtime', () => {
     await (await send()).text();
     const [request] = received;
     expect(received).toHaveLength(1);
-    expect(request!.headers.authorization).toBe(`Bearer ${SERVICE_KEY}`);
+    expect(request!.headers).not.toHaveProperty('authorization');
     expect(principalOf(request!)).toEqual({
       ownerId: `anon:${BROWSER_ID}`,
       kind: 'anonymous',
-      roles: expect.any(Array),
+      roles: expect.any(Set),
       assurance: expect.any(String),
     });
     for (const name of [
@@ -191,7 +181,7 @@ describe('what a browser can send to the Runtime', () => {
     ]) {
       expect(request!.headers).not.toHaveProperty(name);
     }
-    expect(request!.headers.host).toBe(`127.0.0.1:${port}`);
+    expect(request!.headers).not.toHaveProperty('host');
     expect(JSON.stringify(request)).not.toMatch(/stolen|c3RvbGVu|admin|evil/);
   });
 
@@ -270,7 +260,7 @@ describe('what a browser can send to the Runtime', () => {
     });
     expect(textCall.status).toBe(403);
     expect(received).toHaveLength(0);
-    respond = (_req, res) => json(res, 202, {});
+    respond = () => json(202, {});
     const own = await command('/generations', {}, { 'sec-fetch-site': 'same-origin' });
     expect(own.status).toBe(202);
     const ownCall = await browser('/speech', {
@@ -289,21 +279,21 @@ describe('what a browser can send to the Runtime', () => {
         headers: { ...HOSTILE, 'content-type': 'text/html' },
         body,
       });
-    respond = (_req, res) => json(res, 200, { number: 2 });
+    respond = () => json(200, { number: 2 });
     const bytes = new Uint8Array(MATERIAL_PART_BYTES).fill(0xff);
     expect((await part(bytes)).status).toBe(200);
     const [request] = received;
     expect(request).toMatchObject({ method: 'PUT', url: '/v1/materials/m1/parts/2' });
     expect(request!.bytes.equals(bytes)).toBe(true);
     expect(request!.headers['content-type']).toBe('application/octet-stream');
-    expect(request!.headers.authorization).toBe(`Bearer ${SERVICE_KEY}`);
+    expect(request!.headers).not.toHaveProperty('authorization');
     expect(request!.headers).not.toHaveProperty('x-hop');
     expect((await part(new Uint8Array(MATERIAL_PART_BYTES + 1))).status).toBe(413);
     expect(received).toHaveLength(1);
   });
 
   it('the JSON of a PUT that takes JSON, as JSON', async () => {
-    respond = (_req, res) => json(res, 200, { position: null });
+    respond = () => json(200, { position: null });
     const body = JSON.stringify({ sceneId: 'p1', actionIndex: 0 });
     const response = await browser('/courses/c1/progress', {
       method: 'PUT',
@@ -351,14 +341,13 @@ describe('what comes back', () => {
     const minted = /^anonymous_id=([^;]+)/.exec(cookieOf(fresh)!)![1]!;
     expect(minted).not.toBe(BROWSER_ID);
     expect(principalOf(received.at(-1)!).ownerId).toBe(`anon:${minted}`);
-    respond = (_req, res) => json(res, 500, { error: { code: 'INTERNAL_ERROR', message: 'x' } });
+    respond = () => json(500, { error: { code: 'INTERNAL_ERROR', message: 'x' } });
     expect(cookieOf(await browser('/generations'))).toContain(BROWSER_ID);
   });
 
   it('a host’s refusal as it was made, with its headers', async () => {
-    respond = (_req, res) =>
+    respond = () =>
       json(
-        res,
         402,
         { error: { code: 'HOST_REFUSED', message: 'Out of credit' } },
         { 'set-cookie': ['a=1; Path=/', 'b=2; Path=/'], 'x-topup': '/billing', 'retry-after': '9' },
@@ -372,8 +361,6 @@ describe('what comes back', () => {
     expect(response.headers.getSetCookie()).toEqual(
       expect.arrayContaining(['a=1; Path=/', 'b=2; Path=/']),
     );
-    // Not the service key, whatever the Runtime says.
-    expect(JSON.stringify([...response.headers])).not.toContain(SERVICE_KEY);
   });
 
   it.each([
@@ -384,54 +371,14 @@ describe('what comes back', () => {
     ['an export', '/courses/course-1/exports'],
   ])('a host’s 401 for %s, with the cookies that renew the sign-in', async (_name, path) => {
     const error = { code: 'SIGN_IN_AGAIN', message: 'Your session ended' };
-    respond = (_req, res) =>
-      json(res, 401, { error }, { 'set-cookie': ['host_session=; Path=/; Max-Age=0', 'b=2'] });
+    respond = () =>
+      json(401, { error }, { 'set-cookie': ['host_session=; Path=/; Max-Age=0', 'b=2'] });
     const response = await command(path);
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error });
     expect(response.headers.getSetCookie()).toEqual(
       expect.arrayContaining(['host_session=; Path=/; Max-Age=0', 'b=2']),
     );
-  });
-
-  it('503 while the Runtime is away or refuses the key, and its answers again after that', async () => {
-    const unavailable = { error: { code: 'RUNTIME_UNAVAILABLE', message: expect.any(String) } };
-    const previous = port;
-    await stop();
-    const away = await browser('/generations');
-    expect(away.status).toBe(503);
-    expect(away.headers.get('retry-after')).toBe('5');
-    expect(await away.json()).toEqual(unavailable);
-
-    await listen(previous);
-    // The Runtime's own refusal, and that of a proxy in front of it.
-    for (const refuse of [
-      (res: ServerResponse) =>
-        json(
-          res,
-          401,
-          { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } },
-          { 'www-authenticate': 'Bearer' },
-        ),
-      (res: ServerResponse) => {
-        res.writeHead(401, { 'www-authenticate': 'Basic', 'content-type': 'text/html' });
-        res.end('<p>Log in</p>');
-      },
-    ]) {
-      respond = (_req, res) => refuse(res);
-      for (const send of [
-        () => browser('/generations'),
-        () => command(`/generations/${RUN}/retry`),
-      ]) {
-        const refused = await send();
-        expect(refused.status).toBe(503);
-        expect(refused.headers.get('www-authenticate')).toBeNull();
-        expect(await refused.json()).toEqual(unavailable);
-      }
-    }
-
-    respond = (_req, res) => json(res, 200, { generations: [] });
-    expect((await browser('/generations')).status).toBe(200);
   });
 
   it('a 401 of the operation itself, such as an account that has to sign in', async () => {
@@ -441,7 +388,7 @@ describe('what comes back', () => {
       reason: 'not-connected',
       messageKey: 'settings.chatgptPlan.connectInSettings',
     };
-    respond = (_req, res) => json(res, 401, { error });
+    respond = () => json(401, { error });
     const response = await browser('/plans/chatgpt-plan/models');
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error });
@@ -462,27 +409,21 @@ describe('what comes back', () => {
     expect((await browser('/generations', linked)).status).toBe(200);
   });
 
-  it('nothing from another address the Runtime redirects to', async () => {
-    respond = (_req, res) => {
-      res.writeHead(307, { location: `http://127.0.0.1:${port}/elsewhere` });
-      res.end();
-    };
-    expect((await browser('/generations')).status).toBe(503);
-    expect(received).toHaveLength(1);
-  });
-
   it('a file as it arrives, with the headers it was given', async () => {
-    let upstream!: ServerResponse;
-    respond = (_req, res) => {
-      upstream = res;
-      res.writeHead(200, {
-        'content-type': 'application/octet-stream',
-        'content-disposition': 'attachment; filename="a.pdf"',
-        'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff',
+    let upstream!: ReadableStreamDefaultController<Uint8Array>;
+    const file = new ReadableStream<Uint8Array>({
+      start: (controller) => void (upstream = controller),
+    });
+    upstream.enqueue(new Uint8Array([0, 255]));
+    respond = () =>
+      new Response(file, {
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment; filename="a.pdf"',
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+        },
       });
-      res.write(new Uint8Array([0, 255]));
-    };
     const response = await browser('/materials/m1/content');
     expect(Object.fromEntries(response.headers)).toMatchObject({
       'content-type': 'application/octet-stream',
@@ -493,29 +434,31 @@ describe('what comes back', () => {
     const reader = response.body!.getReader();
     // Before the Runtime has sent the rest: nothing collects the file on the way.
     expect(Buffer.from((await reader.read()).value!)).toEqual(Buffer.from([0, 255]));
-    upstream.end(new Uint8Array([7]));
+    upstream.enqueue(new Uint8Array([7]));
+    upstream.close();
     expect(Buffer.from((await reader.read()).value!)).toEqual(Buffer.from([7]));
     expect((await reader.read()).done).toBe(true);
   });
 
   it('a stream frame by frame, until the browser leaves', async () => {
-    let upstream!: ServerResponse;
-    const closed = new Promise<void>((resolve) => {
-      respond = (_req, res) => {
-        upstream = res;
-        res.once('close', resolve);
-        res.writeHead(200, {
+    let upstream!: ReadableStreamDefaultController<Uint8Array>;
+    const closed = vi.fn();
+    const send = (frame: string) => upstream.enqueue(new TextEncoder().encode(frame));
+    const events = new ReadableStream<Uint8Array>({
+      start: (controller) => void (upstream = controller),
+      cancel: closed,
+    });
+    send('id: 1\nevent: a\ndata: {}\n\n');
+    respond = () =>
+      new Response(events, {
+        headers: {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache, no-transform',
           'x-accel-buffering': 'no',
-        });
-        res.write('id: 1\nevent: a\ndata: {}\n\n');
-      };
-    });
-    const leave = new AbortController();
+        },
+      });
     const response = await browser(`/generations/${RUN}/events`, {
       headers: { accept: 'text/event-stream', 'last-event-id': '41' },
-      signal: leave.signal,
     });
     expect(received[0]!.headers['last-event-id']).toBe('41');
     expect(response.headers.get('content-type')).toContain('text/event-stream');
@@ -525,10 +468,10 @@ describe('what comes back', () => {
     const next = async () => new TextDecoder().decode((await reader.read()).value);
     // Each frame arrives while the stream is open, not when it ends.
     expect(await next()).toContain('id: 1');
-    upstream.write('id: 2\nevent: b\ndata: {}\n\n');
+    send('id: 2\nevent: b\ndata: {}\n\n');
     expect(await next()).toContain('id: 2');
-    leave.abort();
-    await closed;
+    await reader.cancel();
+    expect(closed).toHaveBeenCalledOnce();
   });
 });
 
@@ -538,11 +481,11 @@ it('answers the generated SDK as the Runtime does', async () => {
     fetch: (url, init) => {
       const request = new Request(new URL(String(url), 'http://web.example'), init);
       request.headers.set('cookie', cookie);
-      return init?.method === 'POST' ? POST(request) : GET(request);
+      return answerBrowserRequest(request, call);
     },
   });
   expect(await client.listGenerations()).toEqual({ generations: [] });
-  respond = (_req, res) => json(res, 409, { error: { code: 'RUN_STATE_CONFLICT', message: 'No' } });
+  respond = () => json(409, { error: { code: 'RUN_STATE_CONFLICT', message: 'No' } });
   const error = await client.cancelGeneration({ id: RUN, idempotencyKey: 'k' }).catch((e) => e);
   expect(error).toBeInstanceOf(RuntimeApiError);
   expect(error).toMatchObject({ status: 409, code: 'RUN_STATE_CONFLICT', message: 'No' });

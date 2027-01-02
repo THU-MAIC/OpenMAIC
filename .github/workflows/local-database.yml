@@ -9,6 +9,8 @@ on:
     paths:
       - 'launcher/**'
       - 'runtime/bundle.mjs'
+      - 'runtime/web-app.ts'
+      - 'vite.config.ts'
       - 'scripts/build-runtime.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'launcher/**'
       - 'runtime/bundle.mjs'
+      - 'runtime/web-app.ts'
+      - 'vite.config.ts'
       - 'scripts/build-runtime.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'

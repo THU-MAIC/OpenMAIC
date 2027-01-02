@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { CompletedPlanSignIn, ErrorBody } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 
-import { callRuntime, RuntimeUnavailableError } from './forward';
+import { jsonBody, type CallRuntime } from './forward';
 
 const log = createLogger('RuntimeForward');
 
@@ -25,9 +25,10 @@ export type PlanCallbackResult =
 export async function finishPlanSignIn(
   plan: string,
   request: Request,
+  call: CallRuntime,
 ): Promise<PlanCallbackResult> {
   try {
-    const answer = await callRuntime({
+    const answer = await call({
       operationId: 'completePlanSignIn',
       // Nobody: the page may have been left at another host name, whose cookies
       // are not here. The `state` in the address says whose sign-in it is.
@@ -38,15 +39,13 @@ export async function finishPlanSignIn(
         assurance: 'minted',
       },
       input: { plan },
-      body: JSON.stringify({ address: request.url }),
+      readBytes: jsonBody({ address: request.url }),
     });
     if (answer.ok) return (await answer.json()) as CompletedPlanSignIn;
     const { error } = (await answer.json()) as ErrorBody;
     log.warn(`A plan sign-in could not be finished: HTTP ${answer.status} ${error.code}`);
     return { reason: error.reason, code: error.code };
   } catch (error) {
-    // The forwarder has said so already.
-    if (error instanceof RuntimeUnavailableError) return { code: 'RUNTIME_UNAVAILABLE' };
     log.error('A plan sign-in callback failed:', error);
     return {};
   }

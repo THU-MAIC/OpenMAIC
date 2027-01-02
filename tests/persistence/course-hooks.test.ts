@@ -77,7 +77,7 @@ describe('course hooks', () => {
     saveCourseAs({ cookie: `anonymous_id=${COOKIE}` }, courseDocument(id));
 
   async function createCourse(): Promise<Response> {
-    const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
+    const { startTestRuntime, v1 } = await import('../helpers/runtime');
     // Started on first use, after the hooks are configured.
     runtime ??= await startTestRuntime();
     return v1('POST', '/courses', { cookie: `anonymous_id=${COOKIE}` }, { name: 'New course' });

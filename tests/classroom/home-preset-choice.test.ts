@@ -4,7 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ClassicHomePage as HomePage } from '@/app/classic-home';
+import { ClassicHomePage as HomePage } from '@/web/pages/classic-home';
 import { selectedRunAgents } from '@/lib/generation-run-client/start';
 import { I18nProvider } from '@/lib/hooks/use-i18n';
 import { useRestorePresetAgentChoice } from '@/lib/hooks/use-restore-preset-agent-choice';
@@ -12,11 +12,13 @@ import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { useSettingsStore } from '@/lib/store/settings';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+  };
+});
 vi.mock('@/lib/adaptive/adaptive-provider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/adaptive/adaptive-provider')>()),
   useMobileLayout: () => true,

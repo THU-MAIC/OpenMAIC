@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **One process instead of two**: Next.js is gone. `vite build` writes the web app to `dist/web/`, and the Runtime serves it together with the API and the workers. `pnpm dev`, `pnpm build`, `pnpm start` and `docker compose up` stay the same; rebuild after upgrading.
+  - The Docker image runs `node runtime/run.mjs`. Replace `node launcher/standalone.mjs` in custom commands. On SIGTERM the process exits with 143 once it has shut down.
+  - `OPENMAIC_RUNTIME_URL` is no longer read. To run the workers separately, use `OPENMAIC_RUNTIME_ROLE=api` and `OPENMAIC_RUNTIME_ROLE=worker`. The Compose profile and service `runtime` are now `worker`.
+  - `pnpm start` on every address (the default) writes no connection file and refuses `OPENMAIC_RUNTIME_SERVICE_KEY`. Use `pnpm start -H 127.0.0.1` where the `openmaic` command has to reach it.
+  - One process has one connection pool: `OPENMAIC_RUNTIME_PG_POOL_MAX`, or else `PG_POOL_MAX`.
+- **Host extensions**: `host/next.ts` is replaced by `host/vite.ts` (`extendViteConfig`). In `host/web.tsx`, `metadata` and `viewport` are replaced by `renderHtmlHead()` in `host/server.ts`; `extraRoutes`, `ClassroomWrapper` and `resolveHomeMode` are new, and so is `renderBootstrap()` for values of your own in `useBootstrap()`. `registerHost()` runs once, with the role `standalone`, `api` or `worker` ([`host/README.md`](host/README.md)).
+
 ## [1.8.1] - 2027-01-01
 
 1.8.1 enables **direct page authoring by default** in the workbench agent (backed by inline interactive JS syntax pre-checks and proper output-limit resolution for custom and aliased models), rebuilds **Settings into a streamlined three-tab layout**, and delivers broad **classroom, player, export, and reliability upgrades** across the app, render service, and `@openmaic/*` packages.

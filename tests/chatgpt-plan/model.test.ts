@@ -36,7 +36,6 @@ vi.mock('@/lib/server/chatgpt-plan/session', () => ({
   chatGPTPlanAccessToken: (rejected?: string) => accessToken(rejected),
 }));
 
-import { NextRequest } from 'next/server';
 import en from '@/lib/i18n/locales/en-US.json';
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { withRouteRetry } from '@/lib/server/generation/run/retry';
@@ -684,9 +683,9 @@ describe('ChatGPT plan models', () => {
           : entry !== 'classroom'
             ? await check('chatgpt-plan', 'chat', 'plan-model')
             : await (
-                await import('@/app/api/chat/pi/route')
+                await import('@/runtime/routes/chat-pi')
               ).POST(
-                new NextRequest('http://localhost/api/test', {
+                new Request('http://localhost/api/test', {
                   method: 'POST',
                   headers: { 'content-type': 'application/json' },
                   body: JSON.stringify({

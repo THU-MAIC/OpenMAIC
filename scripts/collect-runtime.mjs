@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Copy what `node runtime/run.mjs` needs into a directory, for an installation
- * without the sources and the development dependencies:
- * `node scripts/collect-runtime.mjs <directory>`, after `pnpm build`. The Docker
- * image adds it to Next's standalone output, which has most of the packages.
+ * Copy what `node runtime/run.mjs` needs, the web app included, into a new
+ * directory, for an installation without the sources and the development
+ * dependencies: `node scripts/collect-runtime.mjs <directory>`, after
+ * `pnpm build`. The Docker image is made of it.
  */
 import {
   cp,
+  glob,
   lstat,
   mkdir,
   readdir,
@@ -16,30 +17,35 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { nodeFileTrace } from '@vercel/nft';
 
 import { BUNDLES, ROOT } from '../runtime/bundle.mjs';
 import { EXTERNAL_PACKAGES } from './build-runtime.mjs';
-
-// The tracer that finds the files of Next's standalone output.
-const { nodeFileTrace } = createRequire(import.meta.url)('next/dist/compiled/@vercel/nft');
 
 /** Read from the project directory while the Runtime runs. */
 const READ_AT_RUN_TIME = [
   'package.json',
   'runtime/run.mjs',
   'runtime/bundle.mjs',
-  'launcher/standalone.mjs',
-  'launcher/start.mjs',
-  'launcher/processes.mjs',
-  'launcher/lifetime.mjs',
-  'launcher/settings.mjs',
+  // The external generation package resolves Markdown relative to its own
+  // modules. The file names depend on the prompt and are invisible to the trace.
+  'packages/@openmaic/generation/templates',
+  'packages/@openmaic/generation/snippets',
+  'packages/@openmaic/generation/prompts-pbl',
   'lib/prompts',
   'lib/pbl/v2/prompts',
   'lib/document/local-parser/dist',
   'skills',
+  // Read by the server too: the libraries of interactive pages, the offline
+  // player and the ComfyUI workflows. The browser's copy is in the web app.
+  'public',
+  'dist/web',
 ];
+
+/** sharp's libraries, which the system loads: the trace does not see them. */
+const NATIVE_LIBRARIES = 'node_modules/.pnpm/@img+sharp-*/node_modules/@img/sharp-*/lib/**';
 
 const destination = process.argv[2];
 if (!destination) throw new Error('Usage: node scripts/collect-runtime.mjs <directory>');
@@ -66,7 +72,13 @@ const { fileList: traced } = await nodeFileTrace([entry, ...chunks], {
   conditions: ['node', 'import'],
 });
 await rm(entry);
-const fileList = [...traced].filter((file) => !file.startsWith(path.join('dist', 'runtime')));
+const native = await Array.fromAsync(glob(NATIVE_LIBRARIES, { cwd: ROOT, withFileTypes: true }));
+const fileList = new Set([
+  ...[...traced].filter((file) => !file.startsWith(path.join('dist', 'runtime'))),
+  ...native
+    .filter((file) => file.isFile())
+    .map((file) => path.relative(ROOT, path.join(file.parentPath, file.name))),
+]);
 for (const file of fileList) {
   const from = path.join(ROOT, file);
   const to = path.join(destination, file);
@@ -75,4 +87,4 @@ for (const file of fileList) {
   if (!(await lstat(from)).isSymbolicLink()) await cp(from, to);
   else if (!(await lstat(to).catch(() => null))) await symlink(await readlink(from), to);
 }
-console.log(`Copied the Runtime and ${fileList.length} files of its packages to ${destination}`);
+console.log(`Copied the Runtime and ${fileList.size} files of its packages to ${destination}`);

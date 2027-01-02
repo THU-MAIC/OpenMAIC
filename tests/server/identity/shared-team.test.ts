@@ -1,8 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
-import { proxy } from '@/proxy';
+import { throughGate } from '../../helpers/browser';
 import { OWNER_ROLES } from '@/lib/server/identity';
 import {
   resetOwnerAuthenticationForTests,
@@ -20,10 +19,10 @@ function tokenFor(timestamp: number): string {
 }
 
 /** An owner-scoped API request carrying (or not) the access cookie. */
-function stageRequest(cookieValue?: string): NextRequest {
+function stageRequest(cookieValue?: string): Request {
   const headers = new Headers();
   if (cookieValue !== undefined) headers.set('cookie', `openmaic_access=${cookieValue}`);
-  return new NextRequest('http://localhost/api/stages/abc', { method: 'GET', headers });
+  return new Request('http://localhost/api/stages/abc', { method: 'GET', headers });
 }
 
 /**
@@ -122,7 +121,7 @@ describe('the access-code gate in front of the shared owner', () => {
   it('refuses an unauthenticated request before owner resolution is reached', async () => {
     configure('team-alpha');
 
-    const response = await proxy(stageRequest());
+    const response = await throughGate(stageRequest());
 
     expect(response.status).toBe(401);
   });
@@ -131,7 +130,7 @@ describe('the access-code gate in front of the shared owner', () => {
     configure('team-alpha');
     const request = stageRequest(tokenFor(Date.now()));
 
-    expect((await proxy(request)).status).toBe(200);
+    expect((await throughGate(request)).status).toBe(200);
 
     const outcome = await resolveRequestOwner(request);
     expect(outcome).toMatchObject({ ok: true, principal: { ownerId: 'team-alpha' } });

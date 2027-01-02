@@ -519,7 +519,7 @@ describe('client boundary', () => {
   }
 
   it('keeps the generation run hooks out of client modules', () => {
-    const modules = ['app', 'components', 'lib'].flatMap((dir) => clientModules(join(ROOT, dir)));
+    const modules = ['web', 'components', 'lib'].flatMap((dir) => clientModules(join(ROOT, dir)));
     expect(modules.length).toBeGreaterThan(10);
     const offenders = modules
       .filter((path) =>

@@ -82,7 +82,7 @@ function limits(): Limits {
   };
 }
 
-// On globalThis: Next bundles this module more than once in one process.
+// On globalThis: one for the process, whichever copy of this module asks.
 const QUEUE_KEY = Symbol.for('openmaic.local-parser.queue');
 interface Queue {
   running: number;

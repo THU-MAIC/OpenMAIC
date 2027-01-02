@@ -1,37 +1,50 @@
 # Launcher
 
-`pnpm dev`, `pnpm start` and the Docker image start two processes: the Runtime
-(`runtime/run.mjs`) and the web server.
+`pnpm start` runs one process, the Runtime, which serves the built website as well
+(`runtime/web-app.ts`). `pnpm dev` runs two: the Runtime, and Vite's development
+server in front of it. The Docker image needs no launcher: it runs `runtime/run.mjs`.
 
 | File | |
 | --- | --- |
-| `next.mjs` | `pnpm dev` and `pnpm start` |
-| `standalone.mjs` | The Docker image's command |
-| `start.mjs` | Starts both with a configured database |
-| `supervisor.ts` | Starts both, and more, with the local database (the rest of this page) |
+| `app.mjs` | `pnpm dev` and `pnpm start` |
+| `settings.mjs` | Reads the `.env` files, for the build and both commands |
+| `start.mjs` | `pnpm dev` with a configured database |
+| `development.ts` | What Vite's development server asks the Runtime for, and which files it never serves |
+| `supervisor.ts` | Both commands with the local database (the rest of this page) |
 | `processes.mjs`, `lifetime.mjs` | What the two share: starting processes, and stopping them together |
 
-With a configured database (`start.mjs`):
+In development Vite serves the sources and passes `/api/*`, `/auth/callback` and
+`/oauth/{plan}/callback` on to the Runtime, streams and uploads as they arrive
+(`vite.config.ts`). It asks the Runtime for every page too, so a host's `proxy.ts`
+and `renderHtmlHead()` work as in production, and adds its own scripts to the answer.
+It never serves `openmaic.yml`, `.env` files, `data/` or `logs/`; the rest of the
+checkout can be read by whoever reaches the port. Hot reloads do not reach the Runtime: restart `pnpm dev` after a
+change to what it runs, `host/server.ts` and `host/proxy.ts` included.
 
-- The Runtime starts first and reports its address. The web server then gets that
-  and a service key that is made up at every start and kept in memory. So a page is
+`pnpm start` listens on every address, on `PORT` or 3000. There it writes no
+connection file, so the `openmaic` command does not find it: use `-H 127.0.0.1`
+where only this computer needs it.
+
+`pnpm dev` with a configured database (`start.mjs`):
+
+- The Runtime starts first, on the port after the website's, or on
+  `OPENMAIC_RUNTIME_PORT`, and reports its address. Vite then gets that. So a page is
   never served before the Runtime answers.
 - When one of them ends by itself, the other is shut down and the launcher exits
-  with 1. It restarts nothing: Docker, a process manager or the user does.
+  with 1. It restarts nothing.
 - SIGINT, SIGTERM or SIGHUP stops both at the same time and exits with 0. The
   launcher disconnects from its processes, which start their ordinary shutdown on
   that, also on Windows. Each limits its own shutdown
   (`lib/server/instrumentation-node.ts`); the launcher adds no limit.
 - When the launcher itself is killed, both stop too. On macOS and Linux they still
   shut down in the ordinary way; Windows ends them at once.
-- With `OPENMAIC_RUNTIME_URL` set, the web server runs alone, in the launcher's
-  process.
 
 # Local database contract
 
 `pnpm dev`, `pnpm start` and `openmaic serve` use this path when no `DATABASE_URL`
 is set and nothing marks a deployment: a container, an identity mode other than
-single user, an `ACCESS_CODE` or a separate Runtime. A `DATABASE_URL` in the
+single user, an `ACCESS_CODE` or a setting of a separate Runtime
+(`OPENMAIC_RUNTIME_HOST`, `_PORT`, `_PUBLIC`, `_ROLE` or `_SERVICE_KEY`). A `DATABASE_URL` in the
 environment never loads it.
 
 The PostgreSQL programs come from the `@openmaic/pg16-<platform>-<arch>` package,
@@ -56,11 +69,11 @@ OPENMAIC_TEST_PG_BIN=/absolute/path/to/bin pnpm exec vitest run --maxWorkers=2 \
   tests/launcher/checkpoints.pg.test.ts
 ```
 
-The selection test exercises both adapters in a temporary checkout, including a
-production build. The supervisor test forks `tests/launcher/supervise.ts`. A temporary Next
-project inside the checkout serves the application's capabilities route, so
-the test exercises an actual dev server and its separate worker without using
-the checkout's data or build directory. It needs write access to the checkout.
+The selection test exercises both adapters in a temporary checkout, with a page in
+place of a production build. The supervisor test forks `tests/launcher/supervise.ts`. A
+temporary site inside the checkout is served by an actual Vite server in front of the
+actual Runtime, without using the checkout's data or build directory. It needs write
+access to the checkout.
 
 `tests/launcher/first-start.mjs` runs `pnpm dev` with the bundled database.
 `.github/workflows/local-database.yml` runs it on every supported platform.
@@ -77,9 +90,9 @@ the checkout's data or build directory. It needs write access to the checkout.
   record blocks startup. Use compatible code or restore a cold backup into a new
   home. Inspect partial nontransactional changes before retrying.
 - The standalone Runtime starts configured workers before listening. Its local
-  token must authenticate on loopback. Next must then forward capabilities as
-  the same owner using its service key. Only the ready callback announces a URL.
-- Stop Next, which gives requests that are still open one second, drain the
+  token must authenticate on loopback, and the website's address must then answer
+  capabilities as the same owner. Only the ready callback announces a URL.
+- Stop the preview gateway and Vite, drain the
   Runtime, check that every tracked process has exited, then stop PostgreSQL. On
   management pipe loss each child initiates its own shutdown. PostgreSQL can
   survive a manager crash. Recovery verifies its identity and checks for other
@@ -107,6 +120,5 @@ Learner code runs only in that sandbox, never on this machine.
   renewal accepts both. When `OPENMAIC_APP_ORIGIN` names another host, it accepts
   only that origin.
 
-The preload relies on Node 24's server-listen diagnostics and the Next dev
-worker's IPC channel. Recheck both dev and production startup when upgrading
-Node or Next. Opening a browser remains outside this module.
+The preload (`lifetime.mjs`) relies on Node 24's server-listen diagnostics. Recheck both
+commands when upgrading Node or Vite. Opening a browser remains outside this module.

@@ -1,4 +1,5 @@
 import { cookiesAreSecure } from '@/lib/server/cookie-secure';
+import { getCurrentRequestHeaders } from '@/lib/server/http';
 
 import type {
   OwnerAuthMethod,
@@ -41,7 +42,7 @@ export const ANONYMOUS_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ANONYMOUS_OWNER_PREFIX = 'anon:';
 
-/** A fresh anonymous cookie value: a random UUID v4 (Web Crypto, so Edge-safe). */
+/** A fresh anonymous cookie value: a random UUID v4. */
 function mintAnonymousId(): string {
   return globalThis.crypto.randomUUID();
 }
@@ -63,7 +64,7 @@ function readCookie(headers: Headers, name: string): string | undefined {
 
 /**
  * Whether the anonymous owner cookie carries `Secure` (see `cookiesAreSecure`).
- * Shared by the route and Server Action paths so both entry points agree.
+ * Shared by the header that sets it and the one that clears it.
  */
 export function anonymousCookieSecure(): boolean {
   return cookiesAreSecure();
@@ -167,7 +168,7 @@ function anonymousPrincipal(uuid: string, assurance: 'unverified-legacy' | 'mint
  * id is minted and returned with the `Set-Cookie` that persists it. Either
  * way the caller attaches it to every response; a response that also clears
  * the cookie (a claim, a retired owner) drops the renewal
- * (`./set-cookie.ts`). Page responses never renew (the proxy leaves a
+ * (`./set-cookie.ts`). Page responses never renew (the gate leaves a
  * valid cookie alone), so pages stay cacheable.
  */
 function authenticateAnonymousRequest(req: OwnerAuthRequest): OwnerAuthMethodResult {
@@ -187,43 +188,22 @@ function authenticateAnonymousRequest(req: OwnerAuthRequest): OwnerAuthMethodRes
   };
 }
 
-/** {@link anonymousCookieHeader}'s attributes, for `next/headers`. */
-function anonymousCookieOptions() {
-  return {
-    httpOnly: true,
-    sameSite: 'lax' as const,
-    path: '/',
-    maxAge: ANONYMOUS_COOKIE_MAX_AGE_SECONDS,
-    secure: anonymousCookieSecure(),
-  };
-}
-
 /**
- * The Server Action counterpart. A Server Action has no `Request`, so the same
- * cookie is read and, when needed, minted through `next/headers` with the same
- * attributes as {@link anonymousCookieHeader}. A valid cookie is renewed the
- * same way; the renewal is best-effort, since `next/headers` refuses writes
- * outside a Server Action or route handler (a render), where the identity
- * still resolves.
+ * The Server Action counterpart. A Server Action has no `Request`, so the
+ * cookie is read from the headers of the current one. It has no response
+ * either: nothing is renewed, and an owner minted here would be lost with its
+ * cookie. A page request has established one before (`./navigation.ts`).
  */
 async function authenticateAnonymousContext(): Promise<OwnerAuthMethodResult> {
-  const { cookies } = await import('next/headers');
-  const cookieStore = await cookies();
-  const existing = cookieStore.get(ANONYMOUS_COOKIE)?.value;
-  if (existing && UUID_V4.test(existing)) {
-    try {
-      cookieStore.set(ANONYMOUS_COOKIE, existing, anonymousCookieOptions());
-    } catch {
-      // Not writable here: nothing to renew, the cookie keeps its lifetime.
-    }
-    return {
-      status: 'authenticated',
-      principal: anonymousPrincipal(existing, 'unverified-legacy'),
-    };
+  const headers = getCurrentRequestHeaders();
+  const existing = headers && readCookie(headers, ANONYMOUS_COOKIE);
+  if (!existing || !UUID_V4.test(existing)) {
+    throw new Error('A Server Action needs a request that carries the anonymous owner cookie');
   }
-  const minted = mintAnonymousId();
-  cookieStore.set(ANONYMOUS_COOKIE, minted, anonymousCookieOptions());
-  return { status: 'authenticated', principal: anonymousPrincipal(minted, 'minted') };
+  return {
+    status: 'authenticated',
+    principal: anonymousPrincipal(existing, 'unverified-legacy'),
+  };
 }
 
 /**

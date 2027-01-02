@@ -21,10 +21,15 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
 vi.mock('@/lib/hooks/use-theme', () => ({
   useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+    Link: ({ to, ...props }: { to: string }) => createElement('a', { href: to, ...props }),
+    useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  };
+});
 vi.mock('@/lib/export/export-course', () => ({
   exportCourse: vi.fn(),
   resumeExports: vi.fn(),

@@ -26,11 +26,7 @@ import {
   saveCurrent,
 } from '../runtime/bundle.mjs';
 
-/**
- * Packages loaded from node_modules instead. A test in
- * `tests/kernel/build/runtime-build.test.ts` keeps this in step with
- * `serverExternalPackages` in next.config.ts.
- */
+/** Packages loaded from node_modules instead. */
 export const EXTERNAL_PACKAGES = [
   // Native, or they load a file or module chosen at run time.
   'sharp',
@@ -52,7 +48,7 @@ const SETTINGS = ['package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'scripts/bu
 /** A build that is this old and unused can go; a younger one may be about to be started. */
 const KEEP_MS = 10 * 60_000;
 
-/** `server-only` throws outside of Next's server graph; the Runtime is a server. */
+/** `server-only` throws wherever a bundler does not say otherwise; the Runtime is a server. */
 const serverOnly = {
   name: 'server-only',
   setup(builder) {
@@ -70,7 +66,7 @@ const WORKER_FILE = /new Worker\(\s*join\(process\.cwd\(\), '([^']+\.mjs)'\)/g;
 /**
  * Reads this repository's files: notes in `read` what each was at that moment,
  * and points `new Worker(join(process.cwd(), '<file>.mjs'))` at the bundled
- * worker, as Turbopack does.
+ * worker.
  */
 function sources(read, workers) {
   return {

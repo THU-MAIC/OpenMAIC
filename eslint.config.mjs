@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from 'eslint/config';
-import nextVitals from 'eslint-config-next/core-web-vitals';
-import nextTs from 'eslint-config-next/typescript';
+import reactHooks from 'eslint-plugin-react-hooks';
+import reactRefresh from 'eslint-plugin-react-refresh';
+import tseslint from 'typescript-eslint';
 
 // The AI SDK must be reached only through callLLM / streamLLM in lib/ai/llm.ts
 // (#1003). Static and namespace imports are handled by
@@ -24,15 +25,19 @@ const AI_SDK_DYNAMIC_IMPORT_BAN = [
 ];
 
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
-  // Override default ignores of eslint-config-next.
+  tseslint.configs.recommended,
+  reactHooks.configs.flat.recommended,
+  {
+    // A page module that also exports something else is loaded again as a whole after a change.
+    files: ['web/**/*.tsx'],
+    extends: [reactRefresh.configs.vite],
+    rules: {
+      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+    },
+  },
   globalIgnores([
-    // Default ignores of eslint-config-next:
-    '.next/**',
     'out/**',
     'build/**',
-    'next-env.d.ts',
     // Third-party / vendored packages (not our code):
     'packages/docs/**',
     'packages/@openmaic/exporter/src/vendor/**',
@@ -46,7 +51,7 @@ const eslintConfig = defineConfig([
     'public/vendor/**',
     // The bundled parser process, built by build-local-parser.mjs:
     'lib/document/local-parser/dist/**',
-    // The build of the Runtime (scripts/build-runtime.mjs).
+    // The builds of the Runtime (scripts/build-runtime.mjs) and of the web app (vite.config.ts).
     'dist/**',
     // Monaco's installed browser distribution, copied by prepare-code-editor.mjs.
     'public/code-editor/**',
@@ -63,9 +68,6 @@ const eslintConfig = defineConfig([
   ]),
   {
     rules: {
-      // Dynamic AI-generated image URLs from various providers are incompatible
-      // with next/image (requires known dimensions and whitelisted domains).
-      '@next/next/no-img-element': 'off',
       // Allow unused vars/args prefixed with _ (common convention for intentionally
       // unused destructured values, callback params, etc.)
       '@typescript-eslint/no-unused-vars': [
@@ -595,14 +597,14 @@ const eslintConfig = defineConfig([
   //     carry the restricted name
   //   - `require('ai')`                    → the repo-wide
   //     `@typescript-eslint/no-require-imports` (inherited from
-  //     eslint-config-next/typescript) already forbids require() anywhere
+  //     typescript-eslint) already forbids require() anywhere
   //   - `await import('ai')`               → the no-restricted-syntax block below
   // An `eslint-disable` comment defeats any of them, which is the point: the
   // bypass has to be written down where a reviewer sees it.
   //
   // Scope is every linted source extension, matching the module-boundary blocks
   // above — NOT just ts/tsx. An earlier revision guarded only ts/tsx, which left
-  // `app/api/route.js` and `scripts/*.mjs` free to import the SDK; review caught
+  // `runtime/routes/*.js` and `scripts/*.mjs` free to import the SDK; review caught
   // it. tests/lint-llm-entry-guard.test.ts pins the whole matrix so the scope
   // cannot quietly narrow again.
   {

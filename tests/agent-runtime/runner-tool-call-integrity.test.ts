@@ -157,6 +157,7 @@ import {
   setDefaultRunnerToolObserverFactory,
   startAgentRunner,
 } from '@/lib/server/agent-runtime/runner';
+import { wakeAgentRunner } from '@/lib/server/agent-runtime/runner-wakeup';
 import type { RunnerToolObserverFactory } from '@/lib/server/agent-runtime/runner';
 
 const SESSION_ID = 'session-1';
@@ -1361,6 +1362,32 @@ describe('shutdown drain', () => {
       mocks.openEntryStorage.mockReset();
     }
   });
+});
+
+it('scans immediately on a wake and coalesces wakes during an in-flight claim', async () => {
+  vi.useFakeTimers();
+  const pending = Promise.withResolvers<null>();
+  const claimNextSession = vi.fn(async () => null).mockReturnValueOnce(pending.promise);
+  mocks.getAgentSessionStore.mockResolvedValue({ heartbeatWorker: vi.fn(), claimNextSession });
+  const runner = startAgentRunner();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    wakeAgentRunner();
+    wakeAgentRunner();
+    expect(claimNextSession).toHaveBeenCalledOnce();
+    pending.resolve(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claimNextSession).toHaveBeenCalledTimes(2);
+    wakeAgentRunner();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claimNextSession).toHaveBeenCalledTimes(3);
+  } finally {
+    pending.resolve(null);
+    await runner.stop();
+  }
+  wakeAgentRunner();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(claimNextSession).toHaveBeenCalledTimes(3);
 });
 
 describe('runtime schema incompatibility', () => {

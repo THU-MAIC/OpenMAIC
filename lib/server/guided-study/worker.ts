@@ -1,4 +1,6 @@
 import 'server-only';
+import { isStudyWorker } from '@/lib/server/runtime/study-work';
+import { subscribeAgentEventWakeup } from '@/lib/server/agent-runtime/event-notify-bus';
 
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
@@ -177,32 +179,60 @@ export function wakeTeaching(ownerId: string, id: string) {
   });
 }
 
-export async function recoverTeaching() {
+const MAX_CONCURRENT_STUDIES = 8;
+
+export async function recoverTeaching(limit = MAX_CONCURRENT_STUDIES, launch = wakeTeaching) {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
-  const next = await listPendingGuidedStudies(pool, 8);
-  await Promise.all(next.map(({ ownerId, id }) => wakeTeaching(ownerId, id)));
+  const next = await listPendingGuidedStudies(pool, limit);
+  await Promise.all(next.map(({ ownerId, id }) => launch(ownerId, id)));
   await releaseDeletedStudyFiles(pool);
 }
 
 /** Normal commands wake the worker after commit. This pass covers lost wakes
  * and expired attempts, including when all clients have disconnected. */
-export function startGuidedRecovery() {
+export function startGuidedRecovery(run = wakeTeaching) {
   if (!process.env.DATABASE_URL) return;
   let pending: Promise<void> | undefined;
+  let requested = false;
+  let stopped = false;
+  const running = new Set<string>();
   const pass = () => {
-    pending ??= recoverTeaching()
+    if (stopped) return;
+    const available = MAX_CONCURRENT_STUDIES - running.size;
+    if (pending || !available) {
+      requested = true;
+      return;
+    }
+    requested = false;
+    // Only serialize scans. Each study claims its own revision before calling the model.
+    pending = recoverTeaching(available, async (ownerId, id) => {
+      if (stopped || running.has(id)) return;
+      running.add(id);
+      if (running.size === MAX_CONCURRENT_STUDIES) requested = true;
+      void run(ownerId, id).finally(() => {
+        running.delete(id);
+        if (requested) pass();
+      });
+    })
       .catch(() => {
         console.warn('[project-study] Pending work scan unavailable.');
       })
       .finally(() => {
         pending = undefined;
+        if (requested) pass();
       });
   };
+  const unsubscribe = isStudyWorker()
+    ? subscribeAgentEventWakeup({ kind: 'guided-teaching' }, pass)
+    : undefined;
   const timer = setInterval(pass, 30_000);
   timer.unref();
   pass();
   return {
     async stop() {
+      stopped = true;
+      requested = false;
+      unsubscribe?.();
       clearInterval(timer);
     },
   };

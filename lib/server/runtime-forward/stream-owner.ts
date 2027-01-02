@@ -22,7 +22,7 @@ async function stillOwnedBy(req: Request, ownerId: string): Promise<boolean> {
 /**
  * `body` until the registered auth methods refuse the credentials `req` opened
  * it with, or resolve them to another owner. They are asked again
- * {@link STREAM_OWNER_CHECK_MS} after each answer. Ending it also ends the
+ * `checkMs` after each answer. Ending it also ends the
  * connection to the Runtime. The cookie of an anonymous owner does not expire
  * on the server, so nothing is asked about one.
  */
@@ -30,6 +30,7 @@ export function whileOwnedBy(
   { ownerId, kind }: OwnerPrincipal,
   req: Request,
   body: ReadableStream<Uint8Array>,
+  checkMs = STREAM_OWNER_CHECK_MS,
 ): ReadableStream<Uint8Array> {
   if (kind === 'anonymous') return body;
   const reader = body.getReader();
@@ -50,7 +51,7 @@ export function whileOwnedBy(
         await reader.cancel().catch(() => {});
       };
       const schedule = () => {
-        timer = setTimeout(() => void check(), STREAM_OWNER_CHECK_MS);
+        timer = setTimeout(() => void check(), checkMs);
       };
       schedule();
     },

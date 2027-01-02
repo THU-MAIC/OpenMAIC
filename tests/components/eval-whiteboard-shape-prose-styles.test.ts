@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
-import EvalWhiteboardPage from '@/app/eval/whiteboard/page';
+import EvalWhiteboardPage from '@/web/pages/eval-whiteboard';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

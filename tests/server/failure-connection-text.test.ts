@@ -4,7 +4,6 @@
  * without the key and the address it was called with, and a code where the
  * screen chooses its sentence by one.
  */
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const failing = vi.hoisted(() => vi.fn());
@@ -32,7 +31,7 @@ import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import { createSSEResponse } from '@/lib/pbl/v2/api/sse';
 import { modelFailureEvent } from '@/lib/pbl/v2/api/model-failure';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
-import { POST as parsePdf } from '@/app/api/parse-pdf/route';
+import { POST as parsePdf } from '@/runtime/routes/parse-pdf';
 
 import { RECORDING, speechCall } from '../helpers/speech-call';
 
@@ -63,7 +62,7 @@ afterEach(() => setDeploymentConfigForTests());
 const form = (name: string, file: File) => {
   const body = new FormData();
   body.append(name, file);
-  return new NextRequest('http://localhost/api', { method: 'POST', body });
+  return new Request('http://localhost/api', { method: 'POST', body });
 };
 
 describe('the text of a failed service', () => {

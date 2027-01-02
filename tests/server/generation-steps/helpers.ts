@@ -1,5 +1,4 @@
 import { vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 import type { StepLanguageModel, StepLogger } from '@/lib/server/generation/steps/context';
 
@@ -26,10 +25,10 @@ export function jsonRequest(
   url: string,
   body: unknown,
   headers: Record<string, string> = {},
-): NextRequest {
+): Request {
   return new Request(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }

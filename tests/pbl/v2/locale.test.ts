@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import { applyRequestLocaleToProject } from '@/lib/pbl/v2/api/locale';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
@@ -28,7 +27,7 @@ function project(language = 'en-US'): PBLProjectV2 {
 describe('PBL v2 route locale sync', () => {
   it('uses x-user-locale as the authoritative route-time language', () => {
     const p = project('en-US');
-    const req = new NextRequest('http://localhost/api/pbl/v2/open-task', {
+    const req = new Request('http://localhost/api/pbl/v2/open-task', {
       headers: { 'x-user-locale': 'zh-CN' },
     });
 
@@ -39,7 +38,7 @@ describe('PBL v2 route locale sync', () => {
 
   it('ignores unsupported locale headers', () => {
     const p = project('en-US');
-    const req = new NextRequest('http://localhost/api/pbl/v2/open-task', {
+    const req = new Request('http://localhost/api/pbl/v2/open-task', {
       headers: { 'x-user-locale': 'xx-YY' },
     });
 

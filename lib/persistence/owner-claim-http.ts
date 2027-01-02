@@ -113,7 +113,7 @@ export type OwnerClaimTrigger = 'explicit' | 'auto';
  * `OWNER_CLAIM_TRIGGER`: `explicit` (the default) claims only on
  * `POST /api/identity/claim`; `auto` claims on the first route request that
  * carries a pending claim. Anything else is a configuration error, reported at
- * boot (`instrumentation.ts`).
+ * boot (`instrumentation-node.ts`).
  */
 export function resolveOwnerClaimTrigger(): OwnerClaimTrigger {
   const raw = process.env.OWNER_CLAIM_TRIGGER?.trim();

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import type { CourseIssue } from '@openmaic/dsl';
 
@@ -45,7 +44,7 @@ vi.mock('@/lib/server/model-config/media', async (importOriginal) => ({
 
 import { buildDslCourseTools } from '@/lib/server/agent-runtime/dsl-tools';
 import { createCapabilityMap } from '@/lib/server/agent-runtime/capability-tools';
-import { GET } from '@/app/api/stages/[id]/issues/route';
+import { GET } from '@/runtime/routes/stage-issues';
 
 const STAGE_ID = 'stage-1';
 const OWNER = 'owner-1';
@@ -78,12 +77,12 @@ const issuesCourse = () =>
     unvoiced,
   ]);
 
-/** NextRequest's own init type, so `signal: null` (DOM RequestInit) is not required. */
-type NextInit = ConstructorParameters<typeof NextRequest>[1];
+/** Request's own init type, so `signal: null` (DOM RequestInit) is not required. */
+type NextInit = ConstructorParameters<typeof Request>[1];
 
 function call(handler: typeof GET, id = STAGE_ID, init: NextInit = {}) {
-  const req = new NextRequest(`http://localhost/api/stages/${id}/issues`, init);
-  return handler(req, { params: Promise.resolve({ id }) });
+  const req = new Request(`http://localhost/api/stages/${id}/issues`, init);
+  return handler(req, { id });
 }
 
 async function listIssues(id = STAGE_ID): Promise<CourseIssue[]> {

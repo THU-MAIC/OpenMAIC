@@ -15,7 +15,7 @@
  * loopback client from an internet one (the TCP peer is not visible to them,
  * and forwarding headers are client-controlled), so nothing here inspects a
  * request. The mode runs with or without `ACCESS_CODE`: behind one, the
- * access-code middleware is the gate, as for `sharedTeam`; without one, the
+ * access-code check is the gate, as for `sharedTeam`; without one, the
  * deployment relies on not being reachable by anyone else (the Compose file
  * publishes the port on `127.0.0.1` by default), and
  * {@link warnIfSingleUserIsUnprotected} logs one prominent warning at startup.
@@ -72,7 +72,7 @@ function readBooleanSetting(name: string): boolean {
  * Read from the environment on each call, like `resolveSharedOwnerId()`. Throws
  * on every configuration the server must not run with: a malformed switch or
  * id, and an id set while the mode is off (it would be ignored).
- * `instrumentation.ts` calls this at startup, so each of these fails the
+ * `instrumentation-node.ts` calls this at startup, so each of these fails the
  * deployment rather than every request.
  */
 export function resolveSingleUserOwnerId(): string | undefined {
@@ -153,13 +153,13 @@ let warnedUnprotected = false;
  * (`active`) and `ACCESS_CODE` is unset: every visitor who can reach the
  * server is the single owner. A warning, never a boot failure; the
  * deployment's network exposure is not something the app can see. Called
- * from `instrumentation.ts` after boot validation.
+ * from `instrumentation-node.ts` after boot validation.
  *
  * Returns whether that condition holds (whether or not this call logged), so
  * the caller can skip the generic unset-`ACCESS_CODE` warning it replaces.
  */
 export function warnIfSingleUserIsUnprotected(active: boolean): boolean {
-  // The middleware's truthiness check: an empty ACCESS_CODE leaves the gate open.
+  // The gate's truthiness check: an empty ACCESS_CODE leaves the gate open.
   if (!active || process.env.ACCESS_CODE) return false;
   if (warnedUnprotected) return true;
   warnedUnprotected = true;

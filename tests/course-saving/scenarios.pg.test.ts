@@ -30,7 +30,7 @@ import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-sc
 import { configureOwnerAuthentication } from '@/lib/server/identity';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 
-import { bootKernel, SERVICE_KEY, type Kernel } from '../kernel/server/_kernel';
+import { bootKernel, type Kernel } from '../kernel/server/_kernel';
 import { installTabFetch, openTab, page, storedCourse } from './_tabs';
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('saving a course from the editor', () => {
@@ -47,8 +47,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('saving a course from the editor',
 
   beforeEach(async () => {
     vi.stubEnv('OWNER_SINGLE_USER', undefined);
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -449,10 +448,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('saving a course from the editor',
     one.retitle('a', 'Before');
     await one.settle();
     // Nothing listens there, as while the Runtime starts again.
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('TEST_RUNTIME_URL', 'http://127.0.0.1:9');
     one.retitle('a', 'During');
     await one.run(() => one.stage.flushStageSave()).catch(() => undefined);
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     one.retitle('b', 'After');
     await one.settle();
     expect((await stored()).titles).toMatchObject({ a: 'During', b: 'After' });

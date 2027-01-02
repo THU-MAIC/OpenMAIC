@@ -1,7 +1,7 @@
 /**
  * Session-scoped negative cache for /api/proxy-media responses.
  *
- * The proxy contract (`app/api/proxy-media/route.ts`) forwards upstream 4xx
+ * The proxy contract (`runtime/routes/proxy-media.ts`) forwards upstream 4xx
  * as-is and treats most of them as PERMANENT: the upstream asserted the bytes
  * are gone or not reachable, so re-requesting the same URL later in this
  * session cannot succeed. Client callers that re-run on every load/play tick

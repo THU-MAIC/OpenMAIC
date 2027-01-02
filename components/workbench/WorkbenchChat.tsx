@@ -119,6 +119,7 @@ import { useDoubleEscapeStop } from './chat/composer-escape';
 import { useWorkbenchAutoscroll } from './chat/autoscroll';
 import { chatColumn, composerLayout, wbStyles as styles } from './chat/chat-styles';
 import { ChatTimeline } from './chat/chat-timeline';
+import { useQueueWait } from '@/lib/workbench/use-queue-wait';
 import { queuedOpeningMessage } from '@/lib/workbench/queued-session';
 import { type SeedCourseAsk, seedIsTitleOnlyChange } from '@/lib/workbench/draft-course-title';
 import { pendingQuestion } from './chat/question-card-state';
@@ -352,6 +353,7 @@ export function WorkbenchChat({
     [status, chat, sessionPrompt],
   );
   const queued = status === 'queued';
+  const showQueued = useQueueWait(sessionId, queued);
   const liveChat = useMemo(() => {
     const opening = openingMessage ?? queuedOpening;
     return opening && !chat.some((node) => node.kind === 'user') ? [...chat, opening] : chat;
@@ -1656,7 +1658,7 @@ export function WorkbenchChat({
                 ) : showEmptyState ? (
                   <WorkbenchChatEmptyState t={t} />
                 ) : null}
-                {queued && !catchingUp ? <QueuedNotice t={t} /> : null}
+                {showQueued && !catchingUp ? <QueuedNotice t={t} /> : null}
               </div>
             </div>
           )}

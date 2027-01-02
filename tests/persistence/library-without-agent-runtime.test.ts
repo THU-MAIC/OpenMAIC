@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
@@ -54,14 +53,14 @@ const publisherMethod: OwnerAuthMethod = {
 };
 
 const asPublisher = { [PUBLISHER_HEADER]: 'alice' };
-const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const params = (id: string) => ({ id });
 
 describe.each([
   ['off', undefined],
   ['on', 'true'],
 ])('course library with the agent runtime %s', (_label, runtimeFlag) => {
   let pool: PGlitePool;
-  let web: typeof import('../helpers/web-runtime');
+  let web: typeof import('../helpers/runtime');
   let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>>;
 
   beforeEach(async () => {
@@ -80,7 +79,7 @@ describe.each([
     pool = new PGlitePool(db);
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
-    web = await import('../helpers/web-runtime');
+    web = await import('../helpers/runtime');
     runtime = await web.startTestRuntime();
   }, 30_000);
 
@@ -93,7 +92,7 @@ describe.each([
   });
 
   it('reports the runtime state and server persistence through the probe', async () => {
-    const { GET } = await import('@/app/api/agent/runtime/route');
+    const { GET } = await import('@/runtime/routes/agent-runtime');
     await expect((await GET()).json()).resolves.toEqual({
       enabled: runtimeFlag === 'true',
       runtimeEnabled: runtimeFlag === 'true',
@@ -110,9 +109,9 @@ describe.each([
   });
 
   it('creates, files, reads, publishes and deletes courses and folders', async () => {
-    const publish = await import('@/app/api/stages/[id]/publish/route');
-    const unpublish = await import('@/app/api/stages/[id]/unpublish/route');
-    const stageMeta = await import('@/app/api/stage-meta/[stageId]/route');
+    const publish = await import('@/runtime/routes/stage-publish');
+    const unpublish = await import('@/runtime/routes/stage-unpublish');
+    const stageMeta = await import('@/runtime/routes/stage-meta');
     const read = async (path: string) => {
       const response = await web.v1('GET', path, asPublisher);
       expect(response.status).toBe(200);
@@ -151,15 +150,14 @@ describe.each([
 
     // Publishing.
     const post = (action: string) =>
-      new NextRequest(`http://localhost/api/stages/${id}/${action}`, {
+      new Request(`http://localhost/api/stages/${id}/${action}`, {
         method: 'POST',
         headers: asPublisher,
       });
     expect((await publish.POST(post('publish'), params(id))).status).toBe(200);
-    const publicState = await stageMeta.GET(
-      new NextRequest(`http://localhost/api/stage-meta/${id}`),
-      { params: Promise.resolve({ stageId: id }) },
-    );
+    const publicState = await stageMeta.GET(new Request(`http://localhost/api/stage-meta/${id}`), {
+      stageId: id,
+    });
     expect(publicState.status).toBe(200);
     await expect(publicState.json()).resolves.toMatchObject({ isPublic: true });
     expect((await unpublish.POST(post('unpublish'), params(id))).status).toBe(200);

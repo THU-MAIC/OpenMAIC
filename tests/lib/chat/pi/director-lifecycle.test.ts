@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APICallError } from 'ai';
-import type { NextRequest } from 'next/server';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 const mocks = vi.hoisted(() => ({ streamLLM: vi.fn(), resolveModel: vi.fn(), searchWeb: vi.fn() }));
@@ -134,7 +133,7 @@ async function runRoute(
     providerId: 'openai',
     resolution: { registryId: 'openai' },
   });
-  const { POST } = await import('@/app/api/chat/pi/route');
+  const { POST } = await import('@/runtime/routes/chat-pi');
   const request = body();
   request.config.agentIds = agents.map((agent) => agent.id);
   request.config.agentConfigs = agents;
@@ -144,7 +143,7 @@ async function runRoute(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
-    }) as NextRequest,
+    }) as Request,
   );
   expect(response.status).toBe(200);
   for (const frame of (await response.text()).split('\n\n')) {
@@ -869,14 +868,14 @@ describe('Pi Director completion and request cancellation', () => {
       };
     });
     mocks.streamLLM.mockImplementation(() => speech('Provider still called after early abort'));
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       new Request('http://localhost/api/chat/pi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body()),
         signal: controller.signal,
-      }) as NextRequest,
+      }) as Request,
     );
     await response.text();
     expect(controller.signal.aborted).toBe(true);

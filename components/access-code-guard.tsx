@@ -66,7 +66,7 @@ export function AccessCodeGuard({ children }: { children: ReactNode }) {
             setStatus((s) => ({ ...s, authenticated: true }));
             setGrantedCount((n) => n + 1);
             // Model settings are read on mount, which on an ACCESS_CODE-gated
-            // deployment is before any access cookie exists: the middleware
+            // deployment is before any access cookie exists: the gate
             // answers 401 and nothing is known about the workspace's models
             // until a reload. Read them again now that the request will be
             // authorized, and retry the one-time import of browser settings.

@@ -41,6 +41,7 @@ export const AGENT_EVENT_PROBE_CHANNEL = 'openmaic_agent_event_selfcheck';
 export const AGENT_EVENT_NOTIFY_APPLICATION_NAME = 'openmaic-agent-notify-bus';
 
 export type AgentEventWakeupRoute =
+  | { kind: 'learning-execution' | 'guided-teaching' }
   | { kind: 'session'; sessionId: string }
   | { kind: 'stage'; stageId: string }
   | { kind: 'classroom-chat'; id: string }
@@ -105,6 +106,9 @@ const state = (globalWithBus[GLOBAL_KEY] ??= createState());
 
 function routeKey(route: AgentEventWakeupRoute): string {
   switch (route.kind) {
+    case 'learning-execution':
+    case 'guided-teaching':
+      return route.kind;
     case 'session':
       return `session:${route.sessionId}`;
     case 'stage':
@@ -122,6 +126,9 @@ function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
   if (notification.channel !== AGENT_EVENT_NOTIFY_CHANNEL || !notification.payload) return null;
   try {
     const value = JSON.parse(notification.payload) as Partial<AgentEventWakeupRoute>;
+    if (value.kind === 'learning-execution' || value.kind === 'guided-teaching') {
+      return { kind: value.kind };
+    }
     if (value.kind === 'session' && typeof value.sessionId === 'string' && value.sessionId) {
       return { kind: 'session', sessionId: value.sessionId };
     }

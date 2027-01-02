@@ -25,7 +25,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown, ChevronUp, Hand } from 'lucide-react';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
@@ -244,14 +243,12 @@ function CharacterAvatar({
   compact?: boolean;
 }) {
   const initial = (trimmedPBLText(name)[0] ?? '·').toUpperCase();
-  // Only LOCAL paths are rendered via next/image. External (http) URLs would
-  // need their domain pre-registered in next.config or next/image throws at
-  // runtime — since avatars are an optional design-time field, we degrade
-  // gracefully to the initial for non-local values instead of risking a crash.
+  // Only LOCAL paths are loaded. Avatars are an optional design-time field, so
+  // anything else degrades to the initial.
   const isImg = typeof avatar === 'string' && avatar.startsWith('/');
   if (compact) {
     return isImg ? (
-      <Image src={avatar} alt="" width={28} height={28} className="h-7 w-7 object-cover" />
+      <img src={avatar} alt="" width={28} height={28} className="h-7 w-7 object-cover" />
     ) : (
       <span>{initial}</span>
     );
@@ -262,7 +259,7 @@ function CharacterAvatar({
       style={{ borderColor: 'rgba(255,255,255,0.7)', background: accent ?? '#9d8cff' }}
     >
       {isImg ? (
-        <Image src={avatar} alt="" width={48} height={48} className="h-12 w-12 object-cover" />
+        <img src={avatar} alt="" width={48} height={48} className="h-12 w-12 object-cover" />
       ) : (
         initial
       )}

@@ -11,7 +11,6 @@ import 'fake-indexeddb/auto';
 
 import { HttpAssetStore, HttpDocumentStore } from '@openmaic/storage';
 import { HttpRuntimeStore } from '@openmaic/storage/runtime/http';
-import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,9 +21,10 @@ import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
 import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
-import { startTestRuntime } from '../helpers/web-runtime';
+import { startTestRuntime } from '../helpers/runtime';
 import { MemoryStorage, NOW, course, dumpLegacyDatabases, freshBrowser } from './harness';
 import { DOCS_COURSE, GEN_IMAGE, NARRATION, TABLES_COURSE, seedLatestBrowser } from './fixtures';
+import { sendAsBrowser } from '../helpers/browser';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_legacy_browser_import_test';
@@ -69,15 +69,14 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     const path = url.pathname;
     const method = request.method;
     if (path.startsWith('/api/persistence')) {
-      const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+      const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
       return handlePersistenceRequest(request, { poolFactory: () => pool });
     }
     if (path.startsWith('/api/v1/')) {
-      const route = await import('@/app/api/v1/[...path]/route');
-      return method === 'POST' ? route.POST(request) : route.GET(request);
+      return sendAsBrowser(request);
     }
     if (path === '/api/identity/legacy-import-binding') {
-      const route = await import('@/app/api/identity/legacy-import-binding/route');
+      const route = await import('@/runtime/routes/legacy-import-binding');
       return route.POST(request);
     }
     throw new Error(`No route for ${method} ${path}`);
@@ -339,9 +338,9 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
 
   /** The browser loading a page: the document request, through the proxy. */
   async function loadPage(path = '/'): Promise<void> {
-    const { proxy } = await import('@/proxy');
-    const response = await proxy(
-      new NextRequest(`http://localhost${path}`, {
+    const { throughGate } = await import('../helpers/browser');
+    const response = await throughGate(
+      new Request(`http://localhost${path}`, {
         headers: {
           accept: 'text/html',
           'sec-fetch-dest': 'document',

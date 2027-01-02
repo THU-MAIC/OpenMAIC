@@ -3,8 +3,7 @@ import { newRequestId } from '@/lib/sandbox/request-id';
 import { studyClient } from '@/lib/pbl/study-client';
 import type { CodePointer } from '@/lib/pbl/v3/conversation';
 import type { FileReference } from '@/lib/pbl/v3/file-reference';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import {
   RefreshCw,
@@ -28,12 +27,13 @@ import { DismissibleDetails } from './dismissible-details';
 import { StatusNotice } from './status-notice';
 import { FileExplorer } from './file-explorer';
 import { useProjectEditor, type FileSaveReceipt, type FileSaveRequest } from './use-project-editor';
-const CodeEditor = dynamic(() => import('./code-editor').then((m) => m.CodeEditor), { ssr: false });
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { ProjectTerminal } from '@/components/sandbox/project-terminal';
 import { learningWorkbenchFeatures } from '@/lib/pbl/v3/presentation';
+
+const CodeEditor = lazy(() => import('./code-editor').then((m) => ({ default: m.CodeEditor })));
 
 export function LearningWorkbenchPanel({
   view,
@@ -652,23 +652,25 @@ export function LearningWorkbenchPanel({
             </div>
             <div className="relative min-h-0 flex-1">
               {buffer ? (
-                <CodeEditor
-                  key={path}
-                  studyId={view.id}
-                  path={path}
-                  value={buffer.text}
-                  onTargetConsumed={onFileTargetConsumed}
-                  target={
-                    !editor.loading && !stale && fileTarget?.path === path ? fileTarget : null
-                  }
-                  pointer={shownPointer}
-                  onPointerVisibility={editor.loading ? undefined : onPointerVisibility}
-                  changes={!stale && buffer.text === buffer.saved ? buffer.changes : undefined}
-                  readOnly={!canSave}
-                  readOnlyReason={editor.readError || editMessage}
-                  onChange={editor.edit}
-                  onSave={save}
-                />
+                <Suspense fallback={null}>
+                  <CodeEditor
+                    key={path}
+                    studyId={view.id}
+                    path={path}
+                    value={buffer.text}
+                    onTargetConsumed={onFileTargetConsumed}
+                    target={
+                      !editor.loading && !stale && fileTarget?.path === path ? fileTarget : null
+                    }
+                    pointer={shownPointer}
+                    onPointerVisibility={editor.loading ? undefined : onPointerVisibility}
+                    changes={!stale && buffer.text === buffer.saved ? buffer.changes : undefined}
+                    readOnly={!canSave}
+                    readOnlyReason={editor.readError || editMessage}
+                    onChange={editor.edit}
+                    onSave={save}
+                  />
+                </Suspense>
               ) : (
                 <p className="p-4 text-sm text-muted-foreground">
                   {t(view.environment?.ready ? 'pblV3.loading' : 'pblV3.environmentNotice')}

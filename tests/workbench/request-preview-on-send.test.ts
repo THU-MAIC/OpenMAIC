@@ -27,6 +27,9 @@ import {
   type SessionStatus,
   type WorkbenchFold,
 } from '@/lib/workbench/session-store';
+import { WorkbenchChat } from '@/components/workbench/WorkbenchChat';
+import { WorkbenchCourseNavigationProvider } from '@/lib/workbench/panel-context';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { useRunningSessions } from '@/lib/workbench/running-sessions';
 
 type Frame = [number, string, unknown];
@@ -96,6 +99,51 @@ async function show(
 }
 
 describe('a new conversation shows its preview as soon as the request is sent', () => {
+  it('shows the queue notice in chat and preview only when work is waiting', async () => {
+    const probe = vi.spyOn(workbenchSessions, 'isWaitingForWorker').mockResolvedValue(false);
+    const notice = () => container.querySelector('[data-testid="workbench-queued-notice"]');
+    try {
+      useWorkbenchStore.setState({
+        sessionId: 's1',
+        status: 'queued',
+        replaying: false,
+        sessionPrompt: 'Make a course',
+      });
+      await act(async () =>
+        root.render(
+          createElement(
+            WorkbenchCourseNavigationProvider,
+            { navigation: { courseOptions: [] } } as never,
+            createElement(WorkbenchChat, { hosted: true, conversation: 's1' }),
+            createElement(WorkspaceRequestActivity, {
+              closedKey: null,
+              onClose: () => {},
+              onStateChange: () => {},
+            }),
+          ),
+        ),
+      );
+      expect(notice()).toBeNull();
+      expect(probe).toHaveBeenCalledOnce();
+      probe.mockResolvedValue(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(notice()).not.toBeNull();
+      expect(section()?.textContent).toContain('workbench.preview.queued');
+      await act(async () => useWorkbenchStore.setState({ status: 'running' }));
+      expect(notice()).toBeNull();
+      probe.mockResolvedValue(false);
+      await act(async () => {
+        useRunningSessions.getState().setFromSessions([{ id: 'other', status: 'running' }]);
+        useWorkbenchStore.setState({ status: 'queued' });
+      });
+      expect(notice()).not.toBeNull();
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   it('while the session waits in the queue with nothing folded', async () => {
     vi.setSystemTime(1_000);
     const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });

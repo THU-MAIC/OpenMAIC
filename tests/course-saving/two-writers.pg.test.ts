@@ -25,7 +25,7 @@ vi.mock('@/lib/playback/position', () => ({
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { Scene } from '@/lib/types/stage';
 
-import { bootKernel, SERVICE_KEY, type Kernel } from '../kernel/server/_kernel';
+import { bootKernel, type Kernel } from '../kernel/server/_kernel';
 import { installTabFetch, openTab, page, storedCourse, type Tab } from './_tabs';
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('two writers of one course', () => {
@@ -43,8 +43,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('two writers of one course', () =>
   beforeEach(async () => {
     shown.mockClear();
     vi.stubEnv('OWNER_SINGLE_USER', undefined);
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     for (const level of ['info', 'warn', 'error'] as const) {
       vi.spyOn(console, level).mockImplementation(() => {});
     }

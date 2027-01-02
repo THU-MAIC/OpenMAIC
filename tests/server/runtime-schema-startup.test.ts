@@ -13,6 +13,7 @@ const startup = vi.hoisted(() => ({
 
 // The Runtime's boot starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: vi.fn(),
 }));
@@ -76,7 +77,6 @@ afterEach(() => {
 });
 
 it('drains and exits when the first scan refuses the schema before registration completes', async () => {
-  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv('DATABASE_URL', 'postgres://runtime-schema-test/openmaic');
   vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
   vi.spyOn(process, 'once').mockReturnValue(process);

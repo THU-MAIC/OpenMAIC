@@ -82,6 +82,8 @@ export async function bootKernel(schema: string): Promise<Kernel> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmaic-kernel-'));
   const handle = await startRuntime({
     workers: false,
+    // Serves browsers too, beside the callers with a key or a token.
+    httpRoutes: [],
     env: {
       OPENMAIC_RUNTIME_CONNECTION_FILE: path.join(directory, 'connection.json'),
       OPENMAIC_RUNTIME_SERVICE_KEY: SERVICE_KEY,

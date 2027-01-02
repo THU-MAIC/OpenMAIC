@@ -24,7 +24,7 @@ vi.mock('@/lib/playback/position', () => ({
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 
-import { bootKernel, SERVICE_KEY, type Kernel } from '../kernel/server/_kernel';
+import { bootKernel, type Kernel } from '../kernel/server/_kernel';
 import { installTabFetch, openTab, page, storedCourse, type Exchange, type Tab } from './_tabs';
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)(
@@ -43,8 +43,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)(
 
     beforeEach(async () => {
       vi.stubEnv('OWNER_SINGLE_USER', undefined);
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-      vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+      vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
       vi.spyOn(console, 'info').mockImplementation(() => {});
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(console, 'error').mockImplementation(() => {});

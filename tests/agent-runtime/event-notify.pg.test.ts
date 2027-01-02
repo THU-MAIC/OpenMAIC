@@ -123,6 +123,29 @@ describe.skipIf(!contractUrl)('agent event NOTIFY delivery', () => {
     }
   }
 
+  it.each(['learning-execution', 'guided-teaching'] as const)(
+    'dispatches %s from the API without running it locally',
+    async (kind) => {
+      const { vi } = await import('vitest');
+      const { configureStudyWork, dispatchStudyWork } =
+        await import('@/lib/server/runtime/study-work');
+      const { subscribeAgentEventWakeup } =
+        await import('@/lib/server/agent-runtime/event-notify-bus');
+      const wake = vi.fn<() => void>();
+      const local = vi.fn<() => void>();
+      const unsubscribe = subscribeAgentEventWakeup({ kind }, wake);
+      try {
+        configureStudyWork('api');
+        await dispatchStudyWork(kind, async () => pool, local);
+        await waitForWake(wake, 1);
+        expect(local).not.toHaveBeenCalled();
+      } finally {
+        configureStudyWork('standalone');
+        unsubscribe();
+      }
+    },
+  );
+
   it('wakes the session route on every event append (the delta cadence)', async () => {
     await store.appendControlEvent('session-notify', {
       ts: Date.now(),

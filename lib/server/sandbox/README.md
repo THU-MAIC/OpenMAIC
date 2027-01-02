@@ -15,8 +15,8 @@ Desktop screenshot/input primitives remain optional.
 - `lib/sandbox/`: provider-neutral types and safe errors.
 - `lib/server/sandbox/`: configuration, provider, owner authorization, storage, opt-in agent tools.
 - `lib/persistence/sandbox-environments.ts`: lazy, versioned PostgreSQL tables.
-- `app/api/sandbox/`: the two endpoints the preview gateway calls. The Runtime serves the
-  settings (`runtime/handlers/`).
+- `runtime/routes/sandbox-*.ts`: the two endpoints the preview gateway calls. The settings
+  are in `runtime/handlers/`.
 - `components/sandbox/`: reusable ANSI terminal; its caller supplies the transport.
 - `scripts/sandbox-preview-gateway.mjs`: optional isolated HTTP/WS transport.
 
@@ -85,7 +85,7 @@ Queued/running Agent work keeps the environment leased beyond it; once that work
 terminal status (`succeeded`, `failed` or `cancelled`), the next pass releases without
 another interval. This is independent of the provider's renewable `sandbox.lifetimeMs` lease;
 keep the cloud lease at least five minutes for normal hosted use. The application runs a
-30-second reconciliation schedule from `instrumentation.ts`. Replicas share the existing
+30-second reconciliation schedule from `lib/server/instrumentation-node.ts`. Replicas share the existing
 study/environment locks, and application restart does not reset durable usage timestamps.
 Inactivity and grace comparisons use PostgreSQL's clock. Maintenance claims the least
 recently checked environments in durable batches of 100; failed or busy attempts also
@@ -386,7 +386,7 @@ errors, signed URLs and credentials are not returned.
 
 There is no general endpoint for environments, files, commands, terminals, desktops or
 checkpoints. Features call `SandboxService` with the verified principal and expose their own
-owner-aware routes; the project workbench uses `/api/pbl/v3/**`. Below, a method name such as
+owner-aware routes; the project workbench uses the Runtime's `/api/v1/**`. Below, a method name such as
 `reconcile` means the method of `SandboxService`.
 
 An answered call is not a ready environment: inspect `state`. `creating`/`unknown`
@@ -574,7 +574,7 @@ DBs need their own flush/backup procedure. These are file checkpoints, not live 
 
 Configure the origins and gateway key in `.env.example`. Start `pnpm sandbox:preview`
 next to the app. The standalone deployment must package the gateway script separately;
-it is not part of Next's standalone entry point. Reverse-proxy wildcard preview DNS/TLS
+it is not part of the Runtime's build. Reverse-proxy wildcard preview DNS/TLS
 to that listener, preserve Host/Upgrade and disable buffering. App and preview must use
 **different registrable domains**, not sibling subdomains sharing a parent cookie scope.
 For Chromium-based local development use `http://localhost:3200` and
@@ -637,7 +637,7 @@ A shared preview URL delegates access until expiry/revocation.
 
 The optional SDK fallback opens one Python TCP relay per connection inside the sandbox.
 It adds runtime/SDK hops and requires request buffering disabled on
-`/api/sandbox/preview/tunnel`. Only this HMAC-authenticated route bypasses middleware.
+`/api/sandbox/preview/tunnel`. Only the two HMAC-authenticated routes skip the request gate.
 Relays are bounded to 16 MiB output, 17 MiB input and 120 seconds, with eight connections
 per environment / 32 per host process; capacity exhaustion answers 429. These are process
 limits, not a measured production capacity guarantee. Native transport does not use the

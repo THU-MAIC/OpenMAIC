@@ -13,6 +13,71 @@ import { platform } from '@/launcher/postgres/platform';
 import { managedPreview } from '@/launcher/supervisor';
 import { address, interrupt, onWindows, remove } from './system';
 
+/** What the website's development server answers by itself, in place of the Runtime. */
+const ROUTES = `
+  import { randomUUID } from 'node:crypto';
+  import { LocalMaterialByteStore } from '@/lib/server/materials/bytes';
+  import { issuePreviewGrant } from '@/lib/server/sandbox/preview';
+  import { E2BCompatibleSandboxProvider as Provider } from '@/lib/server/sandbox/providers/e2b-compatible';
+  import { resolvedSandboxConfig } from '@/lib/server/sandbox/settings';
+  import { SandboxStore } from '@/lib/server/sandbox/store';
+  import { POST as resolve } from '@/runtime/routes/sandbox-preview-resolve';
+
+  // Real grants, database and gateway. Only the cloud provider is a stand-in.
+  Provider.prototype.previewLifetime = async () => Date.now() + 600000;
+  Provider.prototype.nativePreview = async () => ({
+    url: 'https://127.0.0.1:1',
+    headers: { 'e2b-traffic-access-token': 'stand-in' },
+  });
+  const id = randomUUID();
+  export const routes = {
+    'POST /api/sandbox/preview/resolve': resolve,
+    'GET /api/storage': async () => {
+      await new LocalMaterialByteStore().put('marker', Buffer.from('managed'));
+      return new Response('ok');
+    },
+    'POST /api/grants': async () => {
+      const store = await SandboxStore.open();
+      const { fingerprint } = await resolvedSandboxConfig();
+      const { row } = await store.reserve({ ownerId: 'local', id, workspaceId: 'preview', fingerprint, maxActive: 5, maxActiveTotal: 5, profile: 'code' });
+      await store.transition(row, ['creating'], 'running', 'stand-in');
+      await store.restoreState(row, null, true);
+      return Response.json(issuePreviewGrant({ ownerId: 'local', environmentId: id, port: 8000, epoch: 0 }));
+    },
+    'DELETE /api/grants': async () => {
+      const store = await SandboxStore.open();
+      await store.revokePreviews(await store.get('local', id));
+      return new Response('ok');
+    },
+  };`;
+
+/** The real Vite server, before the real Runtime. */
+const CONFIG = `
+  import { join } from 'node:path';
+  const root = join(import.meta.dirname, '..');
+  async function configureServer(server) {
+    server.middlewares.use(async (req, res, next) => {
+      const name = req.method + ' ' + req.url;
+      if (!/ \\/api\\/(storage|grants|sandbox\\/preview\\/resolve)$/.test(name)) return next();
+      try {
+        const { routes } = await server.ssrLoadModule('/routes.ts');
+        const chunks = await req.toArray();
+        const body = chunks.length ? Buffer.concat(chunks) : undefined;
+        const request = new Request('http://' + req.headers.host + req.url, { method: req.method, headers: req.headers, body });
+        const answer = await routes[name](request);
+        res.writeHead(answer.status, Object.fromEntries(answer.headers));
+        res.end(Buffer.from(await answer.arrayBuffer()));
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
+  export default {
+    resolve: { alias: { '@': root, 'server-only': join(import.meta.dirname, 'empty.ts') } },
+    plugins: [{ name: 'routes', configureServer }],
+    server: { strictPort: true, proxy: { '/api': process.env.OPENMAIC_DEV_RUNTIME_URL } },
+  };`;
+
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
 if (!bin && process.env.STORAGE_PG_CONTRACT_REQUIRED === '1')
   throw new Error('Missing OPENMAIC_TEST_PG_BIN');
@@ -54,68 +119,12 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
 
   beforeAll(() => {
     home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'local-')));
-    // Use the real Next dev CLI, its server child and the application's forwarding route.
-    // Keep the fixture inside the workspace so Turbopack can resolve workspace packages.
-    web = fs.mkdtempSync(join(process.cwd(), '.next-local-'));
-    const route = join(web, 'app/api/v1/capabilities');
-    fs.mkdirSync(route, { recursive: true });
-    fs.writeFileSync(
-      join(route, 'route.js'),
-      "export {GET} from '../../../../../app/api/v1/[...path]/route.ts';",
-    );
-    const storage = join(web, 'app/api/storage');
-    fs.mkdirSync(storage, { recursive: true });
-    fs.writeFileSync(
-      join(storage, 'route.js'),
-      `
-      import {LocalMaterialByteStore} from '../../../../lib/server/materials/bytes.ts';
-      export async function GET(){
-        await new LocalMaterialByteStore().put('marker', Buffer.from('managed'));
-        return new Response('ok');
-      }`,
-    );
-    // Real grants, database and gateway. Only the cloud provider is a stand-in.
-    const resolver = join(web, 'app/api/sandbox/preview/resolve');
-    fs.mkdirSync(resolver, { recursive: true });
-    fs.writeFileSync(
-      join(resolver, 'route.js'),
-      `
-      import {E2BCompatibleSandboxProvider as Provider} from '../../../../../../lib/server/sandbox/providers/e2b-compatible.ts';
-      Provider.prototype.previewLifetime = async () => Date.now() + 600000;
-      Provider.prototype.nativePreview = async () => ({url: 'https://127.0.0.1:1', headers: {'e2b-traffic-access-token': 'stand-in'}});
-      export {POST} from '../../../../../../app/api/sandbox/preview/resolve/route.ts';`,
-    );
-    const grants = join(web, 'app/api/grants');
-    fs.mkdirSync(grants, { recursive: true });
-    fs.writeFileSync(
-      join(grants, 'route.js'),
-      `
-      import {randomUUID} from 'node:crypto';
-      import {issuePreviewGrant} from '../../../../lib/server/sandbox/preview.ts';
-      import {resolvedSandboxConfig} from '../../../../lib/server/sandbox/settings.ts';
-      import {SandboxStore} from '../../../../lib/server/sandbox/store.ts';
-      const id = randomUUID();
-      export async function POST() {
-        const store = await SandboxStore.open();
-        const {fingerprint} = await resolvedSandboxConfig();
-        const {row} = await store.reserve({ownerId: 'local', id, workspaceId: 'preview', fingerprint, maxActive: 5, maxActiveTotal: 5, profile: 'code'});
-        await store.transition(row, ['creating'], 'running', 'stand-in');
-        await store.restoreState(row, null, true);
-        return Response.json(issuePreviewGrant({ownerId: 'local', environmentId: id, port: 8000, epoch: 0}));
-      }
-      export async function DELETE() {
-        const store = await SandboxStore.open();
-        await store.revokePreviews(await store.get('local', id));
-        return new Response('ok');
-      }`,
-    );
+    // Inside the workspace, from where the packages are found.
+    web = fs.mkdtempSync(join(process.cwd(), '.web-local-'));
     fs.writeFileSync(join(web, 'package.json'), '{"name":"local-web","private":true}');
-    fs.writeFileSync(
-      join(web, 'next.config.js'),
-      "module.exports={serverExternalPackages:['@napi-rs/canvas'],turbopack:{root:require('node:path').dirname(__dirname)}}",
-    );
-    // Do not discover the outer checkout's instrumentation or preview workers.
-    fs.writeFileSync(join(web, 'instrumentation.js'), 'export function register() {}');
+    fs.writeFileSync(join(web, 'routes.ts'), ROUTES);
+    fs.writeFileSync(join(web, 'empty.ts'), '');
+    fs.writeFileSync(join(web, 'vite.config.mjs'), CONFIG);
   });
 
   afterEach(async () => {
@@ -221,7 +230,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       expect(fs.existsSync(path)).toBe(false);
   });
 
-  it('never launches the Runtime or Next when the ledger is incompatible', async () => {
+  it('never launches the Runtime or the website when the ledger is incompatible', async () => {
     await mutate(
       "INSERT INTO openmaic_schema_migrations VALUES('future',1,'future','secret-checksum',now())",
     );
@@ -306,20 +315,24 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   });
 
   it('does not announce readiness for a listening web server that cannot forward', async () => {
-    const route = join(web, 'app/api/v1/capabilities/route.js');
-    const original = fs.readFileSync(route);
-    fs.writeFileSync(route, 'export function GET(){return new Response(null,{status:503})}');
+    const config = join(web, 'vite.config.mjs');
+    fs.writeFileSync(
+      config,
+      `const configureServer = (server) =>
+        void server.middlewares.use((_req, res) => void res.writeHead(503).end());
+      export default { plugins: [{ name: 'closed', configureServer }] };`,
+    );
     try {
       const stopped = await (await launch()).exit;
       expect(stopped.output).toContain('HTTP 503');
       expect(stopped.result).toBeUndefined();
       expect(fs.existsSync(pidFile())).toBe(false);
     } finally {
-      fs.writeFileSync(route, original);
+      fs.writeFileSync(config, CONFIG);
     }
   });
 
-  it('exits even when the dev CLI is killed without forwarding a signal to its server', async () => {
+  it('stops everything when the development server ends', async () => {
     const manager = await launch();
     const info = await manager.ready();
     const webPort = Number(new URL(info.webUrl).port);
@@ -329,25 +342,23 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
           .find((f) => f.startsWith('port-' + port + '-'))
           ?.split('-')[2],
       );
-    const worker = listener(webPort);
+    const website = listener(webPort);
     const gateway = listener(managedPreview({}, webPort)!.port);
-    expect(worker).toBeGreaterThan(1);
-    const cli = services().filter((pid) => ![worker, gateway, info.pid].includes(pid));
-    expect(cli).toHaveLength(1);
-    process.kill(cli[0], 'SIGKILL');
+    expect(website).toBeGreaterThan(1);
+    process.kill(website, 'SIGKILL');
     const stopped = await manager.exit;
-    expect(stopped.output).toContain('web exited');
-    expect(gone(worker) && gone(gateway)).toBe(true);
+    expect(stopped.output).toContain('website exited');
+    expect(gone(info.pid) && gone(gateway)).toBe(true);
     expect(fs.existsSync(pidFile())).toBe(false);
   });
 
-  it('closes the dev server grandchild and Runtime on manager death, then takes a new address', async () => {
+  it('closes the development server and the Runtime on manager death, then takes a new address', async () => {
     const first = await launch();
     const info = await first.ready();
     expect(info.applied).toBe(0);
     const old = address(home);
     const pids = services();
-    expect(pids).toHaveLength(4);
+    expect(pids).toHaveLength(3);
     expect(pids.some(gone)).toBe(false);
     first.child.kill('SIGKILL');
     await first.exit;

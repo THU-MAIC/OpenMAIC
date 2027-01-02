@@ -57,6 +57,7 @@ vi.mock('@/lib/persistence/asset-collector-schedule', () => ({
 vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
   startCheckpointCollector: () => ({ stop: runtime.checkpointStop }),
 }));
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: () => ({ stop: runtime.lifecycleStop }),
 }));
@@ -105,10 +106,12 @@ beforeEach(() => {
   });
   runtime.terminate = undefined;
   runtime.interrupt = undefined;
-  vi.stubEnv('NEXT_RUNTIME', 'nodejs');
   vi.stubEnv('DATABASE_URL', 'postgres://runtime-monitor-test/openmaic');
   vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'false');
+  vi.spyOn(process, 'on').mockReturnValue(process);
+  vi.spyOn(process.stdout, 'on').mockReturnValue(process.stdout);
+  vi.spyOn(process.stderr, 'on').mockReturnValue(process.stderr);
   vi.spyOn(process, 'once').mockImplementation((event, listener) => {
     if (event === 'SIGTERM') runtime.terminate = listener;
     if (event === 'SIGINT') runtime.interrupt = listener;
@@ -118,7 +121,7 @@ beforeEach(() => {
   exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
-/** Signal the registration as Next.js would: its handler runs, then it asks to exit. */
+/** Signal the registration as another listener of the same signal would: its handler runs, then it asks to exit. */
 async function signalAndExit(handler: () => void, code: number): Promise<void> {
   handler();
   process.exit(code);
@@ -237,7 +240,7 @@ it('still exits with code 1 when the retirement cannot report the schema refusal
   await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
-  // A signal's hold defers the exit Next.js asks for.
+  // A signal's hold defers the exit another listener asks for.
   terminate();
   process.exit(143);
   await runtime.refuse(
@@ -268,7 +271,7 @@ it.each([
   ['SIGTERM', 143],
   ['SIGINT', 130],
 ] as const)(
-  'holds the exit Next.js asks for on %s until the shutdown has drained the runner (code %i)',
+  'holds the exit asked for on %s until the shutdown has drained the runner (code %i)',
   async (signal, code) => {
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
     const draining = Promise.withResolvers<void>();
@@ -284,7 +287,7 @@ it.each([
     runtime.interrupt = undefined;
     try {
       handler!();
-      // Next.js has closed its server and asks to exit while the runner drains.
+      // Another listener asks to exit while the runner drains.
       process.exit(code);
       await draining.promise;
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -439,7 +442,7 @@ it("still exits for a schema refusal whose deadline passes while a signal's hold
   const retirement = runtime.refuse(error);
   try {
     await closing.promise;
-    // A SIGTERM arrives while the pool cannot close; Next.js asks to exit.
+    // A SIGTERM arrives while the pool cannot close; another listener asks to exit.
     terminate();
     process.exit(143);
     await vi.advanceTimersByTimeAsync(30_000);

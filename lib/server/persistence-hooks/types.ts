@@ -14,7 +14,7 @@
  *   the request path and the offline collector alike.
  *
  * All of them are registered once, at server bootstrap, from
- * `instrumentation.ts` `register()` (see `./registry.ts`). With nothing
+ * `host/server.ts` `registerHost()` (see `./registry.ts`). With nothing
  * registered, every point behaves exactly as it did before the hook existed.
  */
 import type { AssetByteStore } from '@openmaic/storage/asset/pg';

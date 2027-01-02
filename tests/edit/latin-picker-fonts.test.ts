@@ -3,7 +3,7 @@
  * that font only if a stylesheet loaded on every page declares the name. The
  * Chinese picker fonts are covered by `@openmaic/renderer/picker-fonts.css`
  * (`picker-fonts-outside-editor.test.ts`); these checks cover the rest: the
- * Latin `@fontsource` packages imported by `app/slide-fonts.ts`, and the
+ * Latin `@fontsource` packages imported by `web/slide-fonts.ts`, and the
  * `Inter` alias over the UI's `Inter Variable` files.
  */
 import { readFileSync } from 'node:fs';
@@ -52,9 +52,9 @@ function importedStylesheets(file: string): string[] {
 }
 
 describe('Latin picker fonts outside the editor', () => {
-  const layout = read('app/layout.tsx');
+  const layout = read('web/main.tsx');
   const globalFamilies = new Set(
-    importedStylesheets('app/slide-fonts.ts')
+    importedStylesheets('web/slide-fonts.ts')
       .flatMap(fontFaces)
       .map((face) => face.family),
   );
@@ -79,18 +79,18 @@ describe('Latin picker fonts outside the editor', () => {
     const upstream = fontFaces(
       readFileSync(resolvePackage('@fontsource-variable/inter'), 'utf8'),
     ).map((face) => face.descriptors);
-    const alias = fontFaces(read('app/inter-alias.css'));
+    const alias = fontFaces(read('web/inter-alias.css'));
     expect(alias.map((face) => face.family)).toEqual(upstream.map(() => 'Inter'));
     expect(alias.map((face) => face.descriptors)).toEqual(upstream);
   });
 
   it('points every Inter alias source at a file the package ships', () => {
-    const css = read('app/inter-alias.css');
+    const css = read('web/inter-alias.css');
     const sources = [...css.matchAll(/url\('([^']+)'\)/g)].map(([, url]) => url);
     expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) {
       expect(source).toMatch(/^\.\.\/node_modules\/@fontsource-variable\/inter\/files\//);
-      expect(() => readFileSync(path.join(root, 'app', source))).not.toThrow();
+      expect(() => readFileSync(path.join(root, 'web', source))).not.toThrow();
     }
   });
 });

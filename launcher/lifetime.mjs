@@ -1,4 +1,4 @@
-// Loaded before application code, including in the server forked by next dev.
+// Loaded before application code.
 // A disconnect belongs to this exact parent/child pair, unlike a recorded PID.
 import { subscribe } from 'node:diagnostics_channel';
 import { writeFileSync } from 'node:fs';
@@ -6,10 +6,7 @@ import { join } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
 
 const { OPENMAIC_PROCESS_DIR: dir, OPENMAIC_ENTRY: entry } = process.env;
-const server =
-  process.env.NEXT_PRIVATE_WORKER &&
-  process.argv[1]?.replaceAll('\\', '/').endsWith('/next/dist/server/lib/start-server.js');
-if (entry && isMainThread && (process.argv[1] === entry || server)) {
+if (entry && isMainThread && process.argv[1] === entry) {
   if (!process.connected) process.exit(1);
   if (dir) recordProcess();
   process.once('disconnect', () => {
@@ -20,7 +17,7 @@ if (entry && isMainThread && (process.argv[1] === entry || server)) {
   });
 }
 
-// Only with the local database, whose next start has to know what may still use it.
+// Only with the local database, which has to know at the next start what may still use it.
 function recordProcess() {
   process.umask(0o077);
   // Share only the data path with server modules. Unmanaged processes retain

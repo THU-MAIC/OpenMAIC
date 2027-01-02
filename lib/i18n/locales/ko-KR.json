@@ -8,7 +8,10 @@
     "loading": "불러오는 중...",
     "loadingClassroom": "강의실을 불러오는 중...",
     "retry": "다시 시도",
-    "close": "닫기"
+    "close": "닫기",
+    "pageNotFound": "페이지를 찾을 수 없습니다",
+    "pageFailed": "이 페이지를 표시할 수 없습니다.",
+    "reload": "새로고침"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "이미지 서비스가 현재 API 키를 거부했습니다. 설정에서 확인하세요.",

@@ -53,7 +53,7 @@ const DEFAULT_ASSET_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
  * nor a failure they will notice, and the deployment quietly runs on a limit
  * nobody chose.
  *
- * Called from `instrumentation.ts`, which Next runs once per server instance
+ * Called from `instrumentation-node.ts`, which runs once per process
  * before it serves anything, so the throw stops the process from starting. That
  * placement is the point: the persistence provider that consumes the number is
  * lazy and memoised, so resolving it only there would let a misconfigured

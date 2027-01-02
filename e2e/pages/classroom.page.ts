@@ -16,6 +16,8 @@ export class ClassroomPage {
   }
 
   async waitForLoaded() {
+    // The loading text alone is no sign: it is not there before the app has started either.
+    await this.page.locator('[data-classroom-stage]').first().waitFor({ timeout: 15_000 });
     await this.loadingText.waitFor({ state: 'hidden', timeout: 15_000 });
   }
 

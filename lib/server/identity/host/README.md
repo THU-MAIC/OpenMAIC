@@ -17,7 +17,7 @@ Register the methods in `host/server.ts` with
 `host/` as well, which is where all other code of a deployment goes (see
 [host/README.md](../../../../host/README.md)); this directory keeps working.
 
-The proxy mints the anonymous owner cookie on page navigations (see
+The request gate (`runtime/server/gate.ts`) mints the anonymous owner cookie on page navigations (see
 `../navigation.ts`). It decides from environment settings alone. Set
 `OWNER_ANONYMOUS_PREMINT=false` only when your registration sets
 `anonymousFallback: false`. The server warns at startup if pre-minting stays on

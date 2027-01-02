@@ -133,7 +133,7 @@ describe('claiming anonymous work through the routes', () => {
   });
 
   async function claim(headers: Record<string, string>) {
-    const { POST } = await import('@/app/api/identity/claim/route');
+    const { POST } = await import('@/runtime/routes/identity-claim');
     return POST(
       new Request('http://localhost/api/identity/claim', {
         method: 'POST',
@@ -230,7 +230,7 @@ describe('claiming anonymous work through the routes', () => {
   });
 
   it('claims on the first request under OWNER_CLAIM_TRIGGER=auto, and not by default', async () => {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     const learnerKey = () =>
       handlePersistenceRequest(
         new Request('http://localhost/api/persistence/learner-key', {
@@ -260,7 +260,7 @@ describe('claiming anonymous work through the routes', () => {
     expect(clearsAnonymousCookie(response)).toBe(true);
     expect(await ownerOf('anon-course')).toBe(ALICE);
 
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     const merge = await handlePersistenceRequest(
       new Request('http://localhost/api/persistence/runtime/learners/merge', {
         method: 'POST',
@@ -280,7 +280,7 @@ describe('claiming anonymous work through the routes', () => {
     // The browser never applied the claim's Set-Cookie and still presents
     // the retired anonymous cookie, to a deployment that admits anonymous
     // requests, without the host session.
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     const save = await handlePersistenceRequest(
       new Request('http://localhost/api/persistence/runtime/sessions', {
         method: 'POST',
@@ -330,7 +330,7 @@ describe('claiming anonymous work through the routes', () => {
   });
 
   it("routes the runtime contract's learner merge through the claim, for the pending claim only", async () => {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     const merge = (body: unknown, headers: Record<string, string> = SAME_ORIGIN_JSON) =>
       handlePersistenceRequest(
         new Request('http://localhost/api/persistence/runtime/learners/merge', {

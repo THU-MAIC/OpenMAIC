@@ -1,7 +1,8 @@
 /**
- * Server-sent events over a Node response: the only place that knows how a
- * frame is written to the wire.
+ * Server-sent events, to a Node response or as the body of a `Response`: the
+ * only place that knows how a frame is written to the wire.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ServerResponse } from 'node:http';
 
 import type { StreamItem } from './handler';
@@ -80,4 +81,68 @@ export async function sendSse(
     clearInterval(heartbeat);
     clearTimeout(afterBacklog);
   }
+}
+
+const PING = Buffer.from(': ping\n\n');
+
+/**
+ * `frames` as the body of a `Response`, until they end or `signal` aborts. The
+ * next frame is taken only when the reader wants one. `onCancel` releases admission
+ * on every exit, including an end initiated by the producer.
+ */
+export function sseBody(
+  frames: AsyncIterable<StreamItem<{ type: string }>>,
+  signal: AbortSignal,
+  onCancel: () => void,
+  heartbeatIntervalMs = SSE_HEARTBEAT_INTERVAL_MS,
+): ReadableStream<Uint8Array> {
+  // The reader pulls from a context of its own; the frames belong to this one.
+  const inScope = AsyncLocalStorage.snapshot();
+  const iterator = frames[Symbol.asyncIterator]();
+  let open = true;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let afterBacklog: ReturnType<typeof setTimeout> | undefined;
+  let ping = () => {};
+  let onAbort = () => {};
+  const finish = () => {
+    if (!open) return;
+    open = false;
+    clearInterval(heartbeat);
+    clearTimeout(afterBacklog);
+    signal.removeEventListener('abort', onAbort);
+    onCancel();
+    // Lets go of what the frames hold when nobody asks for the next one.
+    void Promise.resolve(inScope(() => iterator.return?.())).catch(() => {});
+  };
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      ping = () => {
+        if (open && (controller.desiredSize ?? 0) > 0) controller.enqueue(PING);
+      };
+      onAbort = () => {
+        finish();
+        controller.close();
+      };
+      if (signal.aborted) return onAbort();
+      signal.addEventListener('abort', onAbort, { once: true });
+      heartbeat = setInterval(ping, heartbeatIntervalMs);
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await inScope(() => iterator.next());
+        if (!open) return;
+        if (done) {
+          finish();
+          return controller.close();
+        }
+        controller.enqueue(encodeSse(value));
+        if (value.frame.type === 'caught_up') afterBacklog = setTimeout(ping, AFTER_BACKLOG_MS);
+      } catch (error) {
+        if (!open) return;
+        finish();
+        controller.error(error);
+      }
+    },
+    cancel: finish,
+  });
 }

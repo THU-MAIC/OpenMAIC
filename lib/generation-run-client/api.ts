@@ -54,7 +54,7 @@ export function runErrorText(
 /** In front of the contract's own `/v1` paths. */
 const RUNTIME_BASE_URL = '/api';
 
-/** No token: the web server resolves the owner from the page's own identity. */
+/** No token: the server resolves the owner from the page's own identity. */
 const runtime = createRuntimeClient({
   baseUrl: RUNTIME_BASE_URL,
   fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),

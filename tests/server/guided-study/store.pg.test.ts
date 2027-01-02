@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { handlePersistenceRequest } from '@/app/api/persistence/[...path]/route';
+import { handlePersistenceRequest } from '@/runtime/routes/persistence';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import type { AppScene } from '@/lib/types/stage';

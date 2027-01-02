@@ -34,8 +34,19 @@ interface SourceFile {
 }
 
 const ROOT = process.cwd();
-const CODE_ROOTS = ['app', 'components', 'lib', 'packages', 'scripts', 'e2e', 'skills'];
-const CODE_FILES = ['instrumentation.ts', 'proxy.ts', 'next.config.ts', 'playwright.config.ts'];
+const CODE_ROOTS = [
+  'components',
+  'host',
+  'lib',
+  'runtime',
+  'packages',
+  'scripts',
+  'e2e',
+  'skills',
+  'launcher',
+  'web',
+];
+const CODE_FILES = ['vite.config.ts', 'playwright.config.ts'];
 const CONFIG_FILES = [
   'Dockerfile',
   'docker-compose.yml',
@@ -46,7 +57,7 @@ const CONFIG_FILES = [
   '.github/workflows/ci.yml',
 ];
 const CODE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
-const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', '.next', 'test', 'tests', 'out']);
+const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', 'test', 'tests', 'out']);
 
 function walk(directory: string): string[] {
   const files: string[] = [];
@@ -307,7 +318,7 @@ describe('the guards bite on synthetic sources', () => {
           'lib/utils/j.ts',
           "const m = await import(/* webpackIgnore: true */ '@/lib/legacy-browser-storage');",
         ),
-        file('app/f.tsx', "import { x } from '../../lib/legacy-browser-storage/index';"),
+        file('web/f.tsx', "import { x } from '../../lib/legacy-browser-storage/index';"),
         file('lib/g.ts', "import './legacy-browser-storage';"),
         file('lib/h.ts', "const m = require('../lib/legacy-browser-storage');"),
         file('lib/i.ts', "export type { StageRecord } from '../legacy-browser-storage/schema';"),
@@ -322,7 +333,7 @@ describe('the guards bite on synthetic sources', () => {
       'lib/utils/d.ts',
       'lib/utils/e.ts',
       'lib/utils/j.ts',
-      'app/f.tsx',
+      'web/f.tsx',
       'lib/g.ts',
       'lib/h.ts',
     ]);

@@ -1,6 +1,6 @@
 /**
  * The course library as the browser calls it: the `courses` and `folders` of
- * the Runtime contract, which the web server forwards under `/api/v1`. The home
+ * the Runtime contract, served to browsers under `/api/v1`. The home
  * page, the workspace and the import of old browser data all go through here.
  *
  * Each call of a command is one intent of the user (see `sendCommand`); clicking
@@ -51,7 +51,7 @@ async function sendFolderName(
  * the SDK's `RuntimeApiError`, with the `status` and `code` of the answer.
  */
 export function createCourseLibraryClient(fetchImpl: typeof fetch) {
-  // No token: the web server resolves the owner from the page's own identity.
+  // No token: the server resolves the owner from the page's own identity.
   const runtime = createRuntimeClient({ baseUrl: '/api', fetch: fetchImpl });
   return {
     /** Every course the owner may read, the last changed first. */

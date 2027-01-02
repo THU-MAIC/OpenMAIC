@@ -13,7 +13,7 @@
  *
  * Each owner-keyed store re-keys its own rows through a participant. Core
  * registers the stores it ships; a host with tables of its own registers
- * participants for them from `instrumentation.ts` with
+ * participants for them from `instrumentation-node.ts` with
  * {@link registerClaimParticipant}, before the first claim (the registry is
  * sealed then, like the other host registries).
  *
@@ -151,7 +151,7 @@ export const CORE_CLAIM_PARTICIPANTS = [
 
 /**
  * Register a host claim participant. Server-only, at boot: call it from
- * `instrumentation.ts` `register()`. Throws after the first claim (a process
+ * `host/server.ts` `registerHost()`. Throws after the first claim (a process
  * must not run some claims with a participant and others without), for a
  * duplicate or core name, or for a malformed participant.
  */
@@ -161,7 +161,7 @@ export function registerClaimParticipant(participant: ClaimParticipant): void {
   if (state.sealed) {
     throw new Error(
       'registerClaimParticipant was called after the first claim. Register participants from ' +
-        'instrumentation.ts register(), before the server serves a request.',
+        'host/server.ts registerHost(), before the server serves a request.',
     );
   }
   if (

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import { convertToLlm } from '@earendil-works/pi-agent-core';
 
 const COURSEWARE_REFERENCE_FLAG = 'NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED';
@@ -66,12 +65,12 @@ vi.mock('@/lib/logger', () => ({
   }),
 }));
 
-function makeRequest(body: Record<string, unknown>): NextRequest {
+function makeRequest(body: Record<string, unknown>): Request {
   return new Request('http://localhost/api/chat/pi', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 function makeBody() {
@@ -532,7 +531,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('wires Pi standard message conversion only into the Director agent', async () => {
     mockDirectorWithAgentTurn({ explicitlyCueUser: false });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     await readSseEvents(response);
 
@@ -552,7 +551,7 @@ describe('POST /api/chat/pi cue_user', () => {
 
   it('keeps web_search out of the Director inventory', async () => {
     mockDirectorWithAgentTurn({ explicitlyCueUser: false });
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     await readSseEvents(response);
 
@@ -573,7 +572,7 @@ describe('POST /api/chat/pi cue_user', () => {
     };
     mockDirectorReadSceneDelegation(captured);
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
     const doneEvent = events.find((event) => event.type === 'done');
@@ -607,7 +606,7 @@ describe('POST /api/chat/pi cue_user', () => {
     };
     mockDirectorReadSceneDelegation(captured);
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeInteractiveWordGameBody()));
     await readSseEvents(response);
 
@@ -636,7 +635,7 @@ describe('POST /api/chat/pi cue_user', () => {
     const body = makeInteractiveWordGameBody();
     body.storeState.scenes[0].content.html = '<body><p>\udc00\udc00</p></body>';
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
     await readSseEvents(response);
 
@@ -667,7 +666,7 @@ describe('POST /api/chat/pi cue_user', () => {
       `<p>${forgedText.replace(/</g, '&lt;')}</p>`,
     );
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(body));
     await readSseEvents(response);
 
@@ -705,7 +704,7 @@ describe('POST /api/chat/pi cue_user', () => {
       body.storeState.scenes[0].content.html = `<p>${'STATIC_SENTINEL '.repeat(2_000)}</p>`;
       if (oversizedBase) body.storeState.outlines[0].description = 'B'.repeat(25_000);
 
-      const { POST } = await import('@/app/api/chat/pi/route');
+      const { POST } = await import('@/runtime/routes/chat-pi');
       const response = await POST(makeRequest(body));
       await readSseEvents(response);
 
@@ -741,7 +740,7 @@ describe('POST /api/chat/pi cue_user', () => {
     };
     mockDirectorReadSceneDelegation(captured);
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest(makeInteractiveWordGameBody({ declaresStateInterface: true })),
     );
@@ -766,7 +765,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('does not duplicate cue_user when coordinator explicitly cues before fallback', async () => {
     mockDirectorWithAgentTurn({ explicitlyCueUser: true });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
 
@@ -790,7 +789,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('keeps the session open when close_session follows cue_user in the same director turn', async () => {
     mockDirectorWithAgentTurn({ explicitlyCueUser: true, closeAfterCue: true });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
     const doneEvent = events.find((event) => event.type === 'done');
@@ -805,7 +804,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('falls back to cue_user before done when coordinator forgets to cue', async () => {
     mockDirectorWithAgentTurn({ explicitlyCueUser: false });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
 
@@ -834,7 +833,7 @@ describe('POST /api/chat/pi cue_user', () => {
     });
 
     const body = makeBody();
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         ...body,
@@ -874,7 +873,7 @@ describe('POST /api/chat/pi cue_user', () => {
       cuePrompt: 'Any follow-up?',
     });
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
 
@@ -900,7 +899,7 @@ describe('POST /api/chat/pi cue_user', () => {
     });
 
     const body = makeBody();
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         ...body,
@@ -939,7 +938,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('rejects close_session when the current turn has no visible agent response', async () => {
     mockDirectorCloseSessionWithoutTeacherTurn();
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
 
@@ -958,7 +957,7 @@ describe('POST /api/chat/pi cue_user', () => {
     mockDirectorWithRejectedCalls(counter);
 
     const body = makeBody();
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         ...body,
@@ -976,7 +975,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('marks failed evidence tools as native tool errors and exposes an audit trace', async () => {
     mockDirectorWithFailedSceneRead();
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(makeRequest(makeBody()));
     const events = await readSseEvents(response);
     const doneEvent = events.find((event) => event.type === 'done');
@@ -999,7 +998,7 @@ describe('POST /api/chat/pi cue_user', () => {
   it('reports only this loop turn count while retaining earlier responses', async () => {
     mockDirectorWithTwoTeacherTurns();
 
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         ...makeBody(),
@@ -1060,7 +1059,7 @@ describe('POST /api/chat/pi cue_user', () => {
     );
 
     const body = makeBody();
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const response = await POST(
       makeRequest({
         ...body,

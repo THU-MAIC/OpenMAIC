@@ -21,7 +21,7 @@
  *    the vetted answer set, so the socket can only reach an address the guard
  *    approved in the same lookup.
  *
- * The transport is undici's own `fetch` (not the Next-patched global) because
+ * The transport is undici's own `fetch` (not the global one) because
  * the pinned agent is an undici dispatcher: Node's bundled undici and the
  * package's undici are different copies, so the dispatcher is only guaranteed
  * to be honored when both ends come from the same copy. This mirrors the

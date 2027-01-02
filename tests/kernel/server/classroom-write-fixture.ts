@@ -11,6 +11,7 @@ import {
   streamClassroomChatEvents,
 } from '@/runtime/handlers/classroom-chats';
 import { classroomCommands } from '@/runtime/handlers/classroom-commands';
+import * as gateway from '@/runtime/server/gateway';
 import * as http from '@/runtime/server/http';
 import { courseDocument, storeFor } from '../../persistence/_stage-meta-tenancy-scenarios';
 import { bootKernel, type Kernel, SERVICE_KEY, servicePrincipal } from './_kernel';
@@ -44,9 +45,11 @@ export function useClassroomWrite(schema: string) {
   const hosts: ReturnType<typeof createClassroomHost>[] = [];
   beforeAll(async () => {
     // Register the commands only here. The listeners share storage and manage their tasks independently.
-    const { listen } = http;
-    vi.spyOn(http, 'listen').mockImplementationOnce(async (options, host, port) => {
-      function open(p: number) {
+    const { listenWith } = http;
+    const { createGateway } = gateway;
+    let opening: ReturnType<typeof listenWith> | undefined;
+    vi.spyOn(gateway, 'createGateway').mockImplementation((options) => {
+      const open: http.ListenerFactory = (streams, stopping) => {
         const tasks = createClassroomHost(5000);
         hosts.push(tasks);
         const handlers = {
@@ -55,12 +58,13 @@ export function useClassroomWrite(schema: string) {
           getClassroomChatSnapshot,
           streamClassroomChatEvents,
         };
-        return listen({ ...options, handlers }, host, p);
-      }
-      second = await open(0);
-      return open(port);
+        return createGateway({ ...options, handlers })(streams, stopping);
+      };
+      opening ??= listenWith(open, '127.0.0.1', 0);
+      return open;
     });
     kernel = await bootKernel(schema);
+    second = await opening!;
     peer = createRuntimeClient({
       baseUrl: 'http://127.0.0.1:' + second.address.port,
       token: SERVICE_KEY,

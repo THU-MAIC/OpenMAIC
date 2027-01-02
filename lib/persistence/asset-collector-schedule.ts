@@ -17,7 +17,7 @@
  * churn retains registry rows, PostgreSQL bytes or S3 objects forever, and the
  * per-principal quota only ever fills.
  *
- * So the app schedules it, once per server process, from `instrumentation.ts`.
+ * So the app schedules it, once per server process, from `instrumentation-node.ts`.
  *
  * SEVERAL INSTANCES MAY RUN THIS AT ONCE, AND THAT IS FINE. Each candidate row,
  * entry or blob, is re-checked and locked `FOR UPDATE` inside its own
@@ -107,9 +107,8 @@ const globalState = globalThis as typeof globalThis & {
 export function startAssetCollectorSchedule(
   deps: AssetCollectorScheduleDeps = {},
 ): AssetCollectorSchedule | undefined {
-  // Next runs `register` once per server process, but dev-time module reloads
-  // retain `globalThis`. Keying the schedule there keeps one timer and one pool
-  // per process rather than one per module instance.
+  // Keyed on `globalThis`: one timer and one pool per process rather than one
+  // per module instance.
   const existing = globalState[SCHEDULE_KEY];
   if (existing) return existing;
 

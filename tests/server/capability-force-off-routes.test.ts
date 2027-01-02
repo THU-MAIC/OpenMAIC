@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import { check } from '@/tests/helpers/model-settings-handlers';
 
@@ -90,7 +89,7 @@ function jsonRequest(
   body: Record<string, unknown>,
   headers: Record<string, string> = {},
 ) {
-  return new NextRequest(url, {
+  return new Request(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
@@ -112,8 +111,8 @@ describe('capability force-off route guards (#665)', () => {
     it('rejects a retired header before a disabled provider can be called', async () => {
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
       vi.stubEnv('ACCESS_CODE', '');
-      const { proxy } = await import('@/proxy');
-      const response = await proxy(
+      const { throughGate } = await import('../helpers/browser');
+      const response = await throughGate(
         jsonRequest(
           'http://localhost/api/generate/tts',
           { prompt: 'a cat' },

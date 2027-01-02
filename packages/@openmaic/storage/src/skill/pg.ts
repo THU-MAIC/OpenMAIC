@@ -9,7 +9,6 @@
  * a deployment that provisions this table with its own migration tooling must
  * reproduce it exactly for `ensureUserSkillSchema` to stay the intended no-op.
  */
-import { randomBytes } from 'node:crypto';
 
 import { applySchemaMigrations, type SchemaMigrationSet } from '../pg-migrations.js';
 import type { Queryable, WithTransaction } from '../runtime/pg.js';
@@ -222,6 +221,11 @@ function freeSkillHandle(handle: string, taken: ReadonlySet<string>): string {
   }
 }
 
+function newSkillId(): string {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  return `usk_${Buffer.from(bytes).toString('base64url')}`;
+}
+
 function skillNotFound(ref: string): UserSkillError {
   // Deliberately identical whether the row does not exist or belongs to someone
   // else: a probe must not be able to learn that another user's handle is taken.
@@ -250,7 +254,7 @@ export class PgUserSkillStore implements UserSkillStore {
     this.queryable = queryable;
     this.transactionHook = options.withTransaction;
     this.tableNames = resolveTableNames(options.tableNames);
-    this.createId = options.createId ?? (() => `usk_${randomBytes(12).toString('base64url')}`);
+    this.createId = options.createId ?? newSkillId;
     this.resolveOwner = options.resolveFinalOwner ?? (async (_transaction, ownerId) => ownerId);
   }
 

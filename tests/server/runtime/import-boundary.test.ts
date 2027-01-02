@@ -6,21 +6,10 @@ import { expect, it } from 'vitest';
 
 // Remove an entry in the same change that removes its import. These are
 // individual imports, so a second violation in an existing file still fails.
-const serverExceptions = [
-  'agent-runtime/generation-tools.ts -> lib/store/media-generation',
-  'agent-runtime/route-response.ts -> next/server',
-  'agents/http.ts -> next/server',
-  'api-response.ts -> next/server',
-  'chatgpt-plan/route.ts -> next/server',
-  'classroom-storage.ts -> next/server',
-  'identity/anonymous-cookie.ts -> next/headers',
-  'identity/resolve.ts -> next/headers',
-  'media-origin.ts -> next/server',
-  'resolve-model.ts -> next/server',
-];
+const serverExceptions = ['agent-runtime/generation-tools.ts -> lib/store/media-generation'];
 
 const clientPath = /^(?:components|lib\/(?:store|hooks))(?:\/|$)/;
-const framework = /^(?:next|react|react-dom)(?:\/|$)/;
+const framework = /^(?:react|react-dom|react-router-dom|vite)(?:\/|$)/;
 
 function serverImports(file: string, source: string) {
   // Include type imports, re-exports, literal import() and CommonJS require().
@@ -50,7 +39,7 @@ it('checks relative paths and lazy imports without matching comments or sibling 
       'runtime/example.ts',
       `
     // import 'react';
-    import type { T } from 'next/server';
+    import type { T } from 'react-router-dom';
     export * from '../../store/stage';
     void import('@/components/widget');
     require('@/lib/hooks/use-stage');
@@ -58,7 +47,7 @@ it('checks relative paths and lazy imports without matching comments or sibling 
   `,
     ),
   ).toEqual([
-    'runtime/example.ts -> next/server',
+    'runtime/example.ts -> react-router-dom',
     'runtime/example.ts -> lib/store/stage',
     'runtime/example.ts -> components/widget',
     'runtime/example.ts -> lib/hooks/use-stage',
@@ -86,9 +75,6 @@ const runtimeExceptions = [
   'lib/media/use-asset-url.ts: client, react',
   'lib/model-settings/use-model-settings.ts: client, react',
   'lib/orchestration/registry/store.ts: zustand',
-  'lib/server/api-response.ts: next/server',
-  'lib/server/identity/anonymous-cookie.ts: next/headers',
-  'lib/server/identity/resolve.ts: next/headers',
   'lib/store/canvas.ts: client, zustand',
   'lib/store/kv-persist.ts: client',
   'lib/store/media-generation.ts: client, zustand',
@@ -111,7 +97,7 @@ function hasClientDirective(file: string) {
   return scanner.scan() === ts.SyntaxKind.StringLiteral && scanner.getTokenValue() === 'use client';
 }
 
-it('prevents new browser modules on the standalone worker graph', () => {
+it('prevents new browser modules in the Runtime', () => {
   const { metafile } = buildSync({
     entryPoints: ['runtime/main.ts'],
     bundle: true,
@@ -123,8 +109,8 @@ it('prevents new browser modules on the standalone worker graph', () => {
   });
   // What a deployment registers comes with the Runtime, its interface does not.
   const inputs = Object.keys(metafile.inputs);
-  expect(inputs).toContain('host/server.ts');
-  for (const file of ['host/web.tsx', 'host/proxy.ts', 'host/next.ts']) {
+  expect(inputs).toEqual(expect.arrayContaining(['host/server.ts', 'host/proxy.ts']));
+  for (const file of ['host/web.tsx', 'host/vite.ts']) {
     expect(inputs).not.toContain(file);
   }
   const found: string[] = [];

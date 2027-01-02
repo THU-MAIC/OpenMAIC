@@ -7,6 +7,7 @@ import type { AssetCollectorSchedule } from '@/lib/persistence/asset-collector-s
 // exercised against a real server in schema-bootstrap-concurrency.pg.test.ts.
 // The Runtime's boot starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
+vi.mock('@/lib/server/guided-study/worker', () => ({ startGuidedRecovery: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: vi.fn(),
 }));
@@ -592,7 +593,6 @@ describe('instrumentation registration', () => {
     vi.doMock('@/lib/persistence/asset-collector-schedule', () => ({
       startAssetCollectorSchedule,
     }));
-    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
 
     const { registerNode } = await import('@/lib/server/instrumentation-node');
     await registerNode('standalone');
@@ -606,7 +606,6 @@ describe('instrumentation registration', () => {
     vi.doMock('@/lib/persistence/asset-collector-schedule', () => ({
       startAssetCollectorSchedule,
     }));
-    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     vi.stubEnv('ASSET_PENDING_TTL_MS', '24h');
     // A refused configuration exits the process; stubbed so the throw can be asserted.
     const exitOnBootFailure = vi.fn(async () => {});
@@ -618,20 +617,6 @@ describe('instrumentation registration', () => {
     // makes a misconfigured deployment fail to start rather than fail to work.
     await expect(registerNode('standalone')).rejects.toThrow(/ASSET_PENDING_TTL_MS/);
     expect(exitOnBootFailure).toHaveBeenCalledOnce();
-    expect(startAssetCollectorSchedule).not.toHaveBeenCalled();
-    expect(startTeachingExecutionWatchdog).not.toHaveBeenCalled();
-  });
-
-  it('does nothing on the Edge runtime', async () => {
-    const startAssetCollectorSchedule = vi.fn();
-    vi.doMock('@/lib/persistence/asset-collector-schedule', () => ({
-      startAssetCollectorSchedule,
-    }));
-    vi.stubEnv('NEXT_RUNTIME', 'edge');
-
-    const { register } = await import('@/instrumentation');
-    await register();
-
     expect(startAssetCollectorSchedule).not.toHaveBeenCalled();
     expect(startTeachingExecutionWatchdog).not.toHaveBeenCalled();
   });
@@ -650,7 +635,6 @@ describe('instrumentation registration', () => {
     vi.doMock('@/lib/server/legacy-classroom-import', () => ({ startLegacyClassroomImport }));
     const exitOnBootFailure = vi.fn(async () => {});
     vi.doMock('@/lib/server/boot-failure', () => ({ exitOnBootFailure }));
-    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     vi.stubEnv(setting, 'Infinity');
 
     const { registerNode } = await import('@/lib/server/instrumentation-node');

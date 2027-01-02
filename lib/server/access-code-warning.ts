@@ -14,11 +14,9 @@ let warned = false;
 let warnedUnset = false;
 
 /**
- * The startup hook has no public API for the actual listening address. In
- * particular, `next dev` and `next start` ignore HOSTNAME and default to a
- * wildcard bind. Warn conservatively even when network exposure is unknown,
- * rather than interpreting a missing/loopback HOSTNAME as a safe deployment.
- * Keep the same truthiness check as middleware: do not trim the access code.
+ * Warn whatever address the server listens on: a reverse proxy or a container's
+ * published port can lead to a loopback one as well.
+ * Keep the same truthiness check as the gate: do not trim the access code.
  */
 export function warnIfAccessCodeIsUnset(accessCode: string | undefined): void {
   if (accessCode || warnedUnset) return;
@@ -34,7 +32,7 @@ export function warnIfAccessCodeIsUnset(accessCode: string | undefined): void {
 /**
  * Log at most one warning per process when `accessCode` is shorter than
  * {@link ACCESS_CODE_MIN_RECOMMENDED_LENGTH}. Called from the Node verify route,
- * not from Edge middleware. A code at or above the threshold logs nothing.
+ * not for each request. A code at or above the threshold logs nothing.
  *
  * Length is measured in Unicode code points, not UTF-16 code units, so an
  * emoji-heavy code is not silently treated as twice its real length.

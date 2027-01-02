@@ -49,10 +49,7 @@ const mocks = vi.hoisted(() => ({
     reconcileSessions: (rows: readonly MockSessionRow[]) => void;
   },
   unconfirmedSessionTitles: new Map<string, string | null>(),
-  router: null as {
-    push: (...args: unknown[]) => unknown;
-    replace: (...args: unknown[]) => unknown;
-  } | null,
+  navigate: (_to: string, _options?: { replace?: boolean }): void => {},
   courses: null as Record<string, unknown> | null,
   railProps: null as Record<string, unknown> | null,
   coursesPageProps: null as Record<string, unknown> | null,
@@ -92,9 +89,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/generation-run-client/use-owner-runs', () => ({
   useOwnerRuns: () => ({ runs: [], forget: () => {} }),
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => mocks.router,
-  useSearchParams: () => mocks.searchParams,
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => mocks.navigate,
+  useSearchParams: () => [mocks.searchParams, vi.fn()],
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -309,7 +307,8 @@ beforeEach(() => {
   // Uploads report progress through XMLHttpRequest when the page has it; here
   // they go through the fetch mock instead.
   vi.stubGlobal('XMLHttpRequest', undefined);
-  mocks.router = { push: mocks.routerPush, replace: mocks.routerReplace };
+  mocks.navigate = (to, options) =>
+    void (options?.replace ? mocks.routerReplace : mocks.routerPush)(to);
   vi.spyOn(window.history, 'pushState').mockImplementation((_state, _unused, url) => {
     mocks.routerPush(String(url));
   });

@@ -1,8 +1,7 @@
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
-import { POST as chat } from '@/app/api/chat/pi/route';
-import { POST as parsePdf } from '@/app/api/parse-pdf/route';
+import { POST as chat } from '@/runtime/routes/chat-pi';
+import { POST as parsePdf } from '@/runtime/routes/parse-pdf';
 
 import { RECORDING, speechCall } from '../helpers/speech-call';
 
@@ -33,12 +32,12 @@ const json = (value: unknown) =>
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(value),
-  }) as NextRequest;
+  }) as Request;
 const form = (key: string, value: string | File) => {
   const data = new FormData();
   data.set('pdf', new File(['pdf'], 'file.pdf'));
   data.set(key, value);
-  return new Request(url, { method: 'POST', body: data }) as NextRequest;
+  return new Request(url, { method: 'POST', body: data }) as Request;
 };
 
 const routes = [

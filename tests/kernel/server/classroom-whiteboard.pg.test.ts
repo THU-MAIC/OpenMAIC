@@ -154,16 +154,16 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('classroom whiteboard over HTTP', 
   // Pause after the opening frame (backlog) or caught_up (live). The controller
   // can now seal the old output before the server delivers its first edit.
   async function slowRead(id: string, from: number, advance: () => Promise<void>) {
-    const { sendSse } = sse;
+    const { sseBody } = sse;
     const gate = Promise.withResolvers<void>();
-    const slow = vi.spyOn(sse, 'sendSse').mockImplementationOnce((res, frames, signal) => {
+    const slow = vi.spyOn(sse, 'sseBody').mockImplementationOnce((frames, signal, onCancel) => {
       async function* paused() {
         for await (const item of frames) {
           yield item;
           await gate.promise;
         }
       }
-      return sendSse(res, paused(), signal);
+      return sseBody(paused(), signal, onCancel);
     });
     try {
       const response = await app.peer.streamClassroomChatEvents(

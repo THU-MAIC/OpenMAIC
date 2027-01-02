@@ -12,11 +12,12 @@
  * every request the page sends carries one owner, and a route handler never
  * mints for it (a valid cookie is always reused and never re-set).
  *
- * Only document navigations mint: not API calls, not React Server Component
- * fetches or prefetches, not Server Actions, all of which a page sends after
- * its document response already set the cookie.
+ * Only document navigations mint, and `GET /api/bootstrap`, which a page that
+ * did not come from the Runtime (Vite's development server) asks for before
+ * anything else. A page sends every other request after one of these has already
+ * set the cookie.
  *
- * The proxy uses environment settings to decide whether to mint a cookie.
+ * The gate (`runtime/server/gate.ts`) uses environment settings to decide whether to mint a cookie.
  * It skips minting for either built-in catch-all owner (`OWNER_SINGLE_USER`
  * or `PERSISTENCE_SHARED_OWNER_ID`) because no request can be anonymous.
  * With `anonymousFallback: false`, set `OWNER_ANONYMOUS_PREMINT=false` too.
@@ -30,14 +31,14 @@ import { establishAnonymousCookie } from './anonymous-cookie';
 import { resolveSharedOwnerId } from './shared-team';
 import { resolveSingleUserOwnerId } from './single-user';
 
-/** The parts of a proxy request this reads. */
+/** The parts of a request this reads. */
 export interface NavigationRequest {
   readonly method: string;
   readonly headers: Headers;
   readonly pathname: string;
 }
 
-/** What the proxy attaches: see {@link anonymousOwnerForNavigation}. */
+/** What the gate attaches: see {@link anonymousOwnerForNavigation}. */
 export interface NavigationIdentity {
   /** The `Set-Cookie` value for the page response. */
   readonly setCookie: string;
@@ -45,18 +46,24 @@ export interface NavigationIdentity {
   readonly requestCookie: string;
 }
 
+/** What a page asks for before it renders, where the Runtime did not serve the page itself. */
+const BOOTSTRAP_PATH = '/api/bootstrap';
+
 /**
  * Whether a request is a browser loading a document (a page), as opposed to a
- * request a loaded page sends. Browsers say so in `Sec-Fetch-Dest`; a client
- * without Fetch Metadata is taken at its `Accept` header.
+ * request a loaded page sends; {@link BOOTSTRAP_PATH} counts as one. Browsers
+ * say so in `Sec-Fetch-Dest`; a client without Fetch Metadata is taken at its
+ * `Accept` header.
  */
 export function isDocumentNavigation(request: NavigationRequest): boolean {
   if (request.method !== 'GET') return false;
-  if (request.pathname === '/api' || request.pathname.startsWith('/api/')) return false;
   const { headers } = request;
-  if (headers.has('rsc') || headers.has('next-router-prefetch') || headers.has('next-action')) {
-    return false;
+  if (request.pathname === BOOTSTRAP_PATH) {
+    // Another site's page must not start an identity here.
+    const site = headers.get('sec-fetch-site');
+    return site === null || site === 'same-origin';
   }
+  if (request.pathname === '/api' || request.pathname.startsWith('/api/')) return false;
   const destination = headers.get('sec-fetch-dest');
   if (destination !== null) return destination === 'document';
   return (headers.get('accept') ?? '').includes('text/html');
@@ -68,7 +75,7 @@ export const ANONYMOUS_PREMINT_ENV = 'OWNER_ANONYMOUS_PREMINT';
 /**
  * Whether page responses mint the anonymous cookie: `OWNER_ANONYMOUS_PREMINT`,
  * default on. Unset or blank is `true`; `true`/`1` and `false`/`0` (any case)
- * are accepted; anything else throws. Read in the proxy and validated at boot
+ * are accepted; anything else throws. Read in the gate and validated at boot
  * (`validateOwnerIdentityConfiguration`), so a typo fails the deployment
  * rather than silently leaving minting on.
  */

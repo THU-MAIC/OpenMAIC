@@ -8,7 +8,10 @@
     "loading": "Wird geladen...",
     "loadingClassroom": "Klassenzimmer wird geladen ...",
     "retry": "Erneut versuchen",
-    "close": "Schließen"
+    "close": "Schließen",
+    "pageNotFound": "Seite nicht gefunden",
+    "pageFailed": "Diese Seite konnte nicht angezeigt werden.",
+    "reload": "Neu laden"
   },
   "imageErrors": {
     "PROVIDER_AUTH_FAILED": "Der Bilddienst hat den aktuellen API-Schlüssel abgelehnt. Prüfen Sie ihn in den Einstellungen.",

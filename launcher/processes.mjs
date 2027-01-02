@@ -1,6 +1,6 @@
 /**
  * The processes a launcher runs together: a signal, or the end of one of them,
- * stops them all. Plain JavaScript, because the Docker image runs it as well.
+ * stops them all.
  */
 import { fork } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';

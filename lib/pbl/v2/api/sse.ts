@@ -6,7 +6,7 @@
  *   2. The discriminated event union so the client side has matching
  *      types for parsing (`PBLSSEEvent`)
  *   3. A small `createSSEResponse` helper that wraps any async event
- *      generator into a Next.js `Response` with the right headers
+ *      generator into a `Response` with the right headers
  *      and a keepalive heartbeat so intermediaries (Vercel, Cloudflare,
  *      nginx) don't kill the connection during long LLM calls.
  */

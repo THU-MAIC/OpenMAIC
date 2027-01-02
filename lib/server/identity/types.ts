@@ -145,9 +145,7 @@ export type OwnerAuthMethodResult =
       readonly principal: OwnerPrincipal;
       /**
        * `Set-Cookie` values for the response (see {@link AuthOutcome}). Route
-       * handler path only: a Server Action cannot forward them, so a method
-       * that mints cookies writes them itself in
-       * {@link OwnerAuthMethod.authenticateFromContext}.
+       * handler path only: a Server Action has no response to put them on.
        */
       readonly setCookies?: readonly string[];
     }
@@ -170,14 +168,14 @@ export interface OwnerAuthMethod {
   /** Answer for a route handler request. */
   authenticate(req: OwnerAuthRequest): Promise<OwnerAuthMethodResult>;
   /**
-   * Answer inside a Server Action, where no `Request` exists and cookies are
-   * read and written through `next/headers`. Same semantics as
-   * {@link authenticate}; it must write any cookie it mints itself, through
-   * `cookies()`, and must not populate `setCookies` (refused with an error).
+   * Answer inside a Server Action, where no `Request` exists: the headers of
+   * the current one are `getCurrentRequestHeaders()` (`lib/server/http.ts`).
+   * Same semantics as {@link authenticate}, but it must not populate
+   * `setCookies` (refused with an error): there is no response to put them on.
    *
-   * Optional: without it, the request headers from `next/headers` are passed
-   * to {@link authenticate} under the same rule — a method whose
-   * `authenticate` mints cookies must implement this.
+   * Optional: without it, those headers are passed to {@link authenticate}
+   * under the same rule — a method whose `authenticate` mints cookies must
+   * implement this.
    */
   authenticateFromContext?(): Promise<OwnerAuthMethodResult>;
   /**

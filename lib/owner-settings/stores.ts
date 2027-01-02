@@ -1,7 +1,7 @@
 /**
  * The learner's profile and settings stores as the Runtime contract names
- * their values, and the calls that read and save them. The web server forwards
- * these under `/api/v1`.
+ * their values, and the calls that read and save them. The server
+ * answers browsers under `/api/v1`.
  */
 import { isEqual, pick, sortBy } from 'lodash';
 
@@ -24,7 +24,7 @@ import {
 
 import type { OwnerValuesStore } from './sync';
 
-// No token: the web server resolves the owner from the page's own identity.
+// No token: the server resolves the owner from the page's own identity.
 const runtime = createRuntimeClient({
   baseUrl: '/api',
   fetch: (url, init) => fetch(url, { ...init, credentials: 'include', cache: 'no-store' }),

@@ -34,7 +34,7 @@
   &nbsp;
   <a href="community/feishu.md"><img src="https://img.shields.io/badge/Feishu-Community-00D6B9?style=for-the-badge&logo=bytedance&logoColor=white" alt="Feishu Community"/></a>
   <br/>
-  <img src="https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js" alt="Next.js"/>
+  <img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite"/>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=white" alt="React"/>
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
   <img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS"/>
@@ -235,7 +235,7 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 pnpm dev
 ```
 
-Visit **http://127.0.0.1:3000** (or the address printed in the terminal) to launch OpenMAIC. The launcher starts both the Next.js web server and the standalone Runtime process, initializing a checkout-local bundled PostgreSQL database on first launch when `DATABASE_URL` is unset.
+Visit **http://127.0.0.1:3000** (or the address printed in the terminal) to launch OpenMAIC. The launcher starts the Runtime and Vite's development server in front of it, initializing a checkout-local bundled PostgreSQL database on first launch when `DATABASE_URL` is unset.
 
 #### Your data
 
@@ -273,27 +273,17 @@ pnpm build && pnpm start
 Without a `DATABASE_URL` this uses the same database as `pnpm dev`, for you alone
 on this computer. A server for other people needs a `DATABASE_URL`.
 
-This starts two processes: the web server, and the Runtime, which runs the
-background workers and serves the HTTP API that the web app itself uses
-(see [`runtime/README.md`](runtime/README.md)). They stop together, also when one
-of them fails. The API listens on `127.0.0.1` and writes its address and a local
-token to `data/runtime/connection.json`, or beside the bundled database, readable
-by its owner only.
+This starts one process, the Runtime: it serves the website and the HTTP API that the
+website uses, and runs the background workers (see
+[`runtime/README.md`](runtime/README.md)). It listens on every address of the
+computer; `pnpm start -H 127.0.0.1` keeps it on this one, where the `openmaic`
+command line can reach it too, through `data/runtime/connection.json`.
 
-To start and restart them separately, set `DATABASE_URL`, put this in `.env.local`
-and start `pnpm runtime` in a second terminal from the same directory:
-
-```bash
-OPENMAIC_RUNTIME_PORT=4000
-OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
-OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
-```
-
-Give both processes the same database, persistent `data/` directory, instance
-secret, model configuration, storage settings and feature flags. Keep the
-Runtime running: while it is away, creating and following courses answers 503,
-and works again once it is back. Remove `OPENMAIC_RUNTIME_URL` to start both with
-one command again. More in the [deployment guide](packages/docs/content/docs/deployment.mdx#the-runtime).
+To run the workers in processes of their own, set `DATABASE_URL` and
+`OPENMAIC_RUNTIME_ROLE=api` for `pnpm start`, and start `pnpm runtime` with
+`OPENMAIC_RUNTIME_ROLE=worker`. Give all of them the same database, persistent
+`data/` directory, instance secret, model configuration, storage settings and feature
+flags.
 
 The `openmaic` command line uses the same API to create courses without the web
 app:
@@ -457,7 +447,7 @@ Set the mode before the first start of 1.2.0: classrooms that 1.1.x saved as fil
 
 Running OpenMAIC for other people, or embedding it in your own product? [Hosting and identity](packages/docs/content/docs/hosting.mdx) covers:
 
-- [the `host/` directory](packages/docs/content/docs/hosting.mdx#the-host-directory) for keeping deployment hooks, UI providers, proxy rules, and Next.js config out of core files;
+- [the `host/` directory](packages/docs/content/docs/hosting.mdx#the-host-directory) for keeping deployment hooks, UI providers, proxy rules, routes, and Vite config out of core files;
 - [who can read and write stored data](packages/docs/content/docs/hosting.mdx#who-can-read-and-write-stored-data);
 - [asset collection, quotas and S3 egress](packages/docs/content/docs/hosting.mdx#asset-storage) (`ASSET_*`);
 - [every startup check](packages/docs/content/docs/hosting.mdx#startup-checks);
@@ -472,7 +462,7 @@ Protect a deployment with a site-level password in `.env.local`:
 ACCESS_CODE=your-secret-code
 ```
 
-Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `proxy.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
+Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), the request gate (`runtime/server/gate.ts`) checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
 
 ### Optional: Agent workbench and runtime
 
@@ -1019,24 +1009,17 @@ OpenMAIC/
 ├── runtime/                    # Standalone Runtime kernel & public /api/v1 contract
 │   ├── contract/               #   TypeBox schemas + generated OpenAPI spec & TypeScript SDK
 │   ├── handlers/               #   Generations, courses, folders, sessions, materials, studies, exports, settings, plans …
+│   ├── routes/                 #   The web app's /api/* routes and OAuth callbacks
 │   └── server/                 #   HTTP/SSE transport, local token & service-key auth
 │
 ├── cli/                        # `openmaic` CLI (client of the Runtime SDK)
 ├── launcher/                   # Dev/start process supervisor & bundled PostgreSQL 16 manager
-├── host/                       # Deployment customization entry points (server, web, proxy, next)
+├── host/                       # Deployment customization entry points (server, web, proxy, vite)
 │
-├── app/                        # Next.js App Router
-│   ├── api/                    #   Web-facing API routes
-│   │   ├── v1/                 #     Authenticated forwarder to the standalone Runtime
-│   │   ├── generate-classroom/ #     Headless async classroom job submission + polling
-│   │   ├── chat/               #     Multi-agent classroom discussion (SSE streaming)
-│   │   ├── pbl/                #     Project-Based Learning endpoints
-│   │   ├── stages/[id]/        #     Course copy, issues, publish/unpublish, and roster routes
-│   │   ├── persistence/        #     Embedded persistence service (Runtime/Document Store HTTP contracts)
-│   │   └── ...                 #     access-code, identity, stage-meta, proxy-media, sandbox, parse-pdf, etc.
-│   ├── classroom/[id]/         #   Classroom playback & editor page
-│   ├── workspace/              #   Agent workbench page
-│   └── page.tsx                #   Home page (workbench or classic generation input)
+├── web/                        # Web app (Vite + React Router)
+│   ├── main.tsx                #   Browser entry
+│   ├── routes.tsx              #   Pages by address (home, workbench, classroom …)
+│   └── pages/                  #   Classic home, generation preview and other pages
 │
 ├── lib/                        # Core business logic
 │   ├── generation/             #   Two-stage lesson generation pipeline
@@ -1098,13 +1081,13 @@ OpenMAIC/
 ### Key Architecture
 
 - **Standalone Runtime & Contract** (`runtime/`, `cli/`) — Dedicated Node process serving `/api/v1/*` with a generated OpenAPI document and TypeScript SDK shared by the web app and `openmaic` CLI
-- **Launcher & Bundled PostgreSQL** (`launcher/`) — Supervises the web server and Runtime together and manages a zero-setup local PostgreSQL 16 instance when `DATABASE_URL` is unset
+- **Launcher & Bundled PostgreSQL** (`launcher/`) — Starts the Runtime with the website and manages a zero-setup local PostgreSQL 16 instance when `DATABASE_URL` is unset
 - **Generation Pipeline** (`@openmaic/generation`) — Two-stage: outline generation → scene content generation
 - **Agent Runtime** (`lib/server/agent-runtime/`) — PostgreSQL-backed sessions with leased execution, resume/steer semantics, skills, materials, and validated course tools
 - **Multi-Agent Orchestration** (`lib/chat/pi/`) — Server-side Pi director loop that hands each classroom turn to agents through `call_agent`
 - **Playback & Action Engines** (`lib/playback/`, `lib/action/`) — Playback state machine and action executor (speech, whiteboard draw/text/shape/chart, spotlight, laser …)
 - **Storage Layer** (`@openmaic/storage`) — Swappable document, learner runtime, progress, asset, agent-session, material, and user-skill stores backed by PostgreSQL (and optional S3)
-- **Host Extensions** (`host/`) — Dedicated customization entry points for auth, hooks, UI providers, proxy rules, and Next.js config without modifying core files
+- **Host Extensions** (`host/`) — Dedicated customization entry points for auth, hooks, UI providers, proxy rules, routes, and Vite config without modifying core files
 
 ### How to Contribute
 

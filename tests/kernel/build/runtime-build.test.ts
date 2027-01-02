@@ -5,11 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import nextConfig from '@/next.config';
-import { bundle, EXTERNAL_PACKAGES } from '@/scripts/build-runtime.mjs';
+import { bundle } from '@/scripts/build-runtime.mjs';
 
 const run = promisify(execFile);
 const temporary: string[] = [];
@@ -117,19 +115,6 @@ describe('what is started', () => {
       stderr: expect.stringContaining('starts a worker the build does not recognize'),
     });
   });
-});
-
-it('leaves out the packages next.config.ts leaves out', () => {
-  const next = nextConfig(PHASE_PRODUCTION_BUILD).serverExternalPackages!;
-  expect(EXTERNAL_PACKAGES).toEqual(expect.arrayContaining(next));
-  // Next leaves these out without being told. The last two are only named in
-  // imports it does not follow.
-  const list = fs.readFileSync('node_modules/next/dist/lib/server-external-packages.jsonc', 'utf8');
-  const own = EXTERNAL_PACKAGES.filter((name) => !next.includes(name));
-  expect(own.filter((name) => !list.includes(`"${name}"`))).toEqual([
-    'undici',
-    '@aws-sdk/credential-providers',
-  ]);
 });
 
 it('parses a presentation, a scan and a PDF', { timeout: 60_000 }, async () => {

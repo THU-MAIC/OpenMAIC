@@ -79,7 +79,7 @@ export const NO_COURSE_TABS: WorkspaceCourseTabs = {
 
 export const NO_PANES: WorkspacePanes = { sessionId: null, courseId: null };
 
-/** The minimal read surface of `URLSearchParams` / Next's `ReadonlyURLSearchParams`. */
+/** The minimal read surface of `URLSearchParams`. */
 export interface ParamReader {
   get(name: string): string | null;
 }

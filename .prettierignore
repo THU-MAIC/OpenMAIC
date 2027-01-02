@@ -15,7 +15,7 @@ packages/@openmaic/importer/src1/
 packages/docs/
 
 # Build output
-.next/
+dist/
 out/
 
 # Generated files

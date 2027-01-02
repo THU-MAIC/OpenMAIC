@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Applies the dark theme before the first paint, which the page's own scripts are too
+         late for. Keep in step with lib/hooks/use-theme.tsx. -->
+    <script>
+      try {
+        var t = localStorage.getItem('theme');
+        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+          document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
+    <!--OPENMAIC_HEAD-->
+    <!--OPENMAIC_BOOTSTRAP-->
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+    <script type="module" src="/web/main.tsx"></script>
+  </body>
+</html>

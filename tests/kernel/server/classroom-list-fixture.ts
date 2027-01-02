@@ -5,7 +5,7 @@ import { startClassroomTurn, controlClassroomTurn } from '@/lib/server/native-ch
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
 import type { Selection } from '@/lib/server/native-chat/turn-material';
 import { getClassroomChatSnapshot, listClassroomChats } from '@/runtime/handlers/classroom-chats';
-import * as http from '@/runtime/server/http';
+import * as gateway from '@/runtime/server/gateway';
 import { courseDocument, storeFor } from '../../persistence/_stage-meta-tenancy-scenarios';
 import { bootKernel, type Kernel, servicePrincipal } from './_kernel';
 
@@ -19,16 +19,12 @@ export function useChatList(schema: string) {
   let kernel: Kernel;
   const provider = () => getServerPersistenceProvider(process.env.DATABASE_URL!);
   beforeAll(async () => {
-    const { listen } = http;
-    vi.spyOn(http, 'listen').mockImplementationOnce((options, host, port) =>
-      listen(
-        {
-          ...options,
-          handlers: { ...options.handlers, listClassroomChats, getClassroomChatSnapshot },
-        },
-        host,
-        port,
-      ),
+    const { createGateway } = gateway;
+    vi.spyOn(gateway, 'createGateway').mockImplementation((options) =>
+      createGateway({
+        ...options,
+        handlers: { ...options.handlers, listClassroomChats, getClassroomChatSnapshot },
+      }),
     );
     kernel = await bootKernel(schema);
   });

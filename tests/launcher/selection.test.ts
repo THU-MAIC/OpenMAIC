@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(user, { recursive: true, force: true }));
 
-// Each selection gets its own Next dotenv cache and home, just like a CLI invocation.
+// Each selection gets an environment and home of its own, just like a CLI invocation.
 function select(env: Record<string, string | undefined> = {}, command = 'dev') {
   const child = spawnSync(
     process.execPath,
@@ -60,9 +60,9 @@ it('leaves an untouched checkout eligible and ignores tracked examples', () => {
   expect(select()).toBe('create');
   expect(selection(localPaths(root, user), 'local', false, false)).toBe('create');
   expect(packageJson.scripts.dev).toMatch(
-    /sync-interactive-assets.*prepare-code-editor.*build-standalone-player.*launcher\/next.mjs dev/,
+    /sync-interactive-assets.*prepare-code-editor.*build-standalone-player.*launcher\/app.mjs dev/,
   );
-  expect(packageJson.scripts.start).toBe('node launcher/next.mjs start');
+  expect(packageJson.scripts.start).toBe('node launcher/app.mjs start');
   expect(packageJson.scripts.runtime).not.toContain('launcher');
 });
 
@@ -76,7 +76,7 @@ it.each(['.dockerenv', 'run/.containerenv'])(
   },
 );
 
-it('uses the shell first and respects Next development overrides and expansion', () => {
+it('uses the shell first and respects development overrides and expansion', () => {
   fs.writeFileSync(join(root, '.env.local'), 'DATABASE_URL=secret-value');
   fs.writeFileSync(
     join(root, '.env.development.local'),
@@ -90,9 +90,8 @@ it('uses the shell first and respects Next development overrides and expansion',
   fs.writeFileSync(join(root, '.env.local'), 'DATABASE_URL=postgres://localhost/original');
   expect(select({}, 'start')).toBe('external');
 });
-it('leaves the settings files to Next when a database is configured in them', () => {
+it('leaves the environment alone when a database is configured in the settings files', () => {
   fs.writeFileSync(join(root, '.env.local'), 'DATABASE_URL=postgres://localhost/own\nEXTRA=1');
-  // As `pnpm start` does: Next reads them in the process that looked at them first.
   // Nothing of the bundled database is loaded for it: Windows has no /tmp.
   const child = spawnSync(
     process.execPath,
@@ -109,8 +108,9 @@ it('leaves the settings files to Next when a database is configured in them', ()
     }
     const {configuration}=require('./launcher/local.ts')
     if(configuration(process.env.CHECKOUT,'start',process.env.HOME)) throw new Error('managed')
-    require(require.resolve('@next/env',{paths:[require.resolve('next')]})).loadEnvConfig(process.env.CHECKOUT,false)
-    console.log(process.env.DATABASE_URL,process.env.EXTRA)
+    const {loadSettings}=require('./launcher/settings.mjs')
+    const settings=loadSettings(process.env.CHECKOUT,false)
+    console.log(process.env.EXTRA,settings.DATABASE_URL,settings.EXTRA)
   `,
     ],
     {
@@ -118,7 +118,7 @@ it('leaves the settings files to Next when a database is configured in them', ()
       encoding: 'utf8',
     },
   );
-  expect(child.stdout.trim(), child.stderr).toBe('postgres://localhost/own 1');
+  expect(child.stdout.trim(), child.stderr).toBe('undefined postgres://localhost/own 1');
 });
 it('never takes a production-only database for a missing one', () => {
   fs.writeFileSync(join(root, '.env.production'), 'DATABASE_URL=postgres://localhost/original');
@@ -129,7 +129,8 @@ it('never takes a production-only database for a missing one', () => {
 });
 
 it.each([
-  { OPENMAIC_RUNTIME_URL: 'http://127.0.0.1:4000' },
+  { OPENMAIC_RUNTIME_PUBLIC: 'true' },
+  { OPENMAIC_RUNTIME_ROLE: 'api' },
   { PERSISTENCE_SHARED_OWNER_ID: 'team' },
   { OWNER_SINGLE_USER: 'false' },
   { OWNER_SINGLE_USER_ID: 'team' },

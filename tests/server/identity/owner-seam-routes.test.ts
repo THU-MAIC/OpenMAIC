@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
@@ -90,7 +89,7 @@ const OWNER_COOKIE = '11111111-1111-4111-8111-111111111111';
 
 describe('owner identity seam through the routes', () => {
   let pool: PGlitePool;
-  let web: typeof import('../../helpers/web-runtime');
+  let web: typeof import('../../helpers/runtime');
   let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>> | undefined;
 
   beforeEach(async () => {
@@ -105,7 +104,7 @@ describe('owner identity seam through the routes', () => {
     pool = new PGlitePool(db);
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
-    web = await import('../../helpers/web-runtime');
+    web = await import('../../helpers/runtime');
   });
 
   afterEach(async () => {
@@ -118,7 +117,7 @@ describe('owner identity seam through the routes', () => {
   });
 
   async function persistence(path: string, user: string, init: RequestInit = {}) {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+    const { handlePersistenceRequest } = await import('@/runtime/routes/persistence');
     return handlePersistenceRequest(
       new Request(`http://localhost/api/persistence${path}`, {
         ...init,
@@ -136,13 +135,13 @@ describe('owner identity seam through the routes', () => {
   }
 
   async function publish(stageId: string, headers: Record<string, string>) {
-    const { POST } = await import('@/app/api/stages/[id]/publish/route');
+    const { POST } = await import('@/runtime/routes/stage-publish');
     return POST(
-      new NextRequest(`http://localhost/api/stages/${stageId}/publish`, {
+      new Request(`http://localhost/api/stages/${stageId}/publish`, {
         method: 'POST',
         headers,
       }),
-      { params: Promise.resolve({ id: stageId }) },
+      { id: stageId },
     );
   }
 
@@ -254,7 +253,7 @@ describe('owner identity seam through the routes', () => {
     await expect(before.json()).resolves.toEqual({ courses: [] });
     expect(before.headers.has('set-cookie')).toBe(false);
 
-    const { POST } = await import('@/app/api/identity/claim/route');
+    const { POST } = await import('@/runtime/routes/identity-claim');
     const claimed = await POST(
       new Request('http://localhost/api/identity/claim', {
         method: 'POST',

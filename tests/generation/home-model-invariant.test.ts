@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ClassicHomePage } from '@/app/classic-home';
+import { ClassicHomePage } from '@/web/pages/classic-home';
 import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { modelSettingsClient } from '@/lib/model-settings/client';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -19,11 +19,13 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, locale: 'en-US', setLocale: vi.fn() }),
 }));
 vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const navigate = vi.fn();
+  return {
+    ...(await importOriginal<typeof import('react-router-dom')>()),
+    useNavigate: () => navigate,
+  };
+});
 vi.mock('@/lib/adaptive/adaptive-provider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/adaptive/adaptive-provider')>()),
   useMobileLayout: () => false,

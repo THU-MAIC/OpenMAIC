@@ -13,7 +13,7 @@ import {
 } from '@/lib/server/persistence-hooks/registry';
 import type { AssetByteStoreRegistration } from '@/lib/server/persistence-hooks/types';
 
-// register() is exercised for its hook validation only.
+// registerNode() is exercised for its hook validation only.
 vi.mock('@/lib/persistence/asset-quota', () => ({ resolveAssetQuotaBytes: vi.fn() }));
 vi.mock('@/lib/persistence/asset-pending-ttl', () => ({ resolveAssetPendingTtlMs: vi.fn() }));
 vi.mock('@/lib/persistence/schema-boot-check', () => ({
@@ -313,16 +313,15 @@ describe('boot validation', () => {
     expect(() => validatePersistenceHooksConfiguration()).toThrow(/ASSET_S3_BUCKET/);
   });
 
-  it('fails the instrumentation register() hook, before the server serves a request', async () => {
-    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
+  it('fails the instrumentation registerNode() hook, before the server serves a request', async () => {
     vi.stubEnv('DATABASE_URL', 'postgres://hooks-test/openmaic');
     vi.stubEnv('ACCESS_CODE', 'demo-code-that-is-long-enough');
     vi.stubEnv('PERSISTENCE_SHARED_OWNER_ID', '');
     vi.stubEnv('ASSET_BYTE_EGRESS', 'redirect');
     configureAssetByteStore(store);
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).rejects.toThrow(/ASSET_BYTE_EGRESS=redirect requires/);
+    await expect(registerNode('standalone')).rejects.toThrow(/ASSET_BYTE_EGRESS=redirect requires/);
     expect(exitOnBootFailure).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringMatching(/ASSET_BYTE_EGRESS=redirect/) }),
     );
@@ -352,7 +351,7 @@ describe('client boundary', () => {
   }
 
   it('keeps the hook and identity registries out of client modules', () => {
-    const modules = ['app', 'components', 'lib'].flatMap((dir) => clientModules(join(ROOT, dir)));
+    const modules = ['web', 'components', 'lib'].flatMap((dir) => clientModules(join(ROOT, dir)));
     expect(modules.length).toBeGreaterThan(10);
     const offenders = modules
       .filter((path) => SERVER_ONLY.test(readFileSync(path, 'utf8')))

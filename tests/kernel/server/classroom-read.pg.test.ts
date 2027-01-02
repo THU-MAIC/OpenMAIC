@@ -20,7 +20,7 @@ import {
   getClassroomChatSnapshot,
   streamClassroomChatEvents,
 } from '@/runtime/handlers/classroom-chats';
-import * as http from '@/runtime/server/http';
+import * as gateway from '@/runtime/server/gateway';
 import * as sse from '@/runtime/server/sse';
 import { courseDocument, storeFor } from '../../persistence/_stage-meta-tenancy-scenarios';
 import { bootKernel, type Kernel } from './_kernel';
@@ -62,16 +62,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
   let kernel: Kernel;
   beforeAll(async () => {
     // Expose only the reads to this test listener.
-    const { listen } = http;
-    vi.spyOn(http, 'listen').mockImplementation((options, host, port) =>
-      listen(
-        {
-          ...options,
-          handlers: { ...options.handlers, getClassroomChatSnapshot, streamClassroomChatEvents },
-        },
-        host,
-        port,
-      ),
+    const { createGateway } = gateway;
+    vi.spyOn(gateway, 'createGateway').mockImplementation((options) =>
+      createGateway({
+        ...options,
+        handlers: { ...options.handlers, getClassroomChatSnapshot, streamClassroomChatEvents },
+      }),
     );
     kernel = await bootKernel('kernel_classroom_read');
   });
@@ -135,8 +131,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
     const id = randomUUID();
     const authorize = courses.authorizeCourseRead;
     const access = vi.spyOn(courses, 'authorizeCourseRead').mockImplementation(authorize);
-    const { sendSse } = sse;
-    const paused = vi.spyOn(sse, 'sendSse').mockImplementationOnce((res, frames, signal) => {
+    const { sseBody } = sse;
+    const paused = vi.spyOn(sse, 'sseBody').mockImplementationOnce((frames, signal, onCancel) => {
       async function* revoke() {
         for await (const item of frames) {
           yield item;
@@ -145,7 +141,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
           vi.advanceTimersByTime(5000);
         }
       }
-      return sendSse(res, revoke(), signal);
+      return sseBody(revoke(), signal, onCancel);
     });
     try {
       const { writer, snapshot, stream, command, control } = await start(
@@ -534,10 +530,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       question: 'Q3',
       fragments: [{ text: 'OK' }, { text: 'DCUT' }],
     });
-    // A handoff by itself keeps both buffered fragments. Pause the HTTP
-    // writer between them: the later stop must invalidate that decision.
-    const { sendSse } = sse;
-    const slow = vi.spyOn(sse, 'sendSse').mockImplementationOnce((res, frames, signal) => {
+    // A handoff by itself keeps both buffered fragments. Pause the
+    // stream between them: the later stop must invalidate that decision.
+    const { sseBody } = sse;
+    const slow = vi.spyOn(sse, 'sseBody').mockImplementationOnce((frames, signal, onCancel) => {
       async function* paused() {
         for await (const item of frames) {
           yield item;
@@ -550,7 +546,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
             });
         }
       }
-      return sendSse(res, paused(), signal);
+      return sseBody(paused(), signal, onCancel);
     });
     try {
       const seen = await throughEnd(await stream());

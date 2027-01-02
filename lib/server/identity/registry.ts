@@ -21,7 +21,7 @@ const log = createLogger('OwnerIdentity');
  * Which {@link OwnerAuthMethod}s this process resolves owners with.
  *
  * A host registers an ordered list once, at server bootstrap, with
- * {@link configureOwnerAuthentication}; `instrumentation.ts` is the place.
+ * {@link configureOwnerAuthentication}; `host/server.ts` is the place.
  * Core asks the methods in order for every request (`./resolve.ts`), and when
  * none applies falls back to the built-in anonymous cookie
  * (`./anonymous-cookie.ts`) unless the registration turned that off.
@@ -33,9 +33,8 @@ const log = createLogger('OwnerIdentity');
  * request is an anonymous owner. Reading the environment per call keeps a
  * value changed for a test observable without a module reload.
  *
- * The state lives on `globalThis` because Next can evaluate this module more
- * than once in one process (the instrumentation hook and route bundles), and
- * all of them must see the one registration.
+ * The state lives on `globalThis` because a second copy of this module (a
+ * bundle, a module reset in a test) must see the one registration.
  */
 
 export interface OwnerAuthenticationOptions {
@@ -191,7 +190,7 @@ function assertCatchAllPlacement(methods: readonly OwnerAuthMethod[]): void {
 
 /**
  * Register the process-wide owner auth methods. Server-only, and single-shot:
- * call it once from `instrumentation.ts` `register()` before the server serves
+ * call it once from `host/server.ts` `registerHost()` before the server serves
  * a request. Throws — failing the boot — when called twice, after owner
  * resolution has already started, with no methods, with something that is not
  * a method, with two methods of one name, or against the `sharedTeam` /
@@ -211,7 +210,7 @@ export function configureOwnerAuthentication(options: OwnerAuthenticationOptions
   if (state.inUse) {
     throw new Error(
       'configureOwnerAuthentication was called after owner resolution started. Call it from ' +
-        'instrumentation.ts register(), before the server serves a request.',
+        'host/server.ts registerHost(), before the server serves a request.',
     );
   }
   if (!options || typeof options !== 'object' || !Array.isArray(options.methods)) {
@@ -322,7 +321,7 @@ export function retiredOwnerClearCookies(): readonly string[] {
 export type OwnerIdentityMode = 'configured' | 'sharedTeam' | 'singleUser' | 'anonymousCookie';
 
 /**
- * Boot-time validation, called from `instrumentation.ts` after any
+ * Boot-time validation, called from `instrumentation-node.ts` after any
  * registration. A malformed `PERSISTENCE_SHARED_OWNER_ID`, one set without
  * `ACCESS_CODE`, one a host registration would ignore, a malformed
  * single-user setting or one beside the shared owner, or a malformed claim
@@ -338,7 +337,7 @@ export function validateOwnerIdentityConfiguration(): OwnerIdentityMode {
     );
   }
   assertNoRetiredIdentityConfiguration();
-  // Read by the proxy on every page load, where a malformed value can
+  // Read by the gate on every page load, where a malformed value can
   // only mint nothing: refuse it here instead.
   resolveAnonymousPremint();
   // Read on every owner write and claim: a malformed value must stop the
@@ -373,7 +372,7 @@ export function resolveFixedOwnerId(): string | undefined {
 
 /**
  * Startup warnings about the validated owner identity configuration, called
- * from `instrumentation.ts` after {@link validateOwnerIdentityConfiguration}:
+ * from `instrumentation-node.ts` after {@link validateOwnerIdentityConfiguration}:
  * single-user mode in effect (from the environment, or registered by a host)
  * without `ACCESS_CODE`. Never throws on a valid configuration. Returns
  * whether that warning applies, in which case it replaces the generic

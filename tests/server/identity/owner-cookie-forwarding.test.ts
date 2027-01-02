@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import type { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -19,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const ROOT = join(__dirname, '..', '..', '..');
-const SCANNED = ['app', 'lib', 'components'];
+const SCANNED = ['web', 'lib', 'components', 'runtime'];
 const SOURCE = /\.(ts|tsx)$/;
 const IDENTITY_MODULE = ['lib', 'server', 'identity'].join(sep) + sep;
 
@@ -58,7 +57,7 @@ describe('owner resolution cookies are forwarded', () => {
   it('scans a non-trivial tree and finds the known direct callers', () => {
     expect(files.length).toBeGreaterThan(100);
     const direct = callers(/\bresolveRequestOwner\(/).map(({ file }) => file);
-    expect(direct).toEqual(expect.arrayContaining([join('app', 'api', 'chat', 'pi', 'route.ts')]));
+    expect(direct).toEqual(expect.arrayContaining([join('runtime', 'routes', 'chat-pi.ts')]));
   });
 
   it('every direct resolveRequestOwner caller forwards setCookies', () => {
@@ -92,12 +91,12 @@ describe('owner resolution cookies are forwarded', () => {
 const COOKIE = '66666666-6666-4666-8666-666666666666';
 const RENEWAL = new RegExp(`^anonymous_id=${COOKIE}; .*Max-Age=34560000`);
 
-function post(url: string, body: unknown): NextRequest {
+function post(url: string, body: unknown): Request {
   return new Request(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: `anonymous_id=${COOKIE}` },
     body: JSON.stringify(body),
-  }) as unknown as NextRequest;
+  }) as unknown as Request;
 }
 
 describe('the Pi routes renew the anonymous owner', () => {
@@ -111,7 +110,7 @@ describe('the Pi routes renew the anonymous owner', () => {
   });
 
   it('on Pi chat answers, errors included', async () => {
-    const { POST } = await import('@/app/api/chat/pi/route');
+    const { POST } = await import('@/runtime/routes/chat-pi');
     const invalid = await POST(post('http://localhost/api/chat/pi', { storeState: {} }));
     expect(invalid.status).toBe(400);
     expect(invalid.headers.getSetCookie()).toEqual([expect.stringMatching(RENEWAL)]);

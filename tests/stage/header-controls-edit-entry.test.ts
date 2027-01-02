@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
@@ -29,14 +30,18 @@ function render(
   } = {},
 ) {
   return renderToStaticMarkup(
-    createElement(HeaderControls, {
-      mode: props.mode ?? 'playback',
-      canEdit: props.canEdit ?? true,
-      onToggleEditMode: props.onToggleEditMode === null ? undefined : vi.fn(),
-      workbenchControls: props.workbenchControls,
-      onOpenInWorkspace: props.onOpenInWorkspace,
-      makeOwnCourseHref: props.makeOwnCourseHref,
-    }),
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(HeaderControls, {
+        mode: props.mode ?? 'playback',
+        canEdit: props.canEdit ?? true,
+        onToggleEditMode: props.onToggleEditMode === null ? undefined : vi.fn(),
+        workbenchControls: props.workbenchControls,
+        onOpenInWorkspace: props.onOpenInWorkspace,
+        makeOwnCourseHref: props.makeOwnCourseHref,
+      }),
+    ),
   );
 }
 

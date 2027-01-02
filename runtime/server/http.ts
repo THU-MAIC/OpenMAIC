@@ -2,39 +2,33 @@
  * The HTTP transport: a Node `http` server that authenticates every request,
  * routes it by the contract's operation table and hands it to a handler.
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerOptions,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-import {
-  AUDIO_BODY_BYTES,
-  operations,
-  PRINCIPAL_HEADER,
-  type ErrorBody,
-  type OperationDefinition,
-} from '@/runtime/contract';
+import { PRINCIPAL_HEADER, type ErrorBody } from '@/runtime/contract';
 import type { RuntimeCredentials } from '@/runtime/extensions';
 import { createLogger } from '@/lib/logger';
+import { runWithRequestHeaders } from '@/lib/server/http';
 import { httpCloseGraceMs } from '@/lib/server/request-drain';
 import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
-import { withServiceCaller } from '@/lib/server/service-calls/scope';
 
 import { authenticate, type Authenticator } from './auth';
-import { BodyBudget } from './body-budget';
 import { readBearer } from './credentials';
-import type { ErrorResult, HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
-import { readBody, readCursor, readIdempotencyKey, readQuery } from './request';
-import { matchRoute } from './router';
+import type { ErrorResult, HandlerTable } from './handler';
+import { webHeaders } from './node-web';
+import { createOperationRunner } from './operation';
+import { readCapped } from './request';
 import { sendSse } from './sse';
 
 const log = createLogger('Runtime');
-
-/**
- * The recordings this process holds at once, from before a body is read until
- * its handler is done: four of the largest, and hundreds of the usual ones.
- */
-const RECORDING_BUDGET_BYTES = 4 * AUDIO_BODY_BYTES;
 
 function headersOf(req: IncomingMessage): Record<string, string | undefined> {
   const headers: Record<string, string | undefined> = {};
@@ -46,7 +40,7 @@ function headersOf(req: IncomingMessage): Record<string, string | undefined> {
 }
 
 /** The headers a handler sees: without what authenticated the request. */
-function withoutCredentials(headers: Record<string, string | undefined>) {
+export function withoutCredentials(headers: Record<string, string | undefined>) {
   const {
     authorization: _authorization,
     'proxy-authorization': _proxyAuthorization,
@@ -103,7 +97,7 @@ export function createRuntimeRequestListener(
   streams = new Set<AbortController>(),
   stopping = () => false,
 ) {
-  const recordings = new BodyBudget(RECORDING_BUDGET_BYTES);
+  const run = createOperationRunner(handlers);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const abort = new AbortController();
     const { signal } = abort;
@@ -111,7 +105,6 @@ export function createRuntimeRequestListener(
       streams.delete(abort);
       abort.abort();
     });
-    let release: (() => void) | undefined;
     try {
       const headers = headersOf(req);
       const credentials: RuntimeCredentials = {
@@ -129,48 +122,17 @@ export function createRuntimeRequestListener(
         return;
       }
       const url = new URL(req.url ?? '/', 'http://runtime.invalid');
-      const route = matchRoute(req.method ?? 'GET', url.pathname);
-      if (route.kind === 'not-found') {
-        sendError(res, 404, 'NOT_FOUND', 'Not found');
-        return;
-      }
-      if (route.kind === 'method-not-allowed') {
-        sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Method not allowed', {
-          allow: route.allow.join(', '),
-        });
-        return;
-      }
-      const handler = handlers[route.operationId] as OperationHandler<typeof route.operationId>;
-      if (!handler) {
-        sendError(res, 501, 'NOT_IMPLEMENTED', 'This runtime does not serve this operation yet');
-        return;
-      }
-      const operation: OperationDefinition = operations[route.operationId];
-      const key = readIdempotencyKey(headers, operation);
-      if ('refusal' in key) return sendRefusal(res, key.refusal);
-      const cursor = readCursor(headers, url.searchParams, operation);
-      if ('refusal' in cursor) return sendRefusal(res, cursor.refusal);
-      const query = readQuery(url.searchParams, operation);
-      if ('refusal' in query) return sendRefusal(res, query.refusal);
-      if ((operation.maxBodyBytes ?? 0) >= AUDIO_BODY_BYTES) {
-        // A body over the limit is refused unread.
-        const length = Number(headers['content-length'] ?? AUDIO_BODY_BYTES);
-        if (length <= AUDIO_BODY_BYTES) release = await recordings.hold(length, signal);
-      }
-      const body = await readBody(req, operation);
-      if ('refusal' in body) return sendRefusal(res, body.refusal);
-      // The service calls the operation makes while it answers are the caller's.
-      await withServiceCaller({ ownerId: auth.caller.principal.ownerId }, async () => {
-        const result = await handler({
-          caller: auth.caller,
-          params: route.params,
-          body: body.value,
-          query: query.value,
-          idempotencyKey: key.value,
-          afterSeq: cursor.value,
-          headers: withoutCredentials(headers),
-          signal,
-        } as RuntimeRequestContext<typeof route.operationId>);
+      const request = {
+        method: req.method ?? 'GET',
+        pathname: url.pathname,
+        searchParams: url.searchParams,
+        caller: auth.caller,
+        headers: withoutCredentials(headers),
+        readBytes: (maxBytes: number, deadline?: AbortSignal) =>
+          readCapped(req, maxBytes, deadline),
+        signal,
+      };
+      await run(request, async (result) => {
         if (result.kind === 'error') return sendRefusal(res, result);
         if (result.kind === 'json') return send(res, result.status, result.body);
         if (result.kind === 'bytes') {
@@ -200,8 +162,6 @@ export function createRuntimeRequestListener(
       } else {
         sendError(res, 500, 'INTERNAL_ERROR', 'Internal error');
       }
-    } finally {
-      release?.();
     }
   };
 }
@@ -237,6 +197,12 @@ function closeListener(
   });
 }
 
+/** Answers every request of a listener. See {@link createRuntimeRequestListener} for the parameters. */
+export type ListenerFactory = (
+  streams: Set<AbortController>,
+  stopping: () => boolean,
+) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+
 export interface RuntimeListener {
   readonly server: Server;
   readonly address: AddressInfo;
@@ -250,14 +216,28 @@ export function listen(
   host: string,
   port: number,
 ): Promise<RuntimeListener> {
+  return listenWith(
+    (streams, stopping) => createRuntimeRequestListener(options, streams, stopping),
+    host,
+    port,
+  );
+}
+
+/** {@link listen} for another listener of requests. */
+export function listenWith(
+  factory: ListenerFactory,
+  host: string,
+  port: number,
+  serverOptions: ServerOptions = {},
+): Promise<RuntimeListener> {
   const streams = new Set<AbortController>();
   const answers = new Set<ServerResponse>();
-  const listener = createRuntimeRequestListener(options, streams, () => !server.listening);
-  const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (req, res) => {
+  const listener = factory(streams, () => !server.listening);
+  const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES, ...serverOptions }, (req, res) => {
     answers.add(res);
     res.once('close', () => answers.delete(res));
     if (!server.listening) res.shouldKeepAlive = false;
-    void listener(req, res);
+    void runWithRequestHeaders(webHeaders(req), () => listener(req, res));
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);

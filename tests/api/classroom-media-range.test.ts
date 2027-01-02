@@ -1,7 +1,6 @@
 import { EventEmitter } from 'events';
 import path from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   realpath: vi.fn(),
@@ -31,7 +30,7 @@ vi.mock('@/lib/logger', () => ({
   }),
 }));
 
-import { GET } from '@/app/api/classroom-media/[classroomId]/[...path]/route';
+import { GET } from '@/runtime/routes/classroom-media';
 import { CLASSROOMS_DIR } from '@/lib/server/classroom-storage';
 
 const CLASSROOM_ID = 'classroom-1';
@@ -51,18 +50,14 @@ function get(range?: string) {
   const req = new Request('http://localhost/api/classroom-media/classroom-1/media/clip.mp4', {
     headers: range ? { Range: range } : {},
   });
-  return GET(req as unknown as NextRequest, {
-    params: Promise.resolve({ classroomId: CLASSROOM_ID, path: ['media', 'clip.mp4'] }),
-  });
+  return GET(req as unknown as Request, { classroomId: CLASSROOM_ID, '*': 'media/clip.mp4' });
 }
 
 function getPath(pathSegments: string[]) {
   const req = new Request(
     `http://localhost/api/classroom-media/${CLASSROOM_ID}/${pathSegments.join('/')}`,
   );
-  return GET(req as unknown as NextRequest, {
-    params: Promise.resolve({ classroomId: CLASSROOM_ID, path: pathSegments }),
-  });
+  return GET(req as unknown as Request, { classroomId: CLASSROOM_ID, '*': pathSegments.join('/') });
 }
 
 describe('GET /api/classroom-media range support', () => {

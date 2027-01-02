@@ -2,7 +2,6 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import { DocumentWriteRefusedError } from '@openmaic/storage';
 import { OwnerRetiredError } from '@/lib/persistence/owner-merges';
@@ -106,17 +105,17 @@ import {
   MAX_IN_FLIGHT_COPY_BYTES,
   POST,
   _resetCopyLimitsForTesting,
-} from '@/app/api/stages/[id]/copy/route';
+} from '@/runtime/routes/stage-copy';
 
 const SOURCE_STAGE_ID = 'stage-source-1';
 const COPIER_OWNER = 'user:copier';
 const SOURCE_OWNER = 'user:creator';
 
-type NextInit = ConstructorParameters<typeof NextRequest>[1];
+type NextInit = ConstructorParameters<typeof Request>[1];
 
 function callCopy(id = SOURCE_STAGE_ID, init: NextInit = {}) {
   const { headers, ...restInit } = init;
-  const req = new NextRequest(`http://localhost/api/stages/${id}/copy`, {
+  const req = new Request(`http://localhost/api/stages/${id}/copy`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -126,7 +125,7 @@ function callCopy(id = SOURCE_STAGE_ID, init: NextInit = {}) {
     },
     ...restInit,
   });
-  return POST(req, { params: Promise.resolve({ id }) });
+  return POST(req, { id });
 }
 
 function slideElements(scene: AppScene): PPTImageElement[] {

@@ -34,7 +34,7 @@
   &nbsp;
   <a href="community/feishu.md"><img src="https://img.shields.io/badge/Feishu-飞书交流群-00D6B9?style=for-the-badge&logo=bytedance&logoColor=white" alt="飞书群"/></a>
   <br/>
-  <img src="https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js" alt="Next.js"/>
+  <img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite"/>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=white" alt="React"/>
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
   <img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS"/>
@@ -236,7 +236,7 @@ Bedrock 使用 AWS 环境凭证或 AWS SDK 凭证链，区域取自 `BEDROCK_REG
 pnpm dev
 ```
 
-打开终端打印的地址 **http://127.0.0.1:3000** 即可进入 OpenMAIC。启动器会同时拉起 Next.js Web 服务与独立 Runtime 进程，并在未设置 `DATABASE_URL` 时自动为当前检出初始化内置 PostgreSQL 数据库。
+打开终端打印的地址 **http://127.0.0.1:3000** 即可进入 OpenMAIC。启动器会同时拉起 Runtime 与其前端的 Vite 开发服务器，并在未设置 `DATABASE_URL` 时自动为当前检出初始化内置 PostgreSQL 数据库。
 
 #### 你的数据
 
@@ -266,17 +266,9 @@ pnpm build && pnpm start
 
 没有设置 `DATABASE_URL` 时，它和 `pnpm dev` 使用同一个本地数据库，只供你在这台电脑上使用。面向他人提供服务时请配置 `DATABASE_URL`。
 
-`pnpm dev` 和 `pnpm start` 会同时拉起两个进程：Web 服务，以及负责后台任务并提供统一 HTTP API 的独立 Runtime（详见 [`runtime/README.md`](runtime/README.md)）。两个进程联动启停，任意一个异常退出时另一个也会停止。Runtime 默认监听 `127.0.0.1`，并把连接地址和本地令牌写入 `data/runtime/connection.json`（或本地数据库目录旁），仅当前用户可读。
+`pnpm start` 只启动一个进程，即 Runtime：它提供网页和网页所用的 HTTP API，并负责后台任务（详见 [`runtime/README.md`](runtime/README.md)）。默认监听本机的所有地址；使用 `pnpm start -H 127.0.0.1` 则只在本机可访问，此时 `openmaic` 命令行工具也能通过 `data/runtime/connection.json` 连接它。
 
-如果需要分别启动和重启两个进程，请先配置 `DATABASE_URL`，在 `.env.local` 中加入以下三项，并在同一目录的第二个终端运行 `pnpm runtime`：
-
-```bash
-OPENMAIC_RUNTIME_PORT=4000
-OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
-OPENMAIC_RUNTIME_SERVICE_KEY=   # 用 openssl rand -base64 48 生成
-```
-
-两个进程需共享同一个数据库、持久化的 `data/` 目录、实例密钥、模型配置、存储设置和功能开关。Runtime 不可用时，创建和跟踪课程会返回 `503`，恢复后即可继续。删掉 `OPENMAIC_RUNTIME_URL` 即可回到单命令同时启动。详见[部署指南](packages/docs/content/docs/deployment.mdx#the-runtime)（英文）。
+如果需要把后台任务放到单独的进程，请先配置 `DATABASE_URL`，用 `OPENMAIC_RUNTIME_ROLE=api` 运行 `pnpm start`，并用 `OPENMAIC_RUNTIME_ROLE=worker` 运行 `pnpm runtime`。所有进程需共享同一个数据库、持久化的 `data/` 目录、实例密钥、模型配置、存储设置和功能开关。
 
 `openmaic` 命令行工具通过同一套 Runtime API 运行，无需打开网页即可使用：
 
@@ -413,7 +405,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 
 为他人运行 OpenMAIC，或把它嵌入自己的产品？[Hosting and identity](packages/docs/content/docs/hosting.mdx)（英文）介绍了：
 
-- [`host/` 私有部署目录](packages/docs/content/docs/hosting.mdx#the-host-directory)：无需修改核心文件即可注册认证、钩子、UI 扩展、代理规则与 Next.js 配置；
+- [`host/` 私有部署目录](packages/docs/content/docs/hosting.mdx#the-host-directory)：无需修改核心文件即可注册认证、钩子、UI 扩展、代理规则、页面路由与 Vite 配置；
 - [谁能读写存储的数据](packages/docs/content/docs/hosting.mdx#who-can-read-and-write-stored-data)；
 - [资产回收、配额与 S3 出站](packages/docs/content/docs/hosting.mdx#asset-storage)（`ASSET_*`）；
 - [全部启动检查](packages/docs/content/docs/hosting.mdx#startup-checks)；
@@ -428,7 +420,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 ACCESS_CODE=your-secret-code
 ```
 
-请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`proxy.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
+请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），请求检查（`runtime/server/gate.ts`）不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
 
 ### 可选：Agent 工作台与运行时
 
@@ -948,24 +940,17 @@ OpenMAIC/
 ├── runtime/                    # 独立 Runtime 内核与公开 /api/v1 契约
 │   ├── contract/               #   TypeBox Schema 与自动生成的 OpenAPI / TypeScript SDK
 │   ├── handlers/               #   生成、课程、文件夹、会话、资料、项目制学习、导出、设置、套餐等
+│   ├── routes/                 #   Web 应用的 /api/* 路由与 OAuth 回调
 │   └── server/                 #   HTTP/SSE 传输、本地令牌与服务密钥鉴权
 │
 ├── cli/                        # `openmaic` 命令行工具（Runtime SDK 客户端）
 ├── launcher/                   # dev/start 进程守护与内置 PostgreSQL 16 管理
-├── host/                       # 私有部署扩展目录（server、web、proxy、next）
+├── host/                       # 私有部署扩展目录（server、web、proxy、vite）
 │
-├── app/                        # Next.js App Router
-│   ├── api/                    #   Web 侧 API 路由
-│   │   ├── v1/                 #     鉴权并转发至独立 Runtime
-│   │   ├── generate-classroom/ #     异步课堂生成提交与轮询
-│   │   ├── chat/               #     多智能体课堂讨论（SSE 流式传输）
-│   │   ├── pbl/                #     项目制学习端点
-│   │   ├── stages/[id]/        #     课程复制、问题检查、发布/取消发布与角色名单
-│   │   ├── persistence/        #     内嵌持久化服务（Runtime/Document Store HTTP 契约）
-│   │   └── ...                 #     access-code、identity、stage-meta、proxy-media、sandbox、parse-pdf 等
-│   ├── classroom/[id]/         #   课堂回放与编辑页面
-│   ├── workspace/              #   Agent 工作台页面
-│   └── page.tsx                #   首页（工作台或经典生成入口）
+├── web/                        # 网页应用（Vite + React Router）
+│   ├── main.tsx                #   浏览器入口
+│   ├── routes.tsx              #   页面路由（首页、工作台、课堂等）
+│   └── pages/                  #   经典首页、生成预览等页面
 │
 ├── lib/                        # 核心业务逻辑
 │   ├── generation/             #   两阶段课堂生成流水线
@@ -1034,7 +1019,7 @@ OpenMAIC/
 - **多智能体编排** (`lib/chat/pi/`) — 服务端 Pi 导演循环，通过 `call_agent` 把每轮课堂对话交给各智能体
 - **回放与动作引擎** (`lib/playback/`, `lib/action/`) — 回放状态机与动作执行器（语音、白板绘图/文字/形状/图表、聚光灯、激光笔…）
 - **存储层** (`@openmaic/storage`) — 可插拔的课程文档、学习进度、资产、Agent 会话、资料与用户技能存储层（PostgreSQL 及可选 S3）
-- **宿主扩展层** (`host/`) — 集中承接私有部署的认证、钩子、UI 扩展、代理规则和 Next.js 配置，无需修改核心代码
+- **宿主扩展层** (`host/`) — 集中承接私有部署的认证、钩子、UI 扩展、代理规则、页面路由和 Vite 配置，无需修改核心代码
 
 ### 贡献流程
 

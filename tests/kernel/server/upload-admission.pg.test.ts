@@ -22,6 +22,7 @@ import {
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 
 import { bootKernel, SERVICE_KEY, type Kernel } from './_kernel';
+import { sendAsBrowser } from '../../helpers/browser';
 
 const PLAN = {
   allow: false,
@@ -55,8 +56,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeUpload', () => {
     kernel = await bootKernel('openmaic_upload_admission_test');
   }, 60_000);
   beforeEach(() => {
-    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    vi.stubEnv('TEST_RUNTIME_URL', kernel.connection.url);
     asked = [];
   });
   afterEach(() => {
@@ -205,8 +205,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeUpload', () => {
 
   it('hears what the browser sent through the web server, whose answer is the refusal', async () => {
     host(() => ({ ...PLAN, headers: { 'retry-after': '60' } }));
-    const { POST } = await import('@/app/api/v1/[...path]/route');
-    const answer = await POST(
+    const answer = await sendAsBrowser(
       new Request('http://localhost/api/v1/materials', {
         method: 'POST',
         headers: {

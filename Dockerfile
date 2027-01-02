@@ -38,7 +38,6 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 # ---- Stage 3: Builder ----
 FROM deps AS builder
 
-ARG ALLOWED_FRAME_ANCESTORS
 ARG INTERACTIVE_ASSET_BASE_URL
 ARG NEXT_PUBLIC_MAIC_EDITOR_ENABLED
 ARG NEXT_PUBLIC_PI_CHAT_ENABLED
@@ -48,7 +47,6 @@ ARG NEXT_PUBLIC_VIDEO_EXPORT_CTA_DESTINATION
 ARG NEXT_PUBLIC_WORKBENCH_ENABLED
 # Previous name of NEXT_PUBLIC_WORKBENCH_ENABLED, still read for one release.
 ARG NEXT_PUBLIC_PRO_WORKBENCH_ENABLED
-ENV ALLOWED_FRAME_ANCESTORS=$ALLOWED_FRAME_ANCESTORS
 ENV INTERACTIVE_ASSET_BASE_URL=$INTERACTIVE_ASSET_BASE_URL
 ENV NEXT_PUBLIC_MAIC_EDITOR_ENABLED=$NEXT_PUBLIC_MAIC_EDITOR_ENABLED
 ENV NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED=$NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED
@@ -66,11 +64,11 @@ RUN NODE_OPTIONS="--max-old-space-size=768 --max-semi-space-size=4" pnpm --recur
 COPY --exclude=packages . .
 RUN pnpm build
 
-# The Runtime (`node runtime/run.mjs`) and the launcher of both, in the same tree.
-RUN node scripts/collect-runtime.mjs .next/standalone
+# What `node runtime/run.mjs` needs of all this, with the web app it serves.
+RUN node scripts/collect-runtime.mjs /output
 
 # pnpm installs the native packages for musl too; this image runs on glibc.
-RUN rm -rf .next/standalone/node_modules/.pnpm/*musl*
+RUN rm -rf /output/node_modules/.pnpm/*musl*
 
 # ---- Stage 4: Runner ----
 FROM node:24-trixie-slim AS runner
@@ -80,8 +78,13 @@ ARG DEBIAN_MIRROR=""
 WORKDIR /app
 
 ENV NODE_ENV=production
-ENV HOSTNAME=0.0.0.0
+# Browsers reach the process directly, or through a reverse proxy.
+ENV OPENMAIC_RUNTIME_HOST=0.0.0.0
+ENV OPENMAIC_RUNTIME_PUBLIC=true
 ENV PORT=3000
+# The default of the image. The environment of a container can set another.
+ARG ALLOWED_FRAME_ANCESTORS
+ENV ALLOWED_FRAME_ANCESTORS=$ALLOWED_FRAME_ANCESTORS
 # Debian's default character set is ASCII.
 ENV LANG=C.UTF-8
 
@@ -98,11 +101,9 @@ RUN if [ -n "$DEBIAN_MIRROR" ]; then \
     fi
 
 RUN groupadd --gid 1001 nodejs && \
-    useradd --uid 1001 --gid nodejs --create-home --shell /usr/sbin/nologin nextjs
+    useradd --uid 1001 --gid nodejs --create-home --shell /usr/sbin/nologin openmaic
 
-COPY --from=builder /app/public ./public
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=openmaic:nodejs /output ./
 
 # The app persists classrooms, classroom media, and usage records under
 # ./data, which docker-compose.yml mounts as the openmaic-data named volume.
@@ -111,11 +112,11 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # user fails with EACCES — classroom persistence silently stores nothing
 # (THU-MAIC/OpenMAIC#1438). Creating it here makes the empty-volume copy-up
 # inherit the runtime user's ownership.
-RUN mkdir -p /app/data && chown -R nextjs:nodejs /app/data
+RUN mkdir -p /app/data && chown -R openmaic:nodejs /app/data
 
-USER nextjs
+USER openmaic
 
 EXPOSE 3000
 
-# The web server and the Runtime, each in a process of its own.
-CMD ["node", "launcher/standalone.mjs"]
+# One process: the pages, the API and the background workers.
+CMD ["node", "runtime/run.mjs"]
