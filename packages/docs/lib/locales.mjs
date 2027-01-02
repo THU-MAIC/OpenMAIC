@@ -11,7 +11,7 @@
 export const DEFAULT_LANGUAGE = 'en';
 
 /** All locales, in sidebar / language-switcher order. */
-export const LANGUAGES = ['en', 'zh-cn', 'zh-tw', 'ja', 'ru', 'ar'];
+export const LANGUAGES = ['en', 'zh-cn', 'zh-tw', 'ja', 'ru', 'ar', 'it'];
 
 // Orama tokenizer discriminator per locale. Each search side (build index in
 // app/static.json/route.ts and client query in components/search-dialog.tsx)
@@ -20,8 +20,8 @@ export const LANGUAGES = ['en', 'zh-cn', 'zh-tw', 'ja', 'ru', 'ar'];
 //   'mandarin' / 'japanese' -> custom @orama/tokenizers (CJK has no spaces, so
 //                              the default whitespace tokenizer indexes a whole
 //                              doc as one token and search returns nothing).
-//   'english' / 'russian' / 'arabic' -> Orama built-in `language`.
-/** @type {Record<string, 'mandarin' | 'japanese' | 'english' | 'russian' | 'arabic'>} */
+//   'english' / 'russian' / 'arabic' / 'italian' -> Orama built-in `language`.
+/** @type {Record<string, 'mandarin' | 'japanese' | 'english' | 'russian' | 'arabic' | 'italian'>} */
 export const ORAMA_TOKENIZER = {
   en: 'english',
   'zh-cn': 'mandarin',
@@ -29,6 +29,7 @@ export const ORAMA_TOKENIZER = {
   ja: 'japanese',
   ru: 'russian',
   ar: 'arabic',
+  it: 'italian',
 };
 
 /** Next.js basePath the docs site is mounted under. */
@@ -36,6 +37,7 @@ export const DOCS_BASE_PATH = '/docs';
 
 /** Human label per locale, shown in the language switcher (displayName). */
 export const LOCALE_LABELS = {
+  it: 'Italiano',
   en: 'English',
   'zh-cn': '简体中文',
   'zh-tw': '繁體中文',

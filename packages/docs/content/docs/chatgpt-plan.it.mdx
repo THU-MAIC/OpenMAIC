@@ -1,0 +1,44 @@
+---
+title: Piano ChatGPT
+description: Accedi con ChatGPT e usa il tuo piano per le richieste ai modelli in un'installazione personale.
+---
+
+Accedi con ChatGPT per usare il tuo piano per le richieste ai modelli in un'installazione personale di OpenMAIC. OpenAI offre attualmente questa integrazione per le app open source in anteprima.
+
+## Requisiti
+
+- Un'installazione personale con accesso per un solo utente (`OWNER_SINGLE_USER=true`). Se l'host registra metodi di identificazione, `singleUser` deve essere l'unico. Chiunque abbia accesso all'installazione, inclusi coloro che conoscono il suo `ACCESS_CODE`, può usare il piano dell'account collegato.
+- `OPENMAIC_CHATGPT_PLAN_ENABLED=true` nell'ambiente del server.
+- PostgreSQL e il segreto dell'istanza, come per ogni installazione. Il segreto dell'istanza cifra i dati di accesso memorizzati.
+
+Quando l'opzione è attivata su un'installazione non personale, il provider rimane disattivato e all'avvio viene registrato un avviso che ne spiega il motivo.
+
+## Collegare il tuo account
+
+1. Apri **Impostazioni → Token Plan → Internazionale** e seleziona **Piano ChatGPT**.
+2. Scegli **Continua con ChatGPT** e autorizza OpenMAIC a usare il piano nella nuova scheda.
+3. Dopo il primo collegamento riuscito, consulta il link all'utilizzo e chiudi la conferma.
+4. Espandi l'elenco dei modelli per vedere quelli offerti dal tuo account. Per utilizzare un modello in un corso, selezionalo nella configurazione del modello del corso. Il collegamento o l'aggiornamento dell'elenco conserva le selezioni esistenti.
+
+### Accesso da un altro computer
+
+Quando OpenMAIC viene eseguito su un'altra macchina (un VPS, un server domestico oppure un host Docker raggiunto tramite il suo indirizzo), ChatGPT non può rimandare direttamente il browser al server. Dopo la tua approvazione, si apre un indirizzo `http://127.0.0.1:<port>/auth/callback` che non viene caricato. Copia l'indirizzo completo da quella scheda e incollalo nella scheda Piano ChatGPT: OpenMAIC completa l'accesso. Ogni indirizzo è utilizzabile una sola volta entro dieci minuti.
+
+## Utilizzo e limiti
+
+- Le richieste consumano la quota che il tuo piano mette a disposizione delle app come OpenMAIC. **Gestisci utilizzo** nelle impostazioni apre [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage), dove puoi consultarla.
+- Quando viene raggiunto il limite, la richiesta si interrompe e viene mostrato un link alle impostazioni di utilizzo di ChatGPT. Puoi selezionare un altro provider.
+- Le richieste vengono trasmesse in streaming e inviate con `store: false`, affinché OpenAI non conservi le risposte per un loro successivo recupero.
+- Le impostazioni non accettate dall'utilizzo tramite piano (temperatura, top-p, lunghezza massima dell'output) vengono omesse dalla richiesta, con un avviso. Gli strumenti vengono inviati come strumenti funzione in un unico spazio dei nomi.
+
+## Disconnettere l'account
+
+**Disconnetti** revoca il collegamento con OpenAI e rimuove i dati di accesso memorizzati. Se OpenAI non conferma la revoca, le impostazioni lo segnalano e puoi anche disconnettere OpenMAIC nelle impostazioni di ChatGPT.
+
+La disconnessione conserva la registrazione corrente per il successivo accesso. Per cambiare account o spazio di lavoro di ChatGPT, disconnettiti, scegli **Usa un account diverso** e conferma. Poi accedi e seleziona l'account e lo spazio di lavoro desiderati. L'installazione conserva il proprio ID host.
+
+## Sicurezza
+
+- I dati di accesso (token di accesso e aggiornamento) sono cifrati con il segreto dell'istanza. Se il segreto cambia, le impostazioni chiedono di effettuare nuovamente l'accesso.
+- L'accesso usa PKCE, uno stato monouso e un nonce; il token ID viene verificato rispetto alle chiavi pubblicate da OpenAI.
+- Il token di accesso viene inviato esclusivamente a `https://api.openai.com/v1` e i reindirizzamenti vengono rifiutati.

@@ -8,7 +8,8 @@ export type OramaTokenizer =
   | 'japanese'
   | 'english'
   | 'russian'
-  | 'arabic';
+  | 'arabic'
+  | 'italian';
 
 export const ORAMA_TOKENIZER: Record<string, OramaTokenizer>;
 export const DOCS_BASE_PATH: string;

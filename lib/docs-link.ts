@@ -13,6 +13,7 @@ const DOCS_LOCALE_PREFIX: Readonly<Record<string, string>> = {
   'ja-JP': '/ja',
   'ru-RU': '/ru',
   'ar-SA': '/ar',
+  'it-IT': '/it',
 };
 
 /** Where the docs live: `NEXT_PUBLIC_DOCS_URL` when set, else `/docs` on this origin. */

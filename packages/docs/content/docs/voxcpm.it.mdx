@@ -1,0 +1,80 @@
+---
+title: VoxCPM2
+description: Sintesi vocale e clonazione vocale su server proprio. Scelta del backend, configurazione e gestione delle voci.
+---
+
+[VoxCPM2](https://github.com/OpenBMB/VoxCPM) è un modello TTS open source di OpenBMB che supporta la clonazione vocale. OpenMAIC include un adattatore: ti basta eseguire VoxCPM sul tuo computer e collegarlo.
+
+## Quando usare VoxCPM2
+
+- Vuoi una sintesi vocale stabile e gratuita, senza costi per carattere.
+- Vuoi la clonazione vocale, con ogni agente che utilizza un breve campione per generare la propria voce.
+- Distribuisci l'app in locale o in un ambiente offline.
+
+Se ti serve un'unica voce predefinita, il provider integrato **Doubao** o quello **compatibile con OpenAI** è più semplice. Consulta [Configurazione → Provider TTS](./configuration.mdx#tts-providers).
+
+## 1. Avvia un backend VoxCPM
+
+OpenMAIC supporta tre modalità di distribuzione. Tutte e tre usano lo stesso adattatore OpenMAIC; scegli quella che esegui tramite `options.backend` nel provider in `openmaic.yml` (passaggio 2).
+
+| Backend | Endpoint | Indicato per |
+| --- | --- | --- |
+| **vLLM-Omni** | `/v1/audio/speech` | Endpoint vocale compatibile con OpenAI per server con GPU. |
+| **Python API** | `/tts/upload` | Runtime Python ufficiale VoxCPM basato su FastAPI. |
+| **Nano-vLLM** | `/generate` | Distribuzione FastAPI Nano-vLLM leggera per computer meno potenti. |
+
+Consulta il [repository VoxCPM](https://github.com/OpenBMB/VoxCPM) per le istruzioni di avvio di ciascun backend. Un tipico avvio rapido in locale:
+
+```bash
+# vLLM-Omni example
+pip install vllm
+python -m vllm_omni.server --model openbmb/VoxCPM2 --port 8000
+# endpoint at http://localhost:8000/v1
+```
+
+## 2. Collega OpenMAIC
+
+VoxCPM2 viene eseguito sulla tua rete, quindi il suo endpoint è configurato dall'installazione; gli spazi di lavoro non possono aggiungerlo in **Impostazioni → Servizi di modelli**. Dichiaralo in `openmaic.yml`, scegli il backend tramite `options.backend` e assegnalo allo slot `tts`. Non è richiesta una chiave API:
+
+```yaml title="openmaic.yml"
+providers:
+  voxcpm:
+    preset: voxcpm-tts
+    baseUrl: http://localhost:8000/v1
+    options:
+      backend: vllm-omni          # vllm-omni (default) | python-api | nano-vllm
+
+slots:
+  tts: voxcpm
+```
+
+L'opzione `options.backend` del provider si applica a tutte le richieste sullo slot `tts`. La registrazione delle voci è disponibile soltanto sul backend `vllm-omni`; con `python-api` e `nano-vllm`, il prompt vocale viene inviato con ogni richiesta.
+
+Poiché il provider è gestito dal server, il suo endpoint può risiedere su una rete privata senza `ALLOW_LOCAL_NETWORKS` e gli utenti non possono sostituirlo.
+
+## 3. Gestione delle voci
+
+Assegna VoxCPM2 allo slot `tts` (passaggio 2), poi apri **Impostazioni → Servizi di modelli → Sintesi vocale → VoxCPM2**. Il gestore delle voci VoxCPM compare soltanto quando lo slot `tts` è associato a un provider `voxcpm-tts` e dispone di tre modalità vocali.
+
+### Voce automatica (predefinita)
+
+Durante la sintesi, OpenMAIC genera dinamicamente un prompt vocale a partire dalla caratterizzazione di ogni agente. Non è necessaria alcuna configurazione: è il comportamento predefinito.
+
+### Voce da prompt
+
+Descrivi una voce in linguaggio naturale. Una volta generata, può essere riutilizzata e assegnata a qualsiasi agente.
+
+> _Esempio: «Una voce femminile da insegnante, calda, calma e incoraggiante, di tonalità media e con una dizione chiara»._
+
+### Clonazione vocale
+
+Carica un breve campione audio di riferimento (≤ 60 secondi, ≤ 10 MB), oppure registrane uno direttamente nel browser. L'audio viene conservato in IndexedDB e inviato al backend con ogni richiesta di sintesi.
+
+## Risoluzione dei problemi
+
+| Sintomo | Causa probabile |
+| --- | --- |
+| Le richieste restituiscono 404 | `options.backend` non corrisponde al backend che esegui; confrontalo con la tabella degli endpoint al passaggio 1. |
+| La prima richiesta di clonazione richiede circa 30 s | Il backend si sta avviando a freddo; le clonazioni successive riutilizzano il runtime già attivo. |
+| L'audio si interrompe a metà | Il limite di token in uscita del backend è troppo basso; aumenta `--max-tokens` o la corrispondente impostazione VoxCPM. |
+| 401 / 403 | `TTS_VOXCPM_API_KEY` è stata impostata per un backend che non richiede una chiave; lasciala vuota. |

@@ -18,7 +18,7 @@ export function baseOptions(lang?: string): BaseLayoutProps {
     // Link back to the live product, shown prominently in the top navbar.
     links: [
       {
-        text: 'Live Demo',
+        text: lang === 'it' ? 'Demo online' : 'Live Demo',
         url: 'https://open.maic.chat',
         external: true,
       },

@@ -1,0 +1,96 @@
+---
+title: Per iniziare
+description: Avvia OpenMAIC in locale in cinque minuti.
+---
+
+OpenMAIC è un'applicazione Next.js che viene eseguita sul tuo computer. Devi configurare almeno un provider di modelli linguistici (LLM): i provider cloud richiedono in genere una chiave API, mentre quelli locali, come Ollama o Lemonade, non la richiedono.
+
+## Prerequisiti
+
+- **Node.js** 24 o successivo
+- **pnpm** 10.28.0 (se necessario, esegui `npm install -g pnpm@10.28.0`)
+- Almeno un provider LLM; quelli cloud richiedono generalmente una chiave API, mentre Ollama e Lemonade in locale non la richiedono.
+
+## Installazione
+
+Clona il repository e installa le dipendenze:
+
+```bash
+git clone https://github.com/THU-MAIC/OpenMAIC.git
+cd OpenMAIC
+pnpm install
+```
+
+L'installazione compila i pacchetti dell'area di lavoro necessari al progetto; per questo la prima installazione può richiedere un po' di tempo.
+
+## Configurazione
+
+Copia il file di ambiente di esempio e configura almeno un provider LLM:
+
+```bash
+cp .env.example .env.local
+```
+
+Quindi configura un modello. La configurazione tramite file più semplice consiste in un file `openmaic.yml` essenziale accanto a `.env.local`, con la chiave in `.env.local`:
+
+```bash title=".env.local"
+OPENAI_API_KEY=sk-...
+```
+
+```yaml title="openmaic.yml"
+providers:
+  openai:
+    preset: openai
+    apiKey: ${OPENAI_API_KEY}
+
+slots:
+  llm: openai:gpt-5.5
+```
+
+`openmaic.example.yml` costituisce lo stesso punto di partenza, con i provider e gli slot facoltativi commentati.
+
+In alternativa, avvia l'app e inserisci una chiave in **Impostazioni → Token Plan** o **Impostazioni → Servizi di modelli**.
+
+Consulta la [Configurazione](./configuration.mdx) per la configurazione completa dei provider, della generazione di immagini e video, della sintesi vocale (TTS), del riconoscimento vocale (ASR), dell'analisi dei documenti, della ricerca sul web, del controllo degli accessi e delle opzioni di attivazione delle funzionalità.
+
+## Avvio
+
+Su macOS, Linux (glibc) e Windows (x64) non è necessario installare un database: al primo avvio ne viene creato uno per questa copia del repository e ne viene indicato il percorso. Su Alpine Linux e Windows ARM, o se vuoi usare un tuo database, imposta prima `DATABASE_URL` in `.env.local`; `pnpm db:up` avvia un database di sviluppo in Docker. Per i backup consulta [I tuoi dati](https://github.com/THU-MAIC/OpenMAIC#your-data).
+
+Avvia il server di sviluppo:
+
+```bash
+pnpm dev
+```
+
+Apri [http://127.0.0.1:3000](http://127.0.0.1:3000). Dovresti vedere il generatore di aule di OpenMAIC. Inserisci un argomento o carica materiale didattico, quindi fai clic su Genera: gli insegnanti IA costruiranno un'aula completa, composta da più scene. I formati dei materiali supportati dipendono dall'analizzatore selezionato e includono generalmente PDF, documenti Office, Markdown/testo semplice, immagini e alcuni formati audio/video. Consulta i formati supportati dall'analizzatore per conoscere l'elenco esatto.
+
+<a id="export-a-classroom" />
+
+## Esportare un'aula
+
+Una volta completata la generazione dell'aula e dei suoi contenuti multimediali, il pulsante di download in alto a destra dell'aula apre il menu di esportazione:
+
+- **Esporta PPTX**: slide modificabili. **Con slide segnaposto (consigliato)** mantiene le scene interattive, i quiz e l'apprendimento basato su progetti nella posizione originaria della lezione, ciascuna come una slide con un pulsante **Apri online** e un codice QR che aprono la scena nell'aula online. **Solo slide** esclude quelle scene.
+- **Esporta pacchetto risorse**: la stessa scelta PPTX, più ogni scena interattiva come pagina web autonoma.
+- **Esporta come HTML**: un unico file autonomo che riproduce l'aula senza connessione di rete, con narrazione, sottotitoli, evidenziazioni e puntatore laser, video nelle slide, schede di discussione e scene interattive. Quiz, scene interattive e progetti attendono che il discente prosegua. Una scena di apprendimento basato su progetti conserva soltanto il briefing (obiettivo e tappe); per proseguire il progetto occorrono l'aula online e una connessione di rete. Se l'esportazione segnala risorse che non è riuscita a includere, le relative parti delle scene interattive non compaiono nell'HTML offline; restano disponibili nell'aula online. **Con narrazione e video** si riproduce come l'aula; **Senza narrazione** genera un file più piccolo, regolando la durata dei sottotitoli in base al tempo di lettura e omettendo i video.
+- **Esporta aula in ZIP**: struttura del corso e contenuti multimediali, per eseguire un backup dell'aula o importarla in un'altra installazione di OpenMAIC.
+
+Un'aula che supererebbe i 400 MB come singolo file HTML viene invece salvata come ZIP: estrai l'intero ZIP e apri `classroom.html`, mantenendo accanto le cartelle `audio/`, `media/` e `images/`.
+
+Il file HTML esportato richiede un browser web con JavaScript. Su un telefono, aprilo in un browser come Safari o Chrome: su iPhone non viene riprodotto all'interno di WeChat o nell'anteprima di File.
+
+## Compilazione per la produzione
+
+```bash
+pnpm build
+pnpm start
+```
+
+Oppure distribuisci l'app con Docker o sul tuo server: consulta la [Guida alla distribuzione](./deployment.mdx).
+
+## Prossimi passi
+
+- [Configura i provider, la sintesi vocale e ACCESS_CODE →](./configuration.mdx)
+- [Distribuisci con Docker o sul tuo server →](./deployment.mdx)
+- Per i dettagli sull'architettura o le modalità di contribuzione, consulta [GitHub](https://github.com/THU-MAIC/OpenMAIC#-contributing).

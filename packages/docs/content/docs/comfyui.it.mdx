@@ -1,0 +1,94 @@
+---
+title: Generazione di immagini con ComfyUI
+description: Generazione di immagini ComfyUI su un server proprio. Nomi dei flussi di lavoro, nodi richiesti, esportazione API e configurazione di openmaic.yml.
+---
+
+[ComfyUI](https://github.com/comfyanonymous/ComfyUI) può essere utilizzato in OpenMAIC come provider di generazione di immagini su un server proprio. Non è necessaria una chiave API: OpenMAIC carica i file JSON dei flussi di lavoro da `public/` e invia i prompt al tuo server ComfyUI tramite la sua API REST.
+
+## 1. Dichiara ComfyUI in `openmaic.yml`
+
+ComfyUI viene eseguito sulla tua rete, quindi è configurato dall'installazione piuttosto che aggiunto da uno spazio di lavoro nel browser. Dichiaralo in `openmaic.yml` con l'indirizzo del tuo server ComfyUI e assegnagli lo slot `image`:
+
+```yaml title="openmaic.yml"
+providers:
+  comfyui:
+    preset: comfyui-image
+    baseUrl: http://host.docker.internal:8188
+
+slots:
+  image: comfyui
+```
+
+Poiché il provider è dichiarato dall'installazione, un server ComfyUI sull'host o su una rete privata non richiede `ALLOW_LOCAL_NETWORKS`.
+
+## 2. Esporta il flusso di lavoro in formato API
+
+I file JSON dei flussi di lavoro devono usare il **formato API di ComfyUI** anziché il formato di salvataggio ordinario:
+
+1. In ComfyUI, apri **Settings** e attiva **Dev Mode Options**.
+2. Fai clic su **Save (API Format)** nella barra degli strumenti.
+3. Salva il file `.json` esportato nella directory `public/` di OpenMAIC.
+
+> Il normale pulsante **Save** produce un formato di grafo dell'interfaccia utente privo della struttura `inputs` dei nodi richiesta dall'API REST di ComfyUI e non funzionerà durante l'esecuzione.
+
+## 3. Conserva e assegna un nome ai file dei flussi di lavoro
+
+Colloca i file JSON dei flussi di lavoro nella directory `public/` di OpenMAIC (con Docker, aggiungili prima della compilazione dell'immagine o monta i singoli file dei flussi di lavoro tramite bind mount in `/app/public/`):
+
+```text
+public/
+  comfyui-workflow.json          -> displays as "Workflow"
+  comfyui-anime-style.json       -> displays as "Anime Style"
+  comfyui-line-art.json          -> displays as "Line Art"
+  comfyui-portrait.json          -> displays as "Portrait"
+```
+
+Regole per i nomi:
+
+- I nomi dei file devono iniziare con `comfyui-` o contenere `workflow` (senza distinzione tra maiuscole e minuscole) e terminare con `.json`.
+- I trattini separano le parole nel nome visualizzato nell'interfaccia.
+- Il prefisso `comfyui-` viene rimosso automaticamente (per esempio, `comfyui-anime-style.json` compare come **Anime Style**).
+
+### Selezione del flusso di lavoro predefinito
+
+Puoi scegliere un flusso di lavoro attivo in **Impostazioni → Generazione immagini** una volta dichiarato ComfyUI in `openmaic.yml`. Se non selezioni esplicitamente un flusso di lavoro, l'adattatore usa il primo file individuato in `public/` (in ordine alfabetico per nome visualizzato), senza richiedere un nome di file predefinito nel codice. Se `public/` non contiene file corrispondenti, la generazione non riesce e viene visualizzato un errore che chiede di aggiungerne uno.
+
+## 4. Nodi richiesti e consigliati del flusso di lavoro
+
+L'adattatore individua i nodi in base al titolo (`_meta.title` nel JSON esportato, confrontato senza distinzione tra maiuscole e minuscole). In ComfyUI, fai clic con il pulsante destro del mouse su un nodo, scegli **Title** e inserisci il nome esatto.
+
+### Richiesti
+
+| Titolo del nodo | Tipo consigliato | Scopo |
+| --- | --- | --- |
+| `Input Prompt` | `PrimitiveStringMultiline` | Riceve la descrizione dell'immagine generata da OpenMAIC. |
+
+Se `Input Prompt` non viene trovato, l'adattatore utilizza come ripiego un nodo denominato `String (Multiline - Prompt)`.
+
+### Consigliati (modificati automaticamente se presenti)
+
+| Titolo del nodo | Tipo consigliato | Scopo |
+| --- | --- | --- |
+| `Width` | `PrimitiveInt` | Larghezza dell'output in pixel, ricavata dalle proporzioni richieste. |
+| `Height` | `PrimitiveInt` | Altezza dell'output in pixel, ricavata dalle proporzioni richieste. |
+| `KSampler` | `KSampler` | Imposta casualmente il `seed` a ogni generazione per ottenere risultati variati. |
+
+### Comportamento di ripiego per le dimensioni
+
+Devono essere presenti sia `Width` sia `Height` affinché si attivino i nodi espliciti delle dimensioni. Se uno o entrambi mancano, l'adattatore modifica direttamente `width` e `height` in un nodo denominato `Empty Flux 2 Latent` (registrando un avviso se è stato trovato soltanto uno dei due nodi `Width`/`Height`).
+
+### Collegamento dei nodi
+
+Collega `Input Prompt` al punto in cui il testo del prompt entra nella pipeline (in genere l'ingresso `text` di `CLIPTextEncode` o un nodo di modelli per i prompt); collega `Width` e `Height` al nodo del latente vuoto:
+
+```text
+[Input Prompt] -> CLIPTextEncode (text)
+[Width]        -> EmptyLatentImage (width)
+[Height]       -> EmptyLatentImage (height)
+```
+
+## Consigli per le prestazioni
+
+- **Disattiva i miglioratori di prompt basati su LLM** nel flusso di lavoro ComfyUI (per esempio, imposta qualsiasi nodo di attivazione del miglioramento del prompt su `false`). OpenMAIC produce già prompt dettagliati per le immagini e un passaggio LLM aggiuntivo all'interno di ComfyUI può aggiungere minuti per ogni immagine.
+- **La casualizzazione del seed** viene gestita automaticamente ogni volta che è presente un nodo denominato `KSampler`.
+- **Le dimensioni dell'output** rispettano le proporzioni richieste, fino a 1920 pixel per lato (il valore `imageSize` della voce ComfyUI in `lib/media/image-providers.ts`). Una richiesta con una dimensione esplicita superiore a 1920 pixel su uno dei due lati viene rifiutata.
