@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { supportedLocales } from '../../lib/i18n/locales';
 
 test('mobile home keeps generation compact and opens the shared library in a drawer', async ({
   page,
@@ -140,7 +141,10 @@ test('mobile language and theme reuse the desktop choices', async ({ page }) => 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.locator('.home-top-tools > button').click();
-  await expect(page.getByRole('menuitem')).toHaveCount(12);
+  await expect(page.getByRole('menuitem')).toHaveCount(supportedLocales.length);
+  await page.getByRole('menuitem', { name: 'Italiano', exact: true }).click();
+  await expect(page.locator('.home-mobile-heading')).toHaveText('Cosa vorresti imparare?');
+  await page.locator('.home-top-tools > button').click();
   await page.getByRole('menuitem', { name: 'English', exact: true }).click();
   await expect(page.locator('.home-mobile-heading')).toHaveText('What would you like to learn?');
   await page.locator('.home-top-tools > .relative > button').first().click();
