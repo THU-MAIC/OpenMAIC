@@ -165,10 +165,14 @@ const anthropicClaude56Effort: ThinkingCapability = {
   defaultEffort: 'medium',
 };
 
+// Kimi Coding K3.2 Flash forces thinking (rejects thinking.type="disabled")
+// and uses a high server-side reasoning effort by default, which can exhaust
+// the 32k default output ceiling. Defaulting to "medium" keeps reasoning
+// bounded while allowing slots to override to any supported effort.
 const kimiK32FlashEffort = effortCapability(
   'openai',
   ['low', 'medium', 'high', 'xhigh', 'max'],
-  'max',
+  'medium',
 );
 const kimiK3Effort = effortCapability('openai', ['low', 'high', 'max'], 'max');
 
@@ -448,6 +452,13 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   // 官方目录条目同款思考能力，token plan 播种目录后行内思考控件可用。
   [getModelMetadataKey('kimi', 'k3')]: kimiK3Effort,
   [getModelMetadataKey('kimi', 'k3-256k')]: kimiK3Effort,
+  [getModelMetadataKey('kimi', 'k3.2-flash')]: kimiK32FlashEffort,
+  // Kimi Coding K3-family models configured through an OpenAI-compatible provider.
+  [getModelMetadataKey('openai', 'k3.2-flash')]: kimiK32FlashEffort,
+  [getModelMetadataKey('openai', 'kimi-k3.2-flash')]: kimiK32FlashEffort,
+  [getModelMetadataKey('openai', 'k3')]: kimiK3Effort,
+  [getModelMetadataKey('openai', 'k3-256k')]: kimiK3Effort,
+  [getModelMetadataKey('openai', 'kimi-k3')]: kimiK3Effort,
   [getModelMetadataKey('kimi', 'kimi-for-coding')]: fixedThinkingCapability,
   [getModelMetadataKey('kimi', 'kimi-for-coding-highspeed')]: fixedThinkingCapability,
   [getModelMetadataKey('kimi', 'kimi-k2.7-code')]: fixedThinkingCapability,
@@ -581,6 +592,10 @@ export function getCatalogThinkingCapability(
 
   if (providerId === 'lemonade') {
     return lemonadeToggleBudget;
+  }
+
+  if (canonicalModelId === 'k3.2-flash' || canonicalModelId === 'kimi-k3.2-flash') {
+    return kimiK32FlashEffort;
   }
 
   return undefined;

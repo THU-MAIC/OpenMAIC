@@ -610,6 +610,7 @@ describe('OpenAI provider defaults', () => {
       { thinking: { type: 'disabled' } },
     ],
     ['kimi', 'kimi-k3', { mode: 'enabled', effort: 'high' }, { reasoning_effort: 'high' }],
+    ['kimi', 'k3.2-flash', { mode: 'enabled', effort: 'low' }, { reasoning_effort: 'low' }],
     ['grok', 'grok-4.6', { mode: 'enabled', effort: 'xhigh' }, { reasoning_effort: 'xhigh' }],
     ['grok', 'grok-4.5', { mode: 'enabled', effort: 'medium' }, { reasoning_effort: 'medium' }],
     ['grok', 'grok-4.3', { mode: 'disabled', effort: 'none' }, { reasoning_effort: 'none' }],
@@ -742,6 +743,60 @@ describe('OpenAI provider defaults', () => {
     });
     expect(body).not.toHaveProperty('reasoning_effort');
     expect(body).not.toHaveProperty('enable_thinking');
+  });
+
+  describe('Kimi Coding k3.2-flash over OpenAI-compatible endpoints', () => {
+    const kimiCodingBaseUrl = 'https://api.kimi.com/coding/v1';
+
+    it('sends default reasoning_effort when slot thinking is unset', async () => {
+      const body = await captureInjectedRequestBody(
+        'openai',
+        'k3.2-flash',
+        undefined,
+        kimiCodingBaseUrl,
+      );
+
+      expect(body).toMatchObject({ reasoning_effort: 'medium' });
+      expect(body).not.toHaveProperty('chat_template_kwargs');
+      expect(body).not.toHaveProperty('thinking');
+    });
+
+    it('forwards effort-only slot thinking as reasoning_effort', async () => {
+      const body = await captureInjectedRequestBody(
+        'openai',
+        'k3.2-flash',
+        { effort: 'low' },
+        kimiCodingBaseUrl,
+      );
+
+      expect(body).toMatchObject({ reasoning_effort: 'low' });
+      expect(body).not.toHaveProperty('chat_template_kwargs');
+    });
+
+    it('falls back to lightest effort instead of disabled thinking for k3.2-flash', async () => {
+      const body = await captureInjectedRequestBody(
+        'openai',
+        'k3.2-flash',
+        { mode: 'disabled' },
+        kimiCodingBaseUrl,
+      );
+
+      expect(body).toMatchObject({ reasoning_effort: 'low' });
+      expect(body).not.toHaveProperty('thinking');
+    });
+
+    it('applies reasoning_effort for k3.2-flash on custom OpenAI-compatible providers', async () => {
+      const body = await captureInjectedRequestBody(
+        'kimi-coding-custom' as ProviderId,
+        'k3.2-flash',
+        undefined,
+        kimiCodingBaseUrl,
+        { providerType: 'openai' },
+      );
+
+      expect(body).toMatchObject({ reasoning_effort: 'medium' });
+      expect(body).not.toHaveProperty('chat_template_kwargs');
+    });
   });
 
   describe('generic thinking toggle for uncatalogued models', () => {

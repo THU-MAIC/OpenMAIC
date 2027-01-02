@@ -638,6 +638,24 @@ describe('OpenAI SDK integration', () => {
       expect(preservesReasoningForModel(atlasDeepseekModel)).toBe(true);
       expect(preservesReasoningForModel(kimiK3Model)).toBe(true);
       expect(preservesReasoningForModel(kimiK26Model)).toBe(false);
+      expect(
+        preservesReasoningForModel({
+          provider: 'custom-kimi.chat',
+          modelId: 'k3.2-flash',
+        } as unknown as Parameters<typeof preservesReasoningForModel>[0]),
+      ).toBe(true);
+      expect(
+        preservesReasoningForModel({
+          provider: 'custom-kimi.chat',
+          modelId: 'kimi-k3.2-flash',
+        } as unknown as Parameters<typeof preservesReasoningForModel>[0]),
+      ).toBe(true);
+      expect(
+        preservesReasoningForModel({
+          provider: 'custom-kimi.chat',
+          modelId: 'gpt-4o-mini',
+        } as unknown as Parameters<typeof preservesReasoningForModel>[0]),
+      ).toBe(false);
     });
   });
 
