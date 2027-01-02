@@ -2,6 +2,7 @@ import { createInstance } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
 import enUS from '@/lib/i18n/locales/en-US.json';
+import itIT from '@/lib/i18n/locales/it-IT.json';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { applyRunEvent, viewFromSnapshot } from '@/lib/generation-run-client/reducer';
 import {
@@ -25,6 +26,8 @@ describe('what a paused run says', () => {
     ).toEqual({ key: 'generation.qwenCloneNewGenerationHint' });
     expect(enUS.generation.qwenCloneNewGenerationHint).toContain('start a new generation');
     expect(enUS.generation.qwenCloneNewGenerationHint).not.toMatch(/retry/i);
+    expect(itIT.generation.qwenCloneNewGenerationHint).toContain('avvia una nuova generazione');
+    expect(itIT.generation.qwenCloneNewGenerationHint).not.toMatch(/riprov/i);
   });
 
   it('shows translated recovery guidance for QWEN_VC_RECLONE_REQUIRED start refusals', async () => {

@@ -10,7 +10,7 @@ import { withoutImportedSizing } from '@/lib/edit/imported-slide';
  * The document ships under `public/guide-course/` (`<locale>.json`, in the
  * persisted document format, with its images and narration beside it under
  * the same prefix); the seed copies the document for the interface language
- * (Chinese for any `zh` locale, English otherwise and as the fallback).
+ * (Chinese for `zh`, Italian for `it`, English otherwise and as the fallback).
  *
  * Once per owner. The course's id is derived from the owner's server-issued
  * learner key, so every tab and every device of one owner aims at the same
@@ -63,13 +63,15 @@ export function findGuideCourse(
   );
 }
 
-export type GuideCourseLocale = 'zh' | 'en';
+export type GuideCourseLocale = 'zh' | 'en' | 'it';
 
-/** Where the documents come from: `{locale}` is replaced by `zh` or `en`. */
+/** Where the documents come from: `{locale}` is replaced by `zh`, `en` or `it`. */
 export const DEFAULT_GUIDE_COURSE_SRC = '/guide-course/{locale}.json';
 
 export function guideCourseLocale(language: string | undefined): GuideCourseLocale {
-  return language?.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+  const locale = language?.toLowerCase().split(/[-_]/)[0];
+  if (locale === 'zh' || locale === 'it') return locale;
+  return 'en';
 }
 
 /**

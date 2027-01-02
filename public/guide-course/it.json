@@ -1,0 +1,2041 @@
+{
+  "dslVersion": "0.3.0",
+  "stage": {
+    "id": "guide-openmaic-it",
+    "name": "OpenMAIC in 5 minuti",
+    "agentIds": ["gen-yy7QeLrg", "gen--S25ynUT", "gen-Qk7aavax"],
+    "createdAt": 1793880000000,
+    "updatedAt": 1793880000000,
+    "description": "Una breve introduzione a OpenMAIC per chi impara e chi insegna.",
+    "generatedAgentConfigs": [
+      {
+        "id": "gen-yy7QeLrg",
+        "name": "Prof.ssa Lane",
+        "role": "teacher",
+        "color": "#3b82f6",
+        "avatar": "/avatars/assist.png",
+        "persona": "La professoressa Lane è un’insegnante paziente e cordiale. Spiega in italiano con frasi brevi ed esempi quotidiani, verificando che nessun passaggio resti poco chiaro.",
+        "priority": 10,
+        "voiceDesign": {
+          "gender": "female",
+          "texture": "calda, chiara e allegra",
+          "delivery": "calma, misurata e incoraggiante",
+          "identity": "insegnante adulta"
+        }
+      },
+      {
+        "id": "gen--S25ynUT",
+        "name": "Mia",
+        "role": "student",
+        "color": "#10b981",
+        "avatar": "/avatars/teacher-2.png",
+        "persona": "Mia è una compagna curiosa che pone le domande che anche tu vorresti fare. Le piace provare i pulsanti e imparare sperimentando. Parla in italiano con frasi brevi e amichevoli.",
+        "priority": 5,
+        "voiceDesign": {
+          "gender": "female",
+          "texture": "luminosa, leggera, giovane",
+          "delivery": "curiosa, vivace e amichevole",
+          "identity": "studentessa giovane"
+        }
+      },
+      {
+        "id": "gen-Qk7aavax",
+        "name": "Leo",
+        "role": "student",
+        "color": "#f59e0b",
+        "avatar": "/avatars/curious.png",
+        "persona": "Leo è un compagno tranquillo che riassume con parole semplici ciò che è stato spiegato. Fa domande pratiche su come proseguire e parla in italiano.",
+        "priority": 4,
+        "voiceDesign": {
+          "gender": "male",
+          "texture": "rilassata, morbida, bassa",
+          "delivery": "rassicurante e leggermente lenta",
+          "identity": "studente giovane"
+        }
+      }
+    ],
+    "languageDirective": "Italiano"
+  },
+  "scenes": [
+    {
+      "id": "scene-p1",
+      "type": "slide",
+      "order": 1,
+      "title": "Cos’è OpenMAIC?",
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "updatedAt": 1793880000000,
+      "outlineId": "p1",
+      "actions": [
+        {
+          "id": "a1_1",
+          "type": "spotlight",
+          "elementId": "p1_sub",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s1_1",
+          "type": "speech",
+          "text": "Ciao, sono la professoressa Lane, la tua insegnante. Con OpenMAIC scrivi un argomento che vuoi imparare e, pochi minuti dopo, hai un corso completo."
+        },
+        {
+          "id": "a1_2",
+          "type": "spotlight",
+          "elementId": "p1_chips_bg",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s1_2",
+          "type": "speech",
+          "text": "Troverai slide, un insegnante che le spiega, compagni che imparano con te, quiz e pagine interattive."
+        },
+        {
+          "id": "a1_3",
+          "type": "spotlight",
+          "elementId": "p1_note",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s1_3",
+          "type": "speech",
+          "text": "E il corso che stai seguendo? È stato realizzato proprio così."
+        }
+      ],
+      "content": {
+        "type": "slide",
+        "canvas": {
+          "id": "slide-p1",
+          "viewportSize": 1000,
+          "viewportRatio": 0.5625,
+          "theme": {
+            "backgroundColor": "#FBF8F2",
+            "themeColors": ["#6D28D9", "#7C3AED", "#10B981", "#F59E7B", "#1F2340"],
+            "fontColor": "#1F2340",
+            "fontName": "Arial"
+          },
+          "background": {
+            "type": "solid",
+            "color": "#FBF8F2"
+          },
+          "elements": [
+            {
+              "id": "p1_badge",
+              "type": "shape",
+              "left": 60,
+              "top": 58,
+              "width": 250,
+              "height": 34,
+              "rotate": 0,
+              "viewBox": [250, 34],
+              "path": "M 17 0 L 233 0 Q 250 0 250 17 L 250 17 Q 250 34 233 34 L 17 34 Q 0 34 0 17 L 0 17 Q 0 0 17 0 Z",
+              "fixedRatio": false,
+              "fill": "#EDE9FE",
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#6D28D9;font-weight:bold;text-align:center;\">Per iniziare · 5 min</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p1_title",
+              "type": "text",
+              "left": 60,
+              "top": 104,
+              "width": 470,
+              "height": 64,
+              "rotate": 0,
+              "content": "<p style=\"font-size:40px;color:#1F2340;font-weight:bold;text-align:left;\">Cos’è OpenMAIC?</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p1_sub",
+              "type": "text",
+              "left": 60,
+              "top": 172,
+              "width": 480,
+              "height": 90,
+              "rotate": 0,
+              "content": "<p style=\"font-size:25px;color:#3F4366;text-align:left;\">Scrivi un argomento. In pochi minuti,<br>hai un corso completo.</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p1_chips_bg",
+              "type": "shape",
+              "left": 48,
+              "top": 272,
+              "width": 494,
+              "height": 132,
+              "rotate": 0,
+              "viewBox": [494, 132],
+              "path": "M 20 0 L 474 0 Q 494 0 494 20 L 494 112 Q 494 132 474 132 L 20 132 Q 0 132 0 112 L 0 20 Q 0 0 20 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0)"
+            },
+            {
+              "id": "p1_chip0",
+              "type": "shape",
+              "left": 60,
+              "top": 284,
+              "width": 228,
+              "height": 46,
+              "rotate": 0,
+              "viewBox": [228, 46],
+              "path": "M 23 0 L 205 0 Q 228 0 228 23 L 228 23 Q 228 46 205 46 L 23 46 Q 0 46 0 23 L 0 23 Q 0 0 23 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#1F2340;font-weight:bold;text-align:center;\">📑 Slide, pagina per pagina</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p1_chip1",
+              "type": "shape",
+              "left": 300,
+              "top": 284,
+              "width": 228,
+              "height": 46,
+              "rotate": 0,
+              "viewBox": [228, 46],
+              "path": "M 23 0 L 205 0 Q 228 0 228 23 L 228 23 Q 228 46 205 46 L 23 46 Q 0 46 0 23 L 0 23 Q 0 0 23 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#1F2340;font-weight:bold;text-align:center;\">👩‍🏫 Un insegnante IA</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p1_chip2",
+              "type": "shape",
+              "left": 60,
+              "top": 340,
+              "width": 228,
+              "height": 46,
+              "rotate": 0,
+              "viewBox": [228, 46],
+              "path": "M 23 0 L 205 0 Q 228 0 228 23 L 228 23 Q 228 46 205 46 L 23 46 Q 0 46 0 23 L 0 23 Q 0 0 23 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#1F2340;font-weight:bold;text-align:center;\">🙋 Compagni IA</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p1_chip3",
+              "type": "shape",
+              "left": 300,
+              "top": 340,
+              "width": 228,
+              "height": 46,
+              "rotate": 0,
+              "viewBox": [228, 46],
+              "path": "M 23 0 L 205 0 Q 228 0 228 23 L 228 23 Q 228 46 205 46 L 23 46 Q 0 46 0 23 L 0 23 Q 0 0 23 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#1F2340;font-weight:bold;text-align:center;\">✅ Quiz e attività</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p1_note",
+              "type": "text",
+              "left": 60,
+              "top": 428,
+              "width": 880,
+              "height": 40,
+              "rotate": 0,
+              "content": "<p style=\"font-size:21px;color:#6D28D9;font-weight:bold;text-align:left;\">Il corso che stai seguendo è stato creato proprio così.</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p1_img_card",
+              "type": "shape",
+              "left": 556,
+              "top": 82,
+              "width": 404,
+              "height": 308,
+              "rotate": 0,
+              "viewBox": [404, 308],
+              "path": "M 28 0 L 376 0 Q 404 0 404 28 L 404 280 Q 404 308 376 308 L 28 308 Q 0 308 0 280 L 0 28 Q 0 0 28 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p1_img",
+              "type": "image",
+              "left": 566,
+              "top": 92,
+              "width": 384,
+              "height": 288,
+              "rotate": 0,
+              "fixedRatio": true,
+              "src": "/guide-course/img/cover.webp",
+              "clip": {
+                "shape": "roundRect",
+                "range": [
+                  [0, 0],
+                  [100, 100]
+                ]
+              },
+              "radius": 22
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scene-p2",
+      "type": "slide",
+      "order": 2,
+      "title": "Cosa scrivere per iniziare",
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "updatedAt": 1793880000000,
+      "outlineId": "p2",
+      "actions": [
+        {
+          "id": "a2_1",
+          "type": "spotlight",
+          "elementId": "p2_input",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s2_1",
+          "type": "speech",
+          "text": "Che cosa puoi scrivere per iniziare? Basta un breve argomento, per esempio la fotosintesi."
+        },
+        {
+          "id": "a2_2",
+          "type": "spotlight",
+          "elementId": "p2_examples",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s2_2",
+          "type": "speech",
+          "text": "Uno studente potrebbe scrivere: aiutami a capire l’interesse composto con esempi quotidiani. Un insegnante potrebbe chiedere una lezione di quindici minuti sul teorema di Pitagora per la terza media, con un esercizio."
+        },
+        {
+          "id": "a2_3",
+          "type": "laser",
+          "elementId": "p2_clip",
+          "color": "#7C3AED"
+        },
+        {
+          "id": "a2_4",
+          "type": "spotlight",
+          "elementId": "p2_callout",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s2_3",
+          "type": "speech",
+          "text": "Hai già una dispensa? Fai clic sulla graffetta in basso a sinistra nel campo di testo, caricala e chiedi: trasforma questa dispensa in un corso."
+        }
+      ],
+      "content": {
+        "type": "slide",
+        "canvas": {
+          "id": "slide-p2",
+          "viewportSize": 1000,
+          "viewportRatio": 0.5625,
+          "theme": {
+            "backgroundColor": "#FBF8F2",
+            "themeColors": ["#6D28D9", "#7C3AED", "#10B981", "#F59E7B", "#1F2340"],
+            "fontColor": "#1F2340",
+            "fontName": "Arial"
+          },
+          "background": {
+            "type": "solid",
+            "color": "#FBF8F2"
+          },
+          "elements": [
+            {
+              "id": "p2_title",
+              "type": "text",
+              "left": 60,
+              "top": 40,
+              "width": 880,
+              "height": 56,
+              "rotate": 0,
+              "content": "<p style=\"font-size:34px;color:#1F2340;font-weight:bold;text-align:left;\">Cosa scrivere per iniziare</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p2_sub",
+              "type": "text",
+              "left": 60,
+              "top": 96,
+              "width": 880,
+              "height": 36,
+              "rotate": 0,
+              "content": "<p style=\"font-size:19px;color:#6B6F86;text-align:left;\">Basta un breve argomento per iniziare</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p2_input",
+              "type": "shape",
+              "left": 60,
+              "top": 150,
+              "width": 560,
+              "height": 150,
+              "rotate": 0,
+              "viewBox": [560, 150],
+              "path": "M 22 0 L 538 0 Q 560 0 560 22 L 560 128 Q 560 150 538 150 L 22 150 Q 0 150 0 128 L 0 22 Q 0 0 22 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 2,
+                "color": "#DDD6FE"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p2_typed",
+              "type": "text",
+              "left": 84,
+              "top": 168,
+              "width": 500,
+              "height": 50,
+              "rotate": 0,
+              "content": "<p style=\"font-size:28px;color:#1F2340;font-weight:bold;text-align:left;\">fotosintesi<span style=\"color:#7C3AED\">｜</span></p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p2_hint",
+              "type": "text",
+              "left": 84,
+              "top": 214,
+              "width": 500,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:16px;color:#A3A6B8;text-align:left;\">Descrivi cosa vuoi imparare…</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p2_clip",
+              "type": "shape",
+              "left": 80,
+              "top": 248,
+              "width": 36,
+              "height": 36,
+              "rotate": 0,
+              "viewBox": [36, 36],
+              "path": "M 18.0 0 L 18.0 0 Q 36 0 36 18.0 L 36 18.0 Q 36 36 18.0 36 L 18.0 36 Q 0 36 0 18.0 L 0 18.0 Q 0 0 18.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#EDE9FE",
+              "text": {
+                "content": "<p style=\"font-size:17px;color:#6D28D9;text-align:center;\">📎</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p2_send",
+              "type": "shape",
+              "left": 562,
+              "top": 248,
+              "width": 38,
+              "height": 38,
+              "rotate": 0,
+              "viewBox": [38, 38],
+              "path": "M 19.0 0 L 19.0 0 Q 38 0 38 19.0 L 38 19.0 Q 38 38 19.0 38 L 19.0 38 Q 0 38 0 19.0 L 0 19.0 Q 0 0 19.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:20px;color:#FFFFFF;font-weight:bold;text-align:center;\">↑</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p2_arrow",
+              "type": "line",
+              "left": 116,
+              "top": 284,
+              "width": 2,
+              "start": [0, 0],
+              "end": [44, 46],
+              "style": "dashed",
+              "color": "#7C3AED",
+              "points": ["", "arrow"]
+            },
+            {
+              "id": "p2_callout",
+              "type": "shape",
+              "left": 160,
+              "top": 316,
+              "width": 460,
+              "height": 66,
+              "rotate": 0,
+              "viewBox": [460, 66],
+              "path": "M 16 0 L 444 0 Q 460 0 460 16 L 460 50 Q 460 66 444 66 L 16 66 Q 0 66 0 50 L 0 16 Q 0 0 16 0 Z",
+              "fixedRatio": false,
+              "fill": "#F5F3FF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#DDD6FE"
+              },
+              "text": {
+                "content": "<p style=\"font-size:19px;color:#6D28D9;font-weight:bold;text-align:left;\">Carica un PDF, una dispensa o delle slide</p><p style=\"font-size:16px;color:#4B4F6B;text-align:left;\">poi chiedi: «Trasformali in un corso»</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p2_examples",
+              "type": "shape",
+              "left": 646,
+              "top": 146,
+              "width": 304,
+              "height": 340,
+              "rotate": 0,
+              "viewBox": [304, 340],
+              "path": "M 20 0 L 284 0 Q 304 0 304 20 L 304 320 Q 304 340 284 340 L 20 340 Q 0 340 0 320 L 0 20 Q 0 0 20 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0)"
+            },
+            {
+              "id": "p2_learner",
+              "type": "shape",
+              "left": 652,
+              "top": 150,
+              "width": 292,
+              "height": 150,
+              "rotate": 0,
+              "viewBox": [292, 150],
+              "path": "M 20 0 L 272 0 Q 292 0 292 20 L 292 130 Q 292 150 272 150 L 20 150 Q 0 150 0 130 L 0 20 Q 0 0 20 0 Z",
+              "fixedRatio": false,
+              "fill": "#D1FAE5",
+              "text": {
+                "content": "<p style=\"font-size:16px;color:#047857;font-weight:bold;text-align:left;\">Uno studente</p><p style=\"font-size:16px;color:#1F2340;font-weight:bold;text-align:left;\">«Spiegami l’interesse composto con esempi quotidiani»</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p2_teacher",
+              "type": "shape",
+              "left": 652,
+              "top": 316,
+              "width": 292,
+              "height": 166,
+              "rotate": 0,
+              "viewBox": [292, 166],
+              "path": "M 20 0 L 272 0 Q 292 0 292 20 L 292 146 Q 292 166 272 166 L 20 166 Q 0 166 0 146 L 0 20 Q 0 0 20 0 Z",
+              "fixedRatio": false,
+              "fill": "#FDE7DC",
+              "text": {
+                "content": "<p style=\"font-size:16px;color:#C2410C;font-weight:bold;text-align:left;\">Un insegnante</p><p style=\"font-size:16px;color:#1F2340;font-weight:bold;text-align:left;\">«Una lezione di 15 minuti sul teorema di Pitagora per la terza media, con un esercizio»</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scene-p3",
+      "type": "slide",
+      "order": 3,
+      "title": "Cosa succede dopo l’invio",
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "updatedAt": 1793880000000,
+      "outlineId": "p3",
+      "actions": [
+        {
+          "id": "a3_1",
+          "type": "spotlight",
+          "elementId": "p3_step0",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s3_1",
+          "type": "speech",
+          "text": "Dopo l’invio, di solito ricevi prima una scaletta pagina per pagina. Confermala oppure chiedi di aumentare o ridurre il numero di pagine."
+        },
+        {
+          "id": "a3_2",
+          "type": "spotlight",
+          "elementId": "p3_step1",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s3_2",
+          "type": "speech",
+          "text": "La creazione del corso richiede da pochi minuti a circa quindici minuti."
+        },
+        {
+          "id": "a3_3",
+          "type": "spotlight",
+          "elementId": "p3_bar",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s3_3",
+          "type": "speech",
+          "text": "Nella chat compare una scheda del corso. Fai clic su Apri e inizia dalla prima pagina non appena è pronta."
+        }
+      ],
+      "content": {
+        "type": "slide",
+        "canvas": {
+          "id": "slide-p3",
+          "viewportSize": 1000,
+          "viewportRatio": 0.5625,
+          "theme": {
+            "backgroundColor": "#FBF8F2",
+            "themeColors": ["#6D28D9", "#7C3AED", "#10B981", "#F59E7B", "#1F2340"],
+            "fontColor": "#1F2340",
+            "fontName": "Arial"
+          },
+          "background": {
+            "type": "solid",
+            "color": "#FBF8F2"
+          },
+          "elements": [
+            {
+              "id": "p3_title",
+              "type": "text",
+              "left": 60,
+              "top": 40,
+              "width": 880,
+              "height": 56,
+              "rotate": 0,
+              "content": "<p style=\"font-size:34px;color:#1F2340;font-weight:bold;text-align:left;\">Cosa succede dopo l’invio</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_sub",
+              "type": "text",
+              "left": 60,
+              "top": 96,
+              "width": 880,
+              "height": 36,
+              "rotate": 0,
+              "content": "<p style=\"font-size:19px;color:#6B6F86;text-align:left;\">Di solito pochi minuti, a volte fino a circa quindici</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_img_card",
+              "type": "shape",
+              "left": 60,
+              "top": 150,
+              "width": 380,
+              "height": 223,
+              "rotate": 0,
+              "viewBox": [380, 223],
+              "path": "M 24 0 L 356 0 Q 380 0 380 24 L 380 199 Q 380 223 356 223 L 24 223 Q 0 223 0 199 L 0 24 Q 0 0 24 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p3_img",
+              "type": "image",
+              "left": 70,
+              "top": 160,
+              "width": 360,
+              "height": 203,
+              "rotate": 0,
+              "fixedRatio": true,
+              "src": "/guide-course/img/flow.webp",
+              "clip": {
+                "shape": "roundRect",
+                "range": [
+                  [0, 0],
+                  [100, 100]
+                ]
+              },
+              "radius": 18
+            },
+            {
+              "id": "p3_step0",
+              "type": "shape",
+              "left": 466,
+              "top": 146,
+              "width": 484,
+              "height": 66,
+              "rotate": 0,
+              "viewBox": [484, 66],
+              "path": "M 18 0 L 466 0 Q 484 0 484 18 L 484 48 Q 484 66 466 66 L 18 66 Q 0 66 0 48 L 0 18 Q 0 0 18 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p3_num0",
+              "type": "shape",
+              "left": 480,
+              "top": 159,
+              "width": 40,
+              "height": 40,
+              "rotate": 0,
+              "viewBox": [40, 40],
+              "path": "M 20.0 0 L 20.0 0 Q 40 0 40 20.0 L 40 20.0 Q 40 40 20.0 40 L 20.0 40 Q 0 40 0 20.0 L 0 20.0 Q 0 0 20.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">1</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_h0",
+              "type": "text",
+              "left": 532,
+              "top": 152,
+              "width": 410,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:18px;color:#1F2340;font-weight:bold;text-align:left;\">Ricevi una scaletta delle pagine</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_d0",
+              "type": "text",
+              "left": 532,
+              "top": 181,
+              "width": 410,
+              "height": 26,
+              "rotate": 0,
+              "content": "<p style=\"font-size:15px;color:#6B6F86;text-align:left;\">Confermala o chiedi più o meno pagine</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_step1",
+              "type": "shape",
+              "left": 466,
+              "top": 222,
+              "width": 484,
+              "height": 66,
+              "rotate": 0,
+              "viewBox": [484, 66],
+              "path": "M 18 0 L 466 0 Q 484 0 484 18 L 484 48 Q 484 66 466 66 L 18 66 Q 0 66 0 48 L 0 18 Q 0 0 18 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p3_num1",
+              "type": "shape",
+              "left": 480,
+              "top": 235,
+              "width": 40,
+              "height": 40,
+              "rotate": 0,
+              "viewBox": [40, 40],
+              "path": "M 20.0 0 L 20.0 0 Q 40 0 40 20.0 L 40 20.0 Q 40 40 20.0 40 L 20.0 40 Q 0 40 0 20.0 L 0 20.0 Q 0 0 20.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">2</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_h1",
+              "type": "text",
+              "left": 532,
+              "top": 228,
+              "width": 410,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:18px;color:#1F2340;font-weight:bold;text-align:left;\">Il corso viene creato</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_d1",
+              "type": "text",
+              "left": 532,
+              "top": 257,
+              "width": 410,
+              "height": 26,
+              "rotate": 0,
+              "content": "<p style=\"font-size:15px;color:#6B6F86;text-align:left;\">Da pochi minuti a circa quindici, pagina per pagina</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_step2",
+              "type": "shape",
+              "left": 466,
+              "top": 298,
+              "width": 484,
+              "height": 66,
+              "rotate": 0,
+              "viewBox": [484, 66],
+              "path": "M 18 0 L 466 0 Q 484 0 484 18 L 484 48 Q 484 66 466 66 L 18 66 Q 0 66 0 48 L 0 18 Q 0 0 18 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p3_num2",
+              "type": "shape",
+              "left": 480,
+              "top": 311,
+              "width": 40,
+              "height": 40,
+              "rotate": 0,
+              "viewBox": [40, 40],
+              "path": "M 20.0 0 L 20.0 0 Q 40 0 40 20.0 L 40 20.0 Q 40 40 20.0 40 L 20.0 40 Q 0 40 0 20.0 L 0 20.0 Q 0 0 20.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">3</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_h2",
+              "type": "text",
+              "left": 532,
+              "top": 304,
+              "width": 410,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:18px;color:#1F2340;font-weight:bold;text-align:left;\">Fai clic su Apri nella scheda del corso</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_d2",
+              "type": "text",
+              "left": 532,
+              "top": 333,
+              "width": 410,
+              "height": 26,
+              "rotate": 0,
+              "content": "<p style=\"font-size:15px;color:#6B6F86;text-align:left;\">La scheda compare nella chat</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_bar",
+              "type": "shape",
+              "left": 60,
+              "top": 392,
+              "width": 890,
+              "height": 112,
+              "rotate": 0,
+              "viewBox": [890, 112],
+              "path": "M 22 0 L 868 0 Q 890 0 890 22 L 890 90 Q 890 112 868 112 L 22 112 Q 0 112 0 90 L 0 22 Q 0 0 22 0 Z",
+              "fixedRatio": false,
+              "fill": "#6D28D9"
+            },
+            {
+              "id": "p3_bar_t",
+              "type": "text",
+              "left": 84,
+              "top": 404,
+              "width": 840,
+              "height": 40,
+              "rotate": 0,
+              "content": "<p style=\"font-size:22px;color:#FFFFFF;font-weight:bold;text-align:left;\">✨ Inizia dalla prima pagina appena è pronta.</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p3_pg0",
+              "type": "shape",
+              "left": 90,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "#10B981",
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;font-weight:bold;text-align:center;\">✓ Pronta</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_pg1",
+              "type": "shape",
+              "left": 208,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0.18)",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "rgba(255,255,255,0.45)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;text-align:center;\">2 · In corso</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_pg2",
+              "type": "shape",
+              "left": 326,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0.18)",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "rgba(255,255,255,0.45)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;text-align:center;\">3 · In corso</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_pg3",
+              "type": "shape",
+              "left": 444,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0.18)",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "rgba(255,255,255,0.45)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;text-align:center;\">4 · In corso</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_pg4",
+              "type": "shape",
+              "left": 562,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0.18)",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "rgba(255,255,255,0.45)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;text-align:center;\">5 · In corso</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_pg5",
+              "type": "shape",
+              "left": 680,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0.18)",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "rgba(255,255,255,0.45)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;text-align:center;\">6 · In corso</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p3_pg6",
+              "type": "shape",
+              "left": 798,
+              "top": 448,
+              "width": 100,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [100, 42],
+              "path": "M 12 0 L 88 0 Q 100 0 100 12 L 100 30 Q 100 42 88 42 L 12 42 Q 0 42 0 30 L 0 12 Q 0 0 12 0 Z",
+              "fixedRatio": false,
+              "fill": "rgba(255,255,255,0.18)",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "rgba(255,255,255,0.45)"
+              },
+              "text": {
+                "content": "<p style=\"font-size:15px;color:#FFFFFF;text-align:center;\">7 · In corso</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scene-p4",
+      "type": "interactive",
+      "order": 4,
+      "title": "Come funziona l’aula: prova i pulsanti",
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "updatedAt": 1793880000000,
+      "outlineId": "p4",
+      "actions": [
+        {
+          "id": "s4_1",
+          "type": "speech",
+          "text": "La maggior parte dei pulsanti che ti servono si trova nella barra sotto la slide."
+        },
+        {
+          "id": "a4_hl1",
+          "type": "widget_highlight",
+          "target": "#bar",
+          "content": "Back, play, speed and Notes all live in this bar."
+        },
+        {
+          "id": "s4_2",
+          "type": "speech",
+          "text": "Al centro ci sono i pulsanti per tornare indietro, riprodurre e cambiare velocità. L’icona del fumetto a destra apre gli appunti. Per fare una domanda, usa la voce o scrivi in basso a destra."
+        },
+        {
+          "id": "a4_hl2",
+          "type": "widget_highlight",
+          "target": "#ask",
+          "content": "Got a question? Ask here."
+        },
+        {
+          "id": "s4_3",
+          "type": "speech",
+          "text": "Ora provali tutti!"
+        }
+      ],
+      "content": {
+        "type": "interactive",
+        "url": "",
+        "html": "<!doctype html>\n<html lang='it'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<style>\n*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}\nhtml,body{height:100%;margin:0}\nbody{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:#FBF8F2;color:#1f2430;overflow:hidden}\n.wrap{height:100%;display:flex;flex-direction:column;padding:2vmin 2.6vmin 1.6vmin;gap:1.4vmin}\n.top{display:flex;align-items:center;justify-content:space-between;gap:2vmin}\n.title{font-size:4.93vmin;font-weight:800}\n.count{font-size:3.33vmin;font-weight:700;color:#5b21b6;background:#ede9fe;border-radius:999px;padding:.7vmin 1.8vmin;white-space:nowrap}\n.room{flex:1;min-height:0;display:flex;gap:1.4vmin}\n.main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1vmin}\n.slide{flex:1;min-height:0;background:#fff;border-radius:2vmin;box-shadow:0 4px 14px rgba(76,29,149,.10);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin;position:relative}\n.slide .pg{font-size:6.09vmin;font-weight:800;color:#6d28d9}\n.slide .st{font-size:3.33vmin;color:#64748b}\n.slide .state{position:absolute;top:1.2vmin;right:1.6vmin;font-size:2.9vmin;font-weight:700;color:#7c3aed}\n.bar{display:flex;align-items:center;justify-content:center;gap:.55vmin;background:#fff;border-radius:999px;padding:.8vmin 1.4vmin;box-shadow:0 4px 14px rgba(76,29,149,.10);position:relative}\n.bar .pages{position:absolute;left:2vmin;font-size:2.9vmin;color:#64748b}\n.btn{border:0;background:#f3f4f6;border-radius:1.4vmin;padding:.8vmin 1.4vmin;display:flex;align-items:center;gap:.6vmin;cursor:pointer;font-family:inherit;font-size:2.7vmin;font-weight:700;color:#374151;transition:background .15s,transform .1s}\n.btn .ico{font-size:3.77vmin;line-height:1}\n.btn:active{transform:scale(.96)}\n.btn.on{background:#7C3AED;color:#fff}\n.btn.done:not(.on){background:#ede9fe}\n.sep{width:1px;height:3vmin;background:#e5e7eb;margin:0 .6vmin}\n.talk{display:flex;align-items:center;gap:1.4vmin;background:#fff;border-radius:2vmin;padding:1.2vmin 1.6vmin;box-shadow:0 4px 14px rgba(76,29,149,.10)}\n.av{width:8vmin;height:8vmin;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:4.93vmin;flex:0 0 auto}\n.who{font-size:2.75vmin;font-weight:800;color:#7c3aed}\n.say{font-size:3.48vmin;line-height:1.4}\n.side{width:27%;display:flex;flex-direction:column;gap:1vmin;background:#fff;border-radius:2vmin;padding:1.4vmin;box-shadow:0 4px 14px rgba(76,29,149,.10)}\n.side .lab{font-size:2.75vmin;color:#64748b;font-weight:700}\n.mates{display:flex;gap:.8vmin}\n.side .btn{justify-content:center}\n.panel{flex:1;min-height:0;background:#f8fafc;border-radius:1.4vmin;padding:1vmin 1.2vmin;font-size:2.75vmin;color:#475569;line-height:1.45;overflow:hidden}\n.panel b{color:#1f2430}\n.tip{background:#4C1D95;color:#fff;border-radius:2vmin;padding:1.4vmin 2.4vmin;display:flex;gap:2vmin;align-items:center;min-height:15vmin}\n.tip .t{font-size:3.92vmin;font-weight:800}\n.tip .w{font-size:2.9vmin;color:#c4b5fd;margin-top:.3vmin}\n.tip .d{font-size:3.33vmin;color:#e5e7eb;margin-top:.5vmin;line-height:1.4}\n.pulse{animation:pulse 1.1s ease-in-out 3;outline:3px solid rgba(124,58,237,.75);outline-offset:3px;border-radius:2vmin}\n@keyframes pulse{0%,100%{outline-color:rgba(124,58,237,.75)}50%{outline-color:rgba(124,58,237,.15)}}\n.askbox{display:flex;flex-direction:column;gap:1vmin;padding:.4vmin;border-radius:1.6vmin}\n</style>\n</head>\n<body>\n<div class='wrap'>\n  <div class='top'>\n    <div class='title'>Prova i pulsanti dell’aula</div>\n    <div class='count' id='count'>Provati 0 / 7</div>\n  </div>\n  <div class='room'>\n    <div class='main'>\n      <div class='slide'>\n        <div class='state' id='state'>Lezione in corso</div>\n        <div class='pg'>Pagina <span id='pg'>1</span> / 7</div>\n        <div class='st'>La slide che spiega l’insegnante</div>\n      </div>\n      <div class='bar' id='bar'>\n        <span class='pages'>Comandi</span>\n        <button class='btn' id='btn-prev' data-k='prev'><span class='ico'>‹</span>Indietro</button>\n        <button class='btn' id='btn-play' data-k='play'><span class='ico' id='playIco'>⏸</span><span id='playLab'>Pausa</span></button>\n        <button class='btn' id='btn-next' data-k='next'><span class='ico'>›</span>Avanti</button>\n        <button class='btn' id='btn-speed' data-k='speed'><span id='spd'>1x</span></button>\n        <span class='sep'></span>\n        <button class='btn' id='btn-note' data-k='note'><span class='ico'>🗒</span>Appunti</button>\n      </div>\n      <div class='talk'>\n        <div class='av' style='background:#dbeafe'>👩‍🏫</div>\n        <div><div class='who' id='who'>Prof.ssa Lane</div><div class='say' id='say'>Ciao a tutti, procediamo pagina per pagina.</div></div>\n      </div>\n    </div>\n    <div class='side'>\n      <div class='lab'>Compagni</div>\n      <div class='mates'><div class='av' style='background:#fef3c7'>🙋‍♀️</div><div class='av' style='background:#d1fae5'>🙋‍♂️</div></div>\n      <div class='lab'>Hai una domanda?</div>\n      <div class='askbox' id='ask'><button class='btn' id='btn-mic' data-k='mic'><span class='ico'>🎤</span>Parla</button>\n      <button class='btn' id='btn-chat' data-k='chat'><span class='ico'>💬</span>Scrivi</button></div>\n      <div class='panel' id='panel'>Premi i pulsanti per scoprire che cosa fanno.</div>\n    </div>\n  </div>\n  <div class='tip'>\n    <div>\n      <div class='t' id='tt'>Prova ogni pulsante</div>\n      <div class='w' id='tw'>Nell’aula reale li trovi nelle stesse posizioni</div>\n      <div class='d' id='td'>Questo riquadro spiega il pulsante che premi.</div>\n    </div>\n  </div>\n</div>\n<script>\nvar info={\n prev:{t:'Indietro',w:'Al centro della barra inferiore',d:'Torna alla pagina precedente per rivederla.',who:'Mia',say:'Mi è sfuggito: torno indietro un momento.'},\n play:{t:'Riproduci / Pausa',w:'Al centro della barra inferiore',d:'Lascia parlare l’insegnante o fai una pausa. Senza audio, le parole compaiono qui sotto, una frase alla volta.',who:'Prof.ssa Lane',say:''},\n next:{t:'Avanti',w:'Al centro della barra inferiore',d:'Tutto chiaro? Passa alla pagina seguente.',who:'Prof.ssa Lane',say:'Capito? Andiamo avanti.'},\n speed:{t:'Velocità',w:'Il pulsante 1x nella barra inferiore',d:'Ogni clic cambia la velocità. A 1x torni alla velocità normale.',who:'Leo',say:''},\n note:{t:'Appunti',w:'A destra della barra inferiore, icona del fumetto',d:'Apre il pannello laterale: Appunti contiene le spiegazioni pagina per pagina, Chat contiene le tue domande.',who:'Mia',say:'Non ricordi cosa ha detto? È tutto negli appunti.'},\n mic:{t:'Parla',w:'In basso a destra, sotto i compagni',d:'Premi una volta e parla, poi premi di nuovo quando hai finito. L’insegnante si ferma e ti risponde.',who:'Prof.ssa Lane',say:'Dimmi pure, ti ascolto.'},\n chat:{t:'Scrivi',w:'In basso a destra, sotto il microfono',d:'Preferisci non parlare? Scrivi la domanda. Ti risponde l’insegnante e a volte intervengono i compagni.',who:'Leo',say:'Volevo chiederlo anch’io!'}\n};\nvar page=1,playing=true,speeds=['1x','1.5x','2x'],si=0,tried={};\nfunction $(id){return document.getElementById(id);}\nvar btns=document.querySelectorAll('.btn');\nfunction pick(k,el){\n var b=info[k];if(!b)return;\n for(var i=0;i<btns.length;i++){btns[i].classList.remove('on');}\n el.classList.add('on');tried[k]=1;el.classList.add('done');\n var n=Object.keys(tried).length;$('count').textContent='Provati '+n+' / 7';\n $('tt').textContent=b.t;$('tw').textContent=b.w;$('td').textContent=b.d;\n var who=b.who,say=b.say,panel='';\n if(k==='prev'){page=Math.max(1,page-1);$('pg').textContent=page;}\n if(k==='next'){page=Math.min(7,page+1);$('pg').textContent=page;}\n if(k==='play'){playing=!playing;$('playIco').textContent=playing?'⏸':'▶';$('playLab').textContent=playing?'Pausa':'Riproduci';$('state').textContent=playing?'Lezione in corso':'In pausa';say=playing?'Va bene, continuiamo.':'Certo, prenditi un momento. Premi Riproduci quando vuoi.';}\n if(k==='speed'){si=(si+1)%speeds.length;$('spd').textContent=speeds[si];say='Bene, provo a '+speeds[si]+' adesso.';}\n if(k==='note'){panel='<b>Appunti</b> · Pagina '+page+'<br>Prof.ssa Lane: Ciao a tutti, procediamo pagina per pagina.';}\n if(k==='mic'){panel='🎤 In ascolto…';$('state').textContent='L’insegnante ascolta';}\n if(k==='chat'){panel='<b>Tu</b>: Puoi fare un altro esempio?<br><b>Prof.ssa Lane</b>: Certo, ecco un esempio quotidiano.';say='Volevo chiederlo anch’io!';}\n if(k!=='mic'&&k!=='play'){$('state').textContent=playing?'Lezione in corso':'In pausa';}\n if(panel)$('panel').innerHTML=panel;\n $('who').textContent=who;$('say').textContent=say;\n if(n===7){$('tt').textContent='Li hai provati tutti!';$('tw').textContent='';$('td').textContent='Userai questi pulsanti in tutti i corsi. Premi Avanti nella barra inferiore per continuare.';}\n}\nfor(var i=0;i<btns.length;i++){(function(el){el.addEventListener('click',function(){pick(el.getAttribute('data-k'),el);});})(btns[i]);}\n\nwindow.addEventListener('message',function(e){\n var d=e.data||{};\n if(d.type==='HIGHLIGHT_ELEMENT'||d.type==='ANNOTATE_ELEMENT'||d.type==='REVEAL_ELEMENT'){\n  var el=d.target?document.querySelector(d.target):null;\n  if(el){el.classList.remove('pulse');void el.offsetWidth;el.classList.add('pulse');setTimeout(function(){el.classList.remove('pulse');},3400);}\n  if(d.content){$('td').textContent=d.content;}\n }\n});\n</script>\n</body>\n</html>\n"
+      }
+    },
+    {
+      "id": "scene-p5",
+      "type": "slide",
+      "order": 5,
+      "title": "Vuoi modificare? Basta chiedere",
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "updatedAt": 1793880000000,
+      "outlineId": "p5",
+      "actions": [
+        {
+          "id": "a5_1",
+          "type": "spotlight",
+          "elementId": "p5_chat",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s5_1",
+          "type": "speech",
+          "text": "Vuoi cambiare qualcosa? Chiedilo nella chat a sinistra."
+        },
+        {
+          "id": "a5_2",
+          "type": "laser",
+          "elementId": "p5_b1",
+          "color": "#7C3AED"
+        },
+        {
+          "id": "s5_2",
+          "type": "speech",
+          "text": "Per esempio: il testo è troppo piccolo. Aggiungi un esercizio alla pagina tre. Spiegalo in modo più semplice."
+        },
+        {
+          "id": "a5_3",
+          "type": "spotlight",
+          "elementId": "p5_toggle_bg",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s5_3",
+          "type": "speech",
+          "text": "In alto a destra, Impara serve a seguire il corso. Modifica ti consente di cambiare testi, immagini e ciò che dico."
+        }
+      ],
+      "content": {
+        "type": "slide",
+        "canvas": {
+          "id": "slide-p5",
+          "viewportSize": 1000,
+          "viewportRatio": 0.5625,
+          "theme": {
+            "backgroundColor": "#FBF8F2",
+            "themeColors": ["#6D28D9", "#7C3AED", "#10B981", "#F59E7B", "#1F2340"],
+            "fontColor": "#1F2340",
+            "fontName": "Arial"
+          },
+          "background": {
+            "type": "solid",
+            "color": "#FBF8F2"
+          },
+          "elements": [
+            {
+              "id": "p5_title",
+              "type": "text",
+              "left": 60,
+              "top": 40,
+              "width": 880,
+              "height": 56,
+              "rotate": 0,
+              "content": "<p style=\"font-size:34px;color:#1F2340;font-weight:bold;text-align:left;\">Vuoi modificare? Basta chiedere</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p5_sub",
+              "type": "text",
+              "left": 60,
+              "top": 96,
+              "width": 880,
+              "height": 36,
+              "rotate": 0,
+              "content": "<p style=\"font-size:19px;color:#6B6F86;text-align:left;\">Scrivi nella chat a sinistra, con parole semplici</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p5_img_card",
+              "type": "shape",
+              "left": 60,
+              "top": 148,
+              "width": 300,
+              "height": 230,
+              "rotate": 0,
+              "viewBox": [300, 230],
+              "path": "M 24 0 L 276 0 Q 300 0 300 24 L 300 206 Q 300 230 276 230 L 24 230 Q 0 230 0 206 L 0 24 Q 0 0 24 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p5_img",
+              "type": "image",
+              "left": 70,
+              "top": 158,
+              "width": 280,
+              "height": 210,
+              "rotate": 0,
+              "fixedRatio": true,
+              "src": "/guide-course/img/tweak.webp",
+              "clip": {
+                "shape": "roundRect",
+                "range": [
+                  [0, 0],
+                  [100, 100]
+                ]
+              },
+              "radius": 18
+            },
+            {
+              "id": "p5_chat",
+              "type": "shape",
+              "left": 384,
+              "top": 146,
+              "width": 566,
+              "height": 214,
+              "rotate": 0,
+              "viewBox": [566, 214],
+              "path": "M 22 0 L 544 0 Q 566 0 566 22 L 566 192 Q 566 214 544 214 L 22 214 Q 0 214 0 192 L 0 22 Q 0 0 22 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p5_b0",
+              "type": "shape",
+              "left": 672,
+              "top": 162,
+              "width": 258,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [258, 42],
+              "path": "M 21 0 L 237 0 Q 258 0 258 21 L 258 21 Q 258 42 237 42 L 21 42 Q 0 42 0 21 L 0 21 Q 0 0 21 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">Il testo è troppo piccolo</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p5_b1",
+              "type": "shape",
+              "left": 552,
+              "top": 214,
+              "width": 378,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [378, 42],
+              "path": "M 21 0 L 357 0 Q 378 0 378 21 L 378 21 Q 378 42 357 42 L 21 42 Q 0 42 0 21 L 0 21 Q 0 0 21 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">Aggiungi un esercizio alla pagina 3</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p5_b2",
+              "type": "shape",
+              "left": 662,
+              "top": 266,
+              "width": 268,
+              "height": 42,
+              "rotate": 0,
+              "viewBox": [268, 42],
+              "path": "M 21 0 L 247 0 Q 268 0 268 21 L 268 21 Q 268 42 247 42 L 21 42 Q 0 42 0 21 L 0 21 Q 0 0 21 0 Z",
+              "fixedRatio": false,
+              "fill": "#7C3AED",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">Spiega in modo più semplice</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p5_done",
+              "type": "text",
+              "left": 404,
+              "top": 318,
+              "width": 520,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:17px;color:#047857;font-weight:bold;text-align:left;\">✓ Il corso si aggiorna e puoi continuare</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p5_toggle_bg",
+              "type": "shape",
+              "left": 60,
+              "top": 392,
+              "width": 890,
+              "height": 112,
+              "rotate": 0,
+              "viewBox": [890, 112],
+              "path": "M 22 0 L 868 0 Q 890 0 890 22 L 890 90 Q 890 112 868 112 L 22 112 Q 0 112 0 90 L 0 22 Q 0 0 22 0 Z",
+              "fixedRatio": false,
+              "fill": "#F5F3FF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#DDD6FE"
+              }
+            },
+            {
+              "id": "p5_toggle_t",
+              "type": "text",
+              "left": 84,
+              "top": 404,
+              "width": 300,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:16px;color:#6B6F86;font-weight:bold;text-align:left;\">I due pulsanti in alto a destra</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p5_learn",
+              "type": "shape",
+              "left": 84,
+              "top": 438,
+              "width": 150,
+              "height": 46,
+              "rotate": 0,
+              "viewBox": [150, 46],
+              "path": "M 23 0 L 127 0 Q 150 0 150 23 L 150 23 Q 150 46 127 46 L 23 46 Q 0 46 0 23 L 0 23 Q 0 0 23 0 Z",
+              "fixedRatio": false,
+              "fill": "#1F2340",
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#FFFFFF;font-weight:bold;text-align:center;\">📖 Impara</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p5_learn_d",
+              "type": "text",
+              "left": 246,
+              "top": 442,
+              "width": 230,
+              "height": 40,
+              "rotate": 0,
+              "content": "<p style=\"font-size:17px;color:#1F2340;text-align:left;\">Segui, ascolta e fai domande</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "middle"
+            },
+            {
+              "id": "p5_edit",
+              "type": "shape",
+              "left": 500,
+              "top": 438,
+              "width": 150,
+              "height": 46,
+              "rotate": 0,
+              "viewBox": [150, 46],
+              "path": "M 23 0 L 127 0 Q 150 0 150 23 L 150 23 Q 150 46 127 46 L 23 46 Q 0 46 0 23 L 0 23 Q 0 0 23 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "text": {
+                "content": "<p style=\"font-size:18px;color:#1F2340;font-weight:bold;text-align:center;\">✏️ Modifica</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p5_edit_d",
+              "type": "text",
+              "left": 662,
+              "top": 442,
+              "width": 280,
+              "height": 40,
+              "rotate": 0,
+              "content": "<p style=\"font-size:17px;color:#1F2340;text-align:left;\">Cambia testo, immagini e spiegazioni</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "middle"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scene-p6",
+      "type": "slide",
+      "order": 6,
+      "title": "Dove trovi i tuoi corsi",
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "updatedAt": 1793880000000,
+      "outlineId": "p6",
+      "actions": [
+        {
+          "id": "a6_1",
+          "type": "spotlight",
+          "elementId": "p6_row0",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s6_1",
+          "type": "speech",
+          "text": "Ogni corso che crei si trova in I miei corsi, nella barra laterale a sinistra. Puoi cercarlo e organizzarlo in cartelle."
+        },
+        {
+          "id": "a6_2",
+          "type": "spotlight",
+          "elementId": "p6_row1",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s6_2",
+          "type": "speech",
+          "text": "L’elenco delle chat ti riporta alla conversazione in cui hai creato un corso, così puoi continuare a modificarlo."
+        },
+        {
+          "id": "a6_3",
+          "type": "spotlight",
+          "elementId": "p6_row2",
+          "dimOpacity": 0.35
+        },
+        {
+          "id": "s6_3",
+          "type": "speech",
+          "text": "Per condividere, fai clic su Schermo intero in alto a destra, poi sul pulsante Esporta e scegli PowerPoint o una pagina web."
+        }
+      ],
+      "content": {
+        "type": "slide",
+        "canvas": {
+          "id": "slide-p6",
+          "viewportSize": 1000,
+          "viewportRatio": 0.5625,
+          "theme": {
+            "backgroundColor": "#FBF8F2",
+            "themeColors": ["#6D28D9", "#7C3AED", "#10B981", "#F59E7B", "#1F2340"],
+            "fontColor": "#1F2340",
+            "fontName": "Arial"
+          },
+          "background": {
+            "type": "solid",
+            "color": "#FBF8F2"
+          },
+          "elements": [
+            {
+              "id": "p6_title",
+              "type": "text",
+              "left": 60,
+              "top": 40,
+              "width": 880,
+              "height": 56,
+              "rotate": 0,
+              "content": "<p style=\"font-size:34px;color:#1F2340;font-weight:bold;text-align:left;\">Dove trovi i tuoi corsi</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_sub",
+              "type": "text",
+              "left": 60,
+              "top": 96,
+              "width": 880,
+              "height": 36,
+              "rotate": 0,
+              "content": "<p style=\"font-size:19px;color:#6B6F86;text-align:left;\">Ogni corso che crei viene conservato</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_img_card",
+              "type": "shape",
+              "left": 650,
+              "top": 146,
+              "width": 300,
+              "height": 230,
+              "rotate": 0,
+              "viewBox": [300, 230],
+              "path": "M 24 0 L 276 0 Q 300 0 300 24 L 300 206 Q 300 230 276 230 L 24 230 Q 0 230 0 206 L 0 24 Q 0 0 24 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p6_img",
+              "type": "image",
+              "left": 660,
+              "top": 156,
+              "width": 280,
+              "height": 210,
+              "rotate": 0,
+              "fixedRatio": true,
+              "src": "/guide-course/img/library.webp",
+              "clip": {
+                "shape": "roundRect",
+                "range": [
+                  [0, 0],
+                  [100, 100]
+                ]
+              },
+              "radius": 18
+            },
+            {
+              "id": "p6_row0",
+              "type": "shape",
+              "left": 60,
+              "top": 146,
+              "width": 566,
+              "height": 72,
+              "rotate": 0,
+              "viewBox": [566, 72],
+              "path": "M 18 0 L 548 0 Q 566 0 566 18 L 566 54 Q 566 72 548 72 L 18 72 Q 0 72 0 54 L 0 18 Q 0 0 18 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p6_ic0",
+              "type": "shape",
+              "left": 74,
+              "top": 158,
+              "width": 48,
+              "height": 48,
+              "rotate": 0,
+              "viewBox": [48, 48],
+              "path": "M 24.0 0 L 24.0 0 Q 48 0 48 24.0 L 48 24.0 Q 48 48 24.0 48 L 24.0 48 Q 0 48 0 24.0 L 0 24.0 Q 0 0 24.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#EDE9FE",
+              "text": {
+                "content": "<p style=\"font-size:22px;color:#6D28D9;text-align:center;\">📚</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p6_h0",
+              "type": "text",
+              "left": 136,
+              "top": 151,
+              "width": 470,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:20px;color:#1F2340;font-weight:bold;text-align:left;\">I miei corsi</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_d0",
+              "type": "text",
+              "left": 136,
+              "top": 182,
+              "width": 480,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:15px;color:#6B6F86;text-align:left;\">Nella barra a sinistra: cerca e organizza in cartelle</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_row1",
+              "type": "shape",
+              "left": 60,
+              "top": 228,
+              "width": 566,
+              "height": 72,
+              "rotate": 0,
+              "viewBox": [566, 72],
+              "path": "M 18 0 L 548 0 Q 566 0 566 18 L 566 54 Q 566 72 548 72 L 18 72 Q 0 72 0 54 L 0 18 Q 0 0 18 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p6_ic1",
+              "type": "shape",
+              "left": 74,
+              "top": 240,
+              "width": 48,
+              "height": 48,
+              "rotate": 0,
+              "viewBox": [48, 48],
+              "path": "M 24.0 0 L 24.0 0 Q 48 0 48 24.0 L 48 24.0 Q 48 48 24.0 48 L 24.0 48 Q 0 48 0 24.0 L 0 24.0 Q 0 0 24.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#EDE9FE",
+              "text": {
+                "content": "<p style=\"font-size:22px;color:#6D28D9;text-align:center;\">💬</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p6_h1",
+              "type": "text",
+              "left": 136,
+              "top": 233,
+              "width": 470,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:20px;color:#1F2340;font-weight:bold;text-align:left;\">Elenco delle chat</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_d1",
+              "type": "text",
+              "left": 136,
+              "top": 264,
+              "width": 480,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:15px;color:#6B6F86;text-align:left;\">Torna alla conversazione in cui hai creato il corso</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_row2",
+              "type": "shape",
+              "left": 60,
+              "top": 310,
+              "width": 566,
+              "height": 72,
+              "rotate": 0,
+              "viewBox": [566, 72],
+              "path": "M 18 0 L 548 0 Q 566 0 566 18 L 566 54 Q 566 72 548 72 L 18 72 Q 0 72 0 54 L 0 18 Q 0 0 18 0 Z",
+              "fixedRatio": false,
+              "fill": "#FFFFFF",
+              "outline": {
+                "style": "solid",
+                "width": 1,
+                "color": "#E7E2F3"
+              },
+              "shadow": {
+                "h": 0,
+                "v": 6,
+                "blur": 18,
+                "color": "rgba(76,29,149,0.10)"
+              }
+            },
+            {
+              "id": "p6_ic2",
+              "type": "shape",
+              "left": 74,
+              "top": 322,
+              "width": 48,
+              "height": 48,
+              "rotate": 0,
+              "viewBox": [48, 48],
+              "path": "M 24.0 0 L 24.0 0 Q 48 0 48 24.0 L 48 24.0 Q 48 48 24.0 48 L 24.0 48 Q 0 48 0 24.0 L 0 24.0 Q 0 0 24.0 0 Z",
+              "fixedRatio": false,
+              "fill": "#EDE9FE",
+              "text": {
+                "content": "<p style=\"font-size:22px;color:#6D28D9;text-align:center;\">⬇️</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            },
+            {
+              "id": "p6_h2",
+              "type": "text",
+              "left": 136,
+              "top": 315,
+              "width": 470,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:20px;color:#1F2340;font-weight:bold;text-align:left;\">Condividi</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_d2",
+              "type": "text",
+              "left": 136,
+              "top": 346,
+              "width": 480,
+              "height": 30,
+              "rotate": 0,
+              "content": "<p style=\"font-size:15px;color:#6B6F86;text-align:left;\">Schermo intero, poi Esporta: PPTX o pagina web</p>",
+              "defaultFontName": "Arial",
+              "defaultColor": "#1F2340",
+              "lineHeight": 1.4,
+              "vAlign": "top"
+            },
+            {
+              "id": "p6_bar",
+              "type": "shape",
+              "left": 60,
+              "top": 410,
+              "width": 890,
+              "height": 74,
+              "rotate": 0,
+              "viewBox": [890, 74],
+              "path": "M 22 0 L 868 0 Q 890 0 890 22 L 890 52 Q 890 74 868 74 L 22 74 Q 0 74 0 52 L 0 22 Q 0 0 22 0 Z",
+              "fixedRatio": false,
+              "fill": "#6D28D9",
+              "text": {
+                "content": "<p style=\"font-size:22px;color:#FFFFFF;font-weight:bold;text-align:center;\">Torna quando vuoi e riprendi da dove eri rimasto</p>",
+                "defaultFontName": "Arial",
+                "defaultColor": "#1F2340",
+                "align": "middle",
+                "lineHeight": 1.35
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scene-p7",
+      "type": "quiz",
+      "order": 7,
+      "title": "Verifica rapida",
+      "actions": [
+        {
+          "id": "s7_1",
+          "type": "speech",
+          "text": "Facciamo una rapida verifica di ciò che abbiamo visto. Prenditi il tempo necessario: ogni risposta è accompagnata da una breve spiegazione."
+        }
+      ],
+      "content": {
+        "type": "quiz",
+        "questions": [
+          {
+            "id": "q1",
+            "type": "single",
+            "answer": ["A"],
+            "points": 10,
+            "options": [
+              {
+                "label": "Basta un breve argomento",
+                "value": "A"
+              },
+              {
+                "label": "Una pagina di istruzioni dettagliate",
+                "value": "B"
+              },
+              {
+                "label": "Non devi scrivere nulla",
+                "value": "C"
+              },
+              {
+                "label": "Devi fornire l’intero libro di testo",
+                "value": "D"
+              }
+            ],
+            "analysis": "Basta un breve argomento, per esempio la fotosintesi.",
+            "question": "Quanto devi scrivere per iniziare un corso?",
+            "hasAnswer": true
+          },
+          {
+            "id": "q2",
+            "type": "single",
+            "answer": ["C"],
+            "points": 10,
+            "options": [
+              {
+                "label": "Aspettare che tutte le pagine siano pronte",
+                "value": "A"
+              },
+              {
+                "label": "Chiedere di creare nuovamente il corso",
+                "value": "B"
+              },
+              {
+                "label": "Iniziare subito dalla prima pagina",
+                "value": "C"
+              },
+              {
+                "label": "Eliminare il corso e ricominciare",
+                "value": "D"
+              }
+            ],
+            "analysis": "Puoi seguire la prima pagina appena è pronta, senza aspettare le altre.",
+            "question": "La prima pagina del corso è pronta, ma le altre sono ancora in creazione. Che cosa puoi fare?",
+            "hasAnswer": true
+          },
+          {
+            "id": "q3",
+            "type": "single",
+            "answer": ["C"],
+            "points": 10,
+            "options": [
+              {
+                "label": "Premere Impara e ripetere il corso",
+                "value": "A"
+              },
+              {
+                "label": "Premere Modifica e riscrivere ogni pagina",
+                "value": "B"
+              },
+              {
+                "label": "Chiedere nella chat: «Il testo è troppo piccolo»",
+                "value": "C"
+              },
+              {
+                "label": "Aggiornare la pagina finché cambia",
+                "value": "D"
+              }
+            ],
+            "analysis": "Chiedendolo nella chat, l’IA aggiorna il corso. Impara serve a seguire il corso; Modifica serve a cambiarlo direttamente.",
+            "question": "Vuoi ingrandire il testo di un corso che hai creato. Qual è il modo più rapido?",
+            "hasAnswer": true
+          }
+        ]
+      },
+      "stageId": "guide-openmaic-it",
+      "createdAt": 1793880000000,
+      "outlineId": "p7",
+      "updatedAt": 1793880000000
+    }
+  ],
+  "outline": {
+    "outlines": [],
+    "requirement": "OpenMAIC in 5 minuti",
+    "generationComplete": true
+  }
+}

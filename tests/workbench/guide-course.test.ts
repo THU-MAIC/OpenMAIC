@@ -3,9 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   learnerKey: 'learner-1',
+  language: 'en-US',
   saved: [] as { stage: { id: string } }[],
   existing: new Set<string>(),
   saveError: null as Error | null,
+}));
+
+vi.mock('@/lib/i18n/config', () => ({
+  default: {
+    get language() {
+      return mocks.language;
+    },
+  },
 }));
 
 vi.mock('@/lib/persistence/bootstrap', () => ({
@@ -51,6 +60,7 @@ beforeEach(() => {
   mocks.existing.clear();
   mocks.saveError = null;
   mocks.learnerKey = 'learner-1';
+  mocks.language = 'en-US';
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => Response.json(doc)),
@@ -88,9 +98,44 @@ describe('the seeded guide course', () => {
     expect(isGuideCourseId(guideCourseIdFor('a'))).toBe(true);
   });
 
-  it('reads Chinese for any zh locale and English otherwise', () => {
+  it('selects Chinese and Italian guide documents and falls back to English', () => {
     expect(guideCourseLocale('zh-TW')).toBe('zh');
+    expect(guideCourseLocale('zh-CN')).toBe('zh');
+    expect(guideCourseLocale('it-IT')).toBe('it');
+    expect(guideCourseLocale('it-CH')).toBe('it');
+    expect(guideCourseLocale('IT')).toBe('it');
+    expect(guideCourseLocale('en-US')).toBe('en');
+    expect(guideCourseLocale('fr-FR')).toBe('en');
     expect(guideCourseLocale('ja-JP')).toBe('en');
+    expect(guideCourseLocale(undefined)).toBe('en');
+  });
+
+  it('requests the Italian document for an Italian interface', async () => {
+    mocks.language = 'it-IT';
+    const { default: italian } = await import('../../public/guide-course/it.json');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(italian)),
+    );
+    expect(await seedGuideCourse(undefined, [])).toBe('created');
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith('/guide-course/it.json', { cache: 'no-cache' });
+    expect(mocks.saved[0]?.stage).toMatchObject({ name: 'OpenMAIC in 5 minuti' });
+  });
+
+  it('uses the English guide when a deployment has no Italian document', async () => {
+    mocks.language = 'it-IT';
+    const { default: english } = await import('../../public/guide-course/en.json');
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith('/it.json') ? new Response(null, { status: 404 }) : Response.json(english),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await seedGuideCourse({ src: '/custom/{locale}.json' }, [])).toBe('created');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/custom/it.json',
+      '/custom/en.json',
+    ]);
+    expect(mocks.saved[0]?.stage).toMatchObject({ name: english.stage.name });
   });
 
   it('is written once, and a second load (or tab) writes nothing', async () => {
@@ -191,4 +236,51 @@ it('does not grant sizing rights to a guide template', () => {
   if (scene?.content.type !== 'slide') throw Error();
   expect(scene.content.canvas.elements).toEqual([element]);
   expect(template.scenes[0].content.canvas.elements[0]).toHaveProperty('autoHeight');
+});
+
+describe('Italian guide document', () => {
+  it('keeps the original scene structure, translated speech and quiz keys', async () => {
+    const { default: english } = await import('../../public/guide-course/en.json');
+    const { default: italian } = await import('../../public/guide-course/it.json');
+    const { validateAppScene, validateAppStage } = await import('@/lib/document-store/validators');
+    expect(italian.stage.name).toBe('OpenMAIC in 5 minuti');
+    expect(italian.scenes.map(({ type }) => type)).toEqual(english.scenes.map(({ type }) => type));
+    expect(validateAppStage(italian.stage)).toMatchObject({ valid: true });
+    for (const scene of italian.scenes) {
+      expect(validateAppScene(scene), scene.title).toMatchObject({ valid: true });
+    }
+    const originalSpeech = english.scenes.flatMap(({ actions }) =>
+      actions.filter(({ type }) => type === 'speech'),
+    );
+    const localizedSpeech = italian.scenes.flatMap(({ actions }) =>
+      actions.filter(({ type }) => type === 'speech'),
+    );
+    expect(localizedSpeech).toHaveLength(19);
+    expect(localizedSpeech.map(({ id }) => id)).toEqual(originalSpeech.map(({ id }) => id));
+    for (const action of localizedSpeech) {
+      expect(action).not.toHaveProperty('audioUrl');
+      expect(action).not.toHaveProperty('audioId');
+    }
+    const quiz = italian.scenes.find(({ type }) => type === 'quiz');
+    const originalQuiz = english.scenes.find(({ type }) => type === 'quiz');
+    expect(quiz?.content.questions?.map(({ answer }) => answer)).toEqual(
+      originalQuiz?.content.questions?.map(({ answer }) => answer),
+    );
+  });
+
+  it('runs all seven translated interactive controls', async () => {
+    const { default: italian } = await import('../../public/guide-course/it.json');
+    const scene = italian.scenes.find(({ type }) => type === 'interactive');
+    expect(scene?.content.html).toBeTruthy();
+    const page = new DOMParser().parseFromString(scene!.content.html!, 'text/html');
+    const script = page.querySelector('script')?.textContent;
+    expect(script).toBeTruthy();
+    // Execute only the checked-in guide's script in an isolated test document.
+    new Function('document', 'window', script!)(page, { addEventListener: vi.fn() });
+    const buttons = Array.from(page.querySelectorAll<HTMLButtonElement>('.btn'));
+    expect(buttons).toHaveLength(7);
+    for (const button of buttons) button.click();
+    expect(page.getElementById('count')?.textContent).toBe('Provati 7 / 7');
+    expect(page.getElementById('tt')?.textContent).toBe('Li hai provati tutti!');
+  });
 });

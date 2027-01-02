@@ -209,6 +209,7 @@ describe('learner-facing actions', () => {
       'en-US',
       'es-MX',
       'fr-FR',
+      'it-IT',
       'ja-JP',
       'ko-KR',
       'pt-BR',
