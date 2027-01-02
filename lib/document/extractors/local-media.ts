@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, extname, join, resolve as resolvePath } from 'node:path';
@@ -206,21 +206,61 @@ export function isSupportedMediaMime(mime: string): boolean {
   return MEDIA_MIME_SET.has(mime.toLowerCase());
 }
 
-async function resolveExecutable(name: 'ffmpeg' | 'ffprobe'): Promise<string> {
-  const candidates = new Set<string>();
-  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
-    if (directory) candidates.add(resolvePath(directory, name));
+// `runMediaCommandProcess` spawns without a shell (`execFile`), where Node on
+// Windows rejects batch scripts (`.cmd`/`.bat`) with EINVAL. Limit PATHEXT
+// candidates to native executables `execFile` can run directly.
+const DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS = ['.exe', '.com'];
+const WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS = new Set(DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS);
+
+function windowsExecutableExtensions(): string[] {
+  const fromPathExt = (process.env.PATHEXT ?? '')
+    .split(delimiter)
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS.has(entry));
+  const unique = [...new Set(fromPathExt)];
+  return unique.length > 0 ? unique : DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS;
+}
+
+async function isExecutableFile(candidate: string): Promise<boolean> {
+  try {
+    const info = await stat(candidate);
+    if (!info.isFile()) return false;
+    await access(candidate, fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
   }
-  for (const directory of ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin']) {
-    candidates.add(join(/* turbopackIgnore: true */ directory, name));
+}
+
+function normalizePathDirectory(entry: string, isWindows: boolean): string {
+  if (!isWindows) return entry;
+  const trimmed = entry.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+async function resolveExecutable(name: 'ffmpeg' | 'ffprobe'): Promise<string> {
+  const isWindows = process.platform === 'win32';
+  const fileNames = isWindows
+    ? windowsExecutableExtensions().map((extension) => `${name}${extension}`)
+    : [name];
+  const candidates = new Set<string>();
+  for (const rawDirectory of (process.env.PATH ?? '').split(delimiter)) {
+    const directory = normalizePathDirectory(rawDirectory, isWindows);
+    if (!directory) continue;
+    for (const fileName of fileNames) {
+      candidates.add(resolvePath(directory, fileName));
+    }
+  }
+  if (!isWindows) {
+    for (const directory of ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin']) {
+      candidates.add(join(/* turbopackIgnore: true */ directory, name));
+    }
   }
   for (const candidate of candidates) {
-    try {
-      await access(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch {
-      // Keep looking; the final error is explicit and permanent.
-    }
+    if (await isExecutableFile(candidate)) return candidate;
   }
   throw new MaterialExtractionError(
     `${name} is unavailable; install ffmpeg (including ffprobe) to extract media materials`,
@@ -254,7 +294,7 @@ export function runMediaCommandProcess(
     const child = execFile(
       file,
       args,
-      { timeout: timeoutMs, maxBuffer: COMMAND_MAX_BUFFER, encoding: 'utf8' },
+      { timeout: timeoutMs, maxBuffer: COMMAND_MAX_BUFFER, encoding: 'utf8', windowsHide: true },
       (error, stdout, stderr) => {
         if (aborted) return;
         signal?.removeEventListener('abort', onAbort);

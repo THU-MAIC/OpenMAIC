@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve as resolvePath } from 'node:path';
 import { promisify } from 'node:util';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -96,6 +96,123 @@ describe('optional local media extractor availability', () => {
         providers: [cloudProvider(false), local],
       }),
     ).rejects.toThrow(/Configure AliDocMind credentials.*install ffmpeg.*configure a server ASR/i);
+  });
+});
+
+async function withEnv(
+  overrides: Partial<Record<'PATH' | 'PATHEXT', string | undefined>>,
+  fn: () => Promise<void>,
+): Promise<void> {
+  const previous = new Map<'PATH' | 'PATHEXT', string | undefined>();
+  for (const key of Object.keys(overrides) as Array<'PATH' | 'PATHEXT'>) {
+    previous.set(key, process.env[key]);
+    const value = overrides[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    await fn();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+async function createExecutableFile(directory: string, fileName: string): Promise<string> {
+  const fullPath = resolvePath(directory, fileName);
+  await writeFile(fullPath, process.platform === 'win32' ? '' : '#!/bin/sh\nexit 0\n');
+  if (process.platform !== 'win32') await chmod(fullPath, 0o755);
+  return fullPath;
+}
+
+describe('defaultMediaCommands.resolve', () => {
+  it('resolves direct executables on PATH according to platform rules', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'openmaic-media-resolve-'));
+    const fallbackDirectory = await mkdtemp(join(tmpdir(), 'openmaic-media-resolve-fallback-'));
+    try {
+      if (process.platform === 'win32') {
+        await createExecutableFile(directory, 'ffmpeg.cmd');
+        const ffmpegExe = await createExecutableFile(directory, 'ffmpeg.exe');
+        const ffprobeCom = await createExecutableFile(directory, 'ffprobe.com');
+        const ffprobeExe = await createExecutableFile(directory, 'ffprobe.exe');
+
+        await withEnv({ PATH: directory, PATHEXT: '.CMD;.EXE;.COM' }, async () => {
+          await expect(defaultMediaCommands.resolve('ffmpeg')).resolves.toBe(ffmpegExe);
+        });
+        await withEnv({ PATH: directory, PATHEXT: '.COM;.EXE' }, async () => {
+          await expect(defaultMediaCommands.resolve('ffprobe')).resolves.toBe(ffprobeCom);
+        });
+        await withEnv({ PATH: directory, PATHEXT: '.BAT;.CMD' }, async () => {
+          await expect(defaultMediaCommands.resolve('ffprobe')).resolves.toBe(ffprobeExe);
+        });
+        await withEnv({ PATH: directory, PATHEXT: undefined }, async () => {
+          await expect(defaultMediaCommands.resolve('ffprobe')).resolves.toBe(ffprobeExe);
+        });
+      } else {
+        await writeFile(resolvePath(directory, 'ffmpeg'), '#!/bin/sh\nexit 0\n');
+        const ffmpeg = await createExecutableFile(fallbackDirectory, 'ffmpeg');
+
+        await withEnv({ PATH: [directory, fallbackDirectory].join(delimiter) }, async () => {
+          await expect(defaultMediaCommands.resolve('ffmpeg')).resolves.toBe(ffmpeg);
+        });
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+      await rm(fallbackDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('skips a directory matching the executable name', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'openmaic-media-dir-'));
+    const fallbackDirectory = await mkdtemp(join(tmpdir(), 'openmaic-media-dir-fallback-'));
+    try {
+      const fileName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+      await mkdir(resolvePath(directory, fileName));
+      const ffmpeg = await createExecutableFile(fallbackDirectory, fileName);
+
+      await withEnv({ PATH: [directory, fallbackDirectory].join(delimiter) }, async () => {
+        await expect(defaultMediaCommands.resolve('ffmpeg')).resolves.toBe(ffmpeg);
+      });
+      // POSIX also scans standard system directories (/usr/bin, etc.), so this
+      // PATH-only absence check is deterministic on Windows only.
+      if (process.platform === 'win32') {
+        await withEnv({ PATH: directory }, async () => {
+          await expect(defaultMediaCommands.resolve('ffmpeg')).rejects.toThrow(
+            /ffmpeg is unavailable/i,
+          );
+        });
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+      await rm(fallbackDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('reports local provider availability from PATH entries with spaces, including quotes on Windows', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'openmaic media bin-'));
+    try {
+      const extension = process.platform === 'win32' ? '.exe' : '';
+      await createExecutableFile(directory, `ffmpeg${extension}`);
+      const ffprobePath = await createExecutableFile(directory, `ffprobe${extension}`);
+      const pathValue = process.platform === 'win32' ? `"${directory}"` : directory;
+
+      await withEnv({ PATH: pathValue }, async () => {
+        const local = createLocalMediaExtractorProvider();
+        await expect(local.availability?.(input)).resolves.toEqual({ available: true });
+
+        if (process.platform === 'win32') {
+          await rm(ffprobePath);
+          await expect(local.availability?.(input)).resolves.toMatchObject({
+            available: false,
+            reason: expect.stringMatching(/ffprobe is unavailable/i),
+          });
+        }
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 
