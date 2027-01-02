@@ -345,6 +345,9 @@ jobs:
       - name: TypeScript
         run: node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit
 
+      - name: Docs post-export paths
+        run: node --test packages/docs/scripts/postexport.test.mjs
+
   windows-runtime:
     name: Windows (CLI, Runtime)
     if: *windows-runtime-runs
