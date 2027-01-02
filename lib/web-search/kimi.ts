@@ -1,4 +1,5 @@
 /** Kimi search, using the same credentials and base URL as Kimi chat. */
+import { kimiSearchEndpoint } from './kimi-endpoint';
 import { normalizeWebSearchQuery } from './utils';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult } from '@/lib/types/web-search';
@@ -17,13 +18,6 @@ interface KimiSearchResponse {
   error?: { code?: string; message?: string };
 }
 
-/** Endpoint selection stays here so callers only pass the account's base URL. */
-function searchEndpoint(baseUrl: string): { url: string; coding: boolean } {
-  const base = baseUrl.replace(/\/+$/, '');
-  const coding = new URL(base).pathname.replace(/\/+$/, '').endsWith('/coding/v1');
-  return { url: `${base}${coding ? '/search' : '/tools/search_pro'}`, coding };
-}
-
 export async function searchWithKimi(params: {
   query: string;
   apiKey: string;
@@ -37,7 +31,7 @@ export async function searchWithKimi(params: {
   const limit = Number.isFinite(maxResults)
     ? Math.min(20, Math.max(1, Math.floor(maxResults)))
     : 10;
-  const { url, coding } = searchEndpoint(baseUrl || DEFAULT_BASE_URL);
+  const { url, coding } = kimiSearchEndpoint(baseUrl || DEFAULT_BASE_URL);
   const res = await proxyFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },

@@ -2196,6 +2196,7 @@
       "serverOnly": "Only the administrator can set up this service, in the server's openmaic.yml.",
       "serverOnlyPolicy": "The administrator sets up the services here; you cannot add your own.",
       "endpointChatOnly": "With its own endpoint, this service is used for language models only.",
+      "multiHostEndpoints": "This plan reaches each capability at its own endpoint, so a single API Host cannot be changed.",
       "keyStoredPlaceholder": "Saved key {{mask}} — type a new one to replace it",
       "keyUnreadable": "The saved key can no longer be read. Enter it again.",
       "removeKey": "Remove key",

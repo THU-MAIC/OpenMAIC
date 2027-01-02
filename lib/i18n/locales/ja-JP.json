@@ -2175,6 +2175,7 @@
       "serverOnly": "このサービスは、管理者がサーバーの openmaic.yml でのみ設定できます。",
       "serverOnlyPolicy": "サービスは管理者がまとめて設定しています。自分では追加できません。",
       "endpointChatOnly": "独自エンドポイント使用時、このサービスは言語モデル専用になります。",
+      "multiHostEndpoints": "このプランは能力ごとに異なるエンドポイントを使うため、単一の API Host は変更できません。",
       "keyStoredPlaceholder": "保存済みキー {{mask}} — 新しいキーを入力すると置換されます",
       "keyUnreadable": "保存済みのキーを読み取れなくなりました。再入力してください。",
       "removeKey": "キーを削除",
