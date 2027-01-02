@@ -517,6 +517,28 @@ UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL;
 ALTER TABLE agent_sessions
   ALTER COLUMN activity_at SET DEFAULT now(),
   ALTER COLUMN activity_at SET NOT NULL;
+
+ALTER TABLE agent_runner_workers
+  ADD COLUMN IF NOT EXISTS claim_protocol INTEGER
+    CHECK (claim_protocol IS NULL OR claim_protocol >= 1);
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS execution_policy JSONB
+    CHECK (execution_policy IS NULL OR (
+      jsonb_typeof(execution_policy) = 'object'
+      AND jsonb_typeof(execution_policy->'operationId') = 'string'
+      AND length(btrim(execution_policy->>'operationId')) > 0
+      AND jsonb_typeof(execution_policy->'authorizationRef') = 'string'
+      AND length(btrim(execution_policy->>'authorizationRef')) > 0
+      AND jsonb_typeof(execution_policy->'policy') = 'string'
+      AND length(btrim(execution_policy->>'policy')) > 0
+      AND NOT existing_course AND execution_policy->>'mode' = 'create'
+      AND skill_id IS NULL AND title_state = 'manual'
+    ) IS TRUE);
+
+CREATE UNIQUE INDEX IF NOT EXISTS agent_sessions_operation_idx
+  ON agent_sessions (owner_id, (execution_policy->>'operationId'))
+  WHERE execution_policy IS NOT NULL;
 `;
 
 const EXPECTED_USER_SKILL_PG_SCHEMA = `

@@ -9,7 +9,11 @@ import {
   mediaProviderFetch,
   publicMediaProviderFetch,
 } from '@/lib/server/media-provider-fetch';
-import { serverMediaConnection, type MediaConnection } from '@/lib/server/model-config/media';
+import {
+  authorizeMediaModel,
+  serverMediaConnection,
+  type MediaConnection,
+} from '@/lib/server/model-config/media';
 import type {
   ImageGenerationConfig,
   ImageGenerationOptions,
@@ -32,6 +36,7 @@ import {
   readResponseBodyWithLimit,
 } from '@/lib/server/bounded-download';
 import {
+  type StoreGeneratedAssetInput,
   AssetStorageFullError,
   storeGeneratedAssetOrThrow,
 } from '@/lib/server/store-generated-asset';
@@ -70,6 +75,7 @@ type GenerateConfiguredImage = (
 ) => Promise<ImageGenerationResult>;
 
 interface PersistImageInput {
+  allocation?: Pick<StoreGeneratedAssetInput, 'fence' | 'afterPut'>;
   result: ImageGenerationResult;
   stageId: string;
   signal: AbortSignal;
@@ -83,7 +89,14 @@ export interface GenerateImageToolDeps extends Pick<
   CourseToolDeps,
   'sessionId' | 'abortSignal' | 'ownerId'
 > {
+  imageAllocation?: PersistImageInput['allocation'];
   imageConnection?: MediaConnection | 'off' | null;
+  /**
+   * Recheck the host's task grant immediately before the provider attempt.
+   * The grant is the caller's to enforce; the tool only guarantees the check
+   * runs after provider configuration is resolved and before any provider I/O.
+   */
+  beforeRequest?: () => Promise<void>;
   /** The providers to pick from; by default, the one the image slot resolves to. */
   getConfiguredProviders?: () => ImageProviderListing | Promise<ImageProviderListing>;
   resolveProviderConfig?: (
@@ -157,7 +170,7 @@ async function imageBytes(
  * get this deployment's PostgreSQL store.
  */
 export async function defaultPersistGeneratedImage(
-  { result, stageId, signal, ownerId }: PersistImageInput,
+  { result, stageId, signal, ownerId, allocation }: PersistImageInput,
   assetStore?: AssetStore,
 ): Promise<string> {
   if (!ownerId) throw new Error('Generated media cannot be stored without the run owner');
@@ -170,6 +183,7 @@ export async function defaultPersistGeneratedImage(
     mimeType: mime,
     kind: 'image',
     assetStore,
+    ...allocation,
   });
   throwIfAborted(signal);
   return assetId;
@@ -437,6 +451,14 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
       const ioSignal = combineSignals(callerSignal, deps.timeoutMs ?? GENERATE_IMAGE_TIMEOUT_MS);
 
       try {
+        // The grant can be revoked while provider configuration is resolved;
+        // recheck it immediately before the provider request so a revoked
+        // task never sends a billable call (the allocation fence only stops
+        // the result from being stored).
+        await deps.beforeRequest?.();
+        if (deps.imageAllocation && deps.imageConnection && deps.imageConnection !== 'off') {
+          authorizeMediaModel(deps.imageConnection, 'image', providerConfig.model);
+        }
         const result = await callProvider(providerConfig, {
           ...options,
           stageId,
@@ -445,6 +467,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         throwIfAborted(ioSignal);
 
         const src = await persist({
+          ...(deps.imageAllocation ? { allocation: deps.imageAllocation } : {}),
           result,
           stageId,
           signal: ioSignal,

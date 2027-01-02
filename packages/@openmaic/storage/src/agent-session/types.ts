@@ -92,7 +92,22 @@ export interface AgentSessionLease {
   heartbeatAt: number;
 }
 
+/**
+ * A server-selected, single-course operation. References are opaque identifiers,
+ * never credentials. The runner must refuse unknown policy markers.
+ */
+export interface AgentSessionExecutionPolicy {
+  readonly policy: string;
+  readonly operationId: string;
+  readonly authorizationRef: string;
+  readonly mode: 'create';
+  /** Epoch milliseconds after which the run must stop and settle as timed out. */
+  readonly deadlineAt?: number;
+}
+
 export interface AgentSessionMeta {
+  /** Absent on ordinary workbench conversations. */
+  readonly executionPolicy?: AgentSessionExecutionPolicy;
   id: string;
   ownerId: string;
   prompt: string;
@@ -126,6 +141,8 @@ export interface AgentSessionMeta {
 }
 
 export interface CreateAgentSessionInput {
+  /** Bind before posting the opening message in the same transaction. */
+  executionPolicy?: AgentSessionExecutionPolicy;
   /** An optional caller-minted stable id. */
   id?: string;
   ownerId: string;
@@ -145,19 +162,31 @@ export interface CreateAgentSessionInput {
 
 export type AgentSessionClaimReason = 'queued' | 'orphaned';
 
+/** Claim-loop protocol version. A runner below this must not claim course tasks. */
+export const AGENT_SESSION_CLAIM_PROTOCOL = 1;
+
+/**
+ * How long a runner may reuse a successful schema compatibility check before
+ * re-reading it. A pre-upgrade runner can therefore still claim with its cached
+ * check after it stops heartbeating, so admission waits out this window too.
+ */
+export const AGENT_SESSION_SCHEMA_CHECK_CACHE_MS = 30_000;
+
 /**
  * A runner's word on its own capacity, written to the shared store on a
  * periodic heartbeat: the claim loop's concurrency cap, how many slots are
- * busy right now, whether the runner has stopped claiming (draining), and
- * when the word was spoken. A replica whose heartbeat the staleness cutoff
- * has expired speaks for no capacity — its sessions are claimable again
- * exactly as an expired lease is.
+ * busy right now, whether the runner has stopped claiming (draining), the
+ * claim protocol it enforces, and when the word was spoken. A replica whose
+ * heartbeat the staleness cutoff has expired speaks for no capacity — its
+ * sessions are claimable again exactly as an expired lease is.
  */
 export interface RunnerWorkerHeartbeat {
   readonly workerId: string;
   readonly maxConcurrent: number;
   readonly activeCount: number;
   readonly draining: boolean;
+  /** The claim-loop protocol this runner enforces. */
+  readonly claimProtocol: number;
   /** Epoch milliseconds; the staleness cutoff compares against this. */
   readonly at: number;
 }
@@ -181,6 +210,8 @@ export interface ClaimedAgentSession extends AgentSessionMeta {
 }
 
 export interface ClaimAgentSessionOptions {
+  /** Only workers enforcing the binding may also claim course tasks, including on takeover. */
+  includeCourseTasks?: boolean;
   leaseTtlMs: number;
   maxAttempts: number;
   /** Restricts a claim to one session instead of scanning the oldest candidates. */
@@ -440,6 +471,12 @@ export interface AgentSessionStore {
    * replica, so a single instance's cap answers the wrong question.
    */
   clusterCapacity(staleBefore: number): Promise<AgentClusterCapacity>;
+  /**
+   * Live, non-draining runners whose recorded claim protocol is missing or
+   * below `protocol`. New work requiring that protocol must wait until this is
+   * zero, so a pre-upgrade worker's cached schema check cannot claim it.
+   */
+  countWorkersBehindProtocol(staleBefore: number, protocol: number): Promise<number>;
   /** settle also revokes the worker lease and records cancellation without waiting for acknowledgement. */
   requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void>;
   getCancelRequestedAt(sessionId: string): Promise<number | null>;

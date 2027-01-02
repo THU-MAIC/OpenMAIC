@@ -575,16 +575,17 @@ const RETRY_GATED_MODELS = new WeakSet<object>();
  * answers must agree with its target's non-configurable properties, so a
  * proxy over a frozen model could not answer `doGenerate` with the gate.
  */
-function retryGatedModel<M>(model: M): M {
+function retryGatedModel<M>(model: M, beforeRequest?: () => Promise<void>): M {
   if (!model || typeof model !== 'object') return model;
   const target = model as unknown as Record<PropertyKey, unknown>;
-  if (RETRY_GATED_MODELS.has(target)) return model;
+  if (!beforeRequest && RETRY_GATED_MODELS.has(target)) return model;
   if (typeof target.doGenerate !== 'function' || typeof target.doStream !== 'function') {
     return model;
   }
   const gate =
     (property: 'doGenerate' | 'doStream') =>
     async (...args: unknown[]): Promise<unknown> => {
+      if (beforeRequest) await beforeRequest();
       try {
         return await (target[property] as (...a: unknown[]) => Promise<unknown>).apply(
           target,
@@ -610,12 +611,12 @@ function retryGatedModel<M>(model: M): M {
 }
 
 /** A `prepareStep` whose step model goes behind the retry gate too. */
-function retryGatedPrepareStep(prepare: unknown): unknown {
+function retryGatedPrepareStep(prepare: unknown, beforeRequest?: () => Promise<void>): unknown {
   if (typeof prepare !== 'function') return prepare;
   return async (...args: unknown[]) => {
     const prepared = (await prepare(...args)) as { model?: unknown } | undefined | null;
     return prepared && prepared.model !== undefined
-      ? { ...prepared, model: retryGatedModel(prepared.model) }
+      ? { ...prepared, model: retryGatedModel(prepared.model, beforeRequest) }
       : prepared;
   };
 }
@@ -626,11 +627,17 @@ function retryGatedPrepareStep(prepare: unknown): unknown {
  * raise a provider error no retry helps ({@link retryGatedError}) as not
  * retryable, so the SDK does not retry it.
  */
-function withRetryGate<T extends GenerateTextParams | StreamTextParams>(params: T): T {
+function withRetryGate<T extends GenerateTextParams | StreamTextParams>(
+  params: T,
+  beforeRequest?: () => Promise<void>,
+): T {
   const record = params as Record<string, unknown>;
-  const gated: Record<string, unknown> = { ...record, model: retryGatedModel(record.model) };
+  const gated: Record<string, unknown> = {
+    ...record,
+    model: retryGatedModel(record.model, beforeRequest),
+  };
   for (const key of ['prepareStep', 'experimental_prepareStep']) {
-    if (record[key] !== undefined) gated[key] = retryGatedPrepareStep(record[key]);
+    if (record[key] !== undefined) gated[key] = retryGatedPrepareStep(record[key], beforeRequest);
   }
   return gated as T;
 }
@@ -747,6 +754,7 @@ function withStreamFallback(
   model: ModelV3,
   options: {
     load: FallbackLoader;
+    beforeRequest?: () => Promise<void>;
     source: string;
     /** The SDK retries of each step (streamText's `maxRetries`, 2 by default). */
     maxRetries: number;
@@ -776,6 +784,8 @@ function withStreamFallback(
     if (state.fallbackFailure) throw state.fallbackFailure.error;
     const served = fallback.model as ModelV3;
     try {
+      // A fallback runs inside the same SDK attempt, after the primary failed.
+      if (options.beforeRequest) await options.beforeRequest();
       const result = await served.doStream({
         ...params,
         maxOutputTokens: fallbackMaxOutputTokens(params.maxOutputTokens, fallback.outputWindow),
@@ -841,7 +851,7 @@ export function streamLLM<T extends StreamTextParams>(
   params: T,
   source: string,
   thinking?: ThinkingConfig,
-  fallbackOptions?: { enabled?: boolean },
+  fallbackOptions?: { enabled?: boolean; beforeRequest?: () => Promise<void> },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): StreamTextResult<any, any> {
   // Resolve effective thinking config and wrap in thinkingContext
@@ -873,6 +883,7 @@ export function streamLLM<T extends StreamTextParams>(
       ...params,
       model: withStreamFallback(params.model as ModelV3, {
         load: attached,
+        beforeRequest: fallbackOptions?.beforeRequest,
         source,
         maxRetries: (params as { maxRetries?: number }).maxRetries ?? 2,
         providerOptionsFor: (fallback) =>
@@ -905,7 +916,10 @@ export function streamLLM<T extends StreamTextParams>(
   const injectedParams = injectProviderOptions(wrappedParams, effectiveThinking);
   const result = thinkingContext.run(effectiveThinking, () =>
     inModelCall(source, () =>
-      streamText({ ...withRetryGate(injectedParams), experimental_download: passUrlsToProvider }),
+      streamText({
+        ...withRetryGate(injectedParams, fallbackOptions?.beforeRequest),
+        experimental_download: passUrlsToProvider,
+      }),
     ),
   );
 

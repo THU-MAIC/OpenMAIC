@@ -3,6 +3,9 @@ import { NextRequest } from 'next/server';
 
 import type { StoredRun } from '@/lib/server/generation/run/store';
 import type { GenerationRunMediaCheckpoint } from '@/lib/server/generation/run/types';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
+import { OwnerBusyError } from '@/lib/persistence/owner-merges';
+import { CourseTaskError } from '@/lib/server/sessions/course-task-types';
 
 import { startTestRuntime } from '../helpers/web-runtime';
 
@@ -16,6 +19,14 @@ const mocks = vi.hoisted(() => ({
   getReadyOwnerMaterials: vi.fn(),
   extractable: new Set<string>(),
   extractError: undefined as unknown,
+  readAgentLoopJob: vi.fn(),
+  submitAgentLoopJob: vi.fn(),
+}));
+
+vi.mock('@/lib/server/agent-loop-job', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/agent-loop-job')>()),
+  readAgentLoopJob: mocks.readAgentLoopJob,
+  submitAgentLoopJob: mocks.submitAgentLoopJob,
 }));
 
 vi.mock('@/lib/server/model-config/runtime', async (original) => ({
@@ -169,6 +180,8 @@ beforeEach(() => {
     mocks.resolveModel,
     mocks.resolveRequestOwnerId,
     mocks.getReadyOwnerMaterials,
+    mocks.readAgentLoopJob,
+    mocks.submitAgentLoopJob,
   ]) {
     mock.mockReset();
   }
@@ -179,6 +192,7 @@ beforeEach(() => {
   mocks.resolveRequestOwnerId.mockReturnValue('owner-1');
   mocks.resolveModel.mockResolvedValue({ providerId: 'openai', apiKey: 'server-key' });
   mocks.createGenerationRunOnce.mockResolvedValue({ runId: RUN_ID, seq: 1, duplicate: false });
+  mocks.readAgentLoopJob.mockResolvedValue(null);
   // Only the owner's own ready rows come back, as the SQL filter does.
   mocks.getReadyOwnerMaterials.mockImplementation(
     async (_pool: unknown, ownerId: string, ids: string[]) =>
@@ -763,10 +777,14 @@ describe('GET /api/generate-classroom/:jobId', () => {
     expect(mocks.readGenerationRunWithMedia).toHaveBeenCalledWith(RUN_ID, 'owner-2');
   });
 
-  it('answers 404 for a job id of an earlier release without reading anything', async () => {
+  it('answers 404 for an unknown job id without reading a generation run', async () => {
     const res = await pollJob('abc123DEF0');
 
     expect(res.status).toBe(404);
+    expect(mocks.readAgentLoopJob).toHaveBeenCalledWith({
+      ownerId: 'owner-1',
+      operationId: 'abc123DEF0',
+    });
     expect(mocks.readGenerationRunWithMedia).not.toHaveBeenCalled();
   });
 
@@ -775,5 +793,203 @@ describe('GET /api/generate-classroom/:jobId', () => {
 
     expect(res.status).toBe(400);
     expect(mocks.readGenerationRunWithMedia).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent-loop mode', () => {
+  const receipt = (overrides: Record<string, unknown> = {}) => ({
+    ownerId: 'owner-1',
+    operationId: 'op-1',
+    sessionId: 'ses-1',
+    stageId: 'stage-1',
+    state: 'queued',
+    ...overrides,
+  });
+
+  it('starts an agent-loop job through the same endpoint', async () => {
+    mocks.submitAgentLoopJob.mockResolvedValue(receipt());
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(202);
+    expect(mocks.submitAgentLoopJob).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: 'owner-1' }),
+      { ownerId: 'owner-1', operationId: 'op-1', mode: 'create', text: 'Teach tides' },
+      expect.any(Headers),
+    );
+    expect(json).toMatchObject({
+      success: true,
+      jobId: 'op-1',
+      mode: 'agent-loop',
+      sessionId: 'ses-1',
+      courseId: 'stage-1',
+      status: 'queued',
+      step: 'queued',
+      progress: 0,
+      done: false,
+      retryable: false,
+      pollUrl: 'http://localhost/api/generate-classroom/op-1',
+    });
+  });
+
+  it('passes the stage id and time budget through', async () => {
+    mocks.submitAgentLoopJob.mockResolvedValue(receipt({ state: 'running' }));
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+      stageId: 'stage-1',
+      timeBudgetMs: 120000,
+    });
+
+    expect(res.status).toBe(202);
+    expect(mocks.submitAgentLoopJob).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        ownerId: 'owner-1',
+        operationId: 'op-1',
+        mode: 'create',
+        text: 'Teach tides',
+        stageId: 'stage-1',
+        timeBudgetMs: 120000,
+      },
+      expect.any(Headers),
+    );
+  });
+
+  it.each([
+    [{ mode: 'agent-loop', operationId: 'op-1' }, 'MISSING_REQUIRED_FIELD'],
+    [{ mode: 'agent-loop', requirement: 'Teach' }, 'MISSING_REQUIRED_FIELD'],
+    [{ mode: 'agent-loop', requirement: 'Teach', operationId: 'bad.id' }, 'INVALID_REQUEST'],
+    [
+      { mode: 'agent-loop', requirement: 'Teach', operationId: 'op-1', materialIds: ['m1'] },
+      'INVALID_REQUEST',
+    ],
+    [
+      { mode: 'agent-loop', requirement: 'Teach', operationId: 'op-1', timeBudgetMs: 1 },
+      'INVALID_REQUEST',
+    ],
+    [
+      { mode: 'agent-loop', requirement: 'Teach', operationId: 'op-1', extra: true },
+      'INVALID_REQUEST',
+    ],
+  ])('refuses a body it cannot accept (%#)', async (body, code) => {
+    const res = await postGenerateClassroom(body);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).errorCode).toBe(code);
+    expect(mocks.submitAgentLoopJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown mode', async () => {
+    const res = await postGenerateClassroom({ mode: 'agent', requirement: 'Teach' });
+
+    expect(res.status).toBe(400);
+    expect(mocks.submitAgentLoopJob).not.toHaveBeenCalled();
+  });
+
+  it('answers with the host refusal when the host rejects the turn', async () => {
+    mocks.submitAgentLoopJob.mockRejectedValue(
+      new HostRefusedError(
+        429,
+        'HOST_LIMIT',
+        'Too many courses today',
+        new Headers({ 'Retry-After': '30' }),
+      ),
+    );
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('30');
+    expect(json).toMatchObject({
+      success: false,
+      errorCode: 'HOST_LIMIT',
+      error: 'Too many courses today',
+    });
+  });
+
+  it('answers 503 while pre-upgrade agent workers are still live', async () => {
+    mocks.submitAgentLoopJob.mockRejectedValue(new CourseTaskError('TASK_WORKERS_UPGRADING'));
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+    const json = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(json).toMatchObject({
+      success: false,
+      errorCode: 'RUNTIME_UNAVAILABLE',
+      error: 'Course creation is waiting for agent workers to finish upgrading',
+    });
+  });
+
+  it('answers 503 when the owner lock is busy', async () => {
+    mocks.submitAgentLoopJob.mockRejectedValue(new OwnerBusyError());
+
+    const res = await postGenerateClassroom({
+      mode: 'agent-loop',
+      requirement: 'Teach tides',
+      operationId: 'op-1',
+    });
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe('OWNER_BUSY');
+  });
+
+  it('answers the agent-loop job view on poll', async () => {
+    mocks.readAgentLoopJob.mockResolvedValue(
+      receipt({
+        state: 'completed',
+        total: 2,
+        summary: {
+          slides: 2,
+          quizzes: 0,
+          interactive: 0,
+          speech: 1,
+          voiced: 0,
+          images: 0,
+          imageEnabled: false,
+          ttsEnabled: false,
+        },
+      }),
+    );
+
+    const res = await pollJob('op-1');
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(mocks.readAgentLoopJob).toHaveBeenCalledWith({
+      ownerId: 'owner-1',
+      operationId: 'op-1',
+    });
+    expect(json).toMatchObject({
+      success: true,
+      jobId: 'op-1',
+      mode: 'agent-loop',
+      status: 'succeeded',
+      progress: 100,
+      done: true,
+      result: {
+        classroomId: 'stage-1',
+        url: 'http://localhost/classroom/stage-1',
+        scenesCount: 2,
+        summary: { slides: 2 },
+      },
+    });
   });
 });

@@ -169,6 +169,8 @@ export {
 export { BrowserRuntimeStore, type BrowserRuntimeStoreOptions } from './runtime/browser.js';
 
 export {
+  AGENT_SESSION_CLAIM_PROTOCOL,
+  AGENT_SESSION_SCHEMA_CHECK_CACHE_MS,
   AGENT_SESSION_LIFECYCLE,
   AGENT_SESSION_STATUSES,
   AGENT_SESSION_URL_SOURCES,
@@ -193,6 +195,7 @@ export {
   type AgentSessionLease,
   type AgentSessionLifecycleEventType,
   type AgentSessionMessageEntry,
+  type AgentSessionExecutionPolicy,
   type AgentSessionMeta,
   type AgentSessionStatus,
   type AgentSessionSkillStore,

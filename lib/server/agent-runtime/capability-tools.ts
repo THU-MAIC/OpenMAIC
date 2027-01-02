@@ -95,12 +95,16 @@ async function resolveMediaSlotConnection(
 export async function resolveRunnerCapabilities({
   ownerId,
   workspaceId,
+  unattended,
 }: {
+  unattended?: { image: boolean; tts: boolean; interactive: boolean };
   ownerId?: string;
   workspaceId: string | null;
 }): Promise<ResolvedCapabilityMap> {
   // Start model discovery as soon as the video slot resolves, alongside the other probes.
-  const videoSlot = resolveMediaSlotConnection('video', ownerId);
+  const videoSlot = unattended
+    ? Promise.resolve(null)
+    : resolveMediaSlotConnection('video', ownerId);
   const [
     search,
     fetchConnection,
@@ -110,10 +114,10 @@ export async function resolveRunnerCapabilities({
     videoOptions,
     renderService,
   ] = await Promise.all([
-    resolveWebSearchCapability(workspaceId),
-    resolveWebFetchCapability(workspaceId),
-    resolveMediaSlotConnection('tts', ownerId),
-    resolveMediaSlotConnection('image', ownerId),
+    unattended ? null : resolveWebSearchCapability(workspaceId),
+    unattended ? null : resolveWebFetchCapability(workspaceId),
+    unattended && !unattended.tts ? null : resolveMediaSlotConnection('tts', ownerId),
+    unattended && !unattended.image ? null : resolveMediaSlotConnection('image', ownerId),
     videoSlot,
     videoSlot.then(videoOptionsForSlot),
     // A configured RENDER_SERVICE_URL is not enough: the service must pass the

@@ -61,45 +61,58 @@ const GenerateTtsParams = Type.Object({
   force: Type.Optional(Type.Boolean()),
 });
 
-const DeckParams = Type.Object({
-  stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
-  op: Type.Union([
-    Type.Literal('retitle'),
-    Type.Literal('insert'),
-    Type.Literal('delete'),
-    Type.Literal('reorder'),
-  ]),
-  sceneId: Type.Optional(Type.String()),
-  order: Type.Optional(Type.Integer({ minimum: 1 })),
-  title: Type.Optional(Type.String()),
-  type: Type.Optional(
-    Type.Union([
-      Type.Literal('slide'),
-      Type.Literal('quiz'),
-      Type.Literal('interactive'),
-      Type.Literal('pbl'),
+function deckParams(task?: CourseToolDeps['unattended']) {
+  const types = [
+    Type.Literal('slide'),
+    Type.Literal('quiz'),
+    Type.Literal('interactive'),
+    Type.Literal('pbl'),
+  ];
+  return Type.Object({
+    stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
+    op: Type.Union([
+      Type.Literal('retitle'),
+      Type.Literal('insert'),
+      Type.Literal('delete'),
+      Type.Literal('reorder'),
     ]),
-  ),
-  atOrder: Type.Optional(Type.Integer({ minimum: 1 })),
-  orderedIds: Type.Optional(Type.Array(Type.String())),
-  // Open object/array-of-objects (not Type.Unknown / Type.Record) so the
-  // model-facing JSON Schema says `type: object` without patternProperties.
-  content: Type.Optional(
-    Type.Object(
-      {},
-      {
-        description:
-          'For op "insert" only: optional initial scene content matching `type` (e.g. slide `{ canvas: { elements, background, theme } }` or `{ elements, background, theme }`, quiz `{ questions }`, interactive `{ html, widgetType, widgetConfig }`, or pbl `{ projectV2 }`). Validated atomically before persisting.',
-      },
+    sceneId: Type.Optional(Type.String()),
+    order: Type.Optional(Type.Integer({ minimum: 1 })),
+    title: Type.Optional(Type.String()),
+    type: Type.Optional(
+      Type.Union(
+        types.filter(
+          (t) => !task || (t.const !== 'pbl' && (task.interactive || t.const !== 'interactive')),
+        ),
+      ),
     ),
-  ),
-  actions: Type.Optional(
-    Type.Array(Type.Object({}), {
-      description:
-        'For op "insert" only: optional initial playback actions for the inserted page. Missing action ids are assigned by the server.',
-    }),
-  ),
-});
+    atOrder: Type.Optional(Type.Integer({ minimum: 1 })),
+    orderedIds: Type.Optional(Type.Array(Type.String())),
+    // Open object/array-of-objects (not Type.Unknown / Type.Record) so the
+    // model-facing JSON Schema says `type: object` without patternProperties.
+    content: Type.Optional(
+      Type.Object(
+        {},
+        {
+          description:
+            'For op "insert" only: optional initial scene content matching `type` (e.g. slide `{ canvas: { elements, background, theme } }` or `{ elements, background, theme }`, quiz `{ questions }`' +
+            (task?.interactive === false
+              ? ''
+              : ', interactive `{ html, widgetType, widgetConfig }`') +
+            (task ? '' : ', or pbl `{ projectV2 }`') +
+            '). Validated atomically before persisting.',
+        },
+      ),
+    ),
+    actions: Type.Optional(
+      Type.Array(Type.Object({}), {
+        description:
+          'For op "insert" only: optional initial playback actions for the inserted page. Missing action ids are assigned by the server.',
+      }),
+    ),
+  });
+}
+const DeckParams = deckParams();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -538,7 +551,7 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
     label: 'Edit course pages',
     description:
       'Retitle, insert, delete, or reorder pages without regenerating their content. op "insert" optionally accepts initial `content` and `actions` so a new page can be populated atomically in one turn.',
-    parameters: DeckParams,
+    parameters: deps.unattended ? deckParams(deps.unattended) : DeckParams,
     prepareArguments: withInferredInsert,
     async execute(_callId, params, signal) {
       const doc = await deps.store.loadDocument(params.stageId);

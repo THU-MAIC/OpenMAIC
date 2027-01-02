@@ -27,7 +27,10 @@ import type { LegacySpeechAction, SpeechAction } from '@/lib/types/action';
 import type { GeneratedAgentConfig, Scene } from '@/lib/types/stage';
 import { adapterOptions } from '@/lib/server/model-config/adapter-options';
 import { resolveTTSModel, slotTTSModel } from '@/lib/server/provider-config';
-import { storeGeneratedAssetOrThrow } from '@/lib/server/store-generated-asset';
+import {
+  type StoreGeneratedAssetInput,
+  storeGeneratedAssetOrThrow,
+} from '@/lib/server/store-generated-asset';
 
 export interface SceneTtsFailure {
   id: string;
@@ -188,6 +191,8 @@ export function formatTtsFailureTally(
 }
 
 export interface SceneTtsInput {
+  allocation?: Pick<StoreGeneratedAssetInput, 'fence' | 'afterPut'>;
+  beforeRequest?: () => Promise<void>;
   scene: Scene;
   force: boolean;
   roster?: readonly GeneratedAgentConfig[] | null;
@@ -416,6 +421,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
                     (activeConnection.origin === 'configuration'
                       ? slotTTSModel(providerId, model, voice, activeConnection.voices)
                       : resolveTTSModel(providerId, model, voice, activeConnection.voices)) || '';
+                  await input.beforeRequest?.();
                   authorizeMediaModel(activeConnection, 'tts', modelId);
                   return await generateTTS(
                     {
@@ -490,6 +496,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
           bytes: audio.audio,
           mimeType: audioMime(audio.format),
           kind: 'audio',
+          ...input.allocation,
         });
         if (input.signal?.aborted) throw new Error('aborted');
         speech.audioId = audioId;

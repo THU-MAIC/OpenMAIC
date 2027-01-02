@@ -7,7 +7,9 @@ import {
   markRunEventEmitted,
   planUndeliveredRequeue,
   terminalLoopError,
+  validationRoundsIn,
 } from '@/lib/server/agent-runtime/runner';
+import { COURSE_TASK_VALIDATION_MARKER } from '@/lib/server/sessions/course-task-types';
 
 describe('runner correctness helpers', () => {
   it('requires a lifecycle event to anchor each run', () => {
@@ -29,6 +31,21 @@ describe('runner correctness helpers', () => {
   it('allows the cap attempt and rejects later verdict claims', () => {
     expect(isOverAttemptCap({ attempt: agentRuntimeConfig.maxAttempts })).toBe(false);
     expect(isOverAttemptCap({ attempt: agentRuntimeConfig.maxAttempts + 1 })).toBe(true);
+  });
+
+  it('counts validation feedback prompts across a resumed transcript', () => {
+    const feedback = {
+      role: 'user',
+      content: [{ type: 'text', text: COURSE_TASK_VALIDATION_MARKER }],
+    };
+    expect(validationRoundsIn([{ role: 'user', content: 'Teach tides' } as never])).toBe(0);
+    expect(
+      validationRoundsIn([
+        feedback as never,
+        { role: 'assistant', content: [] } as never,
+        feedback as never,
+      ]),
+    ).toBe(2);
   });
 });
 

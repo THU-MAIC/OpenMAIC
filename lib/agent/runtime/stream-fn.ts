@@ -156,6 +156,7 @@ export function getLengthToolCallCount(message: AssistantMessage): number | unde
 }
 
 export interface CallLlmStreamFnOptions {
+  beforeRequest?: () => Promise<void>;
   /** Resolved Vercel AI SDK model instance (from resolveModelFromRequest). */
   languageModel: LanguageModel;
   /** Only explicitly vision-capable models receive tool images; unknown defaults to omission. */
@@ -525,6 +526,14 @@ async function pump(
       },
       opts.source ?? 'maic-agent',
       typeof opts.thinkingConfig === 'function' ? opts.thinkingConfig() : opts.thinkingConfig,
+      opts.beforeRequest
+        ? {
+            beforeRequest: async () => {
+              await opts.beforeRequest!();
+              combinedAbort.signal?.throwIfAborted();
+            },
+          }
+        : undefined,
     );
 
     for await (const part of result.fullStream as AsyncIterable<Record<string, unknown>>) {
